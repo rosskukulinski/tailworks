@@ -2021,6 +2021,11 @@ func (m *Mgmt) deleteCustody(ctx context.Context, o Object) {
 // one CreateKey + custody Put; after it, another replica may take over.
 const MintClaimTTL = 60 * time.Second
 
+// mintFinishTimeout bounds a mint attempt from its key create to its
+// commit, which runs to the end across a shutdown (mintOne). It is well
+// under MintClaimTTL, and short enough for Close to wait on.
+const mintFinishTimeout = 5 * time.Second
+
 // mintOne mints one single-use, preauthorized, ≤5-min key tagged with the
 // object's tags, and puts it in custody. The key is never logged.
 func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (created bool, err error) {
@@ -2067,6 +2072,13 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 		return false, err
 	}
 	sp.mark(&sp.broker)
+	// From the key create on, the attempt finishes even if this replica is
+	// shutting down (Close cancels m.ctx, then waits for it): a key the API
+	// created must end up the object's or deleted. A cancelled context
+	// aborted the commit and the cleanup DeleteKey alike, the claim was
+	// released, and another replica minted a second live key (#657).
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mintFinishTimeout)
+	defer cancel()
 	k, err := api.CreateKey(ctx, tsapi.KeyOptions{Tags: o.Tags, Ephemeral: o.Ephemeral, Preauthorized: true,
 		ExpirySeconds: int(KeyExpiry / time.Second), Description: "tw " + o.ID})
 	if err != nil {

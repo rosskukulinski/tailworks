@@ -3,15 +3,21 @@ package hostd
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 // After Teardown no object is created (maintainPools starts no pool node,
 // and h.create is refused), and Teardown itself returns only once creates
 // already in flight are done: `tw down --purge` lists objects after it, so
-// its list is complete.
+// its list is complete. It runs on synctest's virtual clock, so "Teardown
+// waited for the create" is checked exactly, not against a wall-clock bound.
 func TestTeardownGate(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testTeardownGate)
+}
+
+func testTeardownGate(t *testing.T) {
 	h := &Host{
 		cfg:        Config{PoolNodes: 1},
 		ctx:        context.Background(),
@@ -33,7 +39,7 @@ func TestTeardownGate(t *testing.T) {
 	if n := h.Teardown(); n != 0 {
 		t.Fatalf("Teardown: %d still creating", n)
 	}
-	if d := time.Since(t0); d < 150*time.Millisecond {
+	if d := time.Since(t0); d < 200*time.Millisecond {
 		t.Fatalf("Teardown returned after %v, before the in-flight create finished", d)
 	}
 	// New creates are refused, through h.create itself.

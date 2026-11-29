@@ -86,6 +86,26 @@ position. `TestADRIndex` accepts a draft whose first line starts
 - Never use bare `git stash` / `git stash pop`. The stash stack is shared with
   every other worktree. Use a WIP commit instead.
 
+## Tests and time
+
+Most flaky tests here missed a wall-clock bound on a loaded runner. When you
+write one that waits:
+
+- **In-memory logic** (timers, contexts, channels, no sockets or child
+  processes): run it in `testing/synctest` (`synctest.Test`). Time is
+  virtual there, so check exact durations, and use `synctest.Wait()`
+  instead of a sleep to know a goroutine is blocked. Examples:
+  `TestDBClockExtrapolates`, `TestHoldEgress`. synctest can't advance time
+  while a goroutine waits on a real socket, so it doesn't fit `httptest`,
+  the mgmt `testEnv` or anything that starts workerd.
+- **Decisions on mgmt's clock** (leases, liveness, expiry): move the store
+  clock with `SetClock` rather than sleeping. mgmt's `testEnv` keeps its
+  fake hosts live (`keepStoreHostsLive`), so don't add your own heartbeats
+  for that.
+- **Real processes**: poll for the condition with a generous deadline.
+  Keep tight bounds only where the bound is the behaviour under test, and
+  say so in the test.
+
 ## Issue labels: who acts next
 
 Two labels say whether an issue is waiting on the maintainer or ready for an

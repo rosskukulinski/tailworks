@@ -6,13 +6,20 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 // The dbClock extrapolates from the last sample with the local monotonic
-// clock, and keeps doing so when a sample fails.
+// clock, and keeps doing so when a sample fails. It runs on synctest's
+// virtual clock: no time passes during a sample, so the extrapolation is
+// checked exactly, whatever the load on the machine.
 func TestDBClockExtrapolates(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, testDBClockExtrapolates)
+}
+
+func testDBClockExtrapolates(t *testing.T) {
 	server := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) // far from the local wall clock
 	fail := false
 	c := newDBClock(func(ctx context.Context) (time.Time, error) {
@@ -29,8 +36,8 @@ func TestDBClockExtrapolates(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 	d := c.Now().Sub(server)
-	if d < 50*time.Millisecond || d > 500*time.Millisecond {
-		t.Fatalf("Now() should be the server time plus elapsed (≈50 ms), got +%v", d)
+	if d != 50*time.Millisecond {
+		t.Fatalf("Now() should be the server time plus elapsed (50 ms), got +%v", d)
 	}
 	off, at := c.ClockOffset()
 	if off < 24*time.Hour || at.IsZero() {
@@ -40,8 +47,9 @@ func TestDBClockExtrapolates(t *testing.T) {
 	if err := c.sync(context.Background()); err == nil {
 		t.Fatal("sync should report the failure")
 	}
-	if d2 := c.Now().Sub(server); d2 < d {
-		t.Fatalf("after a failed sync the clock must keep extrapolating, got +%v (was +%v)", d2, d)
+	time.Sleep(time.Second)
+	if d2 := c.Now().Sub(server); d2 != d+time.Second {
+		t.Fatalf("after a failed sync the clock must keep extrapolating, got +%v, want +%v", d2, d+time.Second)
 	}
 }
 

@@ -101,6 +101,7 @@ func newRegEnv(t *testing.T) *regEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	keepStoreHostsLive(t, st) // hostlive_test.go
 	cust, _ := OpenFileCustody(filepath.Join(dir, "c"))
 	up := &oci.MemTarget{}
 	upSrv := httptest.NewServer(memUpstream(up))

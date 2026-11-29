@@ -29,6 +29,7 @@
   <div class="sect-head"><div>
     <h2>Records <span class="count">{{len .Records}}</span> {{if not .Verified}}<span class="badge bad">page NOT VERIFIED</span>{{end}}</h2>
     <p class="hint">{{if .Filtered}}Matching records{{else}}Every record{{end}}, newest first, {{.Limit}} per page.</p>
+    {{if .Plumbing.Hidden}}<p class="small muted">{{.Plumbing.Hidden}} on this page: keys and credentials released to hosts, pool and container bookkeeping, upgrade steps. <a href="{{.Plumbing.ShowAllURL}}">Show them</a></p>{{else if .Plumbing.ShowAll}}<p class="small muted">Plumbing records shown. <a href="{{.Plumbing.HidePlumbURL}}">Hide them</a></p>{{end}}
   </div></div>
   <div class="tbl">
   <table>

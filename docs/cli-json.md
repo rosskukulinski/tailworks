@@ -22,6 +22,9 @@ tw deploy --json | jq -r .endpoint.magicDNS
 - Empty lists are `[]`, never `null`.
 - `tenant ls`, `host ls` and `image public ls` print a JSON array; every
   other command prints an object.
+- `audit --json` has every record. The plumbing kinds the text view hides
+  ([security-model.md](security-model.md#what-tw-audit-shows)) are
+  included, and `-n` counts them.
 - A few outputs pass through Go structs without JSON names and so use Go
   field names: `status`'s `workloads[]`, `image push`, and `host vmcheck
   --container`. The schema documents them as they are.

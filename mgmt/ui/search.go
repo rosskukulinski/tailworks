@@ -133,6 +133,9 @@ type auditData struct {
 	Verified                                     bool
 	Verification                                 verification
 	Tenants                                      []tenant
+
+	// Plumbing: the kinds hidden by default (audit_plumbing.go, #406).
+	Plumbing auditPlumbing
 }
 
 // Filtered: any filter is set.
@@ -157,6 +160,10 @@ func (u *ui) audit(w http.ResponseWriter, r *http.Request) {
 	api := url.Values{"limit": {strconv.Itoa(d.Limit)}, "order": {"desc"}}
 	for k, v := range filters {
 		api[k] = v
+	}
+	showAll := q.Get("all") == "1"
+	if showAll {
+		filters.Set("all", "1") // kept by the pager links; not an API filter
 	}
 	if c := q.Get("cursor"); c != "" {
 		api.Set("cursor", c)
@@ -186,7 +193,14 @@ func (u *ui) audit(w http.ResponseWriter, r *http.Request) {
 			d.Names[o.ObjectID] = o.NodeName()
 		}
 	}
-	d.Records = ap.Items
+	pageQ := url.Values{"limit": {strconv.Itoa(d.Limit)}}
+	for k, v := range filters {
+		pageQ[k] = v
+	}
+	if c := q.Get("cursor"); c != "" {
+		pageQ.Set("cursor", c)
+	}
+	d.Records, d.Plumbing = hidePlumbing(ap.Items, d.Kind, showAll, pageQ)
 	u.render(w, 200, "audit", d)
 }
 

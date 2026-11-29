@@ -29,6 +29,11 @@ conflict in any of them:
 2. Run `make api`. It rewrites all three files whole, conflict markers and all.
 3. `git add` them. `make lint` (api-check) fails if they are stale.
 
+The Go client is generated only for the operations listed in
+`include-operation-ids` in `api/oapi-codegen.client.yaml`, so a new client
+call from `hostd/mgmtapi` or `hostd/upgrade.go` needs its operationId added
+there (`TestClientOperationsDrift` checks the list).
+
 Never hand-merge the generated files. The spec is embedded as plain YAML by
 `api/spec.go`, not as oapi-codegen's base64 blob, so a spec change no longer
 rewrites hundreds of lines of `api.gen.go`.

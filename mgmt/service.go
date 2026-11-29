@@ -2900,8 +2900,9 @@ func (m *Mgmt) deleteDevice(ctx context.Context, o Object) error {
 
 // ---- reaper ----
 
-// Reap kills (cascade) every live object past its TTL and every live
-// sub-agent whose parent is dead. It returns how many it killed.
+// Reap kills (cascade) every live object past its TTL, every live
+// sub-agent whose parent is dead and every pool node that never joined
+// (poolReapReason). It returns how many it killed.
 func (m *Mgmt) Reap(ctx context.Context) (int, error) {
 	live, err := m.store.ListObjects(ctx, ObjectFilter{Status: LiveStatuses})
 	if err != nil {
@@ -2918,6 +2919,9 @@ func (m *Mgmt) Reap(ctx context.Context) (int, error) {
 			if errors.Is(err, ErrNotFound) || (err == nil && !p.Live()) {
 				reason = "parent_dead"
 			}
+		}
+		if reason == "" {
+			reason = poolReapReason(o, now) // #610: orphaned unjoined pool node
 		}
 		if reason == "" {
 			continue

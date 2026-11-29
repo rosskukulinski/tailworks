@@ -48,6 +48,7 @@
    - A host restart re-uses pool nodes from saved state (no new registration).
 6. **Per host.** A pre-joined node lives in one host's state directory, so the pool is per host. It composes with fast-vm's per-object VM pool (one VM per object): hostd hands out a node and a VM together on first use.
 7. **Kill and revocation.** An assigned node is an object node in every respect: kill, device delete and tombstones are unchanged. An idle pool node that is no longer needed is deleted (not just logged out) so it can't be reused outside the pool.
+   - A pool node still `pending` or `minted` 10 minutes after its creation never joined: its host crashed before saving it, and nothing will ask for its random name again. mgmt's reaper kills it (`pool_unjoined`), which revokes its key (#610).
 
 **Recommendation (lead).** Build B first, for the hottest classes only (the per-class cap is 1–2 nodes per host): it needs no new credential scope and has no tag window. Revisit A after measuring grant propagation (open problem 2) and when device counts matter. Keep the warm-key pool for everything the node pool doesn't cover.
 

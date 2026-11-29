@@ -249,41 +249,51 @@ func checkC1(ch *cronHist, runs []*cronRunInfo) result {
 		dups++
 		r.fail("%s", msg)
 	}
-	r.Summary = fmt.Sprintf("%d runs of %d (trigger, minute) pairs, %d run more than once, %d known (#600: a clock step with a move)",
+	r.Summary = fmt.Sprintf("%d runs of %d (trigger, minute) pairs, %d run more than once, %d known (a move before the first host reported the run, then a clock step)",
 		len(runs), len(by), dups, known)
 	return r
 }
 
-// knownRerun names the open issue a rerun of one minute falls under, or "":
-// a clock step between the runs on two hosts (#600: cronLast is per host,
-// so the host a workload moved to doesn't know what the old one ran). A
-// rerun on one host after a restart was #594, fixed: it fails.
+// cronReportGrace is how long after a run its host's heartbeat may take
+// to carry the run's minute to mgmt (every 3 s, plus slack).
+const cronReportGrace = 5 * time.Second
+
+// knownRerun explains a rerun of one minute that is not a bug, or "". mgmt
+// hands the last minute the old host reported to the host a workload moves
+// to (#600), so a rerun across hosts under a clock step fails, unless the
+// first host never got to report the run: a fault on it (a kill, a stop, a
+// cut, a move) began within cronReportGrace of the run, before its next
+// heartbeat. A rerun on one host after a restart was #594, fixed: it fails.
 func knownRerun(faults []faultEv, xs []*cronRunInfo) string {
-	first, last := xs[0].First, xs[0].First
+	first := xs[0]
 	oneHost := true
 	for _, x := range xs {
 		oneHost = oneHost && x.Host == xs[0].Host
-		if x.First.Before(first) {
-			first = x.First
+		if x.First.Before(first.First) {
+			first = x
 		}
+	}
+	last := first.First
+	for _, x := range xs {
 		if x.First.After(last) {
 			last = x.First
 		}
 	}
-	stepped := false
+	stepped, unreported := false, false
 	for _, f := range faults {
-		if f.End.Before(first) || f.Start.After(last) {
+		if f.End.Before(first.First) || f.Start.After(last) {
 			continue
 		}
 		if strings.HasPrefix(f.Kind, "clock-") {
 			stepped = true
+			continue
+		}
+		if (f.Host == first.Host || f.Host == "") && !f.Start.After(first.First.Add(cronReportGrace)) {
+			unreported = true
 		}
 	}
-	switch {
-	case !stepped:
-		return ""
-	case !oneHost:
-		return "#600"
+	if stepped && !oneHost && unreported {
+		return "unreported: the first host had no heartbeat to report the run before the workload moved"
 	}
 	return ""
 }

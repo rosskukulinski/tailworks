@@ -669,6 +669,7 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 	for _, d := range rep.Deployments {
 		if d.DeploymentID != "" {
 			m.setDepStatus(hostID, d.DeploymentID, d)
+			m.recordCronLast(ctx, hostID, d) // cronlast.go (#600)
 		}
 	}
 	now := m.now()
@@ -1083,6 +1084,10 @@ type DeploymentStatus struct {
 	DeploymentID string `json:"deploymentID"`
 	Status       string `json:"status"`
 	Error        string `json:"error,omitempty"`
+
+	// CronLast is the last cron minute the host evaluated (Unix ms; 0 =
+	// none), kept for the workload's next host (cronlast.go, #600).
+	CronLast int64 `json:"cronLast,omitempty"`
 }
 
 // setDepStatus records a deployment's status in the store, shared by every
@@ -1332,6 +1337,10 @@ type Assignment struct {
 	// PlacementTargets are what the host should measure paths to for this
 	// workload (smart placement, ADR-033; empty = nothing).
 	PlacementTargets []string `json:"placementTargets,omitempty"`
+
+	// CronLast is the workload's last cron minute any host reported (Unix
+	// ms; 0 = none): the host runs no trigger for it or earlier (#600).
+	CronLast int64 `json:"cronLast,omitempty"`
 }
 
 func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, error) {
@@ -1346,6 +1355,7 @@ func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, er
 			BundleURL: "/v1/deployments/" + d.ID + "/bundle", Epoch: d.Epoch,
 			Lease: LeaseName(d.TenantID, d.Workload), Tailnet: t.Tailnet, ControlURL: t.ControlURL, Namespaces: []ClassConfig{}, Fence: d.Fence, Containers: d.Containers}
 		a.Public = m.publicAssignment(ctx, t, d)
+		a.CronLast = m.cronLastFor(ctx, d.TenantID, d.Workload) // cronlast.go (#600)
 		if d.Placement != nil && d.Placement.Mode == PlacementSmart {
 			a.PlacementTargets = d.Placement.Targets
 		}

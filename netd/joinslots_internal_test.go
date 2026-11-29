@@ -34,7 +34,7 @@ func testJoinSlotsOrder(t *testing.T) {
 		}(i)
 	}
 	synctest.Wait() // both are waiting
-	s.release() // first's slot → tickets[0], not tickets[2]
+	s.release()     // first's slot → tickets[0], not tickets[2]
 	if i := <-got; i != 0 {
 		t.Fatalf("slot went to ticket %d, want 0", i)
 	}

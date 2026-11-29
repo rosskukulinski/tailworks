@@ -366,7 +366,7 @@ func planUninstall(s *state, keep, healthy, running bool) *uninstallPlan {
 			}
 		}
 	}
-	manual("skills set up per project (tw agent setup --scope project) stay: tw agent remove --scope project --dir <project>")
+	manual("skills set up per project (tw agent setup <dir>) stay: tw agent remove <project>")
 
 	// The install.
 	ch := uninstallChannel()

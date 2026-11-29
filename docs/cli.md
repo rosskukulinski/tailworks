@@ -333,8 +333,8 @@ teach coding agents to drive tw (skills)
 tw agent: teach coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) to drive tw: install or remove tailworks' skills, list or print them
 
 subcommands:
-  tw agent setup [--scope user|project] [--dir <dir>] [--agent claude,codex,cursor,gemini,opencode] [--dry-run] [--yes]
-  tw agent remove [same flags]
+  tw agent setup [dir] [--agent claude,codex,cursor,gemini,opencode] [--dry-run] [--yes]
+  tw agent remove [dir] [same flags]
   tw agent ls
   tw agent show <skill>
 
@@ -357,12 +357,8 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 flags:
   -agent string
     	comma-separated agents: claude, codex, cursor, gemini, opencode (default: setup, the ones installed here; remove, all)
-  -dir string
-    	the project directory (--scope project) (default ".")
   -dry-run
     	print what would change and write nothing
-  -scope string
-    	user: your home directory (every project) | project: this project's files (--dir) (default "user")
   -yes
     	skip the confirmation before writing (review --dry-run first); needed without a terminal and with --json
 

@@ -529,7 +529,7 @@ func homelabUpgrade(f *flags, s *state, want, from, prefixFlag string, planOnly,
 			if res.AgentSkills != "" {
 				fmt.Println("  ✓ " + res.AgentSkills)
 			}
-			fmt.Println("  project agent skills (tw agent setup --scope project) keep the old version: re-run it in those projects")
+			fmt.Println("  project agent skills (tw agent setup <dir>) keep the old version: re-run it in those projects")
 		})
 		return nil
 	}

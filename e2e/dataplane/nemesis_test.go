@@ -31,6 +31,10 @@ type nemesis struct {
 
 	// dep is the deploys loop (deploys_test.go), nil in other scenarios.
 	dep *deploysRun
+
+	// offset is the clock step of the fault being applied (clockStep),
+	// recorded on its faultEv.
+	offset time.Duration
 }
 
 func (n *nemesis) between(lo, hi time.Duration) time.Duration {
@@ -255,8 +259,9 @@ func (n *nemesis) run(names []string, until time.Time, logf func(string, ...any)
 		f := faults[names[n.rnd.Intn(len(names))]]
 		host := n.tg.get().Host
 		start := time.Now()
+		n.offset = 0
 		detail := f.run(n, host)
-		ev := faultEv{Kind: f.name, Host: host, Start: start, End: time.Now(), Detail: detail}
+		ev := faultEv{Kind: f.name, Host: host, Start: start, End: time.Now(), Detail: detail, Offset: n.offset}
 		n.h.fault(ev)
 		logf("nemesis: %s on %s (%.1fs): %s", f.name, host, ev.End.Sub(start).Seconds(), detail)
 	}

@@ -24,3 +24,11 @@ The maintainer chose "hide by default" for the plumbing audit kinds.
 ## Tests
 
 See the PR body.
+
+- `make lint`: pass (local, after merging origin/master).
+- `make test` (offloaded to mbp with mbp-test.sh): pass.
+- `go test ./internal/auditfmt/ ./mgmt/ui/ ./cmd/tw/ -run 'Plumbing|TestAudit'`: pass.
+- `make changes-check`: ok; fragment changes/audit-hide-plumbing-406.md anyway (CLI output default).
+- `make demo-test`: not run. The demo prints `tw audit <agent>` in step 10 but
+  asserts nothing about it; its expected kinds (create, mint, ready, kill)
+  are not hidden.

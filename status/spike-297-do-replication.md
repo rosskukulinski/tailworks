@@ -46,3 +46,11 @@ against a local conditional-write S3 server.
 
 - Decision from review: operators bring their own S3-compatible bucket. tailworks ships no object storage. Recorded in Q7 and Gap 3. RustFS is the e2e fixture only (#680).
 - Merged origin/master. Ran `sh scripts/docs-only.sh` and `make lint-docs test-docs` (results in the PR's Tests section).
+
+## Findings from the e2e suite (2026-11-30)
+
+- Added §Measured to the note, from PR #690 (`make e2e-do-cluster`, RustFS as a test-only fixture). It includes latency against RustFS on another tailnet machine, reached with `TW_DOC_S3_ENDPOINT`: `TestBucketRequirements` and `TestCommitLatency` both pass.
+- Corrections to the note:
+  - stall to exit is about 11 s measured, not about 8 s;
+  - new Gap 6: a crash restart waits out the 20 s lease, even on the same disk.
+- The hostd integration (fence → SIGTERM, outage visibility in `tw status`) is in progress on branch `do-cluster-hostd`.

@@ -25,8 +25,8 @@ is a C++ constructor argument that only cluster mode fills.
 
 So the choice for #38 is not "write a VFS hook" but "adopt workerd's
 cluster mode, and on what terms". Five things stand in the way (§Gaps). The
-biggest is that a cluster instance exits when the bucket stalls for about
-8 s, and tailworks runs a workload's stateless Workers in the same workerd
+biggest is that a cluster instance exits when the bucket stalls (about
+11 s, measured in #690; the source comment says about 8 s), and tailworks runs a workload's stateless Workers in the same workerd
 process.
 
 ## Evidence
@@ -159,7 +159,8 @@ What it would take to wait on *our* replication rather than a bucket:
   bucket client's request bounds. The node lease is renewed every 3 s with
   a 20 s lease (`server/cluster/logic/lease.rs:20-27`, `:78-90`). The node
   "rides out about 8 s of bucket trouble and fences while its lease
-  holds".
+  holds". Measured at real timings (#690): workerd exited 11.2 s into a
+  bucket pause, with "renewal timed out".
 - **Fencing exits the process.** It calls `cli_exit(1)`
   (`server/server/cluster.rs:515-540`), and an event loop stalled for 60 s
   fences too (`lease.rs:67-74`, `:88`). This is the OPS-1 finding that
@@ -276,7 +277,7 @@ startup check.
 | Shape | Destination | RPO for acked writes | Notes |
 |---|---|---|---|
 | `tw up`, no bucket | Local disk only, as today | Loss of the machine loses everything since the last `tw backup` | Cluster mode can't run without a bucket. Nothing changes. |
-| `tw up` with an R2 or S3 bucket configured | The bucket | 0: an ack means the bucket has it | Adds bucket latency (one PUT and one GET per group commit) to every gated DO write. A bucket stall over ~8 s exits workerd (Gaps 1). |
+| `tw up` with an R2 or S3 bucket configured | The bucket | 0: an ack means the bucket has it | Adds bucket latency (one PUT and one GET per group commit) to every gated DO write. A bucket stall of about 11 s (measured) exits workerd (Gaps 1). Measured over the tailnet: §Measured. |
 | Multi-host | The bucket the install already needs for R2 blobs (`-r2-backend s3`, ADR-036), under a separate prefix | 0 | Takeover on a new host restores from the bucket, per object. Peer hosts as followers would mean running a distributed S3-compatible store on the hosts. That's possible (the endpoint just has to pass the conditional-write check), but it's operator burden, not a tailworks feature. |
 
 Bytes in the bucket are gzip-compressed Cap'n Proto frames, not encrypted
@@ -296,7 +297,7 @@ nothing more: it isn't a dependency of `tw` or part of a release.
 1. **Process exit on bucket trouble** (Q3). Tailworks runs one workerd per
    workload, with the platform worker, the tenant's stateless Worker and
    its DOs in one process (`hostd/seatbelt.go:153`, `serve <config>
-   --experimental`). With cluster mode on, a bucket stall over ~8 s takes
+   --experimental`). With cluster mode on, a bucket stall of about 11 s takes
    the stateless Worker down too. That breaks ADR-028's promise that
    stateless Workers keep serving. Fixes: split stateful namespaces into a
    second workerd per workload, or get "degrade instead of exit" upstream
@@ -308,6 +309,11 @@ nothing more: it isn't a dependency of `tw` or part of a release.
    (Q7).
 4. **No encryption in the frames** (Q7).
 5. **No import of existing local DO storage** (Q5).
+6. **A crash restart waits out a lease** (measured, #690). A restarted
+   workerd is a new cluster node, so even on the same disk its objects
+   come back only after the dead node's 20 s lease (17.4 s measured). Only
+   SIGTERM hands objects off at once. hostd has to SIGTERM on fence and on
+   restart, and a crash costs about a lease of DO downtime.
 
 The issue's expected wins hold:
 
@@ -317,6 +323,69 @@ The issue's expected wins hold:
   the `SnapshotJustification` `coldStartMitigation` in `frames.capnp`).
 - **Plain DOs are protected too.**
 - **mgmt is off the data path.** The bucket and hostd are on it instead.
+
+## Measured (e2e suite, #690)
+
+`make e2e-do-cluster` (`e2e/docluster/`) runs the pinned workerd in
+cluster mode against RustFS 1.0.7, a test-only fixture (tailworks ships no
+object storage; operators bring their own bucket). Timings are at
+`unsafeTimeDivisor` 4 unless marked "real".
+
+- **Bucket requirements.** RustFS passes: `If-None-Match: *` and `If-Match`
+  give exactly one winner under 16-way races, a stale ETag is refused with
+  412, ListObjectsV2 pages correctly, and workerd's startup probe passes.
+- **Ack means durable.** 40 acked writes plus a facet write survive
+  `kill -9`. A fresh instance on an empty disk serves them all about 6.9 s
+  after the kill.
+- **Failed commit.** With log uploads failing, the write gets a 500 after
+  about 3.8 s: workerd retries the upload 5 times first. The next read
+  shows the earlier state. In both runs the failed write never came back.
+  It reopened at a new epoch and dropped the frames. "May have run" is
+  still the promise, but the usual result is that the write is discarded.
+- **Partition, not kill.** The cut-off owner exits 2.6 s after the cut, and
+  the peer acks 5–8 s after it. Over 4 runs there were never two owners
+  acking writes. The cut-off owner's held log frame, snapshot and
+  node-lease renewal still reached the bucket late. None was read. Not
+  tested: whether a delayed renewal could extend a dead node's lease and
+  delay alarm adoption.
+- **Alarms and facets.** A peer adopts the dead node's alarm about 6.2 s
+  after the kill, with no request to the object. Root and facet databases
+  move together.
+- **Routing.** A request to a non-owner runs on the owner. After SIGTERM
+  the owner exits in 1.3 s and the peer serves the object 49 ms later.
+- **Bucket outage (real).** workerd exits 11.2 s into a pause, and the
+  stateless route goes down with it (Gap 1). After the bucket returns, a
+  restart on the same disk serves every acked write, but only after 17.4 s
+  (Gap 6).
+- **Pre-cluster data** is refused at startup (exit 1).
+- **Bucket layout** beyond Q1: `v1/deploy/catalog.json`,
+  `v1/nodes/<id>.json` (and `.probe`), and
+  `v1/do/<ns>/<actor>/{own.json, log/<epoch>/…, snapshot/<epoch>/…}`. There
+  is also a per-node `v1/alarms/<node>/…` index, which a peer moves to
+  itself when it adopts alarms. Old logs are deleted after a snapshot.
+
+**Write latency.** Sequential writes to one object, 200 per row; the RTT
+between the two machines was 1.5 ms.
+
+| Bucket | Row | Local disk p50 | Cluster p50 / p95 / p99 | Log PUT p50 / p99 | own.json GET p50 |
+| --- | --- | --- | --- | --- | --- |
+| Loopback RustFS | 0 B | 0.21 ms | 10.9 / 26.6 / 114 ms | 5.1 ms / – | 0.53 ms |
+| Loopback RustFS | 16 KiB | 0.23 ms | 13.7 / 22.8 / 113 ms | 6.5 ms / – | 0.80 ms |
+| RustFS on another tailnet machine | 0 B | 0.20 ms | 14.9 / 23.2 / 350 ms | 8.1 / 342 ms | 1.23 ms |
+| RustFS on another tailnet machine | 16 KiB | 0.21 ms | 15.0 / 104 / 567 ms | 8.4 / 556 ms | 1.20 ms |
+
+- **Group commit, remote bucket.** 4 writers: 2 writes per upload, 135
+  writes/s, p50 29 ms. 16 writers: 8 writes per upload, 78 writes/s, p50
+  76 ms, p99 786 ms.
+- **Unexplained overhead.** About 5 ms of each commit is spent outside the
+  PUT and the GET on both buckets (macOS). It hasn't been explained.
+- **The tail is set by the bucket.** p99 tracks the log PUT's p99. Expect
+  a cloud bucket's tail to dominate.
+
+Still open: an exact restore of `__tw_store`'s D1 object, and the two
+cases that need hostd. Those are the ADR-028 fence lining up with the
+bucket's ownership, and what `tw status` shows during a bucket outage.
+Both are covered by the hostd integration work.
 
 ## Recommendation for #38
 
@@ -343,7 +412,7 @@ Two conditions:
 The short-term #38 fixes (a read-path deadline and serve-stale, and the
 docs about mgmt outages) are still needed and are tracked separately.
 
-**First implementation step.** Add a credential-free e2e harness, like the
+**First implementation step (done: #680, PR #690).** Add a credential-free e2e harness, like the
 other `e2e-*` suites. It runs the pinned workerd with a `cluster` config
 against RustFS as a test-only S3-compatible fixture (#680), after checking
 that RustFS does both conditional writes. It uses

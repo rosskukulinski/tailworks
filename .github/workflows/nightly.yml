@@ -3,7 +3,7 @@
 #
 #   suite    one matrix job per Makefile target, so they run in parallel and
 #            report separately. Each needs only `make deps` (npm ci, workerd,
-#            the JS builds), Go and Node; e2e-headscale,
+#            the JS builds), Go and Node; e2e-do-cluster, e2e-headscale,
 #            e2e-multimgmt and e2e-dataplane-r2 also use the runner's Docker. (e2e-local, templates-typecheck and
 #            test-vitest moved to ci.yml, so every PR runs them: #163.)
 #   test-pg  `make test-pg` against a Postgres 17 service container
@@ -91,6 +91,10 @@ jobs:
           # Public ingress, service bindings and WebSockets across moves (#422).
           - target: e2e-dataplane-routing
             timeout: 30
+            allow_failure: ""
+          # workerd cluster mode against RustFS in the runner's Docker (#680), about 2 min.
+          - target: e2e-do-cluster
+            timeout: 20
             allow_failure: ""
           - target: e2e-headscale
             timeout: 45

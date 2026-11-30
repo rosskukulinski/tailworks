@@ -17,3 +17,6 @@ Last update: 2026-11-29 PT. #566 decided as option 2 (document it): no-overlap o
 ## Tests
 
 - `go test -tags e2edataplane -count=1 -run TestCronCheckers ./e2e/dataplane/`: ok
+- Merged `origin/master` (with #676). `make lint`: ok. `make changes-check`: ok (no upgrade-relevant paths).
+- `make test` (on mbp via mbp-test.sh): all pass except `hostd:TestTelemetry/ExceptionAndNoQueryString` (`/hi: 503`), unrelated (no hostd change); `go test -race -run 'TestTelemetry$' ./hostd/` passes twice locally.
+- Skipped: `make e2e-dataplane-cron` (long chaos run; the change is only C2's note label, covered by `TestCronCheckers`). No mgmt change, so no `test-pg` / `e2e-multimgmt`.

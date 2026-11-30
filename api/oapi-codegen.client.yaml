@@ -1,4 +1,5 @@
-# oapi-codegen config: the Go client tw-hostd and the tailworks CLI use against /v1.
+# oapi-codegen config: the Go client hostd/mgmtapi wraps (used by tw-hostd and,
+# for `tw logs`, by the CLI) against /v1.
 # Regenerate with `make api`; CI checks the output is current (`make api-check`).
 package: v1
 output: hostd/mgmtapi/v1/client.gen.go
@@ -8,4 +9,40 @@ generate:
 output-options:
   nullable-type: true
   name-normalizer: ToCamelCaseWithInitialisms
-  exclude-tags: [mcp, registry]
+  # The operations hostd/mgmtapi and hostd/upgrade.go call, sorted.
+  # hostd/mgmtapi is the only importer; when you add a wrapper method, add its
+  # operationId here. `go build ./...` fails otherwise (`undefined`), and
+  # TestClientOperationsDrift (hostd/mgmtapi) fails when an entry goes stale.
+  include-operation-ids:
+    - AckQueueMessages
+    - AppendAudit
+    - AppendStoreJournal
+    - CreateContainerReservation
+    - CreateObject
+    - CreateObjectCredential
+    - CreateTelemetryGrant
+    - CreateVolumeKeyGrant
+    - CreateWorkloadSecretGrant
+    - DeleteContainerReservation
+    - DeleteObject
+    - DeleteTenantTelemetry
+    - GetCertificate
+    - GetDeploymentBundle
+    - GetHostSandboxDeny
+    - GetQueue
+    - GetReleaseArtifact
+    - GetServiceBindingTarget
+    - GetTenant
+    - GetTenantTelemetry
+    - GetWorkloadLogs
+    - ListHostAssignments
+    - ListTenants
+    - PullQueueMessages
+    - PutTenantTelemetry
+    - ReadStoreJournal
+    - RegisterHost
+    - ReportHostPaths
+    - ReportHostStatus
+    - ReportStoreStatus
+    - SendQueueMessages
+    - UpdateObject

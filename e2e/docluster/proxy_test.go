@@ -69,10 +69,11 @@ func newBucketProxy(t *testing.T, target string) *bucketProxy {
 	u, _ := url.Parse("http://" + target)
 	p := &bucketProxy{ln: ln, changed: make(chan struct{})}
 	rp := &httputil.ReverseProxy{
-		Director: func(r *http.Request) {
-			r.URL.Scheme = u.Scheme
-			r.URL.Host = u.Host
-			// r.Host stays the proxy's address: the signature covers it.
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = u.Scheme
+			pr.Out.URL.Host = u.Host
+			// Host stays the proxy's address: the signature covers it.
+			pr.Out.Host = pr.In.Host
 		},
 		FlushInterval: -1,
 		// A cut-off or killed client's cancelled requests are expected.

@@ -1,10 +1,11 @@
-# ADR-do-replication: Replicate Durable Object storage with workerd's own WAL capture and commit gate (spike #297)
+# ADR-056: Replicate Durable Object storage with workerd's own WAL capture and commit gate (spike #297)
 
 **Date:** 2026-11-24
-**Status:** Proposed. This is the result of the time-boxed spike in
-[#297](https://github.com/rosskukulinski/tailworks/issues/297) and a
-recommendation for [#38](https://github.com/rosskukulinski/tailworks/issues/38).
-It is not a production design.
+**Status:** Accepted 2026-11-30. Build #38 on workerd's cluster mode, opt-in
+for installs whose operator brings a bucket. This started as the time-boxed
+spike in [#297](https://github.com/rosskukulinski/tailworks/issues/297) for
+[#38](https://github.com/rosskukulinski/tailworks/issues/38); the e2e suite
+(#680) measured it (§Measured). The hostd integration is its own change.
 
 **Question.** Can tailworks replicate Durable Object SQLite storage the way
 Cloudflare's Storage Relay Service does, using the open-source workerd it

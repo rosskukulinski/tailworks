@@ -3,7 +3,7 @@ Last update: 2026-11-29 20:45 PT. #680: `make e2e-do-cluster`, workerd cluster m
 # e2e-do-cluster-680
 
 Issue [#680](https://github.com/rosskukulinski/tailworks/issues/680), follow-up
-to spike #297 and the design note `docs/design/adr/do-replication.md` (PR #396,
+to spike #297 and the design note `docs/design/adr/056-do-replication.md` (PR #396,
 not merged into this branch).
 
 ## What's built

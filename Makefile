@@ -142,7 +142,7 @@ e2e-dataplane-routing: deps
 	$(GO) test -tags e2edataplane -count=1 -v -timeout 25m -run 'TestRouting$$' ./e2e/dataplane/...
 
 ## e2e-do-cluster: workerd's experimental cluster mode (DO storage replicated to an S3-compatible bucket,
-## issue #680, ADR-do-replication) run directly with a hand-written cluster config against RustFS in Docker,
+## issue #680, ADR-056) run directly with a hand-written cluster config against RustFS in Docker,
 ## a test-only fixture (tailworks never ships S3 storage). Bucket conditional writes, ack durability across
 ## kill -9, failed commits, a partition through a fault proxy, alarms and facets across a takeover, routing,
 ## commit latency, bucket outage. Skips without Docker; RUSTFS_IMAGE, TW_DOC_DIVISOR, TW_DOC_S3_ENDPOINT.

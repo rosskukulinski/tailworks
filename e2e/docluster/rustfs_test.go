@@ -15,7 +15,7 @@ import (
 
 // rustfsImage is the S3-compatible server the suite runs against. It is a
 // test fixture only: tailworks never ships, bundles or runs S3-compatible
-// storage (operators bring their own bucket, ADR-do-replication Q7). The
+// storage (operators bring their own bucket, ADR-056 Q7). The
 // tag is pinned to the digest it had when the suite was written;
 // RUSTFS_IMAGE overrides it to try another release.
 const rustfsImage = "rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"

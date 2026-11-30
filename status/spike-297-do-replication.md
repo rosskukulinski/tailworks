@@ -1,4 +1,4 @@
-Last update: 2026-11-24 15:30 PT. Spike #297 done: the answers and the recommendation for #38 are in `docs/design/adr/do-replication.md` (ADR-do-replication, Proposed).
+Last update: 2026-11-24 15:30 PT. Spike #297 done: the answers and the recommendation for #38 are in `docs/design/adr/056-do-replication.md` (ADR-056, Accepted 2026-11-30).
 
 # spike-297-do-replication
 

@@ -47,6 +47,7 @@ func TestMigrateStoreCopy(t *testing.T) {
 	}
 	q.e.m.cfg.AuditMaxRecords = 0
 
+	q.e.stopHostsLive() // the host rows are compared below: keep them still
 	src := q.e.store
 	var srcPath string
 	if err := src.db.QueryRowContext(ctx, "SELECT file FROM pragma_database_list WHERE name='main'").Scan(&srcPath); err != nil {

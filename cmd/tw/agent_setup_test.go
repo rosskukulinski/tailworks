@@ -63,7 +63,7 @@ func TestAgentSetupSnapshot(t *testing.T) {
 	}
 	before := files()
 	tw("agent", "setup", "--dry-run")
-	tw("agent", "setup", "--dry-run", "--scope", "project", "--agent", "claude,codex,cursor,opencode")
+	tw("agent", "setup", "--dry-run", ".", "--agent", "claude,codex,cursor,opencode")
 	if files() != before {
 		t.Fatalf("--dry-run wrote files:\n%s", files())
 	}

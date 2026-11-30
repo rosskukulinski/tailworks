@@ -22,7 +22,7 @@ would create or change, and asks before it writes. Run it again after
 upgrading tailworks to update the skills; when nothing changed it does nothing.
 `tw agent remove` deletes exactly what setup wrote.
 
-| Agent | `--scope user` (default) | `--scope project` |
+| Agent | `tw agent setup` (your home directory) | `tw agent setup <dir>` (a project) |
 |---|---|---|
 | Claude Code | `~/.claude/skills/<skill>/SKILL.md` | `.claude/skills/<skill>/SKILL.md` |
 | Codex | a block in `~/.codex/AGENTS.md` | a block in `AGENTS.md` |
@@ -42,9 +42,11 @@ upgrading tailworks to update the skills; when nothing changed it does nothing.
   files and blocks with it.
 - `--agent claude,cursor` picks agents explicitly, for example to set up a
   project for an agent that isn't installed on this machine.
-- `--scope project --dir <dir>` writes into a project (default: the current
-  directory), so the skills are committed with it. The files contain no
-  credentials.
+- `tw agent setup <dir>` writes into a project instead of your home
+  directory (`tw agent setup .` for the current one), so the skills are
+  committed with it. The files contain no credentials. It refuses your home
+  directory itself: run `tw agent setup` with no argument for that.
+  `tw agent remove <dir>` removes them again.
 - `--json` prints the plan (and the outcome) as JSON. Without a terminal,
   setup and remove need `--yes`; they never write without it.
 

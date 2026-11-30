@@ -129,15 +129,54 @@ func cronMoveSlack(faults []faultEv, t time.Time) time.Duration {
 	return time.Second
 }
 
+// clockOffset is how far a clock fault stepped the hosts' wall clock. A
+// history recorded before faultEv.Offset existed has it only in Detail
+// ("clock 1m59s for ...").
+func clockOffset(f faultEv) time.Duration {
+	if f.Offset != 0 || !strings.HasPrefix(f.Kind, "clock-") {
+		return f.Offset
+	}
+	w, _, _ := strings.Cut(strings.TrimPrefix(f.Detail, "clock "), " ")
+	d, _ := time.ParseDuration(w)
+	return d
+}
+
+// clockForwardEnd is the last scheduled minute a clock-forward fault let
+// a host decide early (End+offset), or zero for any other fault.
+func clockForwardEnd(f faultEv) time.Time {
+	if d := clockOffset(f); f.Kind == "clock-forward" && d > 0 {
+		return f.End.Add(d)
+	}
+	return time.Time{}
+}
+
+// dueAt is when, on the true clock, the hosts' clock read minute m: m,
+// unless a clock fault had it off then.
+func dueAt(faults []faultEv, m time.Time) time.Time {
+	for _, f := range faults {
+		d := clockOffset(f)
+		if t := m.Add(-d); d != 0 && !t.Before(f.Start) && !t.After(f.End) {
+			return t
+		}
+	}
+	return m
+}
+
 // faultCovering names a fault whose window, widened to [Start-2s, End+grace],
 // contains t (grace is 2 s for a reschedule, which has no outage), or "".
+// t is a scheduled minute, so a clock-forward fault's window ends at
+// End+offset: it decided the minutes up to there early (#665).
 func faultCovering(faults []faultEv, t time.Time) string {
 	for _, f := range faults {
 		g := faultGrace
 		if f.Kind == "reschedule" {
 			g = 2 * time.Second
 		}
-		if !t.Before(f.Start.Add(-2*time.Second)) && !t.After(f.End.Add(g)) {
+		end := f.End
+		if e := clockForwardEnd(f); e.After(end) {
+			end = e
+		}
+		if !t.Before(f.Start.Add(-2*time.Second)) && !t.After(end.Add(g)) {
 			return f.Kind + "@" + f.Host
 		}
 	}
@@ -322,9 +361,13 @@ func checkC3(ch *cronHist, runs []*cronRunInfo) result {
 	for _, x := range runs {
 		byMin[fmt.Sprintf("%s %s %d", x.WL, x.Cron, x.St.UnixMilli())] = true
 	}
+	// A run is in flight for minute m if it was still reporting when the
+	// host's clock reached m: scheduled times compared with scheduled
+	// times, receipt times with the true time m was due (#665).
 	inFlight := func(wl, c string, m time.Time) bool {
+		due := dueAt(faults, m)
 		for _, x := range runs {
-			if x.WL == wl && x.Cron == c && x.St.Before(m) && x.Last.After(m.Add(-tickEvery-time.Second)) {
+			if x.WL == wl && x.Cron == c && x.St.Before(m) && x.Last.After(due.Add(-tickEvery-time.Second)) {
 				return true
 			}
 		}

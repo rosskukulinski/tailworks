@@ -22,7 +22,7 @@ func TestAgentSetupRefresh(t *testing.T) {
 		t.Fatalf("plan step with nothing to refresh: %q", st)
 	}
 	out, err := captureStdout(t, func() error {
-		return cmdAgent([]string{"setup", "--scope", "user", "--yes", "--refresh", "--json"})
+		return cmdAgent([]string{"setup", "--yes", "--refresh", "--json"})
 	})
 	if err != nil || strings.Contains(out, `"create"`) {
 		t.Fatalf("empty home: %v %s", err, out)
@@ -35,7 +35,7 @@ func TestAgentSetupRefresh(t *testing.T) {
 		t.Fatal("no plan step with a stamped skill")
 	}
 	out, err = captureStdout(t, func() error {
-		return cmdAgent([]string{"setup", "--scope", "user", "--yes", "--refresh", "--json"})
+		return cmdAgent([]string{"setup", "--yes", "--refresh", "--json"})
 	})
 	var res struct {
 		Changes []twagent.Change `json:"changes"`

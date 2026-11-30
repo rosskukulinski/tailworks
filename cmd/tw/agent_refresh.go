@@ -3,7 +3,7 @@ package main
 // tw upgrade refreshes the agent skills tw wrote (issue #490). The skills
 // are embedded in tw and stamped with its version, so only the NEW binary
 // can render them: after a healthy upgrade, tw upgrade runs
-// `<prefix>/bin/tw agent setup --scope user --yes --refresh`. --refresh
+// `<prefix>/bin/tw agent setup --yes --refresh`. --refresh
 // is hidden (tw upgrade's, not the user's): it updates only files and
 // blocks that carry tailworks' marker, in any agent's user-scope location,
 // and never creates or skips anything (agent/refresh.go).
@@ -68,7 +68,7 @@ func refreshAfterUpgrade(p localPlan, prefix string, say func(string, ...any)) s
 func refreshAgentSkills(prefix string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, filepath.Join(prefix, "bin", "tw"), "agent", "setup", "--scope", "user", "--yes", "--refresh", "--json").Output()
+	out, err := exec.CommandContext(ctx, filepath.Join(prefix, "bin", "tw"), "agent", "setup", "--yes", "--refresh", "--json").Output()
 	if err != nil {
 		return "", fmt.Errorf("tw agent setup --refresh: %w", err)
 	}

@@ -70,6 +70,10 @@ type fakeTS struct {
 	// (warmrevoke_test.go).
 	keyDeletesInFlight atomic.Int64
 	keyDeletesPeak     atomic.Int64
+
+	// afterKeyCreate, when set, runs once a key is created and before the
+	// response is sent, outside mu (mintshutdown_test.go).
+	afterKeyCreate func(id string)
 }
 
 type fakeOAuthClient struct {
@@ -153,6 +157,11 @@ func (f *fakeTS) serve(w http.ResponseWriter, r *http.Request) {
 		id := fmt.Sprintf("k%d", len(f.keys)+1)
 		secret := "tskey-" + "auth-" + id + "-" + strings.Repeat("s", 20)
 		f.keys[id], f.secrets[id] = body, secret
+		if hook := f.afterKeyCreate; hook != nil {
+			f.mu.Unlock()
+			hook(id)
+			f.mu.Lock()
+		}
 		json.NewEncoder(w).Encode(map[string]string{"id": id, "key": secret})
 	case r.Method == "DELETE" && strings.Contains(r.URL.Path, "/keys/"):
 		f.deletedKeys = append(f.deletedKeys, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
@@ -442,6 +451,9 @@ type testEnv struct {
 	store   *SQLStore
 	token   string
 	sock    string
+
+	// stopHostsLive stops keepStoreHostsLive (hostlive_test.go).
+	stopHostsLive func()
 }
 
 // newTestEnv is mgmt behind its /v1 API with a fake Tailscale API. keyFile
@@ -473,6 +485,7 @@ func newTestEnvWith(t *testing.T, mutate func(*Config)) *testEnv {
 		}
 		t.Cleanup(func() { st.Close() })
 	}
+	stopHostsLive := keepStoreHostsLive(t, st) // hostlive_test.go
 	cust, err := OpenFileCustody(filepath.Join(dir, "custody"))
 	if err != nil {
 		t.Fatal(err)
@@ -513,7 +526,8 @@ func newTestEnvWith(t *testing.T, mutate func(*Config)) *testEnv {
 	hc := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 	}}}
-	return &testEnv{m: m, ts: ts, c: &apiClient{t: t, hc: hc, token: hostToken}, keyFile: keyFile, logs: logs, store: st, token: hostToken, sock: sock}
+	return &testEnv{m: m, ts: ts, c: &apiClient{t: t, hc: hc, token: hostToken}, keyFile: keyFile, logs: logs, store: st, token: hostToken, sock: sock,
+		stopHostsLive: stopHostsLive}
 }
 
 // lockedBuffer is mgmt's log in tests: the logger writes it from mgmt's

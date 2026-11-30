@@ -39,7 +39,7 @@ func TestSkillCommandsExist(t *testing.T) {
 		}
 	}
 	// The check itself must catch what goes stale.
-	for _, bad := range [][]string{{"deploy", "--no-such-flag"}, {"no-such-command"}, {"logs", "x", "--follow"}, {"agent", "setup", "--scope"}} {
+	for _, bad := range [][]string{{"deploy", "--no-such-flag"}, {"no-such-command"}, {"logs", "x", "--follow"}, {"agent", "setup", "--agent"}, {"agent", "setup", "--scope", "project"}} {
 		if checkCLICommand(bad) == nil {
 			t.Errorf("checkCLICommand(%q) passed; it must fail", bad)
 		}

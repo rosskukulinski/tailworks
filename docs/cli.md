@@ -333,8 +333,8 @@ teach coding agents to drive tw (skills)
 tw agent: teach coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) to drive tw: install or remove tailworks' skills, list or print them
 
 subcommands:
-  tw agent setup [--scope user|project] [--dir <dir>] [--agent claude,codex,cursor,gemini,opencode] [--dry-run] [--yes]
-  tw agent remove [same flags]
+  tw agent setup [dir] [--agent claude,codex,cursor,gemini,opencode] [--dry-run] [--yes]
+  tw agent remove [dir] [same flags]
   tw agent ls
   tw agent show <skill>
 
@@ -357,12 +357,8 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 flags:
   -agent string
     	comma-separated agents: claude, codex, cursor, gemini, opencode (default: setup, the ones installed here; remove, all)
-  -dir string
-    	the project directory (--scope project) (default ".")
   -dry-run
     	print what would change and write nothing
-  -scope string
-    	user: your home directory (every project) | project: this project's files (--dir) (default "user")
   -yes
     	skip the confirmation before writing (review --dry-run first); needed without a terminal and with --json
 
@@ -1052,15 +1048,17 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · -
 who did what, when and why
 
 ```text
-tw audit: show who did what, when and why (the tamper-evident audit trail): the newest -n records, or every record of an object (and its descendants), a principal, a trace or the tenant (--all)
+tw audit: show who did what, when and why (the tamper-evident audit trail): the newest -n records, or every record of an object (and its descendants), a principal, a trace or the tenant (--all). The text view hides plumbing records (keys and credentials released to hosts, pool and container bookkeeping, upgrade steps) and says how many; --all or --kind shows them, and --json always has every record
 
-usage: tw audit [-n 50] | <object> | --human <login> | --trace <id> | --all
+usage: tw audit [-n 50] | <object> | --human <login> | --trace <id> | --all [--kind <kind>]
 
 flags:
   -all
-    	every record of the tenant
+    	every record: of the tenant, or with an object, --human or --trace, also the plumbing kinds hidden by default
   -human string
     	records acting for this principal (login or caller node)
+  -kind value
+    	only records of this 'kind' (comma-separated or repeatable; plumbing kinds included)
   -n int
     	bare tw audit: the newest records (an object, --human, --trace and --all are always complete) (default 50)
   -trace string

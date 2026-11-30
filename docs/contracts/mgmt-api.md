@@ -5,9 +5,10 @@
 _tw-mgmt ⇄ tw-hostd ⇄ tailworks CLI contract (/v1)_
 
 This document is the **single source of truth** for `/v1`. Go server
-interfaces and types (`mgmt/api/v1`), the hostd/CLI client
-(`hostd/mgmtapi/v1`) and `docs/contracts/mgmt-api.md` are generated from
-it (`make api`); none of them is hand-edited. `/v0` is gone: tailworks is
+interfaces and types (`mgmt/api/v1`), the client `hostd/mgmtapi` wraps
+(`hostd/mgmtapi/v1`, used by tw-hostd and, for `tw logs`, by the CLI)
+and `docs/contracts/mgmt-api.md` are generated from it (`make api`);
+none of them is hand-edited. `/v0` is gone: tailworks is
 pre-release and `/v1` is a breaking replacement with no compatibility shim.
 
 ## Transport and authentication (tsnet-only in normal operation)

@@ -91,29 +91,45 @@ func TestKeepEarlyAnswerWithoutConnectionClose(t *testing.T) {
 }
 
 // TestKeepEarlyAnswerNoAnswer: an upstream that closes mid-body without
-// answering still gives the caller a prompt 503.
+// answering still gives the caller a prompt 503. The 5 s bound is the
+// behaviour under test. A slow POST prints its phase timeline
+// (upstream_early_trace_test.go, #429).
 func TestKeepEarlyAnswerNoAnswer(t *testing.T) {
 	t.Parallel()
+	tr := newEarlyTracer()
 	sock := rawUpstream(t, func(c net.Conn, req *http.Request) {
-		io.CopyN(io.Discard, req.Body, 1000)
+		tl := tr.of(req.Header)
+		tl.mark("upstream", "got headers")
+		n, err := io.CopyN(io.Discard, req.Body, 1000)
+		tl.mark("upstream", "read %d body bytes (err %v)", n, err)
 		c.Close()
+		tl.mark("upstream", "closed")
 	})
-	front := httptest.NewServer(netd.UnixUpstream(sock))
+	front := httptest.NewServer(tr.proxy(netd.UnixUpstream(sock)))
 	t.Cleanup(front.Close)
 	body := bytes.Repeat([]byte("x"), 200<<10)
 	for i := 0; i < 20; i++ {
-		st := time.Now()
-		resp, err := http.Post(front.URL, "application/octet-stream", bytes.NewReader(body))
+		tl := tr.start(i)
+		req, err := tl.newRequest(front.URL, i, body)
 		if err != nil {
 			t.Fatal(err)
 		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST %d: %v; timeline:%s", i, err, tl)
+		}
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		tl.mark("client", "read response body (%d bytes)", len(b))
 		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(b), "upstream_unavailable") {
-			t.Fatalf("POST %d: %d %s", i, resp.StatusCode, b)
+			t.Fatalf("POST %d: %d %s; timeline:%s", i, resp.StatusCode, b, tl)
 		}
-		if d := time.Since(st); d > 5*time.Second {
-			t.Fatalf("POST %d took %v", i, d)
+		d := time.Since(tl.start)
+		if d > 5*time.Second {
+			t.Fatalf("POST %d took %v; timeline:%s", i, d, tl)
+		}
+		if d > time.Second {
+			t.Logf("POST %d took %v (under the 5 s bound); timeline:%s", i, d, tl)
 		}
 	}
 }

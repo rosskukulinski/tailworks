@@ -28,3 +28,7 @@ restore it in children. Covers tw-hostd, the single-process `tw up` and
 - `ulimit -S -n 256; TW_COMPAT_ONLY='^ag-playground$' make e2e-compat`:
   without the fix FAIL (basic-workflow-agent 503, `accept(): Too many open
   files` in the hostd log); with the fix PASS twice (26 steps).
+- `ulimit -S -n 256; make e2e-compat` (the whole suite, as the nightly
+  runs it): PASS 74, XFAIL 7, exit 0.
+- `make lint`: ok.
+- `make test`: ok.

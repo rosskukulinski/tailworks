@@ -70,6 +70,10 @@ type fakeTS struct {
 	// (warmrevoke_test.go).
 	keyDeletesInFlight atomic.Int64
 	keyDeletesPeak     atomic.Int64
+
+	// afterKeyCreate, when set, runs once a key is created and before the
+	// response is sent, outside mu (mintshutdown_test.go).
+	afterKeyCreate func(id string)
 }
 
 type fakeOAuthClient struct {
@@ -153,6 +157,11 @@ func (f *fakeTS) serve(w http.ResponseWriter, r *http.Request) {
 		id := fmt.Sprintf("k%d", len(f.keys)+1)
 		secret := "tskey-" + "auth-" + id + "-" + strings.Repeat("s", 20)
 		f.keys[id], f.secrets[id] = body, secret
+		if hook := f.afterKeyCreate; hook != nil {
+			f.mu.Unlock()
+			hook(id)
+			f.mu.Lock()
+		}
 		json.NewEncoder(w).Encode(map[string]string{"id": id, "key": secret})
 	case r.Method == "DELETE" && strings.Contains(r.URL.Path, "/keys/"):
 		f.deletedKeys = append(f.deletedKeys, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])

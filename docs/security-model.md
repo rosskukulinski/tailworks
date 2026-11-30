@@ -424,6 +424,35 @@ limit is `429 rate_limited` ([limits.md](limits.md#management-api)).
 - The audit trail is hash-chained, so truncation and gaps show
   (`tw audit`).
 
+## What `tw audit` shows
+
+`tw audit` leads with who did what. Its text view, and the console's
+audit page, hide the plumbing kinds: records of keys, credentials and
+configuration released to a host, pool and container bookkeeping, and the
+steps of upgrades and purges. The footer says how many it hid, by kind
+(`4 plumbing records hidden (credential ×2, secret_release ×2)`), and
+`-n` counts only the records shown. Nothing is dropped: the audit log,
+`GET /v1/audit`, chain verification and `tw audit --json` keep every
+record. `tw audit --all` (alone, or with an object, `--human` or
+`--trace`) or `--kind <kind>` shows them; on the console, the "Show them"
+link or the event filter does. The hidden kinds, in
+`internal/auditfmt/plumbing.go`:
+
+- `container_release`
+- `container_reserve`
+- `credential`
+- `image_pin`
+- `obo_root`
+- `release_artifact`
+- `remint`
+- `revoke`
+- `secret_release`
+- `telemetry_release`
+- `tenant_purge_host`
+- `transfer`
+- `upgrade_step`
+- `volume_key`
+
 ## Who you trust
 
 | Who | What they can see and do |

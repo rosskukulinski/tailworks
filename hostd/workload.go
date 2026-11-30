@@ -437,13 +437,16 @@ func (h *Host) undeploy(w *workload, reason string) {
 	w.status, w.err = "stopped", reason
 	t := w.tenant
 	w.mu.Unlock()
+	// A fenced copy's nodes close first, at once (fencedrain.go, #572): not
+	// behind syncService, which waits for a health probe in flight (up to
+	// 5 s, #653). Killing a node withdraws its Service advertisements too.
+	fence := t != nil && w.fences()
+	if fence {
+		h.closeNodes(w, t, reason) // before workerd drains
+	}
 	// Withdraw the Service before stopping, so control stops routing new
 	// callers here while the instance goes away.
 	h.syncService(w, false)
-	fence := t != nil && w.fences()
-	if fence {
-		h.closeNodes(w, t, reason) // fencedrain.go (#572): before workerd drains
-	}
 	if inst != nil {
 		inst.stop()
 	}

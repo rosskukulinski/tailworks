@@ -402,6 +402,7 @@ func New(cfg Config) (*Host, error) {
 	if cfg.HostID == "" || cfg.Mgmt == nil || cfg.DataDir == "" || cfg.WorkerdBin == "" {
 		return nil, errors.New("hostd: HostID, Mgmt, DataDir and WorkerdBin are required")
 	}
+	inheritNofileLimit() // nofile_unix.go
 	if cfg.Mgmt.HostID != cfg.HostID {
 		cfg.Mgmt = cfg.Mgmt.WithHostID(cfg.HostID) // never write the caller's client: it may be in use (#135)
 	}

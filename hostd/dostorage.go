@@ -34,8 +34,13 @@ import (
 // The approvals still pending for the workload here go with the storage:
 // their instances are gone, so they can't be decided.
 
+// doEpochFormat is do.epoch's record version (ADR-041 §4). A newer one
+// is not read: the storage is kept, as without a record.
+const doEpochFormat = 1
+
 // doEpochFile is the do.epoch record.
 type doEpochFile struct {
+	V     int   `json:"v"`
 	Epoch int64 `json:"epoch"`
 }
 
@@ -50,7 +55,7 @@ func (h *Host) readDOEpoch(w *workload) (int64, bool) {
 		return 0, false
 	}
 	var f doEpochFile
-	if json.Unmarshal(b, &f) != nil || f.Epoch <= 0 {
+	if json.Unmarshal(b, &f) != nil || f.V > doEpochFormat || f.Epoch <= 0 {
 		return 0, false
 	}
 	return f.Epoch, true
@@ -61,7 +66,7 @@ func (h *Host) writeDOEpoch(w *workload, epoch int64) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	b, _ := json.Marshal(doEpochFile{Epoch: epoch})
+	b, _ := json.Marshal(doEpochFile{V: doEpochFormat, Epoch: epoch})
 	tmp := filepath.Join(dir, "do.epoch.tmp")
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err

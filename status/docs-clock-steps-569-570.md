@@ -23,4 +23,4 @@ Last update: 2026-11-29 PT. #569 and #570 documented (maintainer decisions: #569
 - `make lint`: pass.
 - `make test-docs`: pass.
 - `go test -tags e2edataplane -run 'TestCheckers|TestCronCheckers' ./e2e/dataplane/`: pass.
-- `make test` (via mbp-test.sh): see PR.
+- `make test` (offloaded with mbp-test.sh): pass.

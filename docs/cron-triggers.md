@@ -67,7 +67,9 @@ Delivery is best effort. Like Cloudflare's, it is not exactly once.
   within the fence window (30 s). The heartbeat rule covers stateless
   workloads too, which otherwise keep serving through a partition: by then
   mgmt may have moved the workload, and the new host runs its triggers. So
-  a partition doesn't run them twice. At worst it skips a few minutes.
+  a partition doesn't run a minute twice. At worst it skips a few minutes.
+  (A run that *started* before the partition can still be going, see
+  [across a takeover](#across-a-takeover).)
 - **At most once per minute** per trigger. If the wall clock steps
   backwards, minutes that already ran are not run again, even across a
   hostd restart: the host keeps the last minute it ran in its data dir. It
@@ -75,8 +77,8 @@ Delivery is best effort. Like Cloudflare's, it is not exactly once.
   that means the clock was fast and has been corrected. If the clock steps
   forwards (or the host sleeps), the missed minutes are not backfilled;
   only the current minute runs.
-- **No overlap.** If a trigger's previous run is still going when it comes
-  due again, that run is skipped (and logged as `cron trigger skipped`),
+- **No overlap on a host.** If a trigger's previous run is still going on
+  the host when it comes due again, that run is skipped (and logged as `cron trigger skipped`),
   not queued. As on Cloudflare, a run lasts until `scheduled()` returns
   **and** the promises it passed to `ctx.waitUntil()` settle, so work left
   in `waitUntil` still counts as the run being in flight.
@@ -95,12 +97,21 @@ Delivery is best effort. Like Cloudflare's, it is not exactly once.
 - **No retries.** Outcomes (`ok`, `exception`, …) and failures go to hostd's
   log, tagged with workload, cron and `scheduledTime`.
 
-**Known gap (#566).** No-overlap is enforced per host. A **stateless**
-workload isn't fenced, so a long run that started before its host was cut
-off from mgmt (or stalled) goes on after mgmt moves the workload, and the
-new host's next run of that trigger can overlap it. A stateful workload's
-run stops with the fence. For a job that must never overlap, use a stateful
-workload or a [lock](locks.md).
+<a id="across-a-takeover"></a>**Across a takeover, runs of a stateless
+workload can overlap.** No-overlap holds per host. The heartbeat rule stops
+a host cut off from mgmt from *starting* runs, but it doesn't cancel a run
+already in flight, and a **stateless** workload isn't fenced. So a run that
+started before its host was cut off from mgmt (or stalled past the lease)
+goes on after mgmt moves the workload, and the new host's next run of that
+trigger can run beside it. The overlap lasts at most as long as the old run
+(up to the 15-minute time limit); a stalled host's run also stops at its
+first heartbeat after resuming, which revokes the workload. This is a
+deliberate trade (#566): a long job survives a short mgmt outage instead of
+every in-flight run on every host being cancelled when mgmt is unreachable
+for 30 s. A **stateful** workload's run stops with the fence, so its runs
+don't overlap across hosts. For a job that must never overlap, use a
+stateful workload or a [lock](locks.md), and make it idempotent per
+`controller.scheduledTime`.
 
 **Across a move.** The host keeps the last minute it ran in its data dir
 (`<data-dir>/cron-last.json`, #594) and reports it to mgmt in its
@@ -125,7 +136,8 @@ clock. The data-plane chaos loop (`e2e/dataplane:TestDataplane`, scenarios
 them on three real hosts under SIGKILL, SIGSTOP across minute boundaries,
 cut-offs from mgmt, takeovers, moves and schedule changes. It checks that
 every (trigger, minute) runs at most once across hosts (C1), that runs of a
-trigger don't overlap (C2), that no host runs a trigger past its fence or
+trigger don't overlap (C2, except a stateless run across a takeover, as
+above), that no host runs a trigger past its fence or
 after the workload moved off it (C3), and that a new schedule takes effect
 at the next minute and the old one stops (C4). It also steps every
 host's wall clock back and forward, with and without a hostd restart (C1).

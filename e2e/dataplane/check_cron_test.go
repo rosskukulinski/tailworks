@@ -320,9 +320,10 @@ func checkC2(ch *cronHist, runs []*cronRunInfo) result {
 				msg := fmt.Sprintf("overlap: %s still reporting at %s, after %s started [fault %s]", a, a.Last.Format("15:04:05.000"), b, kind)
 				if a.WL == cronSL && a.Host != b.Host && strings.HasSuffix(kind, "-takeover") {
 					// A stateless workload's run on a cut-off or stalled host
-					// goes on after the takeover (#566, needs a decision).
+					// goes on after the takeover. Documented: no-overlap holds
+					// per host (docs/cron-triggers.md "Across a takeover", #566).
 					known++
-					r.note("known (#566): %s", msg)
+					r.note("documented (#566): %s", msg)
 					continue
 				}
 				overlaps++
@@ -330,7 +331,7 @@ func checkC2(ch *cronHist, runs []*cronRunInfo) result {
 			}
 		}
 	}
-	r.Summary = fmt.Sprintf("%d long runs (held past the next minute), %d overlaps, %d known (#566: a stateless run on a host taken over)", held, overlaps, known)
+	r.Summary = fmt.Sprintf("%d long runs (held past the next minute), %d overlaps, %d documented (#566: a stateless run on a host taken over)", held, overlaps, known)
 	return r
 }
 

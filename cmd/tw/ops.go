@@ -348,7 +348,9 @@ func cmdAudit(args []string) error {
 	f := newFlags("audit")
 	human := f.String("human", "", "records acting for this principal (login or caller node)")
 	trace := f.String("trace", "", "records of one trace")
-	all := f.Bool("all", false, "every record of the tenant")
+	all := f.Bool("all", false, "every record: of the tenant, or with an object, --human or --trace, also the plumbing kinds hidden by default")
+	var kinds auditKindsFlag // audit_kinds.go
+	f.Var(&kinds, "kind", "only records of this `kind` (comma-separated or repeatable; plumbing kinds included)")
 	// limits.md#audit-n
 	n := f.Int("n", 50, "bare tw audit: the newest records (an object, --human, --trace and --all are always complete)")
 	tenantF := tenantFlag(f)
@@ -385,6 +387,9 @@ func cmdAudit(args []string) error {
 	seen := map[string]bool{}
 	var recs []mgmt.AuditRecord
 	limit := 0 // > 0: stop after this many records (bare tw audit)
+	// The text view hides plumbing kinds (#406); -n counts what it shows.
+	hide := auditHidePlumbing(*f.json, *all, kinds)
+	shown := 0
 	query := func(q string) error {
 		// Always scoped to the tenant: one tenant's audit never shows
 		// another's. Every page is followed (up to limit).
@@ -398,11 +403,14 @@ func cmdAudit(args []string) error {
 			}
 			pageN := 500
 			if limit > 0 {
-				pageN = min(pageN, limit-len(recs))
+				pageN = min(pageN, limit-shown)
 			}
 			u := "/v1/audit?limit=" + fmt.Sprint(pageN) + "&tenant=" + url.QueryEscape(tn.TenantID)
 			if q != "" {
 				u += "&" + q
+			}
+			for _, k := range kinds {
+				u += "&kind=" + url.QueryEscape(k)
 			}
 			if cursor != "" {
 				u += "&cursor=" + url.QueryEscape(cursor)
@@ -421,12 +429,15 @@ func cmdAudit(args []string) error {
 				if !seen[k] {
 					seen[k] = true
 					recs = append(recs, r)
+					if !hide || !auditfmt.Plumbing(r.Kind) {
+						shown++
+					}
 				}
 			}
 			if ar.NextCursor == nil || *ar.NextCursor == "" {
 				return nil
 			}
-			if limit > 0 && len(recs) >= limit {
+			if limit > 0 && shown >= limit {
 				res.Truncated = true
 				return nil
 			}
@@ -450,6 +461,10 @@ func cmdAudit(args []string) error {
 		if err := query("human=" + url.QueryEscape(*human)); err != nil {
 			return err
 		}
+	case *trace != "":
+		if err := query("trace=" + url.QueryEscape(*trace)); err != nil {
+			return err
+		}
 	case *all:
 		if err := query(""); err != nil {
 			return err
@@ -460,15 +475,16 @@ func cmdAudit(args []string) error {
 			return err
 		}
 		slices.Reverse(recs) // oldest first, like every other mode
-	default:
-		if err := query("trace=" + url.QueryEscape(*trace)); err != nil {
-			return err
-		}
 	}
 	sort.SliceStable(recs, func(i, j int) bool { return recs[i].TS < recs[j].TS })
+	hidden := map[string]int{}
 	for _, r := range recs {
 		if r.TenantID != tn.TenantID {
 			continue // defensive: mgmt filtered by tenant
+		}
+		if hide && auditfmt.Plumbing(r.Kind) {
+			hidden[r.Kind]++
+			continue
 		}
 		text := describe(r, names)
 		if r.Kind == mgmt.KindTenantNote || r.Source == mgmt.SourceTenant {
@@ -518,6 +534,9 @@ func cmdAudit(args []string) error {
 			fmt.Printf("%d records · chain verified%s\n", len(res.Lines), strings.Join(append([]string{""}, cs...), " · "))
 		} else {
 			fmt.Printf("chain NOT VERIFIED: %d records · %s\n", len(res.Lines), strings.Join(cs, " · "))
+		}
+		if h := auditHiddenLine(hidden); h != "" {
+			fmt.Println(h)
 		}
 		if res.Truncated {
 			fmt.Println("older records: tw audit --all (verifies every chain)")

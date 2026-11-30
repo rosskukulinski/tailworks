@@ -155,7 +155,12 @@ are in [Browser-origin guard](#browser-origin-guard-csrf-dns-rebinding).
   verification report and the per-chain status: `ok`, `signature ok` for
   host chains, `BROKEN at <seq>`) sits below the records, and moves to the
   top when a chain fails. Tenant-written notes are rendered as
-  `~tenant_note` and labelled unverified (RT-02).
+  `~tenant_note` and labelled unverified (RT-02). Without an event
+  filter, the page hides the plumbing kinds `tw audit` hides
+  ([security-model.md](security-model.md#what-tw-audit-shows)), says how
+  many it hid on the page, and links to the page with them (`all=1`,
+  kept by the pager). The overview's and object page's recent records
+  show every kind.
 
 Every activity list (overview, object page, audit) is newest first; the
 approvals list is oldest first because the oldest wait is the most urgent.

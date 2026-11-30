@@ -22,16 +22,27 @@ func (e *Env) redeployAfterUndeploy(magicDNS string) {
 	t, res := e.T, e.Res
 	t.Helper()
 	client := e.NewNode("redeploy")
-	hc := client.HTTPClient(e.tmo(45 * time.Second))
+	hc := client.HTTPClient(e.tmo(10 * time.Second))
+	// The workload node is created again under the same name: until the
+	// client's netmap has the new one, the name may still resolve to the
+	// old node's address, so a request that gets no answer is retried. An
+	// answer other than 200 is final (410 killed was #577).
 	callAgent := func(step, magic string) float64 {
 		t.Helper()
-		ip := peerIP(t, client, magic, e.tmo(60*time.Second))
-		r := do(hc, "GET", "http://"+ip+"/?agent=redeploy", nil)
-		n, _ := get(r.Body, "calls").(float64)
-		if r.Code != 200 || get(r.Body, "agent") != "redeploy" || n < 1 {
-			t.Fatalf("%s: agent object: %s", step, r)
+		dl := time.Now().Add(e.tmo(90 * time.Second))
+		for {
+			ip := peerIP(t, client, magic, e.tmo(60*time.Second))
+			r := do(hc, "GET", "http://"+ip+"/?agent=redeploy", nil)
+			if r.Err != nil && time.Now().Before(dl) {
+				time.Sleep(500 * time.Millisecond)
+				continue
+			}
+			n, _ := get(r.Body, "calls").(float64)
+			if r.Code != 200 || get(r.Body, "agent") != "redeploy" || n < 1 {
+				t.Fatalf("%s: agent object: %s", step, r)
+			}
+			return n
 		}
-		return n
 	}
 	before := callAgent("before undeploy", magicDNS)
 	var un struct {

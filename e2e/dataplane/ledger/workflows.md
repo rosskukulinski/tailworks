@@ -57,7 +57,7 @@ scenarios once it lands.
 | W2 | A sleep ends no earlier than its deadline (the recorder's clock at `pre-sleep` + the sleep), and no later than the deadline + 10 s + the time faults overlapped it (each widened by 30 s). An event or approval wait ends after the first send, and no later than the first accepted send + the same allowance. A wait whose lease left the host meanwhile is noted, not bounded |
 | W3 | One accepted decision per approval (one `200`, one `approval_decision` record); one `approval_requested` record per wait; the Workflow sees the accepted decision, with the accepting caller's node ID as approver (`via: tailnet`); every replay sees the same decision. A missing `approval_requested` right before a hostd crash is a note (the chain loses what it hadn't flushed; `hostd/auditresume.go`) |
 | W4 | An instance acts only on the host holding its storage, and only while that host holds the lease (5 s fence slack, 10 s activation lag of the watch). After a move it is gone from the final copy (status 404). Resuming after a move back fails (#565: the host discards its old storage). A pending approval listed by a host that doesn't hold the lease fails |
-| W5 | Every instance whose create was acknowledged (or that ran) ends `complete`, `errored` or `terminated` within 180 s of healing, or is gone because its storage is on another host |
+| W5 | Every instance whose create was acknowledged (or that ran) ends `complete`, `errored` or `terminated` within 180 s of healing, or is gone because its storage is on another host or was discarded by a move back to its host (#565) |
 
 ## Status
 

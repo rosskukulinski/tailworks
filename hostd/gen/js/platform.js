@@ -277,18 +277,17 @@ function hostEnsure(h, cls) {
 // answering killed, ask hostd once (ensure, which creates the object
 // again through mgmt only if mgmt no longer keeps it killed): if hostd
 // vouches for the object, the marker goes and the object serves its
-// storage again. A "killed" answer is final for this instance; any other
-// failure leaves the object killed for this request.
+// storage again. Any failure ("killed", "create_not_admitted", hostd
+// unavailable) leaves the object killed for this request; hostd answers
+// a name it keeps killed without asking mgmt.
 async function hostRevived(h, cls) {
   if (!h.__killed) return true;
-  if (h.__killChecked) return false;
   // A fresh ensure: the cached one (h.__ensured) may be from before the kill.
   h.__ensured = null;
   let o;
   try {
     o = await hostEnsure(h, cls);
-  } catch (e) {
-    if (e.body?.code === "killed") h.__killChecked = true;
+  } catch {
     return false;
   }
   if (!h.__killed) return true; // revived meanwhile
@@ -358,7 +357,6 @@ function makeHost(cls) {
       this.__ensured = null;
       this.__actingFor = ""; // own property: the Proxy would answer unknown names with an RPC forwarder
       this.__killed = ctx.storage.kv.get("__tw_killed") ?? null;
-      this.__killChecked = false; // hostRevived asked hostd and the kill stands
       const self = this;
       return new Proxy(this, {
         get(t, p, r) {

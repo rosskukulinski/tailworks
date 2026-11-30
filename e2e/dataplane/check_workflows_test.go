@@ -106,6 +106,24 @@ func (x *wfIndex) storageHost(inst string) string {
 	return ""
 }
 
+// storageGone reports whether inst's storage is gone from the final copy
+// on final: it is on another host, or the lease left its host after the
+// instance last acted there (or was created), so a move back discarded it
+// (#565).
+func (x *wfIndex) storageGone(inst string, deps []depEv, final string) bool {
+	home := x.storageHost(inst)
+	if home != final {
+		return true
+	}
+	var last time.Time
+	if a := x.activity(inst); len(a) > 0 {
+		last = a[len(a)-1].at
+	} else if c, ok := x.created[inst]; ok {
+		last = c.Recv
+	}
+	return !last.IsZero() && leftHost(deps, home, last, time.Now())
+}
+
 var wfSteps = []string{"s0", "s1", "s2", "pre-sleep", "final"}
 
 // checkW1 — steps: each completed step's stored result is returned on every
@@ -533,11 +551,11 @@ func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 		if !ok {
 			continue
 		}
-		if home != wh.finalDep {
+		if x.storageGone(inst, deps, wh.finalDep) {
 			gone++
 			if f.Code != 404 {
 				bad++
-				r.fail("%s: its storage is on %s, the final copy is on %s, yet its status there is %d %q (want not found)", inst, home, wh.finalDep, f.Code, f.Status)
+				r.fail("%s: its storage was on %s and is not on the final copy (%s, moved away or discarded by a move back), yet its status there is %d %q (want not found)", inst, home, wh.finalDep, f.Code, f.Status)
 			}
 		}
 	}
@@ -556,8 +574,9 @@ func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 
 // checkW5 — convergence: every instance whose create was acknowledged (or
 // that ran) ends complete, errored or terminated, or is gone from the final
-// copy because its storage is on another host.
-func checkW5(wh *wfHist, r result) result {
+// copy because its storage is on another host or was discarded by a move
+// back to its host (#565).
+func checkW5(wh *wfHist, deps []depEv, r result) result {
 	x := indexWF(wh)
 	counts := map[string]int{}
 	for _, inst := range x.insts {
@@ -580,6 +599,8 @@ func checkW5(wh *wfHist, r result) result {
 			r.note("%s: errored: %s", inst, f.Error)
 		case f.Code == 404 && home != wh.finalDep:
 			counts["gone (storage on "+home+")"]++
+		case f.Code == 404 && x.storageGone(inst, deps, wh.finalDep):
+			counts["gone (discarded by a move back to "+home+")"]++
 		case f.Code == 404:
 			counts["lost"]++
 			r.fail("%s: not found on the final copy (%s), where its storage is", inst, home)

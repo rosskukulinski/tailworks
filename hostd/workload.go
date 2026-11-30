@@ -252,11 +252,13 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 	}
 
 	// The workload entry node (async; requests wait for it).
+	wasKilled := h.entryKilled(w) // undeployrevive.go (#577)
 	wl, err := h.ensure(ctx, w, "", w.name, nil, nil, "")
 	if err != nil {
 		w.fail(a.DeploymentID, fmt.Errorf("workload node: %w", err))
 		return
 	}
+	h.forgetRevivedTombstones(w, wasKilled)
 	w.mu.Lock()
 	w.wl = wl
 	w.mu.Unlock()
@@ -287,6 +289,10 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 			w.fail(a.DeploymentID, err)
 			return
 		}
+	}
+	if err := h.prepareDOStorage(w, a); err != nil { // dostorage.go (#565)
+		w.fail(a.DeploymentID, err)
+		return
 	}
 	if app.Runtime == bundle.RuntimeNode || tier == bundle.TierMicroVM {
 		// One process / one VM per data directory or volume: the old one

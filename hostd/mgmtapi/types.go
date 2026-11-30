@@ -297,6 +297,11 @@ type Assignment struct {
 	// CronLast (#600) is the workload's last cron minute any host reported
 	// (Unix ms, UTC; 0 = none). This host runs no trigger for it or earlier.
 	CronLast int64 `json:"cronLast,omitempty"`
+
+	// LeaseSince is the epoch at which the lease came to this host from
+	// another one; 0 (an older mgmt) means not known. DO storage this host
+	// last wrote at an older epoch is stale (#565, hostd/dostorage.go).
+	LeaseSince int64 `json:"leaseSince,omitempty"`
 }
 
 // PublicAssignment is a workload's public ingress as mgmt assigns it

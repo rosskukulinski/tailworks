@@ -385,7 +385,7 @@ func TestDataplaneWorkflows(t *testing.T) {
 	}
 
 	h.mu.Lock()
-	res := []result{checkW1(wh), checkW2(wh, h.faults, h.deps), checkW3(wh, h.faults, auditErr), checkW4(wh, h.deps, h.faults), checkW5(wh, w5)}
+	res := []result{checkW1(wh), checkW2(wh, h.faults, h.deps), checkW3(wh, h.faults, auditErr), checkW4(wh, h.deps, h.faults), checkW5(wh, h.deps, w5)}
 	writeJSON(rdir, "faults.json", h.faults)
 	h.mu.Unlock()
 	writeJSON(rdir, "report.json", map[string]any{"scenario": scenario, "seed": seed, "duration": dur.String(), "results": res})

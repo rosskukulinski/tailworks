@@ -132,6 +132,7 @@ func (m *Mgmt) ListApprovals(ctx context.Context, tenantID, workload string, all
 	if all {
 		q.Set("all", "1")
 	}
+	holders := &approvalHolders{m: m, tenant: tenantID} // approvalsmoved.go (#565)
 	for _, h := range hosts {
 		if m.pushTarget(h.ID) == "" {
 			continue
@@ -151,7 +152,7 @@ func (m *Mgmt) ListApprovals(ctx context.Context, tenantID, workload string, all
 			continue
 		}
 		for _, a := range page.Approvals {
-			if workload != "" && a.Workload != workload {
+			if workload != "" && a.Workload != workload || !holders.listed(ctx, h.ID, a) {
 				continue
 			}
 			hid := h.ID

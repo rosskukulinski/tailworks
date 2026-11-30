@@ -1603,8 +1603,11 @@ type Assignment struct {
 	Epoch        int64  `json:"epoch"`
 
 	// Fence Stop serving this workload when no heartbeat to mgmt has succeeded for the host's fence window (30 s): it has Durable Objects that must not run on two hosts (ADR-028 §3). Stateless workloads and `"fence": "never"` classes are false and keep serving. Hosts treat a missing field as true.
-	Fence      *bool         `json:"fence,omitempty"`
-	Lease      string        `json:"lease"`
+	Fence *bool  `json:"fence,omitempty"`
+	Lease string `json:"lease"`
+
+	// LeaseSince The epoch at which the workload's lease came to this host from another host. Durable Object storage the host last wrote at an older epoch is from an earlier run and is discarded before the workload starts, so a move back to a host starts its objects empty. Absent or 0: not known (keep the local storage).
+	LeaseSince *int64        `json:"leaseSince,omitempty"`
 	MaxDepth   *int          `json:"maxDepth,omitempty"`
 	MaxLive    *int          `json:"maxLive,omitempty"`
 	Namespaces []ClassConfig `json:"namespaces"`

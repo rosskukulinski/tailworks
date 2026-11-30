@@ -17,7 +17,7 @@ containers). Each loop's widest scenario; every invariant passed.
 
 | Loop | Scenario | Faults | Result |
 |---|---|---|---|
-| Workflows (#418) | `workflows-move` | 28 | pass. W4 notes resumptions after a move back (#565) |
+| Workflows (#418) | `workflows-move` | 28 | pass. W4 noted resumptions after a move back (#565, since fixed: W4 now fails them) |
 | Cron (#419) | `cron` | 19 | pass. C1 notes 3 reruns across a move (#600) |
 | Alarms (#419) | `alarms` | 25 | pass. A1: 633 fires, 0 stale, 0 on two hosts |
 | R2 (#420) | `r2-s3` | 28 | pass. R5: 1258 blobs in the backend, 10 referenced at quiescence (orphans; compare #580 for `fs`) |

@@ -87,7 +87,7 @@ func TestReplayWorkflows(t *testing.T) {
 		}
 	}
 	w5 := result{ID: "W5", Pass: true, Summary: "replayed"}
-	for _, r := range []result{checkW1(wh), checkW2(wh, h.faults, h.deps), checkW3(wh, h.faults, nil), checkW4(wh, h.deps, h.faults), checkW5(wh, w5)} {
+	for _, r := range []result{checkW1(wh), checkW2(wh, h.faults, h.deps), checkW3(wh, h.faults, nil), checkW4(wh, h.deps, h.faults), checkW5(wh, h.deps, w5)} {
 		mark := "✓"
 		if !r.Pass {
 			mark = "✗"

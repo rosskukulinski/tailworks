@@ -270,6 +270,32 @@ function hostEnsure(h, cls) {
   }
   return h.__ensured;
 }
+// hostRevived: a killed marker in this object's storage stands only while
+// hostd and mgmt still keep the object killed. An undeploy kills every
+// object, and a deploy again makes mgmt forget them (mgmt/redeploy.go);
+// the storage stays on the host (#577), marker included. So before
+// answering killed, ask hostd once (ensure, which creates the object
+// again through mgmt only if mgmt no longer keeps it killed): if hostd
+// vouches for the object, the marker goes and the object serves its
+// storage again. Any failure ("killed", "create_not_admitted", hostd
+// unavailable) leaves the object killed for this request; hostd answers
+// a name it keeps killed without asking mgmt.
+async function hostRevived(h, cls) {
+  if (!h.__killed) return true;
+  // A fresh ensure: the cached one (h.__ensured) may be from before the kill.
+  h.__ensured = null;
+  let o;
+  try {
+    o = await hostEnsure(h, cls);
+  } catch {
+    return false;
+  }
+  if (!h.__killed) return true; // revived meanwhile
+  if (!o?.objectID) return false; // hostd vouches for no object
+  h.ctx.storage.kv.delete("__tw_killed");
+  h.__killed = null;
+  return true;
+}
 // hostFacet: the tenant class as a facet (callers await hostAdmitted first).
 function hostFacet(h, cls) {
   // Every path to tenant code ends here: a killed object runs none (#211).
@@ -337,7 +363,7 @@ function makeHost(cls) {
           if (typeof p === "symbol" || p in t) return Reflect.get(t, p, r);
           if (p === "then") return undefined;
           return async (...args) => {
-            if (self.__killed) throw new Error("[killed] object " + cls + "/" + self.ctx.id.name + " was killed: " + self.__killed);
+            if (self.__killed && !(await hostRevived(self, cls))) throw new Error("[killed] object " + cls + "/" + self.ctx.id.name + " was killed: " + self.__killed);
             // No tenant code runs for an object nobody admitted (RT3-06).
             const d = await hostAdmitted(self, cls);
             if (d) throw new Error("[" + d.code + "] " + d.message);
@@ -349,7 +375,7 @@ function makeHost(cls) {
       });
     }
     async fetch(req) {
-      if (this.__killed) return errResponse("killed", "object " + cls + "/" + this.ctx.id.name + " was killed: " + this.__killed);
+      if (this.__killed && !(await hostRevived(this, cls))) return errResponse("killed", "object " + cls + "/" + this.ctx.id.name + " was killed: " + this.__killed);
       if (!this.ctx.id.name) return errResponse("bad_request", "tw objects must be addressed by name (getByName/idFromName); newUniqueId() is not supported yet");
       // Only a caller hostd sealed reaches the facet or names a principal
       // (RT3-08): the sender may be tenant code forwarding in-process.

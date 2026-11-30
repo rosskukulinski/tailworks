@@ -3427,6 +3427,7 @@ What a host must run; `bundleURL` is `GET /v1/deployments/{id}/bundle`.
 | `epoch` | integer (int64) | yes |  |
 | `fence` | boolean | no | Stop serving this workload when no heartbeat to mgmt has succeeded for the host's fence window (30 s): it has Durable Objects that must not run on two hosts (ADR-028 §3). Stateless workloads and `"fence": "never"` classes are false and keep serving. Hosts treat a missing field as true. |
 | `lease` | string | yes |  |
+| `leaseSince` | integer (int64) | no | The epoch at which the workload's lease came to this host from another host. Durable Object storage the host last wrote at an older epoch is from an earlier run and is discarded before the workload starts, so a move back to a host starts its objects empty. Absent or 0: not known (keep the local storage). |
 | `maxDepth` | integer | no |  |
 | `maxLive` | integer | no |  |
 | `namespaces` | array of `ClassConfig` | yes |  |

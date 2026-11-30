@@ -91,7 +91,12 @@ func (h *Host) refreshEpoch(w *workload) {
 	for _, a := range as {
 		if a.TenantID == w.tenantID && a.Workload == w.name {
 			w.mu.Lock()
-			if a.Epoch > w.epoch {
+			// Not when the lease went to another host after w.epoch
+			// (leaseSince above it): this copy is stale, and the next
+			// heartbeat's revoke stops it (dostorage.go, #565). A
+			// workload with no epoch yet (a hostd that just started)
+			// takes the assignment's.
+			if a.Epoch > w.epoch && (w.epoch == 0 || a.LeaseSince <= w.epoch) {
 				w.epoch = a.Epoch
 			}
 			w.mu.Unlock()

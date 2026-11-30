@@ -1341,6 +1341,11 @@ type Assignment struct {
 	// CronLast is the workload's last cron minute any host reported (Unix
 	// ms; 0 = none): the host runs no trigger for it or earlier (#600).
 	CronLast int64 `json:"cronLast,omitempty"`
+
+	// LeaseSince is the epoch at which the lease came to this host from
+	// another one (0 = not known): DO storage the host wrote before it is
+	// stale (leasesince.go, #565).
+	LeaseSince int64 `json:"leaseSince,omitempty"`
 }
 
 func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, error) {
@@ -1355,6 +1360,7 @@ func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, er
 			BundleURL: "/v1/deployments/" + d.ID + "/bundle", Epoch: d.Epoch,
 			Lease: LeaseName(d.TenantID, d.Workload), Tailnet: t.Tailnet, ControlURL: t.ControlURL, Namespaces: []ClassConfig{}, Fence: d.Fence, Containers: d.Containers}
 		a.Public = m.publicAssignment(ctx, t, d)
+		a.LeaseSince = d.LeaseSince
 		a.CronLast = m.cronLastFor(ctx, d.TenantID, d.Workload) // cronlast.go (#600)
 		if d.Placement != nil && d.Placement.Mode == PlacementSmart {
 			a.PlacementTargets = d.Placement.Targets

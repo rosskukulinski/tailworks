@@ -15,10 +15,8 @@ var knownIssues = []struct {
 	issue, why string
 	match      []string // every one must be in the message
 }{
-	// A preview deployed again on a host after promote undeployed it
-	// there: its Durable Objects stay killed (the kill marker is in their
-	// storage, which outlives the undeploy).
-	{"#577", "a preview redeployed where promote undeployed it: its Durable Object is still killed", []string{"killed", "promoted to"}},
+	// None open. #577 (a preview deployed again where promote undeployed
+	// it kept a killed Durable Object) is fixed: hostd/undeployrevive.go.
 }
 
 // failUnlessKnown is fail, or a note when the message is a known issue's.

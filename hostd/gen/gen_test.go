@@ -27,6 +27,27 @@ type fakeHost struct {
 	ops      []map[string]any
 	key      string
 	admitted map[string]bool // names admitted for creation (as hostd records them)
+	killed   map[string]bool // names killed (hostd's tombstone, mgmt's kill): admit and ensure answer 410
+}
+
+// kill records name as killed, as hostd does before it sends the admin
+// kill (killLocal drops its admission and keeps a tombstone).
+func (f *fakeHost) kill(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.killed == nil {
+		f.killed = map[string]bool{}
+	}
+	f.killed[name] = true
+	delete(f.admitted, name)
+}
+
+// forget drops name's kill, as mgmt and hostd do when the workload is
+// deployed again after an undeploy (#577).
+func (f *fakeHost) forget(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.killed, name)
 }
 
 func (f *fakeHost) serve(t *testing.T, sock string, h http.Handler) {
@@ -64,6 +85,15 @@ func (f *fakeHost) api() http.Handler {
 			w.Header().Set("content-type", "application/json")
 			w.WriteHeader(403)
 			w.Write([]byte(`{"code":"` + code + `","message":"` + msg + `"}`))
+		}
+		f.mu.Lock()
+		killed := f.killed[name]
+		f.mu.Unlock()
+		if killed && (body["op"] == "admit" || body["op"] == "ensure") {
+			w.Header().Set("content-type", "application/json")
+			w.WriteHeader(410)
+			w.Write([]byte(`{"code":"killed","message":"object ` + name + ` was killed"}`))
+			return
 		}
 		switch body["op"] {
 		case "admit":
@@ -448,6 +478,7 @@ func TestGeneratedWrapperProbe(t *testing.T) {
 		}
 	})
 	t.Run("AdminKill", func(t *testing.T) {
+		in.f.kill("k1")
 		for _, c := range []string{"Probe", "Ticker"} {
 			code, _, r := in.get("/", map[string]any{"kind": "admin", "op": "kill", "class": c, "name": "k1", "reason": "test"})
 			if code != 200 {

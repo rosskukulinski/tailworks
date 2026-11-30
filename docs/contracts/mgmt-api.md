@@ -3384,6 +3384,7 @@ What a host must run; `bundleURL` is `GET /v1/deployments/{id}/bundle`.
 | `containers` | array of `ContainerClass` | no | The workload's container classes as mgmt resolved them at deploy (ADR-032 D3): the image refs `ctx.container` sees and their per-arch pins. hostd starts a container only from the pin for its own arch, pulled by digest from tailworks' registry. |
 | `controlURL` | string (uri) | no |  |
 | `createdAt` | integer (int64) | yes |  |
+| `cronLast` | integer (int64) | no | The last cron minute (Unix ms, UTC) any host reported for the workload (`DeploymentReport.cronLast`). The host doesn't run cron triggers for that minute or an earlier one, even if its clock is behind the old host's. Hosts ignore a value more than 15 minutes ahead of their clock. Absent when none was reported. |
 | `deploymentID` | string | yes |  |
 | `epoch` | integer (int64) | yes |  |
 | `fence` | boolean | no | Stop serving this workload when no heartbeat to mgmt has succeeded for the host's fence window (30 s): it has Durable Objects that must not run on two hosts (ADR-028 §3). Stateless workloads and `"fence": "never"` classes are false and keep serving. Hosts treat a missing field as true. |
@@ -3803,6 +3804,7 @@ One entry of a workload's deployment history (ADR-046).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `cronLast` | integer (int64) | no | The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet. |
 | `deploymentID` | string | yes |  |
 | `error` | string | no |  |
 | `status` | `DeploymentStatus` | yes | - `assigned`: mgmt placed it; the host has not reported yet. - `starting`: the host is starting it. - `active`: serving. - `crashloop`: it served, then its workerd kept exiting; the host keeps restarting it with exponential backoff (200 ms doubling to 5 min) and reports `active` again once it answers. `error` holds the attempt count, the next delay and the last log lines. - `draining`: being replaced or undeployed. - `stopped`: stopped (undeployed, fenced or unassigned). - `failed`: the deploy failed (bad bundle or config, or it never became healthy); the host does not retry it. `error` says why. - `superseded`: a newer deployment of the workload replaced it. |

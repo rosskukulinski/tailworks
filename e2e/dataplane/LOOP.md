@@ -150,7 +150,7 @@ mgmt waits out the old host's lease. Four extra faults:
 
 | ID | Invariant |
 |---|---|
-| C1 | At most one run per (workload, trigger, scheduled minute), across all hosts. Note, not failure: a rerun on the host a workload moved to, with a clock step between (#600). A rerun after hostd restarted under a clock step fails (#594, fixed) |
+| C1 | At most one run per (workload, trigger, scheduled minute), across all hosts. A rerun on the host a workload moved to, with a clock step between, fails (#600, fixed: mgmt hands the new host the last minute the old one reported). Note, not failure: such a rerun when a fault hit the first host within 5 s of its run, before a heartbeat could report it. A rerun after hostd restarted under a clock step fails (#594, fixed) |
 | C2 | No two runs of one trigger overlap: no run reports anything more than 1 s after a later run of the trigger started |
 | C3 | No run starts on a host cut off from mgmt for more than `FenceAfter` (by `scheduledTime`), or on a host after the workload was seen active elsewhere (5 s for a live move). Every due minute runs, unless the trigger's previous run is in flight or the minute is in a fault window (+30 s) |
 | C4 | After a schedule change is active, a trigger only the old schedule has never fires, and a new one fires at its first matching minute |
@@ -163,7 +163,8 @@ mgmt waits out the old host's lease. Four extra faults:
 
 Not yet: hosts whose clocks *differ* (each host its own offset). The
 harness gives every process the same environment, so the clock faults step
-every host together. #600 already shows the cross-host rerun.
+every host together. A move under a clock step already exercises the
+cross-host case (#600).
 
 ## Deploys (issue #421)
 

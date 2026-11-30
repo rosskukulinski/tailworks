@@ -272,7 +272,9 @@ function notWritten(e) {
 }
 
 // blobGC deletes blobs nothing references any more (best effort; an
-// orphan is only wasted space).
+// orphan is only wasted space). hostd holds each delete for a grace
+// (hostd/r2gc.go, #666), so a get that read the index before the
+// overwrite still finds the blob it named.
 function blobGC(env, waitUntil, bucket, ids) {
   ids = (ids ?? []).filter(Boolean);
   for (let i = 0; i < ids.length; i += 50) {
@@ -720,8 +722,9 @@ export class R2Backend extends WorkerEntrypoint {
       return this.env.HOSTD.fetch("http://hostd/v1/r2/blob?" + q);
     };
     // Open the first segment before answering, so a missing blob is an
-    // error, not a truncated body. A blob deleted between our index read
-    // and here was overwritten: read the index again, once.
+    // error, not a truncated body. Superseded blobs outlive the overwrite
+    // by hostd's grace, so a missing one means our index copy was stale
+    // (or the bytes are on another host's fs): read the index again, once.
     let first = null;
     if (segs.length) {
       first = await open(segs[0]);

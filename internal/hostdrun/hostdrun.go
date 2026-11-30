@@ -170,6 +170,9 @@ type Options struct {
 	// <DataDir>/r2).
 	R2 r2.Backend
 
+	// R2GC is hostd.Config.R2GC (zero: the defaults).
+	R2GC r2.GCOptions
+
 	// QueueVisibility is hostd.Config.QueueVisibility (0 = default).
 	QueueVisibility time.Duration
 
@@ -392,6 +395,7 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 		Restart:       o.Restart,
 	}
 	hcfg.QueueVisibility = o.QueueVisibility
+	hcfg.R2GC = o.R2GC
 	hcfg.Telemetry.RecordMaxAge = o.RequestLogMaxAge
 	hcfg.WorkerdHeapMiB = o.WorkerdHeapMiB
 	hcfg.NodeHeapMiB = o.NodeHeapMiB

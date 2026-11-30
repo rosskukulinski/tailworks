@@ -2387,6 +2387,18 @@ type QueueSendResult struct {
 	OldestAt *int64   `json:"oldestAt,omitempty"`
 }
 
+// R2BlobRefs defines model for R2BlobRefs.
+type R2BlobRefs struct {
+	// Referenced The IDs asked about that the bucket's index names, in the order asked.
+	Referenced []string `json:"referenced"`
+}
+
+// R2BlobRefsQuery defines model for R2BlobRefsQuery.
+type R2BlobRefsQuery struct {
+	// Ids Blob IDs (32 lowercase hex characters) the host holds for the bucket.
+	Ids []string `json:"ids"`
+}
+
 // RequestRecord One line of a workload's request log (`tw logs --json`,
 // ADR-045): a request through hostd's ingress (`kind:
 // request`), joined with its workerd invocation, or an invocation
@@ -2914,6 +2926,13 @@ type WorkloadName = string
 // code's heading in the typed error catalog); `trace_id` correlates with audit.
 type BadRequest = Error
 
+// Conflict The typed error catalog (docs/errors.md) shape. `code` is stable and machine-readable;
+// `missing` names what is absent (grant, cap, field, quota); `snippet`
+// is policy HuJSON to paste when a grant is missing; `doc_url` is
+// `https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#<code>` (the
+// code's heading in the typed error catalog); `trace_id` correlates with audit.
+type Conflict = Error
+
 // Forbidden The typed error catalog (docs/errors.md) shape. `code` is stable and machine-readable;
 // `missing` names what is absent (grant, cap, field, quota); `snippet`
 // is policy HuJSON to paste when a grant is missing; `doc_url` is
@@ -3179,6 +3198,9 @@ type PullQueueMessagesJSONRequestBody = QueuePull
 
 // PutTenantTelemetryJSONRequestBody defines body for PutTenantTelemetry for application/json ContentType.
 type PutTenantTelemetryJSONRequestBody = TelemetryPut
+
+// R2ReferencedBlobsJSONRequestBody defines body for R2ReferencedBlobs for application/json ContentType.
+type R2ReferencedBlobsJSONRequestBody = R2BlobRefsQuery
 
 // AppendStoreJournalJSONRequestBody defines body for AppendStoreJournal for application/json ContentType.
 type AppendStoreJournalJSONRequestBody = StoreAppend
@@ -4110,6 +4132,52 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /v1/tenants/{id}/workloads/{workload}/service-bindings/{binding} (the `GetServiceBindingTarget` operationId).
 	GetServiceBindingTarget(ctx context.Context, id TenantID, workload WorkloadName, binding string, params *GetServiceBindingTargetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// R2ReferencedBlobsWithBody Which of these blobs an R2 bucket's index still names
+	//
+	// The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+	// asks, for the blobs of a bucket it holds on its own disk, which
+	// ones the bucket's index (its journal: live objects and the parts
+	// of unfinished multipart uploads) still names, and deletes the
+	// rest. That reclaims what the workload's garbage collector can't
+	// reach, such as the old blobs on a host the workload moved away
+	// from. The host gives the blob IDs it holds, and mgmt answers only
+	// which of those are referenced, so no lease is needed: the answer
+	// tells a host nothing about blobs it doesn't already have.
+	//
+	// A bucket mgmt has no store for (never written, or deleted) names
+	// nothing: `referenced` is empty. `409 version_skew` if the index
+	// has entries written by a newer tailworks; `409 store_conflict` if
+	// the bucket was deleted or recreated during the read. Either way
+	// the host deletes nothing.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced (the `R2ReferencedBlobs` operationId).
+	R2ReferencedBlobsWithBody(ctx context.Context, id TenantID, workload WorkloadName, name StoreName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// R2ReferencedBlobs Which of these blobs an R2 bucket's index still names
+	//
+	// The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+	// asks, for the blobs of a bucket it holds on its own disk, which
+	// ones the bucket's index (its journal: live objects and the parts
+	// of unfinished multipart uploads) still names, and deletes the
+	// rest. That reclaims what the workload's garbage collector can't
+	// reach, such as the old blobs on a host the workload moved away
+	// from. The host gives the blob IDs it holds, and mgmt answers only
+	// which of those are referenced, so no lease is needed: the answer
+	// tells a host nothing about blobs it doesn't already have.
+	//
+	// A bucket mgmt has no store for (never written, or deleted) names
+	// nothing: `referenced` is empty. `409 version_skew` if the index
+	// has entries written by a newer tailworks; `409 store_conflict` if
+	// the bucket was deleted or recreated during the read. Either way
+	// the host deletes nothing.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced (the `R2ReferencedBlobs` operationId).
+	R2ReferencedBlobs(ctx context.Context, id TenantID, workload WorkloadName, name StoreName, body R2ReferencedBlobsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReadStoreJournal Read a store's journal after a sequence number
 	//
@@ -5365,6 +5433,72 @@ func (c *Client) CreateWorkloadSecretGrant(ctx context.Context, id TenantID, wor
 // Corresponds with GET /v1/tenants/{id}/workloads/{workload}/service-bindings/{binding} (the `GetServiceBindingTarget` operationId).
 func (c *Client) GetServiceBindingTarget(ctx context.Context, id TenantID, workload WorkloadName, binding string, params *GetServiceBindingTargetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetServiceBindingTargetRequest(c.Server, id, workload, binding, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// R2ReferencedBlobsWithBody Which of these blobs an R2 bucket's index still names
+//
+// The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+// asks, for the blobs of a bucket it holds on its own disk, which
+// ones the bucket's index (its journal: live objects and the parts
+// of unfinished multipart uploads) still names, and deletes the
+// rest. That reclaims what the workload's garbage collector can't
+// reach, such as the old blobs on a host the workload moved away
+// from. The host gives the blob IDs it holds, and mgmt answers only
+// which of those are referenced, so no lease is needed: the answer
+// tells a host nothing about blobs it doesn't already have.
+//
+// A bucket mgmt has no store for (never written, or deleted) names
+// nothing: `referenced` is empty. `409 version_skew` if the index
+// has entries written by a newer tailworks; `409 store_conflict` if
+// the bucket was deleted or recreated during the read. Either way
+// the host deletes nothing.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced (the `R2ReferencedBlobs` operationId).
+func (c *Client) R2ReferencedBlobsWithBody(ctx context.Context, id TenantID, workload WorkloadName, name StoreName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewR2ReferencedBlobsRequestWithBody(c.Server, id, workload, name, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// R2ReferencedBlobs Which of these blobs an R2 bucket's index still names
+//
+// The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+// asks, for the blobs of a bucket it holds on its own disk, which
+// ones the bucket's index (its journal: live objects and the parts
+// of unfinished multipart uploads) still names, and deletes the
+// rest. That reclaims what the workload's garbage collector can't
+// reach, such as the old blobs on a host the workload moved away
+// from. The host gives the blob IDs it holds, and mgmt answers only
+// which of those are referenced, so no lease is needed: the answer
+// tells a host nothing about blobs it doesn't already have.
+//
+// A bucket mgmt has no store for (never written, or deleted) names
+// nothing: `referenced` is empty. `409 version_skew` if the index
+// has entries written by a newer tailworks; `409 store_conflict` if
+// the bucket was deleted or recreated during the read. Either way
+// the host deletes nothing.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced (the `R2ReferencedBlobs` operationId).
+func (c *Client) R2ReferencedBlobs(ctx context.Context, id TenantID, workload WorkloadName, name StoreName, body R2ReferencedBlobsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewR2ReferencedBlobsRequest(c.Server, id, workload, name, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7265,6 +7399,67 @@ func NewGetServiceBindingTargetRequest(server string, id TenantID, workload Work
 	return req, nil
 }
 
+// NewR2ReferencedBlobsRequest calls the generic R2ReferencedBlobs builder with application/json body
+func NewR2ReferencedBlobsRequest(server string, id TenantID, workload WorkloadName, name StoreName, body R2ReferencedBlobsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewR2ReferencedBlobsRequestWithBody(server, id, workload, name, "application/json", bodyReader)
+}
+
+// NewR2ReferencedBlobsRequestWithBody constructs an http.Request for the R2ReferencedBlobs method, with any body, and a specified content type
+func NewR2ReferencedBlobsRequestWithBody(server string, id TenantID, workload WorkloadName, name StoreName, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "workload", workload, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/tenants/%s/workloads/%s/stores/r2/%s/referenced", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewReadStoreJournalRequest constructs an http.Request for the ReadStoreJournal method
 func NewReadStoreJournalRequest(server string, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *ReadStoreJournalParams) (*http.Request, error) {
 	var err error
@@ -8484,6 +8679,52 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /v1/tenants/{id}/workloads/{workload}/service-bindings/{binding} (the `GetServiceBindingTarget` operationId).
 	GetServiceBindingTargetWithResponse(ctx context.Context, id TenantID, workload WorkloadName, binding string, params *GetServiceBindingTargetParams, reqEditors ...RequestEditorFn) (*GetServiceBindingTargetResponse, error)
+
+	// R2ReferencedBlobsWithBodyWithResponse Which of these blobs an R2 bucket's index still names
+	//
+	// The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+	// asks, for the blobs of a bucket it holds on its own disk, which
+	// ones the bucket's index (its journal: live objects and the parts
+	// of unfinished multipart uploads) still names, and deletes the
+	// rest. That reclaims what the workload's garbage collector can't
+	// reach, such as the old blobs on a host the workload moved away
+	// from. The host gives the blob IDs it holds, and mgmt answers only
+	// which of those are referenced, so no lease is needed: the answer
+	// tells a host nothing about blobs it doesn't already have.
+	//
+	// A bucket mgmt has no store for (never written, or deleted) names
+	// nothing: `referenced` is empty. `409 version_skew` if the index
+	// has entries written by a newer tailworks; `409 store_conflict` if
+	// the bucket was deleted or recreated during the read. Either way
+	// the host deletes nothing.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced (the `R2ReferencedBlobs` operationId).
+	R2ReferencedBlobsWithBodyWithResponse(ctx context.Context, id TenantID, workload WorkloadName, name StoreName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*R2ReferencedBlobsResponse, error)
+
+	// R2ReferencedBlobsWithResponse Which of these blobs an R2 bucket's index still names
+	//
+	// The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+	// asks, for the blobs of a bucket it holds on its own disk, which
+	// ones the bucket's index (its journal: live objects and the parts
+	// of unfinished multipart uploads) still names, and deletes the
+	// rest. That reclaims what the workload's garbage collector can't
+	// reach, such as the old blobs on a host the workload moved away
+	// from. The host gives the blob IDs it holds, and mgmt answers only
+	// which of those are referenced, so no lease is needed: the answer
+	// tells a host nothing about blobs it doesn't already have.
+	//
+	// A bucket mgmt has no store for (never written, or deleted) names
+	// nothing: `referenced` is empty. `409 version_skew` if the index
+	// has entries written by a newer tailworks; `409 store_conflict` if
+	// the bucket was deleted or recreated during the read. Either way
+	// the host deletes nothing.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced (the `R2ReferencedBlobs` operationId).
+	R2ReferencedBlobsWithResponse(ctx context.Context, id TenantID, workload WorkloadName, name StoreName, body R2ReferencedBlobsJSONRequestBody, reqEditors ...RequestEditorFn) (*R2ReferencedBlobsResponse, error)
 
 	// ReadStoreJournalWithResponse Read a store's journal after a sequence number
 	//
@@ -11421,6 +11662,124 @@ func (r GetServiceBindingTargetResponse) ContentType() string {
 	return ""
 }
 
+// R2ReferencedBlobsResponse200Headers the declared response headers of an HTTP 200 response for R2ReferencedBlobs
+type R2ReferencedBlobsResponse200Headers struct {
+	CacheControl *string
+}
+
+// R2ReferencedBlobsResponse400Headers the declared response headers of an HTTP 400 response for R2ReferencedBlobs
+type R2ReferencedBlobsResponse400Headers struct {
+	TwError *string
+}
+
+// R2ReferencedBlobsResponse403Headers the declared response headers of an HTTP 403 response for R2ReferencedBlobs
+type R2ReferencedBlobsResponse403Headers struct {
+	TwError *string
+}
+
+// R2ReferencedBlobsResponse404Headers the declared response headers of an HTTP 404 response for R2ReferencedBlobs
+type R2ReferencedBlobsResponse404Headers struct {
+	TwError *string
+}
+
+// R2ReferencedBlobsResponse409Headers the declared response headers of an HTTP 409 response for R2ReferencedBlobs
+type R2ReferencedBlobsResponse409Headers struct {
+	TwError *string
+}
+
+// R2ReferencedBlobsResponseDefaultHeaders the declared response headers of an HTTP default response for R2ReferencedBlobs
+type R2ReferencedBlobsResponseDefaultHeaders struct {
+	TwError *string
+}
+
+type R2ReferencedBlobsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *R2BlobRefs
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *R2ReferencedBlobsResponse200Headers
+	// Headers400 the parsed response headers for an HTTP 400 response
+	Headers400 *R2ReferencedBlobsResponse400Headers
+	// Headers403 the parsed response headers for an HTTP 403 response
+	Headers403 *R2ReferencedBlobsResponse403Headers
+	// Headers404 the parsed response headers for an HTTP 404 response
+	Headers404 *R2ReferencedBlobsResponse404Headers
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *R2ReferencedBlobsResponse409Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *R2ReferencedBlobsResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r R2ReferencedBlobsResponse) GetJSON200() *R2BlobRefs {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r R2ReferencedBlobsResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r R2ReferencedBlobsResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r R2ReferencedBlobsResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r R2ReferencedBlobsResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r R2ReferencedBlobsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r R2ReferencedBlobsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r R2ReferencedBlobsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r R2ReferencedBlobsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r R2ReferencedBlobsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // ReadStoreJournalResponse200Headers the declared response headers of an HTTP 200 response for ReadStoreJournal
 type ReadStoreJournalResponse200Headers struct {
 	CacheControl *string
@@ -12983,6 +13342,64 @@ func (c *ClientWithResponses) GetServiceBindingTargetWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseGetServiceBindingTargetResponse(rsp)
+}
+
+// R2ReferencedBlobsWithBodyWithResponse Which of these blobs an R2 bucket's index still names
+//
+// The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+// asks, for the blobs of a bucket it holds on its own disk, which
+// ones the bucket's index (its journal: live objects and the parts
+// of unfinished multipart uploads) still names, and deletes the
+// rest. That reclaims what the workload's garbage collector can't
+// reach, such as the old blobs on a host the workload moved away
+// from. The host gives the blob IDs it holds, and mgmt answers only
+// which of those are referenced, so no lease is needed: the answer
+// tells a host nothing about blobs it doesn't already have.
+//
+// A bucket mgmt has no store for (never written, or deleted) names
+// nothing: `referenced` is empty. `409 version_skew` if the index
+// has entries written by a newer tailworks; `409 store_conflict` if
+// the bucket was deleted or recreated during the read. Either way
+// the host deletes nothing.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced (the `R2ReferencedBlobs` operationId).
+func (c *ClientWithResponses) R2ReferencedBlobsWithBodyWithResponse(ctx context.Context, id TenantID, workload WorkloadName, name StoreName, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*R2ReferencedBlobsResponse, error) {
+	rsp, err := c.R2ReferencedBlobsWithBody(ctx, id, workload, name, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseR2ReferencedBlobsResponse(rsp)
+}
+
+// R2ReferencedBlobsWithResponse Which of these blobs an R2 bucket's index still names
+//
+// The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+// asks, for the blobs of a bucket it holds on its own disk, which
+// ones the bucket's index (its journal: live objects and the parts
+// of unfinished multipart uploads) still names, and deletes the
+// rest. That reclaims what the workload's garbage collector can't
+// reach, such as the old blobs on a host the workload moved away
+// from. The host gives the blob IDs it holds, and mgmt answers only
+// which of those are referenced, so no lease is needed: the answer
+// tells a host nothing about blobs it doesn't already have.
+//
+// A bucket mgmt has no store for (never written, or deleted) names
+// nothing: `referenced` is empty. `409 version_skew` if the index
+// has entries written by a newer tailworks; `409 store_conflict` if
+// the bucket was deleted or recreated during the read. Either way
+// the host deletes nothing.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced (the `R2ReferencedBlobs` operationId).
+func (c *ClientWithResponses) R2ReferencedBlobsWithResponse(ctx context.Context, id TenantID, workload WorkloadName, name StoreName, body R2ReferencedBlobsJSONRequestBody, reqEditors ...RequestEditorFn) (*R2ReferencedBlobsResponse, error) {
+	rsp, err := c.R2ReferencedBlobs(ctx, id, workload, name, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseR2ReferencedBlobsResponse(rsp)
 }
 
 // ReadStoreJournalWithResponse Read a store's journal after a sequence number
@@ -16001,6 +16418,130 @@ func ParseGetServiceBindingTargetResponse(rsp *http.Response) (*GetServiceBindin
 		response.Headers410 = &headers
 	case true:
 		var headers GetServiceBindingTargetResponseDefaultHeaders
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseR2ReferencedBlobsResponse parses an HTTP response from a R2ReferencedBlobsWithResponse call
+func ParseR2ReferencedBlobsResponse(rsp *http.Response) (*R2ReferencedBlobsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &R2ReferencedBlobsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest R2BlobRefs
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers R2ReferencedBlobsResponse200Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 400:
+		var headers R2ReferencedBlobsResponse400Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers400 = &headers
+	case rsp.StatusCode == 403:
+		var headers R2ReferencedBlobsResponse403Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers403 = &headers
+	case rsp.StatusCode == 404:
+		var headers R2ReferencedBlobsResponse404Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers404 = &headers
+	case rsp.StatusCode == 409:
+		var headers R2ReferencedBlobsResponse409Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers409 = &headers
+	case true:
+		var headers R2ReferencedBlobsResponseDefaultHeaders
 		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

@@ -3784,6 +3784,18 @@ type QueueSendResult struct {
 	OldestAt *int64   `json:"oldestAt,omitempty"`
 }
 
+// R2BlobRefs defines model for R2BlobRefs.
+type R2BlobRefs struct {
+	// Referenced The IDs asked about that the bucket's index names, in the order asked.
+	Referenced []string `json:"referenced"`
+}
+
+// R2BlobRefsQuery defines model for R2BlobRefsQuery.
+type R2BlobRefsQuery struct {
+	// Ids Blob IDs (32 lowercase hex characters) the host holds for the bucket.
+	Ids []string `json:"ids"`
+}
+
 // R2Object One live object of an R2 bucket, as its index describes it.
 type R2Object struct {
 	// ContentType The object's `httpMetadata.contentType`, if set.
@@ -5597,6 +5609,9 @@ type PutWorkloadSecretJSONRequestBody = SecretPut
 // PutKVValueJSONRequestBody defines body for PutKVValue for application/json ContentType.
 type PutKVValueJSONRequestBody = KVPut
 
+// R2ReferencedBlobsJSONRequestBody defines body for R2ReferencedBlobs for application/json ContentType.
+type R2ReferencedBlobsJSONRequestBody = R2BlobRefsQuery
+
 // AppendStoreJournalJSONRequestBody defines body for AppendStoreJournal for application/json ContentType.
 type AppendStoreJournalJSONRequestBody = StoreAppend
 
@@ -6013,6 +6028,9 @@ type ServerInterface interface {
 	// ListR2Objects List an R2 bucket's objects
 	// (GET /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects)
 	ListR2Objects(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, name StoreName, params ListR2ObjectsParams)
+	// R2ReferencedBlobs Which of these blobs an R2 bucket's index still names
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced)
+	R2ReferencedBlobs(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, name StoreName)
 	// DeleteWorkloadStore Delete a store and its data
 	// (DELETE /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name})
 	DeleteWorkloadStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName)
@@ -10256,6 +10274,50 @@ func (siw *ServerInterfaceWrapper) ListR2Objects(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// R2ReferencedBlobs operation middleware
+func (siw *ServerInterfaceWrapper) R2ReferencedBlobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TenantID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workload" -------------
+	var workload WorkloadName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workload", r.PathValue("workload"), &workload, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workload", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name StoreName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.R2ReferencedBlobs(w, r, id, workload, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteWorkloadStore operation middleware
 func (siw *ServerInterfaceWrapper) DeleteWorkloadStore(w http.ResponseWriter, r *http.Request) {
 
@@ -11049,6 +11111,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value", wrapper.GetKVValue)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value", wrapper.PutKVValue)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects", wrapper.ListR2Objects)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced", wrapper.R2ReferencedBlobs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/d1/{name}/query", wrapper.QueryD1)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/d1/{name}/export", wrapper.ExportD1)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/queues", wrapper.ListQueues)
@@ -20230,6 +20293,130 @@ func (response ListR2ObjectsdefaultJSONResponse) VisitListR2ObjectsResponse(w ht
 	return err
 }
 
+type R2ReferencedBlobsRequestObject struct {
+	ID       TenantID     `json:"id"`
+	Workload WorkloadName `json:"workload"`
+	Name     StoreName    `json:"name"`
+	Body     *R2ReferencedBlobsJSONRequestBody
+}
+
+type R2ReferencedBlobsResponseObject interface {
+	VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error
+}
+
+type R2ReferencedBlobs200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type R2ReferencedBlobs200JSONResponse struct {
+	Body    R2BlobRefs
+	Headers R2ReferencedBlobs200ResponseHeaders
+}
+
+func (response R2ReferencedBlobs200JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobs400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response R2ReferencedBlobs400JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobs403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response R2ReferencedBlobs403JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobs404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response R2ReferencedBlobs404JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobs409JSONResponse struct{ ConflictJSONResponse }
+
+func (response R2ReferencedBlobs409JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobsdefaultJSONResponse struct {
+	Body       Error
+	Headers    ErrorResponseHeaders
+	StatusCode int
+}
+
+func (response R2ReferencedBlobsdefaultJSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteWorkloadStoreRequestObject struct {
 	ID       TenantID     `json:"id"`
 	Workload WorkloadName `json:"workload"`
@@ -21883,6 +22070,9 @@ type StrictServerInterface interface {
 	// ListR2Objects List an R2 bucket's objects
 	// (GET /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects)
 	ListR2Objects(ctx context.Context, request ListR2ObjectsRequestObject) (ListR2ObjectsResponseObject, error)
+	// R2ReferencedBlobs Which of these blobs an R2 bucket's index still names
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced)
+	R2ReferencedBlobs(ctx context.Context, request R2ReferencedBlobsRequestObject) (R2ReferencedBlobsResponseObject, error)
 	// DeleteWorkloadStore Delete a store and its data
 	// (DELETE /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name})
 	DeleteWorkloadStore(ctx context.Context, request DeleteWorkloadStoreRequestObject) (DeleteWorkloadStoreResponseObject, error)
@@ -24617,6 +24807,41 @@ func (sh *strictHandler) ListR2Objects(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListR2ObjectsResponseObject); ok {
 		if err := validResponse.VisitListR2ObjectsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// R2ReferencedBlobs operation middleware
+func (sh *strictHandler) R2ReferencedBlobs(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, name StoreName) {
+	var request R2ReferencedBlobsRequestObject
+
+	request.ID = id
+	request.Workload = workload
+	request.Name = name
+
+	var body R2ReferencedBlobsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.R2ReferencedBlobs(ctx, request.(R2ReferencedBlobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "R2ReferencedBlobs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(R2ReferencedBlobsResponseObject); ok {
+		if err := validResponse.VisitR2ReferencedBlobsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

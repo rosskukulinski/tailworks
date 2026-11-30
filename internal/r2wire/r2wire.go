@@ -1,7 +1,9 @@
 // Package r2wire reads the R2 store kind's index journal (ADR-036): the
 // entries the platform's R2 module (hostd/gen/js/store-r2.js) appends to
 // a bucket's platform store (ADR-044). mgmt folds them into a bucket's
-// live objects for `GET …/stores/r2/{name}/objects` (`tw r2 object ls`).
+// live objects for `GET …/stores/r2/{name}/objects` (`tw r2 object ls`),
+// and into the blobs they name for the fs sweep's
+// `POST …/stores/r2/{name}/referenced` (Refs, refs.go).
 // store-r2.js is the only writer; a change to its entries is a change
 // here (r2wire_test.go replays the JS-checked fixtures in
 // hostd/gen/testdata/formats).

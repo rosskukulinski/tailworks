@@ -88,6 +88,10 @@ type Options struct {
 	// R2 is passed to hostd (R2 bucket blobs; nil: its default, files
 	// under its data dir).
 	R2 r2.Backend
+	// R2GC is passed to hostd (zero Grace: 50 ms, so tests see a
+	// superseded blob go soon after the platform drops it; zero
+	// SweepEvery: no sweep).
+	R2GC r2.GCOptions
 
 	// Backend is the mgmt hostd talks to: BackendFake ("" too) or
 	// BackendReal (realmgmt.go). Fake is ignored with BackendReal.
@@ -210,6 +214,7 @@ func hostConfig(o Options, dir, wd string, log *slog.Logger, hc *mgmtapi.Client)
 		CronTimeout:  o.CronTimeout, CronClock: o.CronClock,
 		Telemetry: o.Telemetry,
 		R2:        o.R2,
+		R2GC:      testR2GC(o.R2GC),
 
 		QueueVisibility: o.QueueVisibility,
 
@@ -217,6 +222,16 @@ func hostConfig(o Options, dir, wd string, log *slog.Logger, hc *mgmtapi.Client)
 
 		TailnetHTTPSCert: o.TailnetHTTPSCert,
 	}
+}
+
+func testR2GC(o r2.GCOptions) r2.GCOptions {
+	if o.Grace == 0 {
+		o.Grace = 50 * time.Millisecond
+	}
+	if o.SweepEvery == 0 {
+		o.SweepEvery = -1
+	}
+	return o
 }
 
 // tenantCreate is the spec's TenantCreate body (no read-only fields).

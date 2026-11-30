@@ -21,4 +21,4 @@ ADR-031 §7 notes the rule.
   its key is revoked, and a joined pool node and an ordinary minted object
   stay live) and `TestPoolReapReason`. The first fails without the fix.
 - `make lint`: ok. `make test` (mbp runner): ok. `make test-pg`: ok.
-- `make e2e-multimgmt`: see the PR.
+- `make e2e-multimgmt`: ok, all 25 scenarios. The first attempt collided with a concurrent run on the shared Postgres, so I reran it.

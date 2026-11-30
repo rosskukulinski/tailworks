@@ -1593,11 +1593,14 @@ type Assignment struct {
 	// Containers The workload's container classes as mgmt resolved them at deploy (ADR-032 D3): the image
 	// refs `ctx.container` sees and their per-arch pins. hostd starts a container only from the
 	// pin for its own arch, pulled by digest from tailworks' registry.
-	Containers   *[]ContainerClass `json:"containers,omitempty"`
-	ControlURL   *string           `json:"controlURL,omitempty"`
-	CreatedAt    int64             `json:"createdAt"`
-	DeploymentID string            `json:"deploymentID"`
-	Epoch        int64             `json:"epoch"`
+	Containers *[]ContainerClass `json:"containers,omitempty"`
+	ControlURL *string           `json:"controlURL,omitempty"`
+	CreatedAt  int64             `json:"createdAt"`
+
+	// CronLast The last cron minute (Unix ms, UTC) any host reported for the workload (`DeploymentReport.cronLast`). The host doesn't run cron triggers for that minute or an earlier one, even if its clock is behind the old host's. Hosts ignore a value more than 15 minutes ahead of their clock. Absent when none was reported.
+	CronLast     *int64 `json:"cronLast,omitempty"`
+	DeploymentID string `json:"deploymentID"`
+	Epoch        int64  `json:"epoch"`
 
 	// Fence Stop serving this workload when no heartbeat to mgmt has succeeded for the host's fence window (30 s): it has Durable Objects that must not run on two hosts (ADR-028 §3). Stateless workloads and `"fence": "never"` classes are false and keep serving. Hosts treat a missing field as true.
 	Fence *bool  `json:"fence,omitempty"`
@@ -2250,6 +2253,8 @@ type DeploymentRecord struct {
 
 // DeploymentReport defines model for DeploymentReport.
 type DeploymentReport struct {
+	// CronLast The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet.
+	CronLast     *int64  `json:"cronLast,omitempty"`
 	DeploymentID string  `json:"deploymentID"`
 	Error        *string `json:"error,omitempty"`
 

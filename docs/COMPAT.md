@@ -71,11 +71,33 @@ from the suite's results, and `make lint` fails if they are edited by hand.
 |---|---|---|---|---|---|---|
 | <a id="do-identity"></a>One tailnet node per object | ✅ | — (tw-only) | every DO instance is its own tailnet node, with its own MagicDNS name, tags and grants; its egress is attributed to it; `tw kill` cuts it off | Cloudflare has no per-object network identity | `newUniqueId()` objects in facet mode (a name is the node's identity); in plain-DO mode they run but get no node ([egress-modes.md](egress-modes.md)) | `hostd:TestHostd/ObjectsGetOwnNodes`, `hostd:TestHostd/KillFailsFast`, `netd:TestChain/PerObjectEgressAttribution` |
 | <a id="do-storage"></a>Storage: KV API and SQLite | ✅ | `ctx.storage` `get`/`put`/`list`/`delete`/`transaction`, `ctx.storage.sql` | storage on the host's local disk; it survives redeploys, and `tw undeploy` then a deploy again on the same host (#577) | an object lives on one host; there's no replication across hosts, and a move starts it empty, a move back to a host that ran it before included ([locks.md](locks.md), #565) | point-in-time recovery (`getBookmarkForTime`, `onNextSessionRestoreBookmark`): not tested | `hostd/gen:TestRuntimeCompat/DOStorageKVAndSQL`, `hostd:TestHostd/BlueGreenRedeploy`, `hostd:TestDOStorageMoveBack`, `cmd/tw:TestCLIEndToEnd` (redeploy after undeploy), `e2e/sdk:TestCloudflareAgents/SetStateOnStateChangedSQL` |
-| <a id="alarms"></a>Alarms | ✅ | `setAlarm`/`getAlarm`/`deleteAlarm`, `alarm()` | workerd facets can't set alarms, so tailworks delegates a facet's alarm to its Host DO (a shim); plain-DO objects use workerd's directly | — | — | `hostd/gen:TestGeneratedWrapperProbe/PlainDOAlarm`, `hostd:TestHostd/PlainDOAlarmWorkloadEgress`, `e2e/sdk:TestCloudflareAgents/Schedule`, `e2e/vm:TestE2EVMAlarms`, `e2e/dataplane:TestDataplane` (nightly, `alarms` and `cron` scenarios: plain-DO, facet and `scheduleEvery` alarms fire at least once and never on two hosts across kills, stalls, takeovers and moves; A1) |
+| <a id="alarms"></a>Alarms | ✅ | `setAlarm`/`getAlarm`/`deleteAlarm`, `alarm()` | workerd facets can't set alarms, so tailworks delegates a facet's alarm to its Host DO (a shim); plain-DO objects use workerd's directly | a backward step of the host's wall clock delays every alarm on that host by about the size of the step ([below](#alarm-clock-steps)) | — | `hostd/gen:TestGeneratedWrapperProbe/PlainDOAlarm`, `hostd:TestHostd/PlainDOAlarmWorkloadEgress`, `e2e/sdk:TestCloudflareAgents/Schedule`, `e2e/vm:TestE2EVMAlarms`, `e2e/dataplane:TestDataplane` (nightly, `alarms` and `cron` scenarios: plain-DO, facet and `scheduleEvery` alarms fire at least once and never on two hosts across kills, stalls, takeovers and moves; A1) |
 | <a id="hibernation"></a>Hibernation | ✅ | idle eviction; WebSocket hibernation (`acceptWebSocket`, attachments) | the object's tailnet node stays up while the object is evicted | — | — | `hostd:TestHostd/HibernationKeepsNode`, `e2e/sdk:TestCloudflareAgents/WebSocketsAndHibernation`, `e2e/vm:TestE2EVMWebSockets`, `e2e/dataplane:TestRouting` (N5, `hibernate` fault) |
 | <a id="locks"></a>Locks / leader election (pattern) | ⚠️ | single-threaded named objects, storage, alarms | a fenced owner per workload (ADR-011/028): a host cut off from mgmt stops serving before another can take over; the `lock` template: leases with renewal, holders recorded by tailnet identity, fencing tokens that carry the lease epoch so they keep increasing across a host move, `tw audit` of holders. [docs/locks.md](locks.md) | DO storage doesn't move: after a takeover a lock starts free on the new host (safe because leases are capped below the takeover window). Failover is manual (`--force-takeover`), about 45 s after the host's last heartbeat | automatic failover | `hostd:TestLockTemplate`, `e2e/locks:TestLocksFailover` |
 | <a id="do-rpc"></a>RPC (`stub.method()`) | ⚠️ | JS RPC to DO stubs | RPC from the Worker and from a sibling object is forwarded into the facet | — | bindings to another Worker's class (`durable_objects` `script_name`) are refused at deploy; call that workload over the tailnet instead | `hostd/gen:TestGeneratedWrapperProbe/RPCForwardedToFacet` |
 | <a id="facets"></a>Facets from tenant code (`ctx.facets`, `subAgent()`) | ❌ | Durable Object facets | tailworks itself runs each facet-mode object as a facet (that's how each object gets its own egress) | — | inside a facet-mode object, the Dynamic Worker's `ctx.exports` has no tenant classes, so the Agents SDK's `subAgent()` fails. Plain-DO mode: not tested. Use `ctx.tailnet.spawn` (own node, narrower caps) | `e2e/sdk:TestCloudflareAgents/UnsupportedBindings`, `hostd:TestHostd/SpawnChildNode` |
+
+<a id="alarm-clock-steps"></a>**Alarms and wall-clock steps** ([#570](https://github.com/rosskukulinski/tailworks/issues/570),
+workerd's behaviour, documented rather than worked around). A Durable
+Object's `Date.now()` never goes back: when the host's wall clock steps
+back, workerd holds it at the latest value it returned until the wall
+clock catches up (after a step of +90 s and back to 0, a Worker read
++0.0 s and a Durable Object +80.4 s). An alarm's time comes from that
+held clock, but workerd waits for it on the stepped wall clock. So after a
+step back of S, an alarm set for "now + 250 ms" fires about S later, and a
+later forward step doesn't bring it in. Measured by the data-plane chaos
+loop's `skew` fault (`e2e/dataplane`, Linux): an object that re-arms
+itself every 250 ms went silent for the rest of the run (2 min 13 s) after
+a 3m56s step back, through 18 more steps, forward ones included. This is a
+liveness delay, not a safety one: nothing runs twice or on two hosts. It
+reaches every alarm on that host: your own, facet and `scheduleEvery`
+alarms, the [lock template's](locks.md#failure-modes) expiry and the
+[KV](kv.md) namespace's journal cleanup. **Keep host clocks in sync** with
+NTP (chrony, systemd-timesyncd) set to *slew* small corrections rather
+than step them. The big backward steps come from a clock set at boot
+before sync, or a VM resumed from a snapshot. Once a step has happened,
+the delay is bounded by its size: alarms resume when the wall clock has
+caught up with the time workerd held.
 
 ## Bindings
 

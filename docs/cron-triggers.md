@@ -102,15 +102,23 @@ new host's next run of that trigger can overlap it. A stateful workload's
 run stops with the fence. For a job that must never overlap, use a stateful
 workload or a [lock](locks.md).
 
-**Known gap (#600).** hostd remembers the last minute it ran per host (in
-`<data-dir>/cron-last.json`, so a restart keeps it: #594). If the workload
-moves to a host whose clock is behind the old one's, a minute that already
-ran can run again. Keep host clocks in sync (NTP), and
-make a job idempotent per `controller.scheduledTime` if a rerun would hurt.
+**Across a move.** The host keeps the last minute it ran in its data dir
+(`<data-dir>/cron-last.json`, #594) and reports it to mgmt in its
+heartbeat. When the workload moves, mgmt hands that minute to the new host
+with the assignment, and the new host doesn't run it or any earlier minute.
+So a move to a host whose clock is behind the old one's, or a clock that
+steps back after a move, doesn't run a minute again (#600). This covers
+every minute the old host reported, which is all but a run in the last
+few seconds (one heartbeat, 3 s) before the old host died or was cut off.
+As on one host, the new host ignores a minute more than 15 minutes ahead
+of its clock, and so does mgmt. Keep host clocks in sync (NTP) all the
+same, and make a job idempotent per `controller.scheduledTime` if a rerun
+would hurt.
 
 These rules are tested at two levels. `hostd:TestCronDueOncePerMinute`,
 `TestCronDueNoBackfill`, `TestCronDueSkipsOverlap`,
-`TestCronDueNeedsFreshHeartbeat`, `TestCronDueFollowsDeployment` and
+`TestCronDueNeedsFreshHeartbeat`, `TestCronDueFollowsDeployment`,
+`TestCronSeedAfterMove` (with `mgmt:TestCronLastHandedToNewHost`) and
 `TestRT3_H17_CronOverlap` (the time limit) pin each rule with a chosen
 clock. The data-plane chaos loop (`e2e/dataplane:TestDataplane`, scenarios
 `cron` and `alarms`, nightly, [LOOP.md](../e2e/dataplane/LOOP.md)) checks

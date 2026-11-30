@@ -111,7 +111,7 @@ with a fenced-store write after each grant and renew.
 |---|---|
 | D1 | One live serving copy: once a copy at a newer epoch has answered, no older epoch answers a request sent after that. No older epoch's Pulse egress arrives more than 1 s after the newer copy's first |
 | D1-reg | The DO counter, per epoch: increments are unique and increase in real-time order, and a read sees every increment acknowledged before it was sent. Writes survive a restart on the same host. Across a move the copy starts empty (documented) |
-| D2 | Fencing: two lock holders never overlap within an epoch, or across a takeover of a stalled or cut-off host. Tokens only go up. The store never accepts a token lower than one it has accepted. An overlap within an epoch right after a forward clock step on the lock's host is a note, not a failure, until #569 is decided |
+| D2 | Fencing: two lock holders never overlap within an epoch, or across a takeover of a stalled or cut-off host. Tokens only go up. The store never accepts a token lower than one it has accepted. An overlap within an epoch right after a forward clock step on the lock's host is a note, not a failure: documented behaviour (#569, docs/locks.md "Failure modes") |
 | D3 | Queues: every acknowledged send is delivered. No two deliveries of a message carry the same `attempts`. Outside a fault window, no attempt is counted for a delivery that never reached `queue()`. Retried messages come back. Poison stops at `max_retries + 1` and reaches the dead-letter queue |
 | D4 | Every acknowledged D1 insert is there at the end |
 | KV | Only what docs/kv.md documents: a read sees the workload's own last acknowledged write (or a later one) and nothing never written, across restarts, moves and takeovers, and after healing. A key put with `expirationTtl` 60 s is there until it expires and gone after, in real time shifted by the writer's and reader's clock offsets |
@@ -150,7 +150,7 @@ mgmt waits out the old host's lease. Four extra faults:
 
 | ID | Invariant |
 |---|---|
-| C1 | At most one run per (workload, trigger, scheduled minute), across all hosts. Note, not failure: a rerun on the host a workload moved to, with a clock step between (#600). A rerun after hostd restarted under a clock step fails (#594, fixed) |
+| C1 | At most one run per (workload, trigger, scheduled minute), across all hosts. A rerun on the host a workload moved to, with a clock step between, fails (#600, fixed: mgmt hands the new host the last minute the old one reported). Note, not failure: such a rerun when a fault hit the first host within 5 s of its run, before a heartbeat could report it. A rerun after hostd restarted under a clock step fails (#594, fixed) |
 | C2 | No two runs of one trigger overlap: no run reports anything more than 1 s after a later run of the trigger started |
 | C3 | No run starts on a host cut off from mgmt for more than `FenceAfter` (by `scheduledTime`), or on a host after the workload was seen active elsewhere (5 s for a live move). Every due minute runs, unless the trigger's previous run is in flight or the minute is in a fault window (+30 s) |
 | C4 | After a schedule change is active, a trigger only the old schedule has never fires, and a new one fires at its first matching minute |
@@ -163,7 +163,8 @@ mgmt waits out the old host's lease. Four extra faults:
 
 Not yet: hosts whose clocks *differ* (each host its own offset). The
 harness gives every process the same environment, so the clock faults step
-every host together. #600 already shows the cross-host rerun.
+every host together. A move under a clock step already exercises the
+cross-host case (#600).
 
 ## Deploys (issue #421)
 

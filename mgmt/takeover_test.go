@@ -162,6 +162,11 @@ func TestMM_F9_AssignmentFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	// Freeze the store clock: h1 registers once and never heartbeats, so by
+	// the real clock it stops being live HostLeaseTTL later, and on a loaded
+	// runner the three deploys can take that long (no_host "h1: not live",
+	// #675). Liveness isn't what this test checks.
+	st.SetClock(&stepClock{now: time.Unix(1_800_000_000, 0)})
 	cust, _ := OpenFileCustody(filepath.Join(dir, "c"))
 	m, err := New(Config{Store: st, Custody: cust, Broker: &Broker{}, IDSecret: []byte("0123456789abcdef"), ReapInterval: time.Hour})
 	if err != nil {

@@ -84,7 +84,11 @@ func (w *workload) fences() bool {
 func (w *workload) statusSnapshot() mgmtapi.DeploymentStatus {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return mgmtapi.DeploymentStatus{DeploymentID: w.deploymentID, Status: w.status, Error: w.err}
+	st := mgmtapi.DeploymentStatus{DeploymentID: w.deploymentID, Status: w.status, Error: w.err}
+	if !w.cronLast.IsZero() {
+		st.CronLast = w.cronLast.UnixMilli() // cronseed.go: for the workload's next host (#600)
+	}
+	return st
 }
 
 func (w *workload) epochNow() int64 {

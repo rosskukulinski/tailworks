@@ -316,10 +316,33 @@ const isLeader = () => !!lease && Date.now() < lease.deadline;
   was sent. Neither compares two machines' wall clocks. A client whose
   process pauses for longer than the lease (GC, VM suspend) can act late:
   that's what the token is for. A *step* of the lock host's own clock does
-  matter: stepped forward, it ends a live holder's lease early and a second
-  client can be granted the lock; stepped back, leases last longer (#569,
-  measured by `e2e/dataplane`'s skew fault). The token still protects the
-  resource.
+  matter, because the Lock object measures the lease with `Date.now()`
+  (`expiresAt = now + ttlMs`). This is by design
+  ([#569](https://github.com/rosskukulinski/tailworks/issues/569)), and
+  the data-plane chaos loop's `skew` fault measures it (`e2e/dataplane`,
+  invariant D2, Linux):
+  - **Stepped forward**, the lock host's clock jumps past `expiresAt`. A
+    holder that is still inside its lease by its own clock loses it early,
+    and the next `acquire` is granted: two clients hold the lock in the
+    same epoch. A 2-minute run with a 10 s TTL saw this twice, each about
+    a second after a forward step of about 5 minutes. The **fencing token** is
+    what protects the resource: the new holder's token is higher, and the
+    example store accepted no stale write in those runs. The old holder's
+    next renewal, within a third of the lease, fails, and `withLock` aborts
+    its `signal`.
+  - **Stepped back** by S, the lock holds on longer and fails closed. A
+    Durable Object's `Date.now()` doesn't go back (workerd holds it until
+    the wall clock catches up), and the expiry alarm is delayed by about S
+    ([#570](https://github.com/rosskukulinski/tailworks/issues/570),
+    [COMPAT.md](COMPAT.md#alarm-clock-steps)). So a lock whose holder
+    stopped renewing stays held for up to S past its TTL, and other clients
+    wait.
+
+  Keep the lock host's clock in sync with NTP set to *slew* rather than
+  step (chrony and systemd-timesyncd slew small corrections; big steps come
+  from a clock set at boot before sync, or a VM resumed from a snapshot).
+  Never let the lock be the only thing that guards a resource: check the
+  token where the write lands.
 - **Same-host callers.** A workload can't call the lock workload over the
   tailnet when both run on the same host (see
   [Where to run it](#pattern-2-leases-with-renewal-the-lock-template)).

@@ -86,6 +86,10 @@ type Options struct {
 	// flags are experimental (internal/compatflags.Probe), in addition to
 	// the known list.
 	WorkerdBin string
+
+	// Cluster, if set, replicates DO storage to a bucket (cluster.go;
+	// process tier only).
+	Cluster *Cluster
 }
 
 // LoopbackNet are hostd's per-instance loopback listeners (127.0.0.1:port).
@@ -395,7 +399,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 	fmt.Fprintf(&c, "    (name = \"egress-wl\", external = (address = %s, http = (%s))),\n", cq(addrWL), sep("style = proxy"))
 	fmt.Fprintf(&c, "    (name = \"hostd\", external = (address = %s, http = (%s))),\n", cq(addrAPI), sep(""))
 	fmt.Fprintf(&c, "    (name = \"do-storage\", disk = (path = %s, writable = true)),\n  ],\n", cq(doPath))
-	fmt.Fprintf(&c, "  sockets = [ (name = \"ingress\", address = %s, service = \"platform\", http = (cfBlobHeader = \"x-tw-cf\")) ],\n%s%s);\n\n", cq(addrIngress), emailExtension(), v8Flags(o))
+	fmt.Fprintf(&c, "  sockets = [ (name = \"ingress\", address = %s, service = \"platform\", http = (cfBlobHeader = \"x-tw-cf\")) ],\n%s%s%s);\n\n", cq(addrIngress), emailExtension(), v8Flags(o), clusterSection(o))
 
 	uk := func(cls string) string { return cq("tw-" + o.Workload + "-" + cls) }
 

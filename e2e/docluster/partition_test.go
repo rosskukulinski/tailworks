@@ -207,10 +207,3 @@ func TestPartitionNotKill(t *testing.T) {
 		t.Logf("bucket objects under v1/do/ at the end: %d", len(keys))
 	}
 }
-
-// TestPartitionFenceAgreesWithADR028 is the other half of item 4: mgmt's
-// placement lease and hostd's self-fence (ADR-028) agreeing with cluster
-// mode's node lease about who owns an object.
-func TestPartitionFenceAgreesWithADR028(t *testing.T) {
-	t.Skip("#680 item 4, ADR-028 half: needs cluster mode wired into hostd and mgmt; this suite runs workerd directly. TestPartitionNotKill covers the bucket half (one acking owner, late frames unread)")
-}

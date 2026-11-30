@@ -50,6 +50,16 @@ Store and custody (Postgres, setec):
   -setec-url string
     	--custody setec: the setec server URL
 
+Replicated Durable Objects (your S3-compatible bucket):
+  -do-bucket string
+    	replicate Durable Object storage to your S3-compatible bucket, s3://bucket[/prefix] (R2, S3, or a server with conditional writes; workerd's experimental cluster mode; docs/do-replication.md). Default: DO storage stays on this machine's disk
+  -do-bucket-credentials string
+    	--do-bucket: 0600 file of AWS_ACCESS_KEY_ID= and AWS_SECRET_ACCESS_KEY= lines (tw.json keeps only its path; workerd never sees it)
+  -do-bucket-endpoint string
+    	--do-bucket: its S3 endpoint URL, e.g. https://<account>.r2.cloudflarestorage.com (default AWS S3 in --do-bucket-region)
+  -do-bucket-region string
+    	--do-bucket: signing region (default us-east-1; R2: auto)
+
 Retention:
   -audit-max-age duration
     	audit retention: delete audit records older than this (e.g. 2160h), keeping a checkpoint so the rest still verify (0 = keep every record, the default)

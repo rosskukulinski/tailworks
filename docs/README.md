@@ -85,6 +85,7 @@ design records (`design/`) don't; read them here on GitHub.
 - Upgrade tailworks: [upgrading.md](upgrading.md)
 - Add hosts, place workloads, size a host: [hosts.md](hosts.md)
 - Move mgmt to Postgres, run mgmt replicas: [postgres.md](postgres.md)
+- Replicate Durable Objects to your own bucket (experimental): [do-replication.md](do-replication.md)
 - Run on Headscale: [headscale.md](headscale.md)
 
 ## Look up: reference

@@ -19,6 +19,7 @@ Coding agents: start with the skills. `tw agent setup` installs them for Claude 
 - [What tailworks runs on a host](https://github.com/rosskukulinski/tailworks/blob/master/docs/footprint.md): processes, ports, tailnet devices, state files and the microVM tier's root-owned helper
 - [Where the install is tested](https://github.com/rosskukulinski/tailworks/blob/master/docs/install-testing.md): the Linux support matrix and measured timings
 - [Postgres and mgmt replicas](https://github.com/rosskukulinski/tailworks/blob/master/docs/postgres.md): when to switch, `tw-mgmt migrate --from sqlite`, `tw up --db-file`, backups with Postgres, HA replicas
+- [Replicated Durable Objects](https://github.com/rosskukulinski/tailworks/blob/master/docs/do-replication.md): experimental; `tw up --do-bucket` with your own S3-compatible bucket, states (`replicated`, `local`, `bucket_unreachable`), how credentials stay in the host agent, known limits
 - [Upgrading tailworks](https://github.com/rosskukulinski/tailworks/blob/master/docs/upgrading.md): what may run together, `tw upgrade`, fleet upgrade runs, cordon and drain
 - [Changelog](https://github.com/rosskukulinski/tailworks/blob/master/CHANGELOG.md): what changed in each release, breaking changes and upgrade actions first
 - [The launch demo](https://github.com/rosskukulinski/tailworks/blob/master/docs/demo.md): `scripts/demo.sh` (an MCP server and an agent deployed, a tool call allowed then denied by one grant, `tw kill`), the throwaway Headscale tailnet, how to record it

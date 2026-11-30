@@ -108,6 +108,13 @@ type Config struct {
 	// (tw-hostd -worker-internet); empty = direct.
 	WorkerInternet string `json:"workerInternet,omitempty"`
 
+	// Replicated DO storage (up_dobucket.go; empty = local disk): the
+	// bucket, its endpoint and region, and the path of its credentials file.
+	DOBucket            string `json:"doBucket,omitempty"`
+	DOBucketEndpoint    string `json:"doBucketEndpoint,omitempty"`
+	DOBucketRegion      string `json:"doBucketRegion,omitempty"`
+	DOBucketCredentials string `json:"doBucketCredentials,omitempty"`
+
 	// InstallPrefix is the install.sh prefix of the tw that last ran
 	// `tw up` here (upgrade_prefix.go; issue #532), rewritten by every
 	// tw up: empty for npm, dev builds and checkouts. tw upgrade trusts it

@@ -3744,6 +3744,15 @@ One statement's result, as D1's wire protocol has it.
 | `results` | object | no |  |
 | `success` | boolean | yes |  |
 
+#### `DOReplication`
+
+The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `detail` | string | no |  |
+| `state` | string: `bucket_unreachable` \| `local` \| `replicated` | yes | - `replicated`: every DO commit is in the bucket before its output is released. - `local`: the host has a bucket, but this workload's DO storage stays on its disk; `detail` says why. - `bucket_unreachable`: workerd stopped because the bucket stopped answering (the stateless Worker too); the host restarts it once the bucket answers. |
+
 #### `DegradedStores`
 
 | Field | Type | Required | Description |
@@ -3758,6 +3767,7 @@ One statement's result, as D1's wire protocol has it.
 | `createdAt` | integer (int64) | yes |  |
 | `deployedBy` | string | no | The actor who deployed (see Conventions). |
 | `deploymentID` | string | yes |  |
+| `doReplication` | `DOReplication` | no | The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects. |
 | `endpoint` | `Endpoint` | yes | The workload entry node (`_workload` object). |
 | `epoch` | integer (int64) | yes |  |
 | `error` | string | no |  |
@@ -3845,6 +3855,7 @@ One entry of a workload's deployment history (ADR-046).
 |---|---|---|---|
 | `cronLast` | integer (int64) | no | The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet. |
 | `deploymentID` | string | yes |  |
+| `doReplication` | `DOReplication` | no | The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects. |
 | `error` | string | no |  |
 | `status` | `DeploymentStatus` | yes | - `assigned`: mgmt placed it; the host has not reported yet. - `starting`: the host is starting it. - `active`: serving. - `crashloop`: it served, then its workerd kept exiting; the host keeps restarting it with exponential backoff (200 ms doubling to 5 min) and reports `active` again once it answers. `error` holds the attempt count, the next delay and the last log lines. - `draining`: being replaced or undeployed. - `stopped`: stopped (undeployed, fenced or unassigned). - `failed`: the deploy failed (bad bundle or config, or it never became healthy); the host does not retry it. `error` says why. - `superseded`: a newer deployment of the workload replaced it. |
 

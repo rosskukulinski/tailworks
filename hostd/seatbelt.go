@@ -161,6 +161,9 @@ func (inst *instance) workerdCommand() (*exec.Cmd, error) {
 		args = append(args, "--socket-fd", "ingress=3")
 	}
 	args, bind := inst.inspectorArgs(args) // inspector.go: tw dev --inspector-port
+
+	// Replicated DO storage: the cluster address and the bucket proxy (docluster.go).
+	args, bind, connect := inst.doClusterArgs(args, bind, inst.loopPorts)
 	args = append(args, inst.pyodideArgs()...)
 	var trees []string
 	if inst.pyodide != "" {
@@ -168,7 +171,7 @@ func (inst *instance) workerdCommand() (*exec.Cmd, error) {
 	}
 	_, clockFiles := wallclock.Workerd() // a test build's skewed clock; nil otherwise
 	cmd, err := inst.sandboxed(inst.h.cfg.WorkerdBin, args,
-		[]string{inst.dir, inst.doStorage}, append([]string{inst.h.cfg.WorkerdBin}, clockFiles...), trees, bind, inst.loopPorts)
+		[]string{inst.dir, inst.doStorage}, append([]string{inst.h.cfg.WorkerdBin}, clockFiles...), trees, bind, connect)
 	if err != nil {
 		if f != nil {
 			f.Close()

@@ -5655,6 +5655,27 @@ components:
             The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the
             latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute
             that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet.
+        doReplication: { $ref: "#/components/schemas/DOReplication" }
+    DOReplication:
+      type: object
+      description: >-
+        The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`,
+        ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable
+        Objects.
+      required: [state]
+      properties:
+        state:
+          type: string
+          description: |
+            - `replicated`: every DO commit is in the bucket before its output is released.
+            - `local`: the host has a bucket, but this workload's DO storage stays on its disk; `detail` says why.
+            - `bucket_unreachable`: workerd stopped because the bucket stopped answering (the stateless Worker
+              too); the host restarts it once the bucket answers.
+          enum:
+            - bucket_unreachable
+            - local
+            - replicated
+        detail: { type: string }
     HostStatus:
       type: object
       description: The heartbeat body.
@@ -5812,6 +5833,7 @@ components:
           description: "The bundle's container classes with the images pinned at deploy (ADR-032 D3): what hosts pull, by digest."
           items: { $ref: "#/components/schemas/ContainerClass" }
         placement: { $ref: "#/components/schemas/PlacementDecision" }
+        doReplication: { $ref: "#/components/schemas/DOReplication" }
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
     DeploymentCreate:

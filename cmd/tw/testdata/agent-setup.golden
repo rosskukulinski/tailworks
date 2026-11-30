@@ -19,10 +19,10 @@ tw agent setup · scope user · tw skills dev (10 skills)
   update    ~/.codex/AGENTS.md (tw block)                        Codex · appends a tailworks block; the rest of the file stays
   create    ~/.gemini/GEMINI.md (tw block)                       Gemini CLI
   create    ~/.config/opencode/AGENTS.md (tw block)              OpenCode
-  skipped   Cursor: Cursor keeps user rules in its settings, not in files: use --scope project
+  skipped   Cursor: Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>
 dry run: nothing written
 
-$ tw agent setup --dry-run --scope project --agent claude,codex,cursor,opencode
+$ tw agent setup --dry-run . --agent claude,codex,cursor,opencode
 tw agent setup · scope project · tw skills dev (10 skills)
   found     Claude Code  ~/.claude
   found     Codex        ~/.codex
@@ -74,7 +74,7 @@ tw agent setup · scope user · tw skills dev (10 skills)
   update    ~/.codex/AGENTS.md (tw block)                        Codex · appends a tailworks block; the rest of the file stays
   create    ~/.gemini/GEMINI.md (tw block)                       Gemini CLI
   create    ~/.config/opencode/AGENTS.md (tw block)              OpenCode
-  skipped   Cursor: Cursor keeps user rules in its settings, not in files: use --scope project
+  skipped   Cursor: Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>
 ✓ 13 files changed
 next: register tailworks' MCP server with your agent: tw mcp --config
 
@@ -87,7 +87,7 @@ tw agent setup · scope user · tw skills dev (10 skills)
   found     OpenCode     ~/.config/opencode
   in        ~
   13 files already up to date
-  skipped   Cursor: Cursor keeps user rules in its settings, not in files: use --scope project
+  skipped   Cursor: Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>
 dry run: nothing written
 
 $ tw agent remove --dry-run
@@ -111,7 +111,7 @@ tw agent remove · scope user · tw skills dev (10 skills)
   remove    ~/.codex/AGENTS.md (tw block)                        Codex · removes the tailworks block; the rest of the file stays
   remove    ~/.gemini/GEMINI.md (tw block)                       Gemini CLI
   remove    ~/.config/opencode/AGENTS.md (tw block)              OpenCode
-  skipped   Cursor: Cursor keeps user rules in its settings, not in files: use --scope project
+  skipped   Cursor: Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>
 dry run: nothing written
 
 $ tw agent remove --yes
@@ -135,6 +135,6 @@ tw agent remove · scope user · tw skills dev (10 skills)
   remove    ~/.codex/AGENTS.md (tw block)                        Codex · removes the tailworks block; the rest of the file stays
   remove    ~/.gemini/GEMINI.md (tw block)                       Gemini CLI
   remove    ~/.config/opencode/AGENTS.md (tw block)              OpenCode
-  skipped   Cursor: Cursor keeps user rules in its settings, not in files: use --scope project
+  skipped   Cursor: Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>
 ✓ 13 files changed
 

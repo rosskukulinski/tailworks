@@ -156,7 +156,7 @@ var Agents = []Agent{
 		Format: FormatBlock, User: ".codex/AGENTS.md", Project: "AGENTS.md"},
 	{ID: "cursor", Name: "Cursor", Dirs: []string{".cursor"}, Bins: []string{"cursor", "cursor-agent"},
 		Format: FormatCursorRule, Project: ".cursor/rules",
-		NoUser: "Cursor keeps user rules in its settings, not in files: use --scope project"},
+		NoUser: "Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>"},
 	{ID: "gemini", Name: "Gemini CLI", Dirs: []string{".gemini"}, Bins: []string{"gemini"},
 		Format: FormatBlock, User: ".gemini/GEMINI.md", Project: "GEMINI.md"},
 	{ID: "opencode", Name: "OpenCode", Dirs: []string{".config/opencode"}, Bins: []string{"opencode"},

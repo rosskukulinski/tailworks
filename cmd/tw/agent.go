@@ -2,8 +2,8 @@ package main
 
 // tw agent (issue #25, docs/agents.md): teach coding agents to drive tailworks.
 //
-//	tw agent setup  [--scope user|project] [--dir .] [--agent claude,codex,...] [--dry-run] [--yes]
-//	tw agent remove [--scope user|project] [--dir .] [--agent ...] [--dry-run] [--yes]
+//	tw agent setup  [dir] [--agent claude,codex,...] [--dry-run] [--yes]
+//	tw agent remove [dir] [--agent ...] [--dry-run] [--yes]
 //	tw agent ls                  the skills, and which agents are installed here
 //	tw agent show <skill>        print one skill (for agents that can't load skills)
 //
@@ -75,8 +75,6 @@ func cmdAgentSetup(args []string, remove bool) error {
 		args, refresh = cutRefreshFlag(args) // agent_refresh.go: tw upgrade's hidden flag
 	}
 	f := newFlags("agent")
-	scope := f.String("scope", "user", "user: your home directory (every project) | project: this project's files (--dir)")
-	dir := f.String("dir", ".", "the project directory (--scope project)")
 	agents := f.String("agent", "", "comma-separated agents: claude, codex, cursor, gemini, opencode (default: setup, the ones installed here; remove, all)")
 	dryRun := f.Bool("dry-run", false, "print what would change and write nothing")
 	yes := yesFlagBefore(f, "writing (review --dry-run first)")
@@ -84,30 +82,14 @@ func cmdAgentSetup(args []string, remove bool) error {
 	if err != nil {
 		return err
 	}
-	if len(pos) > 0 {
-		return fail("bad_request", "tw agent "+verb+" takes no arguments", "usage: tw "+usageOf("agent"))
-	}
 	env, err := agentEnv()
 	if err != nil {
 		return err
 	}
 	opts := twagent.Options{Version: version, Remove: remove}
 	opts.Refresh = refresh
-	switch *scope {
-	case "user":
-		opts.Scope = twagent.ScopeUser
-	case "project":
-		opts.Scope = twagent.ScopeProject
-		d, err := filepath.Abs(*dir)
-		if err != nil {
-			return fail("bad_request", err.Error())
-		}
-		if st, err := os.Stat(d); err != nil || !st.IsDir() {
-			return fail("bad_request", "--dir "+*dir+" is not a directory")
-		}
-		opts.Dir = d
-	default:
-		return fail("bad_request", "--scope must be user or project")
+	if err := agentScopeFromArgs(verb, pos, env.Home, &opts); err != nil { // agent_dir.go
+		return err
 	}
 	det := twagent.Detect(env)
 	switch {

@@ -42,4 +42,4 @@ master (mgmt lists no Pin "p" after the redeploy) and passes with the fix.
   change reverted: it expects the deleted multipart blob gone within 10 s,
   and master's fbe52765 now deletes superseded blobs after a 10 min grace.
   Not this branch's.
-- `make e2e-dataplane-routing`: see the PR.
+- `make e2e-dataplane-routing` (routing scenario, default seed, 4m): PASS.

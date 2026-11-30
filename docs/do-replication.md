@@ -76,7 +76,10 @@ rename, not in place.
   checks them, then signs again with the bucket's own.
 - **Each workload reaches only its own prefix.** The proxy refuses any
   other key, prefix or bucket, so one tenant's workload can't read another
-  tenant's objects even though they share a bucket.
+  tenant's objects even though they share a bucket. It forwards only the
+  S3 calls workerd's cluster mode makes (reads, writes, deletes and
+  listings of the workload's own keys), so server-side copies, ACLs,
+  policies and multipart uploads are refused.
 - **The sandbox stays narrow.** Under Seatbelt or Landlock, workerd may
   connect to one more loopback port (the proxy) and listen on one (its
   cluster address, loopback only). It never gets a route to the bucket's

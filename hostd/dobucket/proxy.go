@@ -153,44 +153,129 @@ func xmlEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
-// check decides whether the request stays inside the workload's scope.
+// What the proxy forwards is an allowlist of what workerd's cluster client
+// sends for Durable Object storage (server/cluster/client.rs and s3.rs at
+// the pinned tag): GET, HEAD, PUT and DELETE of keys with no query string,
+// and ListObjectsV2 on the bucket. Everything else is refused, not
+// stripped, so a change in workerd's client fails loudly in
+// `make e2e-do-cluster`. In particular nothing may make the bucket act on
+// a key outside the scope on the workload's behalf (x-amz-copy-source*,
+// UploadPartCopy) or widen access (ACLs, grants, policies): the proxy signs
+// with the bucket's own credentials, which reach every tenant's prefix.
+// Multipart uploads are refused too: only workerd's `bucket` service uses
+// them, and tailworks never configures one.
+
+// keyMethods are the methods allowed on a key.
+var keyMethods = map[string]bool{
+	http.MethodGet:    true,
+	http.MethodHead:   true,
+	http.MethodPut:    true,
+	http.MethodDelete: true,
+}
+
+// listParams are the ListObjectsV2 query parameters allowed on the bucket.
+var listParams = map[string]bool{
+	"continuation-token": true,
+	"delimiter":          true,
+	"encoding-type":      true,
+	"fetch-owner":        true,
+	"list-type":          true,
+	"max-keys":           true,
+	"prefix":             true,
+	"start-after":        true,
+}
+
+// forwardHeaders are the request headers forwarded to the bucket (besides
+// x-amz-meta-*, an object's own metadata). Others are dropped; the signing
+// headers are replaced.
+var forwardHeaders = map[string]bool{
+	"Cache-Control":       true,
+	"Content-Disposition": true,
+	"Content-Encoding":    true,
+	"Content-Language":    true,
+	"Content-Length":      true,
+	"Content-Md5":         true,
+	"Content-Type":        true,
+	"If-Match":            true,
+	"If-Modified-Since":   true,
+	"If-None-Match":       true,
+	"If-Unmodified-Since": true,
+	"Range":               true,
+}
+
+// signingHeaders are the x-amz-* headers of workerd's own signature,
+// replaced by the proxy's.
+var signingHeaders = map[string]bool{
+	"X-Amz-Content-Sha256": true,
+	"X-Amz-Date":           true,
+	"X-Amz-Security-Token": true,
+}
+
+// check decides whether the request is one workerd's cluster client makes,
+// inside the workload's scope.
 func (p *Proxy) check(r *http.Request) error {
 	if err := r2.VerifyV4(r, p.creds, proxyRegion); err != nil {
 		return err
+	}
+	for k := range r.Header {
+		lk := strings.ToLower(k)
+		if strings.HasPrefix(lk, "x-amz-") && !signingHeaders[http.CanonicalHeaderKey(k)] && !strings.HasPrefix(lk, "x-amz-meta-") {
+			return fmt.Errorf("header %s is not allowed", lk)
+		}
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/")
 	bucket, key, _ := strings.Cut(path, "/")
 	if bucket != p.cfg.Bucket {
 		return fmt.Errorf("bucket %q is not this workload's", bucket)
 	}
-	if key == "" { // bucket level: a listing of the workload's own keys
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return fmt.Errorf("bad query: %v", err)
+	}
+	if key == "" { // bucket level: ListObjectsV2 of the workload's own keys
+		if r.Method != http.MethodGet {
 			return fmt.Errorf("%s on the bucket", r.Method)
 		}
-		if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Query().Get("prefix"), p.scope+"/") {
-			return fmt.Errorf("listing %q, outside %s/", r.URL.Query().Get("prefix"), p.scope)
+		for k, vs := range q {
+			if !listParams[k] || len(vs) != 1 {
+				return fmt.Errorf("query parameter %q is not allowed on the bucket", k)
+			}
+		}
+		if q.Get("list-type") != "2" {
+			return errors.New("only ListObjectsV2 (list-type=2) is allowed on the bucket")
+		}
+		if !strings.HasPrefix(q.Get("prefix"), p.scope+"/") {
+			return fmt.Errorf("listing %q, outside %s/", q.Get("prefix"), p.scope)
 		}
 		return nil
 	}
-	if !strings.HasPrefix(key, p.scope+"/") || strings.Contains(key, "/../") || strings.HasSuffix(key, "/..") {
+	if !keyMethods[r.Method] {
+		return fmt.Errorf("%s on a key", r.Method)
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		return fmt.Errorf("query %q on a key is not allowed", r.URL.RawQuery)
+	}
+	if !strings.HasPrefix(key, p.scope+"/") || key == p.scope+"/.." || strings.Contains(key, "/../") || strings.HasSuffix(key, "/..") ||
+		strings.ContainsAny(key, "\\\x00") {
 		return fmt.Errorf("key %q is outside %s/", key, p.scope)
 	}
 	return nil
 }
 
-// hopHeaders are not forwarded; the signing headers are replaced.
+// forwarded reports whether request header k goes to the bucket.
+func forwarded(k string) bool {
+	return forwardHeaders[http.CanonicalHeaderKey(k)] || strings.HasPrefix(strings.ToLower(k), "x-amz-meta-")
+}
+
+// dropHeaders are response headers not passed back (hop-by-hop).
 var dropHeaders = map[string]bool{
-	"Authorization":        true,
-	"X-Amz-Date":           true,
-	"X-Amz-Content-Sha256": true,
-	"X-Amz-Security-Token": true,
-	"Connection":           true,
-	"Keep-Alive":           true,
-	"Proxy-Connection":     true,
-	"Te":                   true,
-	"Trailer":              true,
-	"Transfer-Encoding":    true,
-	"Upgrade":              true,
+	"Connection":        true,
+	"Keep-Alive":        true,
+	"Proxy-Connection":  true,
+	"Te":                true,
+	"Trailer":           true,
+	"Transfer-Encoding": true,
+	"Upgrade":           true,
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +307,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for k, vs := range r.Header {
-		if !dropHeaders[http.CanonicalHeaderKey(k)] {
+		if forwarded(k) {
 			out.Header[k] = vs
 		}
 	}

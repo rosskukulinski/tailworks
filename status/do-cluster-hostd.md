@@ -36,6 +36,20 @@ Follow-up to #680 / PR #690 (`e2e-do-cluster`) and the design note ADR-056
   (`hostd/r2/sigv4_proxy.go` exports the existing signer), streams bodies,
   tracks the bucket's health, and probes it. Closed when the instance
   stops, which cancels uploads in flight.
+- **Proxy allowlist (review fix).** The proxy signs with the bucket's own
+  credentials, which reach every tenant's prefix, so a path check alone let
+  a compromised workerd copy another tenant's object into its own scope
+  (`x-amz-copy-source`, UploadPartCopy) or widen access (ACLs, bucket
+  `?policy`). It now forwards only what workerd's cluster client sends
+  (checked in `server/cluster/client.rs` and `s3.rs` at the pinned tag):
+  GET, HEAD, PUT and DELETE on keys with no query string, and GET
+  ListObjectsV2 on the bucket (`list-type=2` required, only the
+  ListObjectsV2 parameters, `prefix` in scope). Any `x-amz-*` header other
+  than the signing headers and `x-amz-meta-*` is refused, not stripped.
+  Request headers are forwarded from an allowlist (content headers,
+  conditionals, Range, `x-amz-meta-*`). Keys with `\`, NUL or equal to
+  `<scope>/..` are refused. POST and multipart are refused: only workerd's
+  `bucket` service uses multipart, and tailworks never configures one.
 - **Sandbox.** The process gains one loopback connect (the proxy) and one
   loopback bind (its cluster address) under Seatbelt and Landlock; nothing
   else. The e2e runs under Seatbelt on macOS (`-sandbox auto`).
@@ -168,6 +182,11 @@ After merging origin/master (ADR-056 landed):
 - Unit: `go test ./hostd/dobucket ./hostd/gen ./hostd ./mgmt ./cmd/tw`
   (new tests: proxy scope/signature/close, gen cluster section, setup
   decisions, store, tw up flags, status line).
+- After the proxy allowlist fix: `go test ./hostd/dobucket` PASS
+  (`TestProxyRefusesBucketTricks`: 20 refused shapes, each refused by the
+  allowlist and none reaching the bucket, plus workerd's own shapes
+  passing); `make lint` PASS; `make e2e-do-cluster` PASS in 277 s, 17
+  tests, none skipped (workerd works through the allowlist).
 - Not run: the cross-machine bucket (`TW_DOC_S3_ENDPOINT`) under hostd;
   the Landlock sandbox (Linux) path, covered only by the nightly run.
 

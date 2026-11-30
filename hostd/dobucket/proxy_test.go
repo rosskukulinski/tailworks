@@ -25,7 +25,8 @@ type upstream struct {
 	mu    sync.Mutex
 	objs  map[string][]byte
 	seen  []string
-	fail  int // answer this status to everything when non-zero
+	hdr   http.Header // the last request's headers
+	fail  int         // answer this status to everything when non-zero
 	stall chan struct{}
 }
 
@@ -38,6 +39,7 @@ func newUpstream(t *testing.T) *upstream {
 		}
 		u.mu.Lock()
 		u.seen = append(u.seen, r.Method+" "+r.URL.RequestURI())
+		u.hdr = r.Header.Clone()
 		fail, stall := u.fail, u.stall
 		u.mu.Unlock()
 		if stall != nil {
@@ -93,6 +95,13 @@ func testConfig(t *testing.T, up *upstream) *Config {
 // proxy's credentials).
 func call(t *testing.T, p *Proxy, c r2.Credentials, method, path string, q url.Values, body string) *http.Response {
 	t.Helper()
+	return callH(t, p, c, method, path, q, body, nil)
+}
+
+// callH is call with extra request headers (signed, as workerd signs every
+// x-amz-* header).
+func callH(t *testing.T, p *Proxy, c r2.Credentials, method, path string, q url.Values, body string, h http.Header) *http.Response {
+	t.Helper()
 	u := p.Endpoint() + r2.EscapePath(path)
 	if q != nil {
 		u += "?" + q.Encode()
@@ -102,6 +111,9 @@ func call(t *testing.T, p *Proxy, c r2.Credentials, method, path string, q url.V
 		rd = strings.NewReader(body)
 	}
 	req, _ := http.NewRequest(method, u, rd)
+	for k, vs := range h {
+		req.Header[k] = vs
+	}
 	r2.SignV4(req, c, p.Region(), r2.UnsignedPayload, time.Now())
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -182,6 +194,96 @@ func TestProxyRefusesOutsideScope(t *testing.T) {
 	defer up.mu.Unlock()
 	if len(up.seen) != 0 {
 		t.Fatalf("refused requests reached the bucket: %v", up.seen)
+	}
+}
+
+// TestProxyRefusesBucketTricks: the proxy signs with the bucket's own
+// credentials, which reach every tenant's prefix, so nothing may make the
+// bucket act outside the workload's scope on its behalf (server-side
+// copies), widen access (ACLs, policies), or use an S3 call workerd's
+// cluster client doesn't make. Each is refused with 403 before the bucket
+// sees it.
+func TestProxyRefusesBucketTricks(t *testing.T) {
+	up := newUpstream(t)
+	c := testConfig(t, up)
+	p, err := Listen(c, "tw/do/tn_1/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	const own = "/bkt/tw/do/tn_1/app/v1/x"
+	other := "bkt/tw/do/tn_2/app/v1/do/ns/abc/snapshot/1/1"
+	list := func(kv ...string) url.Values {
+		q := url.Values{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			q.Set(kv[i], kv[i+1])
+		}
+		return q
+	}
+	for _, tc := range []struct {
+		name, method, path string
+		q                  url.Values
+		h                  http.Header
+	}{
+		{"copy-source PUT naming another scope", "PUT", own, nil, http.Header{"X-Amz-Copy-Source": {other}}},
+		{"copy-source-range", "PUT", own, nil, http.Header{"X-Amz-Copy-Source": {other}, "X-Amz-Copy-Source-Range": {"bytes=0-99"}}},
+		{"UploadPartCopy", "PUT", own, list("partNumber", "1", "uploadId", "u1"), http.Header{"X-Amz-Copy-Source": {other}}},
+		{"multipart begin", "POST", own, list("uploads", ""), nil},
+		{"multipart part", "PUT", own, list("partNumber", "1", "uploadId", "u1"), nil},
+		{"?acl on a key", "PUT", own, list("acl", ""), nil},
+		{"x-amz-acl on a PUT", "PUT", own, nil, http.Header{"X-Amz-Acl": {"public-read"}}},
+		{"x-amz-grant-read on a PUT", "PUT", own, nil, http.Header{"X-Amz-Grant-Read": {"uri=http://acs.amazonaws.com/groups/global/AllUsers"}}},
+		{"x-amz-tagging on a PUT", "PUT", own, nil, http.Header{"X-Amz-Tagging": {"a=b"}}},
+		{"x-amz-website-redirect-location", "PUT", own, nil, http.Header{"X-Amz-Website-Redirect-Location": {"/x"}}},
+		{"SSE-C", "GET", own, nil, http.Header{"X-Amz-Server-Side-Encryption-Customer-Algorithm": {"AES256"}}},
+		{"?policy on the bucket", "GET", "/bkt", list("policy", "", "list-type", "2", "prefix", "tw/do/tn_1/app/"), nil},
+		{"?acl on the bucket", "GET", "/bkt", list("acl", "", "list-type", "2", "prefix", "tw/do/tn_1/app/"), nil},
+		{"listing without list-type=2", "GET", "/bkt", list("prefix", "tw/do/tn_1/app/"), nil},
+		{"ListObjects v1", "GET", "/bkt", list("list-type", "1", "prefix", "tw/do/tn_1/app/"), nil},
+		{"versions listing", "GET", "/bkt", list("versions", "", "list-type", "2", "prefix", "tw/do/tn_1/app/"), nil},
+		{"HEAD bucket", "HEAD", "/bkt", nil, nil},
+		{"unknown query parameter on a key", "GET", own, list("versionId", "v1"), nil},
+		{"key with a backslash", "GET", "/bkt/tw/do/tn_1/app/v1/a\\b", nil, nil},
+		{"key exactly <scope>/..", "GET", "/bkt/tw/do/tn_1/app/..", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := callH(t, p, p.Credentials(), tc.method, tc.path, tc.q, "", tc.h)
+			b, _ := io.ReadAll(r.Body)
+			if r.StatusCode != 403 {
+				t.Fatalf("%s %s %v %v: %d, want 403", tc.method, tc.path, tc.q, tc.h, r.StatusCode)
+			}
+			if strings.Contains(string(b), "sigv4") {
+				t.Fatalf("refused for its signature, not by the allowlist: %s", b)
+			}
+			t.Logf("refused: %s", b)
+		})
+	}
+	up.mu.Lock()
+	seen := up.seen
+	up.mu.Unlock()
+	if len(seen) != 0 {
+		t.Fatalf("refused requests reached the bucket: %v", seen)
+	}
+
+	// What workerd sends passes: a conditional PUT with metadata, a ranged
+	// GET, and a full ListObjectsV2. Other headers are not forwarded.
+	r := callH(t, p, p.Credentials(), "PUT", own, nil, "x", http.Header{"If-None-Match": {"*"}, "Content-Type": {"application/octet-stream"},
+		"X-Amz-Meta-Tw": {"1"}, "X-Forwarded-For": {"10.0.0.1"}})
+	if r.StatusCode != 200 {
+		t.Fatalf("conditional PUT: %d", r.StatusCode)
+	}
+	up.mu.Lock()
+	h := up.hdr
+	up.mu.Unlock()
+	if h.Get("If-None-Match") != "*" || h.Get("X-Amz-Meta-Tw") != "1" || h.Get("Content-Type") != "application/octet-stream" || h.Get("X-Forwarded-For") != "" {
+		t.Fatalf("forwarded headers: %v", h)
+	}
+	if r := callH(t, p, p.Credentials(), "GET", own, nil, "", http.Header{"Range": {"bytes=0-0"}}); r.StatusCode != 200 {
+		t.Fatalf("ranged GET: %d", r.StatusCode)
+	}
+	if r := call(t, p, p.Credentials(), "GET", "/bkt", list("list-type", "2", "prefix", "tw/do/tn_1/app/v1/", "max-keys", "1000",
+		"start-after", "tw/do/tn_1/app/v1/a", "delimiter", "/", "continuation-token", "tok"), ""); r.StatusCode != 200 {
+		t.Fatalf("ListObjectsV2: %d", r.StatusCode)
 	}
 }
 

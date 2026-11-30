@@ -174,8 +174,8 @@ func (c *cluster) spawn(name, data string) *instance {
 		"TW_INSTANCE="+name,
 		"AWS_ENDPOINT_URL=http://"+px.addr(),
 		"AWS_REGION=us-east-1",
-		"AWS_ACCESS_KEY_ID="+rustfsKey,
-		"AWS_SECRET_ACCESS_KEY="+rustfsSecret,
+		"AWS_ACCESS_KEY_ID="+c.rf.key,
+		"AWS_SECRET_ACCESS_KEY="+c.rf.secret,
 	)
 	in.started = time.Now()
 	if err := in.cmd.Start(); err != nil {

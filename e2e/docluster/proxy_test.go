@@ -3,6 +3,10 @@
 package docluster
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -21,6 +25,10 @@ const (
 	pass  fault = iota
 	fail        // answer 503 SlowDown without forwarding
 	stall       // hold the request, forward nothing, until the rule changes
+	// hold keeps the request (body and all) until the rule changes, then
+	// forwards it even if the client has gone: a partitioned instance's
+	// late frames reaching the bucket after its successor took over.
+	hold
 )
 
 // rule picks a fault for a request (nil: pass everything).
@@ -39,6 +47,7 @@ type bucketProxy struct {
 	changed chan struct{} // closed and replaced on every setRule
 	log     []reqRecord
 	faulted atomic.Int64
+	held    atomic.Int64
 }
 
 type reqRecord struct {
@@ -66,6 +75,8 @@ func newBucketProxy(t *testing.T, target string) *bucketProxy {
 			// r.Host stays the proxy's address: the signature covers it.
 		},
 		FlushInterval: -1,
+		// A cut-off or killed client's cancelled requests are expected.
+		ErrorLog: log.New(io.Discard, "", 0),
 	}
 	p.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -94,9 +105,45 @@ func newBucketProxy(t *testing.T, target string) *bucketProxy {
 		rp.ServeHTTP(sw, r)
 		p.record(r, start, sw.status, pass)
 	})}
+	p.srv.Handler = p.withHold(p.srv.Handler, u)
 	go p.srv.Serve(ln)
 	t.Cleanup(func() { p.setRule(nil); p.srv.Close() })
 	return p
+}
+
+// withHold serves requests the rule holds; the rest go to next.
+func (p *bucketProxy) withHold(next http.Handler, target *url.URL) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p.decide(r) != hold {
+			next.ServeHTTP(w, r)
+			return
+		}
+		start := time.Now()
+		body, _ := io.ReadAll(r.Body)
+		p.held.Add(1)
+		for p.decide(r) == hold {
+			p.mu.Lock()
+			ch := p.changed
+			p.mu.Unlock()
+			<-ch
+		}
+		out, _ := http.NewRequestWithContext(context.Background(), r.Method, target.Scheme+"://"+target.Host+r.URL.RequestURI(), bytes.NewReader(body))
+		out.Header = r.Header.Clone()
+		out.Host = r.Host
+		out.ContentLength = int64(len(body))
+		resp, err := http.DefaultTransport.RoundTrip(out)
+		status := 0
+		if err == nil {
+			status = resp.StatusCode
+			for k, v := range resp.Header {
+				w.Header()[k] = v
+			}
+			w.WriteHeader(resp.StatusCode)
+			io.Copy(w, resp.Body)
+			resp.Body.Close()
+		}
+		p.record(r, start, status, hold)
+	})
 }
 
 func (p *bucketProxy) addr() string { return p.ln.Addr().String() }

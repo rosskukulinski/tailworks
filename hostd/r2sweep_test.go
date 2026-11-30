@@ -20,7 +20,9 @@ import (
 // grace (#666: a get that read the index before it still finds its
 // bytes), and the sweep deletes old blobs no index names (#580: such as
 // those a workload left on a host it moved away from), never a
-// referenced one or a young one.
+// referenced one or a young one. (Against the real mgmt: the R2 data-plane
+// loop, make e2e-dataplane-r2, whose fs hosts sweep through it; kept out of
+// TestRealMgmtStores, whose parallel bodies are timing-sensitive, #392.)
 func TestR2GC(t *testing.T) {
 	t.Parallel()
 	testR2GC(t, hostdtest.BackendFake)

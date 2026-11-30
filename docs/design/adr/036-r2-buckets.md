@@ -159,8 +159,8 @@
    against a slow S3 backend, deleted the blob under the get, twice in a
    row past its one retry. The grace is far longer than any get takes
    from its index read to opening its blobs, so a get always finds the
-   blob it read. The queue is in memory; a hostd restart leaves its
-   blobs as orphans. With the `fs` backend each host also sweeps its own
+   blob it read. The queue is also a file in the host's data directory,
+   so a restart doesn't turn the queued blobs into orphans. With the `fs` backend each host also sweeps its own
    disk (`-r2-sweep-every`, hourly): for each bucket directory it asks
    mgmt which of its blobs older than `-r2-sweep-min-age` (1 h; a put
    writes its blob before the row naming it) the index still names

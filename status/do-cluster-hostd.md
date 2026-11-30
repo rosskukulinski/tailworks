@@ -198,3 +198,10 @@ After merging origin/master (ADR-056 landed):
 - Import of pre-cluster DO storage into the bucket (ADR-056 Gap 5).
 - The microVM tier stays local.
 - `tw backup` copies the host's local copy, which can be behind the bucket.
+
+## Remote-bucket run (coordinator, 2026-11-30)
+
+- I ran the full `e2e/docluster` suite against RustFS on another tailnet machine (`TW_DOC_S3_ENDPOINT`), so the hostd cases ran against a remote bucket.
+  - Pass: every hostd case, among them `TestPartitionFenceAgreesWithADR028`, `TestHostdRedeployAndCrash`, `TestHostdPreClusterStaysLocal` and `TestStopHandsOffWithoutPeers`, plus the latency, takeover, alarm, facet and routing cases.
+  - Skipped, as designed: the cases that pause the bucket.
+- `TestBucketRequirements` failed on a second run against the same remote server, because it reused fixed key names in a bucket that persists. It's fixed: a remote endpoint now gets a fresh bucket each run. It passes twice in a row.

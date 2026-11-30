@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,12 @@ func (r *rustfs) client(bucket string) *s3c {
 // bucket creates a bucket (named for the test) and returns a client for it.
 func (r *rustfs) bucket(t *testing.T, name string) *s3c {
 	t.Helper()
+	if r.c == nil {
+		// A TW_DOC_S3_ENDPOINT server outlives the run: a fresh bucket each
+		// time, so keys left by an earlier run don't fail the conditional
+		// creates.
+		name += "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
 	c := r.client(name)
 	if err := c.createBucket(); err != nil {
 		t.Fatal(err)

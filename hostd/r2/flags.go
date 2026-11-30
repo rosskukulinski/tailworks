@@ -22,6 +22,9 @@ type Flags struct {
 	Prefix      string
 	VirtualHost bool
 	CredsFile   string
+
+	// GC tunes the garbage collector (gc.go).
+	GC GCOptions
 }
 
 // Register adds the flags to fs.
@@ -33,7 +36,20 @@ func (f *Flags) Register(fs *flag.FlagSet) {
 	fs.StringVar(&f.Region, "r2-s3-region", "us-east-1", "s3 backend: signing region")
 	fs.StringVar(&f.Prefix, "r2-s3-prefix", "tw/", "s3 backend: key prefix for tailworks' blobs")
 	fs.BoolVar(&f.VirtualHost, "r2-s3-virtual-host", false, "s3 backend: address the bucket as <bucket>.<endpoint host> (default: path style)")
+	fs.DurationVar(&f.GC.Grace, "r2-gc-grace", DefaultGrace, "how long an overwritten or deleted object's bytes are kept before they are deleted (longer than any read takes, so a read in flight always finds the bytes it looked up)")
+	fs.DurationVar(&f.GC.SweepEvery, "r2-sweep-every", DefaultSweepEvery, "fs backend: how often to delete blobs that no bucket's index names any more, such as those left behind by a workload that moved to another host (0 = never)")
+	fs.DurationVar(&f.GC.SweepMinAge, "r2-sweep-min-age", DefaultSweepMinAge, "fs backend: the sweep leaves blobs younger than this (a put writes its blob before the index names it)")
 	fs.StringVar(&f.CredsFile, "r2-s3-credentials-file", "", "s3 backend: KEY=value file with TW_R2_S3_ACCESS_KEY_ID and TW_R2_S3_SECRET_ACCESS_KEY (default: those, or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN, from the environment)")
+}
+
+// GCOptions is the garbage collector's configuration from the flags
+// (-r2-sweep-every 0 turns the sweep off).
+func (f *Flags) GCOptions() GCOptions {
+	o := f.GC
+	if o.SweepEvery == 0 {
+		o.SweepEvery = -1
+	}
+	return o
 }
 
 // Open returns the configured backend. getenv reads the environment.

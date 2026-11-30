@@ -252,6 +252,10 @@ type Deployment struct {
 	// MaxInstances.
 	Containers []container.Class `json:"-"`
 
+	// LeaseSince (not stored): the lease's Since when the store read the
+	// deployment as an assignment (leasesince.go, #565).
+	LeaseSince int64 `json:"-"`
+
 	// Public is the deployment's public ingress spec (nil: tailnet-only).
 	Public *DeploymentPublic `json:"-"`
 	// Placement is why the deployment is on its host (nil for deployments
@@ -331,6 +335,11 @@ type Lease struct {
 	Holder    string `json:"holder"`
 	Epoch     int64  `json:"epoch"`
 	ExpiresAt int64  `json:"expiresAt"`
+
+	// Since is the epoch at which the lease came to Holder from another
+	// host (0 = not known). Local DO storage the holder wrote before it is
+	// stale (#565, mgmt/leasesince.go).
+	Since int64 `json:"-"`
 }
 
 // AuditRecord is one hash-chained audit entry. Fields are those of the

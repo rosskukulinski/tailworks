@@ -432,6 +432,33 @@ function killedMark(ctx: any): string | undefined {
   }
 }
 
+/**
+ * reviveKilled (#577): a kill marker stands only while hostd and mgmt
+ * still keep the object killed. An undeploy kills every object and a
+ * deploy again makes mgmt forget them, but the storage stays on the host,
+ * marker included. So before answering killed, ask hostd (a fresh ensure,
+ * which creates the object again through mgmt only if mgmt no longer keeps
+ * it killed); if it vouches for the object, the marker goes. Any failure
+ * leaves the object killed.
+ */
+async function reviveKilled(tw: TailnetApiStub | undefined, ctx: any, cls: string): Promise<boolean> {
+  const oname = ctx?.id?.name;
+  if (!tw || !oname) return false;
+  let r: any;
+  try {
+    r = await tw.call("ensure", { as: { class: cls, name: oname } });
+  } catch {
+    return false;
+  }
+  if (!r?.ok || !r.value?.objectID) return false;
+  try {
+    ctx.storage.kv.delete("__tw_killed");
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 // Entry points that check the kill marker themselves (fetch answers 410)
 // or must work on a killed object (__tw_kill).
 const KILL_SELF_GATED = new Set(["constructor", "fetch", "__tw_kill", "__tw_intercept"]);
@@ -475,7 +502,11 @@ function killGate(obj: any, cls: string, info: EntryInfo): any {
           const k = killedMark(t.ctx);
           if (k) {
             if (KILL_NOOP.has(p as string)) return Promise.resolve(undefined);
-            throw killedErr(k); // over RPC the caller's promise rejects with it
+            // Over RPC the caller's promise rejects with killedErr.
+            return reviveKilled(twOf.get(t), t.ctx, cls).then((ok) => {
+              if (!ok) throw killedErr(k);
+              return tracedEntry(info, p, args, (a) => v.apply(t, a));
+            });
           }
         }
         return tracedEntry(info, p, args, (a) => v.apply(t, a)); // rpctrace.ts
@@ -547,7 +578,7 @@ export function wrapPlainClass(C: any, name: string, bindings: BindingMap, opts:
   if (typeof proto.fetch === "function") {
     W.prototype.fetch = async function (this: any, req: Request) {
       const k = this.ctx.storage.kv.get("__tw_killed");
-      if (k) return killedResponse(k);
+      if (k && !(await reviveKilled(twOf.get(this), this.ctx, name))) return killedResponse(k);
       req = await sealedRequest(twOf.get(this), req); // seal.ts (#148)
       if (this.__tw_ensure) await this.__tw_ensure;
       if (this.__tw_denied) return (this.__tw_denied as TailnetError).toResponse();

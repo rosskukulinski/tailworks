@@ -25,7 +25,7 @@ This page covers:
 | Can two copies of one named object run at once on the same host? | No. workerd routes every request for a name to one single-threaded instance. 20 concurrent `acquire`s from 4 tailnet nodes produced exactly 1 winner | `hostd:TestLockTemplate/ContendedAcquireOneWinner` |
 | A host is cut off from mgmt but still on the tailnet. Can a second copy start elsewhere while the first still serves? | No. The cut-off host stops serving its stateful workloads (it *fences* itself) 30 s after its last successful heartbeat. mgmt won't let another host take the workload until the lease runs out, 45 s after the last renewal by the database's clock. Measured with default timings: h1 answered its last lock request at t0+32.8 s (t0 is the moment it was cut off). The takeover was accepted at t0+45.3 s, and h2 granted the lock at t0+47.9 s. The chaos loop repeats this with seeded faults: SIGSTOP of the whole host or of hostd alone, and cut-offs past the lease, each followed by `--force-takeover`. In 37 takeovers on macOS and 38 on Linux (since #501), some of them of a host whose clock had been stepped minutes forward or back, no stale copy answered after the new one | `e2e/locks:TestLocksFailover`, `e2e/dataplane:TestDataplane` (D1, D2) |
 | Side effects outside storage (egress calls)? | The fence stops the old copy, alarms included. In the test, a Durable Object made an egress call every 250 ms. h1's last call arrived at t0+32.7 s and h2's first at t0+48.1 s, so the two never overlapped. When h1 reconnected, mgmt revoked the workload and h1 stayed silent. **What the fence can't do** is recall a request that left before it: a packet still in flight, or a retry inside the system you called, can arrive after the new copy has started. Use [fencing tokens](#fencing-tokens) for that. A host that was *stalled* (a paused VM, a frozen process) past the lease is covered too: on resume its stateful workloads refuse ingress and egress (`upstream_unavailable`) until a heartbeat sent after the stall succeeds, and that heartbeat's revoke is applied first (#501) | `e2e/locks:TestLocksFailover`, `e2e/dataplane:TestDataplane` (D1: Pulse), `hostd:TestStallFence` |
-| Storage writes? | A Durable Object's storage lives on its host's disk and **doesn't move**. After a takeover, the object starts **empty** on a host that never ran it. The old copy's writes stay on the old disk, so nothing is corrupted, but they are lost to the new copy. If the workload later moves back to that host, they are served again: the object resumes the state it had when the lease left, and Workflow instances resume ([#565](https://github.com/rosskukulinski/tailworks/issues/565)). A lock held at that moment is forgotten (see [failure modes](#failure-modes)) | `e2e/locks:TestLocksFailover` (B's acquire on h2 sees no holder), `e2e/dataplane:TestDataplaneWorkflows` (W4: instances resume after a move back) |
+| Storage writes? | A Durable Object's storage lives on its host's disk and **doesn't move**. After a takeover, the object starts **empty** on a host that never ran it. The old copy's writes stay on the old disk, so nothing is corrupted, but they are lost to the new copy. They are never served again: if the workload later moves back to that host, the host discards its old copy before the workload starts, so the object starts empty there too, and Workflow instances don't resume ([#565](https://github.com/rosskukulinski/tailworks/issues/565)). Only `tw undeploy` followed by a deploy again on the same host keeps the storage, because the lease never went to another host: the objects come back with their state ([#577](https://github.com/rosskukulinski/tailworks/issues/577)). A lock held at a move is forgotten (see [failure modes](#failure-modes)) | `e2e/locks:TestLocksFailover` (B's acquire on h2 sees no holder), `e2e/dataplane:TestDataplaneWorkflows` (W4: no instance resumes after a move back), `hostd:TestDOStorageMoveBack`, `mgmt:TestLeaseSince`, `cmd/tw:TestCLIEndToEnd` (redeploy after undeploy) |
 | How long is the takeover gap? | About **45 s** from the old host's last successful heartbeat (measured: 15.1 s between h1's last answer and h2's first grant). Tailworks has **no automatic failover**: someone has to redeploy with `--force-takeover` (or remove the host). Until then the lock is unavailable, so it fails closed | `e2e/locks:TestLocksFailover` |
 | Are fencing tokens monotonic across a host failover? | Yes, with the template. Tokens include the workload's lease epoch, which mgmt raises on every deploy and every move. They went from 1000000001 (epoch 1, h1) to 2000000001 (epoch 2, h2), and the example store refused the old holder's late write | `e2e/locks:TestLocksFailover`, `hostd:TestLockTemplate/RedeployKeepsHolderTokenCarriesEpoch` |
 
@@ -316,10 +316,33 @@ const isLeader = () => !!lease && Date.now() < lease.deadline;
   was sent. Neither compares two machines' wall clocks. A client whose
   process pauses for longer than the lease (GC, VM suspend) can act late:
   that's what the token is for. A *step* of the lock host's own clock does
-  matter: stepped forward, it ends a live holder's lease early and a second
-  client can be granted the lock; stepped back, leases last longer (#569,
-  measured by `e2e/dataplane`'s skew fault). The token still protects the
-  resource.
+  matter, because the Lock object measures the lease with `Date.now()`
+  (`expiresAt = now + ttlMs`). This is by design
+  ([#569](https://github.com/rosskukulinski/tailworks/issues/569)), and
+  the data-plane chaos loop's `skew` fault measures it (`e2e/dataplane`,
+  invariant D2, Linux):
+  - **Stepped forward**, the lock host's clock jumps past `expiresAt`. A
+    holder that is still inside its lease by its own clock loses it early,
+    and the next `acquire` is granted: two clients hold the lock in the
+    same epoch. A 2-minute run with a 10 s TTL saw this twice, each about
+    a second after a forward step of about 5 minutes. The **fencing token** is
+    what protects the resource: the new holder's token is higher, and the
+    example store accepted no stale write in those runs. The old holder's
+    next renewal, within a third of the lease, fails, and `withLock` aborts
+    its `signal`.
+  - **Stepped back** by S, the lock holds on longer and fails closed. A
+    Durable Object's `Date.now()` doesn't go back (workerd holds it until
+    the wall clock catches up), and the expiry alarm is delayed by about S
+    ([#570](https://github.com/rosskukulinski/tailworks/issues/570),
+    [COMPAT.md](COMPAT.md#alarm-clock-steps)). So a lock whose holder
+    stopped renewing stays held for up to S past its TTL, and other clients
+    wait.
+
+  Keep the lock host's clock in sync with NTP set to *slew* rather than
+  step (chrony and systemd-timesyncd slew small corrections; big steps come
+  from a clock set at boot before sync, or a VM resumed from a snapshot).
+  Never let the lock be the only thing that guards a resource: check the
+  token where the write lands.
 - **Same-host callers.** A workload can't call the lock workload over the
   tailnet when both run on the same host (see
   [Where to run it](#pattern-2-leases-with-renewal-the-lock-template)).

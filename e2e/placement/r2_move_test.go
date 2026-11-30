@@ -91,7 +91,10 @@ func TestR2MoveBetweenHosts(t *testing.T) {
 			"-host-id", id, "-data-dir", filepath.Join(hd, "data"), "-run-dir", filepath.Join(hd, "run"),
 			"-control-url", ctl.URL, "-ephemeral", "-heartbeat", "500ms",
 			"-sandbox", "none", "-workerd", wd, "-hostname-prefix", id+"-", "-log-level", "debug",
-			"-r2-backend", "s3", "-r2-s3-endpoint", s3.URL, "-r2-s3-bucket", s3.Bucket, "-r2-s3-prefix", "shared")
+			"-r2-backend", "s3", "-r2-s3-endpoint", s3.URL, "-r2-s3-bucket", s3.Bucket, "-r2-s3-prefix", "shared",
+			// A short GC grace (default 10 min, #666) so the delete below
+			// reaches S3 within the test's deadline.
+			"-r2-gc-grace", "1s")
 	}
 	for i := 0; ; i++ {
 		var pg struct {

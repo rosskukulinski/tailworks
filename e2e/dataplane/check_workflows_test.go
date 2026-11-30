@@ -106,6 +106,24 @@ func (x *wfIndex) storageHost(inst string) string {
 	return ""
 }
 
+// storageGone reports whether inst's storage is gone from the final copy
+// on final: it is on another host, or the lease left its host after the
+// instance last acted there (or was created), so a move back discarded it
+// (#565).
+func (x *wfIndex) storageGone(inst string, deps []depEv, final string) bool {
+	home := x.storageHost(inst)
+	if home != final {
+		return true
+	}
+	var last time.Time
+	if a := x.activity(inst); len(a) > 0 {
+		last = a[len(a)-1].at
+	} else if c, ok := x.created[inst]; ok {
+		last = c.Recv
+	}
+	return !last.IsZero() && leftHost(deps, home, last, time.Now())
+}
+
 var wfSteps = []string{"s0", "s1", "s2", "pre-sleep", "final"}
 
 // checkW1 — steps: each completed step's stored result is returned on every
@@ -493,7 +511,9 @@ func crashNear(faults []faultEv, host string, t time.Time) string {
 // checkW4 — moves: an instance lives on one host's storage, so it only ever
 // acts there, and only while that host holds the lease (+5 s for a live
 // move's fence). After a move it is visibly gone from the new copy (status
-// not found). Resuming after the workload moved back is noted.
+// not found), and a move back to its host doesn't bring it back: that host
+// discards its old storage (#565). Its pending approval leaves `tw
+// approvals` once the lease is on another host.
 func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 	r := result{ID: "W4", Pass: true}
 	x := indexWF(wh)
@@ -523,7 +543,7 @@ func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 			if !lastAt.IsZero() && leftHost(deps, home, lastAt, a.at) && !away {
 				away = true
 				resumed++
-				r.note("%s: resumed on %s at %s (%s) after the workload had moved away (last acted %s)", inst, home, a.at.Format("15:04:05.000"), a.what, lastAt.Format("15:04:05.000"))
+				r.fail("%s: resumed on %s at %s (%s) after the workload had moved away (last acted %s): a move back must start empty (#565)", inst, home, a.at.Format("15:04:05.000"), a.what, lastAt.Format("15:04:05.000"))
 			}
 			lastAt = a.at
 		}
@@ -531,20 +551,20 @@ func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 		if !ok {
 			continue
 		}
-		if home != wh.finalDep {
+		if x.storageGone(inst, deps, wh.finalDep) {
 			gone++
 			if f.Code != 404 {
 				bad++
-				r.fail("%s: its storage is on %s, the final copy is on %s, yet its status there is %d %q (want not found)", inst, home, wh.finalDep, f.Code, f.Status)
+				r.fail("%s: its storage was on %s and is not on the final copy (%s, moved away or discarded by a move back), yet its status there is %d %q (want not found)", inst, home, wh.finalDep, f.Code, f.Status)
 			}
 		}
 	}
-	// A gone instance's approval stays listed on the host it was left on.
+	// mgmt lists a pending approval only from the workload's lease holder.
 	stuckListed := 0
 	for _, a := range wh.listed {
 		if a.Status == "pending" && a.Host != wh.finalDep {
 			stuckListed++
-			r.note("%s: still listed as waiting for approval on %s; the workload runs on %s", a.Instance, a.Host, wh.finalDep)
+			r.fail("%s: still listed as waiting for approval on %s; the workload runs on %s (#565)", a.Instance, a.Host, wh.finalDep)
 		}
 	}
 	r.Summary = fmt.Sprintf("%d instances on another host than their storage, %d stale actions, %d resumed after a move back, %d gone from the final copy (%d still listed as waiting for approval), %d wrong final statuses",
@@ -554,8 +574,9 @@ func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 
 // checkW5 — convergence: every instance whose create was acknowledged (or
 // that ran) ends complete, errored or terminated, or is gone from the final
-// copy because its storage is on another host.
-func checkW5(wh *wfHist, r result) result {
+// copy because its storage is on another host or was discarded by a move
+// back to its host (#565).
+func checkW5(wh *wfHist, deps []depEv, r result) result {
 	x := indexWF(wh)
 	counts := map[string]int{}
 	for _, inst := range x.insts {
@@ -578,6 +599,8 @@ func checkW5(wh *wfHist, r result) result {
 			r.note("%s: errored: %s", inst, f.Error)
 		case f.Code == 404 && home != wh.finalDep:
 			counts["gone (storage on "+home+")"]++
+		case f.Code == 404 && x.storageGone(inst, deps, wh.finalDep):
+			counts["gone (discarded by a move back to "+home+")"]++
 		case f.Code == 404:
 			counts["lost"]++
 			r.fail("%s: not found on the final copy (%s), where its storage is", inst, home)

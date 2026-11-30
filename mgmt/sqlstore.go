@@ -1199,6 +1199,7 @@ func (s *SQLStore) Assignments(ctx context.Context, hostID string) ([]Deployment
 			continue
 		}
 		d.Epoch = l.Epoch
+		d.LeaseSince = l.Since
 		out = append(out, d)
 	}
 	return out, nil
@@ -1654,10 +1655,12 @@ func (s *SQLStore) AcquireLease(ctx context.Context, name, holder string, ttl ti
 	// One conditional write: insert epoch 1, or take over an expired /
 	// released / own lease with epoch+1. A lease held by someone else and
 	// unexpired matches no row.
-	err := s.db.QueryRowContext(ctx, s.q(`INSERT INTO leases (name, holder, epoch, expires_at) VALUES (?, ?, 1, ?)
-		ON CONFLICT (name) DO UPDATE SET holder=excluded.holder, epoch=leases.epoch+1, expires_at=excluded.expires_at
+	// since_epoch: see leasesince.go.
+	err := s.db.QueryRowContext(ctx, s.q(`INSERT INTO leases (name, holder, epoch, expires_at, last_holder, since_epoch) VALUES (?, ?, 1, ?, ?, 1)
+		ON CONFLICT (name) DO UPDATE SET holder=excluded.holder, epoch=leases.epoch+1, expires_at=excluded.expires_at,
+		  since_epoch=`+leaseSinceSQL("leases.epoch+1")+`, last_holder=excluded.holder
 		WHERE leases.expires_at < ? OR leases.holder = excluded.holder OR leases.holder = ''
-		RETURNING holder, epoch, expires_at`), name, holder, now.Add(ttl).UnixMilli(), now.UnixMilli()).Scan(&l.Holder, &l.Epoch, &l.ExpiresAt)
+		RETURNING holder, epoch, expires_at, since_epoch`), name, holder, now.Add(ttl).UnixMilli(), holder, now.UnixMilli()).Scan(&l.Holder, &l.Epoch, &l.ExpiresAt, &l.Since)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Lease{}, ErrLeaseHeld
 	}
@@ -1670,7 +1673,7 @@ func (s *SQLStore) AcquireLease(ctx context.Context, name, holder string, ttl ti
 func (s *SQLStore) RenewLease(ctx context.Context, name, holder string, epoch int64, ttl time.Duration, now time.Time) (Lease, error) {
 	l := Lease{Name: name}
 	err := s.db.QueryRowContext(ctx, s.q(`UPDATE leases SET expires_at=? WHERE name=? AND holder=? AND epoch=? AND holder<>''
-		RETURNING holder, epoch, expires_at`), now.Add(ttl).UnixMilli(), name, holder, epoch).Scan(&l.Holder, &l.Epoch, &l.ExpiresAt)
+		RETURNING holder, epoch, expires_at, since_epoch`), now.Add(ttl).UnixMilli(), name, holder, epoch).Scan(&l.Holder, &l.Epoch, &l.ExpiresAt, &l.Since)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Lease{}, ErrLeaseLost
 	}
@@ -1679,7 +1682,7 @@ func (s *SQLStore) RenewLease(ctx context.Context, name, holder string, epoch in
 
 // ReleaseLease frees the lease but keeps the row, so epochs stay monotonic.
 func (s *SQLStore) ReleaseLease(ctx context.Context, name, holder string, epoch int64) error {
-	r, err := s.db.ExecContext(ctx, s.q("UPDATE leases SET holder='', expires_at=0 WHERE name=? AND holder=? AND epoch=?"), name, holder, epoch)
+	r, err := s.db.ExecContext(ctx, s.q("UPDATE leases SET last_holder=holder, holder='', expires_at=0 WHERE name=? AND holder=? AND epoch=?"), name, holder, epoch)
 	if err != nil {
 		return err
 	}
@@ -1698,8 +1701,10 @@ func (s *SQLStore) MoveLease(ctx context.Context, name, from string, epoch int64
 		return Lease{}, errors.New("lease holders required")
 	}
 	l := Lease{Name: name}
-	err := s.db.QueryRowContext(ctx, s.q(`UPDATE leases SET holder=?, epoch=epoch+1, expires_at=? WHERE name=? AND holder=? AND epoch=?
-		RETURNING holder, epoch, expires_at`), to, now.Add(ttl).UnixMilli(), name, from, epoch).Scan(&l.Holder, &l.Epoch, &l.ExpiresAt)
+	err := s.db.QueryRowContext(ctx, s.q(`UPDATE leases SET holder=?, epoch=epoch+1, expires_at=?,
+		  since_epoch=CASE WHEN ? = holder THEN since_epoch ELSE epoch+1 END, last_holder=?
+		WHERE name=? AND holder=? AND epoch=?
+		RETURNING holder, epoch, expires_at, since_epoch`), to, now.Add(ttl).UnixMilli(), to, to, name, from, epoch).Scan(&l.Holder, &l.Epoch, &l.ExpiresAt, &l.Since)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Lease{}, ErrLeaseLost
 	}
@@ -1708,7 +1713,7 @@ func (s *SQLStore) MoveLease(ctx context.Context, name, from string, epoch int64
 
 func (s *SQLStore) GetLease(ctx context.Context, name string) (Lease, error) {
 	l := Lease{Name: name}
-	err := s.db.QueryRowContext(ctx, s.q("SELECT holder, epoch, expires_at FROM leases WHERE name=?"), name).Scan(&l.Holder, &l.Epoch, &l.ExpiresAt)
+	err := s.db.QueryRowContext(ctx, s.q("SELECT holder, epoch, expires_at, since_epoch FROM leases WHERE name=?"), name).Scan(&l.Holder, &l.Epoch, &l.ExpiresAt, &l.Since)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, ErrNotFound
 	}

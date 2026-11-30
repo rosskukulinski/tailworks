@@ -9,7 +9,7 @@ package hostd
 //	PUT    /v1/r2/blob?bucket=B[&hash=SHA-256…]  body: the bytes, with Content-Length
 //	       → {"id", "size", "md5", "sha1"?, "sha256"?, "sha384"?, "sha512"?} (hex)
 //	GET    /v1/r2/blob?bucket=B&id=X[&off=N][&len=N] → the bytes
-//	DELETE /v1/r2/blob?bucket=B&id=X[&id=Y…]          → 204
+//	DELETE /v1/r2/blob?bucket=B&id=X[&id=Y…]          → 204 (deleted after a grace: r2gc.go)
 //
 // hostd names the blob itself (r2.Name): the tenant and the workload are
 // the calling instance's, the bucket must be an r2_buckets binding of its
@@ -172,16 +172,18 @@ func (h *Host) r2API(inst *instance, w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 	case "DELETE":
+		// Queued, not deleted now: a get that read the index before
+		// the overwrite may still open the blob (r2gc.go, #666).
+		var names []string
 		for _, id := range q["id"] {
 			n, ok := name(id)
 			if !ok {
 				return
 			}
-			if err := be.Delete(ctx, n); err != nil {
-				h.log.Warn("r2: blob delete failed", "tenant", wl.tenantID, "workload", wl.name, "bucket", bucket, "err", err)
-				writeR2Error(w, 503, "r2_backend_unavailable", "r2 blob delete: "+err.Error())
-				return
-			}
+			names = append(names, n)
+		}
+		for _, n := range names {
+			h.r2gc.Delete(n)
 		}
 		w.WriteHeader(204)
 	default:

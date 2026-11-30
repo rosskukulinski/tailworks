@@ -420,7 +420,7 @@ func (e *Env) RedeployAfterPurge() {
 	e.TrackObjectNodes()
 	res.Numbers["redeploy_after_purge_ready_ms"] = dep.Timings["ready"]
 	res.pass("redeploy_after_purge", fmt.Sprintf("agent %s ready again on the same state dir in %v", dep.Endpoint.MagicDNS, d.Round(time.Millisecond)))
-	e.redeployAfterUndeploy() // redeploy.go (#364)
+	e.redeployAfterUndeploy(dep.Endpoint.MagicDNS) // redeploy.go (#364, #577)
 	var dr struct {
 		Killed []string `json:"killed"`
 		Purged int      `json:"objectsPurged"`

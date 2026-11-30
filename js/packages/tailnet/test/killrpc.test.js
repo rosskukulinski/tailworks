@@ -47,7 +47,7 @@ class Room extends Base {
 }
 
 function plainCtx(name, kv) {
-  return { id: { name }, storage: { kv: { get: (k) => kv.get(k), put: (k, v) => kv.set(k, v) } }, waitUntil() {} };
+  return { id: { name }, storage: { kv: { get: (k) => kv.get(k), put: (k, v) => kv.set(k, v), delete: (k) => kv.delete(k) } }, waitUntil() {} };
 }
 
 const tw = { async call(op) { return op === "admit" ? { ok: true, value: { ok: true, existing: true } } : { ok: true, value: {} }; } };
@@ -73,10 +73,12 @@ test("a killed plain DO's RPC methods throw [killed] and run no tenant code (kep
   ran.length = 0;
   assert.equal(await kept.__tw_kill("test kill"), true);
 
-  // A stub kept from before the kill reaches the same instance.
+  // A stub kept from before the kill reaches the same instance. Over RPC
+  // every call is a promise: a killed object's rejects (hostd is asked
+  // first whether the kill still stands, #577; this one says nothing).
   await assert.rejects(async () => kept.greet("b"), isKilled);
-  assert.throws(() => kept.count(), isKilled);
-  assert.throws(() => kept.inherited(), isKilled);
+  await assert.rejects(async () => kept.count(), isKilled);
+  await assert.rejects(async () => kept.inherited(), isKilled);
   assert.throws(() => kept.status, isKilled);
   await kept.alarm(); // lifecycle handlers do nothing
   await kept.webSocketMessage({}, "m");
@@ -89,8 +91,32 @@ test("a killed plain DO's RPC methods throw [killed] and run no tenant code (kep
   // same storage (the marker persists).
   const fresh = new W(plainCtx("r1", kv), { __TW: tw });
   await assert.rejects(async () => fresh.greet("c"), isKilled);
-  assert.throws(() => fresh.count(), isKilled);
+  await assert.rejects(async () => fresh.count(), isKilled);
   assert.deepEqual(fresh.ran, [], "tenant code ran after the kill");
+});
+
+test("a killed plain DO serves its storage again once hostd vouches for it (deployed again after undeploy, #577)", async () => {
+  let vouch = false;
+  const tw2 = {
+    async call(op) {
+      if (op === "ensure") return vouch ? { ok: true, value: { objectID: "o1" } } : { ok: false, error: { code: "killed", message: "killed" } };
+      return { ok: true, value: { ok: true, existing: true } };
+    },
+  };
+  const W = wrapPlainClass(Room, "Room", {}, { node: true });
+  const kv = new Map([["n", 3]]);
+  const obj = new W(plainCtx("r1", kv), { __TW: tw2 });
+  await obj.__tw_kill("test kill");
+  await assert.rejects(async () => obj.greet("a"), isKilled);
+  assert.equal((await obj.fetch(new Request("http://x/"))).status, 410);
+  assert.ok(kv.has("__tw_killed"));
+
+  vouch = true; // mgmt and hostd forgot the kill
+  const fresh = new W(plainCtx("r1", kv), { __TW: tw2 });
+  assert.equal(await fresh.greet("b"), "hi b s3");
+  assert.equal(kv.has("__tw_killed"), false, "kill marker kept");
+  assert.equal(kv.get("n"), 3, "storage lost");
+  assert.equal(await (await fresh.fetch(new Request("http://x/"))).text(), "fetched");
 });
 
 test("an RPC call into a killed plain DO answers the caller's request with a typed 410", async () => {

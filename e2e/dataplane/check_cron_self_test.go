@@ -53,6 +53,25 @@ func TestCronCheckers(t *testing.T) {
 			ch.h.faults = []faultEv{{Kind: "clock-back", Host: "h1", Start: min(4).Add(10 * time.Second), End: min(6), Detail: "clock -2m0s for 1m30s, hostd on h1 restarted half way"}}
 			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(4).UnixMilli(), Node: "h1-cron", At: min(5).Add(30 * time.Second)})
 		}},
+		{"rerun on the new host after a move and a clock step (#600, fixed)", "C1", func(ch *cronHist) {
+			// h1 ran minute 5 and heartbeated it; the workload moved to h2
+			// 30 s later, then the clocks stepped back.
+			cronMoveToH2(ch, min(5).Add(30*time.Second), min(6))
+			ch.h.faults = []faultEv{
+				{Kind: "move", Host: "h1", Start: min(5).Add(28 * time.Second), End: min(5).Add(30 * time.Second)},
+				{Kind: "clock-back", Host: "", Start: min(5).Add(40 * time.Second), End: min(7), Detail: "clock -1m12s for 1m20s"}}
+			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(5).UnixMilli(), Epoch: 2, Node: "h2-cron", At: min(6).Add(12 * time.Second)})
+		}},
+		{"rerun after a move before the old host could report the run", "", func(ch *cronHist) {
+			// h1 was killed 1 s after running minute 5, before its next
+			// heartbeat; mgmt took the workload over to h2 and never heard
+			// of minute 5.
+			cronMoveToH2(ch, min(5).Add(20*time.Second), min(6))
+			ch.h.faults = []faultEv{
+				{Kind: "kill-host", Host: "h1", Start: min(5).Add(time.Second), End: min(5).Add(20 * time.Second)},
+				{Kind: "clock-back", Host: "", Start: min(5).Add(40 * time.Second), End: min(7), Detail: "clock -1m12s for 1m20s"}}
+			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(5).UnixMilli(), Epoch: 2, Node: "h2-cron", At: min(6).Add(12 * time.Second)})
+		}},
 		{"rerun after a restart, no clock step", "C1", func(ch *cronHist) {
 			ch.h.faults = []faultEv{{Kind: "kill-host", Host: "h1", Start: min(4).Add(10 * time.Second), End: min(4).Add(15 * time.Second)}}
 			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(4).UnixMilli(), Node: "h1-cron", At: min(4).Add(20 * time.Second)})
@@ -212,5 +231,16 @@ func TestCronCheckers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// cronMoveToH2 moves the stateless cron workload to h2 at epoch 2 at
+// moved: runs from minute from on happen there.
+func cronMoveToH2(ch *cronHist, moved, from time.Time) {
+	ch.deps = append(ch.deps, wlDep{WL: cronSL, Host: "h2", Epoch: 2, At: moved})
+	for i := range ch.runs {
+		if ch.runs[i].St >= from.UnixMilli() {
+			ch.runs[i].Node, ch.runs[i].Epoch = "h2-cron", 2
+		}
 	}
 }

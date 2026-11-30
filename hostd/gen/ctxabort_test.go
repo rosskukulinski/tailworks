@@ -148,10 +148,22 @@ export default {
 	}
 
 	// Kill is unchanged: a killed object stays dead, including one that
-	// aborted itself before.
+	// aborted itself before, while hostd keeps it killed. Once hostd and
+	// mgmt forget the kill (a deploy again after an undeploy, #577), the
+	// object serves its storage again: the kill marker in it goes.
 	t.Run("KillStaysDead", func(t *testing.T) {
+		fetchHelloOf := func(c, name string) map[string]any {
+			t.Helper()
+			code, _, r := in.get("/", obj(c, name))
+			if code != 200 || r["inst"] == nil {
+				t.Fatalf("fetch %s/%s: %d %v", c, name, code, r)
+			}
+			return r
+		}
 		for _, c := range []string{"Facet", "Plain"} {
 			name := "now-" + strings.ToLower(c) // aborted twice above
+			before := fetchHelloOf(c, name)
+			in.f.kill(name)
 			if code, _, r := in.get("/", map[string]any{"kind": "admin", "op": "kill", "class": c, "name": name, "reason": "test"}); code != 200 {
 				t.Fatalf("%s kill: %d %v", c, code, r)
 			}
@@ -163,6 +175,11 @@ export default {
 			}
 			if code, _, r := in.get("/?to="+strings.ToUpper(c)+"&n="+name, wl); code == 200 {
 				t.Fatalf("%s: RPC to a killed object succeeded: %v", c, r)
+			}
+			in.f.forget(name)
+			after := fetchHelloOf(c, name)
+			if n, _ := before["n"].(float64); n < 1 || after["n"] != n {
+				t.Fatalf("%s after the kill was forgotten: %v (before the kill: %v; want its storage kept)", c, after, before)
 			}
 		}
 	})

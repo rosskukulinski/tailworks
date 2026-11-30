@@ -1675,6 +1675,52 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced:
+    parameters:
+      - $ref: "#/components/parameters/tenantID"
+      - $ref: "#/components/parameters/workloadName"
+      - $ref: "#/components/parameters/storeName"
+    post:
+      tags: [stores]
+      operationId: R2ReferencedBlobs
+      summary: Which of these blobs an R2 bucket's index still names
+      description: |
+        The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+        asks, for the blobs of a bucket it holds on its own disk, which
+        ones the bucket's index (its journal: live objects and the parts
+        of unfinished multipart uploads) still names, and deletes the
+        rest. That reclaims what the workload's garbage collector can't
+        reach, such as the old blobs on a host the workload moved away
+        from. The host gives the blob IDs it holds, and mgmt answers only
+        which of those are referenced, so no lease is needed: the answer
+        tells a host nothing about blobs it doesn't already have.
+
+        A bucket mgmt has no store for (never written, or deleted) names
+        nothing: `referenced` is empty. `409 version_skew` if the index
+        has entries written by a newer tailworks; `409 store_conflict` if
+        the bucket was deleted or recreated during the read. Either way
+        the host deletes nothing.
+      x-tw-role: admin|host
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/R2BlobRefsQuery" }
+      responses:
+        "200":
+          description: The referenced subset of the IDs asked about.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/R2BlobRefs" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
   /v1/tenants/{id}/workloads/{workload}/d1/{name}/query:
     parameters:
       - $ref: "#/components/parameters/tenantID"
@@ -5602,6 +5648,13 @@ components:
         deploymentID: { type: string }
         status: { $ref: "#/components/schemas/DeploymentStatus" }
         error: { type: string }
+        cronLast:
+          type: integer
+          format: int64
+          description: >-
+            The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the
+            latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute
+            that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet.
     HostStatus:
       type: object
       description: The heartbeat body.
@@ -5912,10 +5965,24 @@ components:
           maxItems: 16
           description: Smart placement targets the host should measure paths to (`PUT /v1/hosts/{id}/paths`).
           items: { type: string }
+        leaseSince:
+          type: integer
+          format: int64
+          description: >-
+            The epoch at which the workload's lease came to this host from another host. Durable Object storage the
+            host last wrote at an older epoch is from an earlier run and is discarded before the workload starts, so
+            a move back to a host starts its objects empty. Absent or 0: not known (keep the local storage).
         maxLive: { type: integer }
         maxDepth: { type: integer }
         public: { $ref: "#/components/schemas/PublicAssignment" }
         createdAt: { type: integer, format: int64 }
+        cronLast:
+          type: integer
+          format: int64
+          description: >-
+            The last cron minute (Unix ms, UTC) any host reported for the workload (`DeploymentReport.cronLast`). The
+            host doesn't run cron triggers for that minute or an earlier one, even if its clock is behind the old
+            host's. Hosts ignore a value more than 15 minutes ahead of their clock. Absent when none was reported.
         containers:
           type: array
           description: |
@@ -6775,6 +6842,25 @@ components:
         - type: object
           properties:
             items: { type: array, items: { $ref: "#/components/schemas/R2Object" } }
+
+    R2BlobRefsQuery:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          maxItems: 10000
+          description: Blob IDs (32 lowercase hex characters) the host holds for the bucket.
+          items: { type: string, pattern: "^[0-9a-f]{32}$" }
+      additionalProperties: false
+    R2BlobRefs:
+      type: object
+      required: [referenced]
+      properties:
+        referenced:
+          type: array
+          description: The IDs asked about that the bucket's index names, in the order asked.
+          items: { type: string }
 
     D1Query:
       type: object

@@ -84,7 +84,11 @@ func (w *workload) fences() bool {
 func (w *workload) statusSnapshot() mgmtapi.DeploymentStatus {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return mgmtapi.DeploymentStatus{DeploymentID: w.deploymentID, Status: w.status, Error: w.err}
+	st := mgmtapi.DeploymentStatus{DeploymentID: w.deploymentID, Status: w.status, Error: w.err}
+	if !w.cronLast.IsZero() {
+		st.CronLast = w.cronLast.UnixMilli() // cronseed.go: for the workload's next host (#600)
+	}
+	return st
 }
 
 func (w *workload) epochNow() int64 {
@@ -248,11 +252,13 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 	}
 
 	// The workload entry node (async; requests wait for it).
+	wasKilled := h.entryKilled(w) // undeployrevive.go (#577)
 	wl, err := h.ensure(ctx, w, "", w.name, nil, nil, "")
 	if err != nil {
 		w.fail(a.DeploymentID, fmt.Errorf("workload node: %w", err))
 		return
 	}
+	h.forgetRevivedTombstones(w, wasKilled)
 	w.mu.Lock()
 	w.wl = wl
 	w.mu.Unlock()
@@ -283,6 +289,10 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 			w.fail(a.DeploymentID, err)
 			return
 		}
+	}
+	if err := h.prepareDOStorage(w, a); err != nil { // dostorage.go (#565)
+		w.fail(a.DeploymentID, err)
+		return
 	}
 	if app.Runtime == bundle.RuntimeNode || tier == bundle.TierMicroVM {
 		// One process / one VM per data directory or volume: the old one
@@ -409,17 +419,20 @@ func (h *Host) deploySerial(w *workload, a mgmtapi.Assignment, app *bundle.App, 
 }
 
 // rejoinObjects: objects of this workload saved from a previous run
-// rejoin now (nodes stay online; no auth key, no registration budget).
+// rejoin now (nodes stay online; no auth key, no registration budget),
+// once mgmt re-confirmed them for this deployment (rejoinreconfirm.go).
 func (h *Host) rejoinObjects(w *workload, app *bundle.App) {
+	var jobs []rejoinJob
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	for _, o := range h.objects {
 		if o.TenantID == w.tenantID && o.Workload == w.name && !o.live && !o.terminal() {
 			if rejoinsWith(o, app) {
-				h.startNodeLocked(o)
+				jobs = h.rejoinLocked(w, o, jobs)
 			}
 		}
 	}
+	h.mu.Unlock()
+	go h.rejoinReconfirm(w, jobs)
 }
 
 // undeploy stops serving a workload: workerd stops and its nodes close

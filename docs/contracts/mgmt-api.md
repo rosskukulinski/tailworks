@@ -202,6 +202,7 @@ What `tw`, the admin UI, tenant admins and agents call.
 | `PUT` | `/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value` | admin\|tenant:data | yes | `PutKVValue` | Write one KV value |
 | `DELETE` | `/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value` | admin\|tenant:data | yes | `DeleteKVValue` | Delete one KV value |
 | `GET` | `/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects` | admin\|tenant:data | no | `ListR2Objects` | List an R2 bucket's objects |
+| `POST` | `/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced` | admin\|host | no | `R2ReferencedBlobs` | Which of these blobs an R2 bucket's index still names |
 | `GET` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:read | no | `GetWorkloadStore` | Get one store |
 | `PUT` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:data | yes | `PutWorkloadStore` | Create a store (idempotent) |
 | `DELETE` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:data | yes | `DeleteWorkloadStore` | Delete a store and its data |
@@ -2037,6 +2038,43 @@ recreated during the read.
 | 409 | `Error` | The request conflicts with the resource's current state. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
+### `POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced` — Which of these blobs an R2 bucket's index still names
+
+`R2ReferencedBlobs` · role **admin\|host** · audited: no
+
+The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+asks, for the blobs of a bucket it holds on its own disk, which
+ones the bucket's index (its journal: live objects and the parts
+of unfinished multipart uploads) still names, and deletes the
+rest. That reclaims what the workload's garbage collector can't
+reach, such as the old blobs on a host the workload moved away
+from. The host gives the blob IDs it holds, and mgmt answers only
+which of those are referenced, so no lease is needed: the answer
+tells a host nothing about blobs it doesn't already have.
+
+A bucket mgmt has no store for (never written, or deleted) names
+nothing: `referenced` is empty. `409 version_skew` if the index
+has entries written by a newer tailworks; `409 store_conflict` if
+the bucket was deleted or recreated during the read. Either way
+the host deletes nothing.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
+| `workload` | path | string | yes | Workload name (a DNS label). |
+| `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
+
+**Request** `application/json`: `R2BlobRefsQuery`
+
+| Status | Body | Description |
+|---|---|---|
+| 200 | `R2BlobRefs` | The referenced subset of the IDs asked about. |
+| 400 | `Error` | Malformed request, body, filter or cursor. |
+| 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
+| 404 | `Error` | No such resource (or none the caller may see). |
+| 409 | `Error` | The request conflicts with the resource's current state. |
+| default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
+
 ### `GET /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` — Get one store
 
 `GetWorkloadStore` · role **admin\|tenant:read** · audited: no
@@ -3384,10 +3422,12 @@ What a host must run; `bundleURL` is `GET /v1/deployments/{id}/bundle`.
 | `containers` | array of `ContainerClass` | no | The workload's container classes as mgmt resolved them at deploy (ADR-032 D3): the image refs `ctx.container` sees and their per-arch pins. hostd starts a container only from the pin for its own arch, pulled by digest from tailworks' registry. |
 | `controlURL` | string (uri) | no |  |
 | `createdAt` | integer (int64) | yes |  |
+| `cronLast` | integer (int64) | no | The last cron minute (Unix ms, UTC) any host reported for the workload (`DeploymentReport.cronLast`). The host doesn't run cron triggers for that minute or an earlier one, even if its clock is behind the old host's. Hosts ignore a value more than 15 minutes ahead of their clock. Absent when none was reported. |
 | `deploymentID` | string | yes |  |
 | `epoch` | integer (int64) | yes |  |
 | `fence` | boolean | no | Stop serving this workload when no heartbeat to mgmt has succeeded for the host's fence window (30 s): it has Durable Objects that must not run on two hosts (ADR-028 §3). Stateless workloads and `"fence": "never"` classes are false and keep serving. Hosts treat a missing field as true. |
 | `lease` | string | yes |  |
+| `leaseSince` | integer (int64) | no | The epoch at which the workload's lease came to this host from another host. Durable Object storage the host last wrote at an older epoch is from an earlier run and is discarded before the workload starts, so a move back to a host starts its objects empty. Absent or 0: not known (keep the local storage). |
 | `maxDepth` | integer | no |  |
 | `maxLive` | integer | no |  |
 | `namespaces` | array of `ClassConfig` | yes |  |
@@ -3803,6 +3843,7 @@ One entry of a workload's deployment history (ADR-046).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `cronLast` | integer (int64) | no | The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet. |
 | `deploymentID` | string | yes |  |
 | `error` | string | no |  |
 | `status` | `DeploymentStatus` | yes | - `assigned`: mgmt placed it; the host has not reported yet. - `starting`: the host is starting it. - `active`: serving. - `crashloop`: it served, then its workerd kept exiting; the host keeps restarting it with exponential backoff (200 ms doubling to 5 min) and reports `active` again once it answers. `error` holds the attempt count, the next delay and the last log lines. - `draining`: being replaced or undeployed. - `stopped`: stopped (undeployed, fenced or unassigned). - `failed`: the deploy failed (bad bundle or config, or it never became healthy); the host does not retry it. `error` says why. - `superseded`: a newer deployment of the workload replaced it. |
@@ -4822,6 +4863,18 @@ Extends `Page`.
 | `bytes` | integer (int64) | yes |  |
 | `ids` | array of string | yes | The new messages' IDs, in order. |
 | `oldestAt` | integer (int64) | no |  |
+
+#### `R2BlobRefs`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `referenced` | array of string | yes | The IDs asked about that the bucket's index names, in the order asked. |
+
+#### `R2BlobRefsQuery`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ids` | array of string | yes | Blob IDs (32 lowercase hex characters) the host holds for the bucket. |
 
 #### `R2Object`
 

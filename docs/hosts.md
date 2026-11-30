@@ -98,7 +98,9 @@ only if another eligible host is clearly better: a better path class, or
 conditional write, the new host starts it, and the old host stops at its
 next heartbeat. A stateful workload (Durable Objects without `"fence":
 "never"`) also needs `--force-takeover`: its DO storage stays on the old
-host's disk. `tw ls` shows each workload's placement reason.
+host's disk, and its objects start empty on the new host. A later move
+back doesn't bring the old copy back either: the old host discards it
+before it starts the workload again. `tw ls` shows each workload's placement reason.
 
 
 ## Sizing: how many objects a host holds

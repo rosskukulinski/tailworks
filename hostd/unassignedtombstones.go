@@ -17,10 +17,18 @@ package hostd
 // in assigned ("<tenant>/<workload>"), once their kill has finished, and
 // saves objects.json if any went.
 func (h *Host) forgetUnassignedTombstones(assigned map[string]bool) {
+	if n := h.forgetTombstones(func(o *object) bool { return !assigned[o.TenantID+"/"+o.Workload] }); n > 0 {
+		h.log.Info("forgot killed objects of workloads no longer assigned here", "objects", n)
+	}
+}
+
+// forgetTombstones drops the killed objects that match, once their kill
+// has finished, saves objects.json if any went, and returns how many.
+func (h *Host) forgetTombstones(match func(*object) bool) int {
 	h.mu.Lock()
 	n := 0
 	for _, o := range h.objects {
-		if !o.terminal() || assigned[o.TenantID+"/"+o.Workload] {
+		if !o.terminal() || !match(o) {
 			continue
 		}
 		if o.kill != nil {
@@ -36,6 +44,6 @@ func (h *Host) forgetUnassignedTombstones(assigned map[string]bool) {
 	h.mu.Unlock()
 	if n > 0 {
 		h.saveObjects()
-		h.log.Info("forgot killed objects of workloads no longer assigned here", "objects", n)
 	}
+	return n
 }

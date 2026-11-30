@@ -41,3 +41,8 @@ against a local conditional-write S3 server.
 - `docs:TestADRIndex` fails under `CI=true` while a slug ADR file exists
   (AGENTS.md rule 5). That is expected for a Proposed ADR on a branch, as on
   #226. The ADR gets a number when it merges.
+
+## Review follow-up (2026-11-29)
+
+- Decision from review: operators bring their own S3-compatible bucket. tailworks ships no object storage. Recorded in Q7 and Gap 3. RustFS is the e2e fixture only (#680).
+- Merged origin/master. Ran `sh scripts/docs-only.sh` and `make lint-docs test-docs` (results in the PR's Tests section).

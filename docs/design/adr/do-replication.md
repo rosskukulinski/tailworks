@@ -283,6 +283,14 @@ Bytes in the bucket are gzip-compressed Cap'n Proto frames, not encrypted
 (`server/cluster/log.rs:261-265`). Custody falls to the bucket's
 server-side encryption, as it does for R2 blobs on `s3` today (ADR-036).
 
+**Decision: operators bring their own bucket.** tailworks doesn't ship,
+bundle or run S3-compatible storage, on a host, in mgmt, or as a
+recommended add-on. Replication is on when the operator points tailworks
+at a bucket they run or rent (R2, S3, or a self-hosted server that passes
+workerd's conditional-write check). Without one, the install keeps local
+disk. RustFS is the fixture for the cluster-mode e2e suite (#680) and
+nothing more: it isn't a dependency of `tw` or part of a release.
+
 ## Gaps between cluster mode and tailworks
 
 1. **Process exit on bucket trouble** (Q3). Tailworks runs one workerd per
@@ -295,8 +303,9 @@ server-side encryption, as it does for R2 blobs on `s3` today (ADR-036).
    (ADR-012 already gates v1 on it).
 2. **Experimental and fast-moving** (Q1, option A). Each workerd bump needs
    a cluster e2e run, not just the compat suite.
-3. **A bucket with conditional writes is required.** There's no story for a
-   bucketless `tw up`.
+3. **A bucket with conditional writes is required.** A bucketless `tw up`
+   keeps local disk by design, since operators bring their own bucket
+   (Q7).
 4. **No encryption in the frames** (Q7).
 5. **No import of existing local DO storage** (Q5).
 
@@ -336,7 +345,8 @@ docs about mgmt outages) are still needed and are tracked separately.
 
 **First implementation step.** Add a credential-free e2e harness, like the
 other `e2e-*` suites. It runs the pinned workerd with a `cluster` config
-against a local S3-compatible server that does conditional writes. It uses
+against RustFS as a test-only S3-compatible fixture (#680), after checking
+that RustFS does both conditional writes. It uses
 one bucket prefix per workload, a loopback cluster address, and
 `unsafeTimeDivisor` to shorten waits. It measures four things:
 

@@ -5648,6 +5648,13 @@ components:
         deploymentID: { type: string }
         status: { $ref: "#/components/schemas/DeploymentStatus" }
         error: { type: string }
+        cronLast:
+          type: integer
+          format: int64
+          description: >-
+            The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the
+            latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute
+            that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet.
     HostStatus:
       type: object
       description: The heartbeat body.
@@ -5962,6 +5969,13 @@ components:
         maxDepth: { type: integer }
         public: { $ref: "#/components/schemas/PublicAssignment" }
         createdAt: { type: integer, format: int64 }
+        cronLast:
+          type: integer
+          format: int64
+          description: >-
+            The last cron minute (Unix ms, UTC) any host reported for the workload (`DeploymentReport.cronLast`). The
+            host doesn't run cron triggers for that minute or an earlier one, even if its clock is behind the old
+            host's. Hosts ignore a value more than 15 minutes ahead of their clock. Absent when none was reported.
         containers:
           type: array
           description: |

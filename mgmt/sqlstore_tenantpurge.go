@@ -121,6 +121,7 @@ var tenantPurgeDeletes = []struct {
 	{"revocations", "DELETE FROM revocations WHERE object_id IN (SELECT id FROM objects WHERE tenant_id=?)"},
 	{"objects", "DELETE FROM objects WHERE tenant_id=?"},
 	{"deployments", "DELETE FROM deployments WHERE tenant_id=?"},
+	{"cronLast", "DELETE FROM workload_cron_last WHERE tenant_id=?"},
 	{"workloadPublic", "DELETE FROM workload_public WHERE tenant_id=?"},
 	{"publicNames", "DELETE FROM public_names WHERE tenant_id=?"},
 	{"containerReservations", "DELETE FROM container_reservations WHERE tenant_id=?"},

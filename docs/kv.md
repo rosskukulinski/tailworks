@@ -97,7 +97,11 @@ holding the workload's lease can append. So:
   namespace's alarm then deletes it from the journal too. Expiry is
   measured on the wall clock of the host serving the namespace, so if that
   clock is stepped forward a key expires early (in real time), and if it is
-  stepped back the key lasts longer.
+  stepped back the key lasts longer. A step back of S also delays the
+  alarm's journal delete by about S
+  ([Durable Object alarms](COMPAT.md#alarm-clock-steps)); reads aren't
+  affected by that. Keep host clocks in sync with NTP set to slew rather
+  than step.
 
 Read-your-writes, durability across restarts, moves and takeovers, and
 expiry are measured under faults by the data-plane chaos loop

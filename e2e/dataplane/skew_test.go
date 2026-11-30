@@ -177,8 +177,9 @@ func skewHost(n *nemesis, h string) string {
 }
 
 // forwardStepBefore reports whether a skew fault stepped a host's clock
-// forward in the 15 s before t (#569: the lock template measures a lease on
-// its host's wall clock, so a forward step ends it early).
+// forward in the 15 s before t (#569, documented in docs/locks.md "Failure
+// modes": the lock template measures a lease on its host's wall clock, so a
+// forward step ends it early).
 func forwardStepBefore(faults []faultEv, t time.Time) bool {
 	for _, f := range faults {
 		if f.Kind != "skew" || t.Before(f.Start) || t.After(f.End.Add(15*time.Second)) {

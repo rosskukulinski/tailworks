@@ -65,6 +65,10 @@ type object struct {
 	// report is mgmt's answer to the node's ready reports; egress waits
 	// for it (egressgate.go, #331).
 	report readyReport
+
+	// reconfirmedFor is the deployment for which mgmt last confirmed this
+	// object before a restart (objectreconfirm.go, #593).
+	reconfirmedFor string
 }
 
 // key is the local lookup key: tenant|workload|class|name.
@@ -176,8 +180,16 @@ func (h *Host) ensure(ctx context.Context, w *workload, class, name string, pare
 	pubOK := false
 	for {
 		h.mu.Lock()
-		if o := h.byKey[key]; o != nil {
+		if o := h.byKey[key]; o != nil && h.creating[key] == nil {
 			if !o.live && !o.terminal() && w.isActive() {
+				if c := h.reconfirmDueLocked(w, o, key); c != nil { // objectreconfirm.go: ask mgmt first (#593)
+					h.mu.Unlock()
+					af := ""
+					if len(actingFor) > 0 {
+						af = actingFor[0]
+					}
+					return h.reconfirm(ctx, c, key, w, o, class, name, parent, caps, ttl, af)
+				}
 				h.startNodeLocked(o)
 			}
 			h.mu.Unlock()

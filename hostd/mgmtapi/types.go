@@ -289,6 +289,11 @@ type Assignment struct {
 	// PlacementTargets (smart placement, ADR-033) are what this host should
 	// measure tailnet paths to, from this tenant's nodes.
 	PlacementTargets []string `json:"placementTargets,omitempty"`
+
+	// LeaseSince is the epoch at which the lease came to this host from
+	// another one; 0 (an older mgmt) means not known. DO storage this host
+	// last wrote at an older epoch is stale (#565, hostd/dostorage.go).
+	LeaseSince int64 `json:"leaseSince,omitempty"`
 }
 
 // PublicAssignment is a workload's public ingress as mgmt assigns it

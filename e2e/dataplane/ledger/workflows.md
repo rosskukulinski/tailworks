@@ -56,7 +56,7 @@ scenarios once it lands.
 | W1 | Each completed step's stored result comes back on every replay (one call ID per step across all of `run()`'s reports) and is the result of a real call; no step's side effect arrives after `run()` saw the step complete; a planned failure retries from the failed step; a complete instance's output holds the same results |
 | W2 | A sleep ends no earlier than its deadline (the recorder's clock at `pre-sleep` + the sleep), and no later than the deadline + 10 s + the time faults overlapped it (each widened by 30 s). An event or approval wait ends after the first send, and no later than the first accepted send + the same allowance. A wait whose lease left the host meanwhile is noted, not bounded |
 | W3 | One accepted decision per approval (one `200`, one `approval_decision` record); one `approval_requested` record per wait; the Workflow sees the accepted decision, with the accepting caller's node ID as approver (`via: tailnet`); every replay sees the same decision. A missing `approval_requested` right before a hostd crash is a note (the chain loses what it hadn't flushed; `hostd/auditresume.go`) |
-| W4 | An instance acts only on the host holding its storage, and only while that host holds the lease (5 s fence slack, 10 s activation lag of the watch). After a move it is gone from the final copy (status 404). Resuming after a move back is noted (#565). Approvals still listed for a gone instance are noted |
+| W4 | An instance acts only on the host holding its storage, and only while that host holds the lease (5 s fence slack, 10 s activation lag of the watch). After a move it is gone from the final copy (status 404). Resuming after a move back fails (#565: the host discards its old storage). A pending approval listed by a host that doesn't hold the lease fails |
 | W5 | Every instance whose create was acknowledged (or that ran) ends `complete`, `errored` or `terminated` within 180 s of healing, or is gone because its storage is on another host |
 
 ## Status
@@ -64,7 +64,7 @@ scenarios once it lands.
 | Scenario | Clean seeds (consecutive) | Notes |
 |---|---|---|
 | workflows | 10, 12, 14 (macOS); 20, 22 (Linux arm64) | with the #561 fix |
-| workflows-move | 11, 13, 15, 20261125 (macOS); 21, 23 (Linux arm64) | with the #561 fix; resumptions after a move back noted (#565) |
+| workflows-move | 11, 13, 15, 20261125 (macOS); 21, 23 (Linux arm64) | with the #561 fix; resumptions after a move back noted (before the #565 fix; W4 now fails them, not rerun yet) |
 
 Done (#418): 3 clean seeds per scenario, a Linux run each, the docs
 (`docs/approvals.md` "Under faults" and "Moves", `docs/locks.md`, COMPAT
@@ -75,7 +75,7 @@ rows) cite the test, and it runs nightly in `make e2e-dataplane`.
 | ID | Verdict | Invariant | Issue | Summary |
 |---|---|---|---|---|
 | FW1 | FIXED (#571) | W3 | #561 | Two decisions for one waiting approval that reach hostd together are both accepted, delivered and audited (13 of 13 concurrent approve/reject pairs in seed 2; also one approver's request retried after a host stall, seed 1). `hostd/approvals.go` `decideApproval` released the lock between finding the pending approval and marking it decided. Fix: claim before delivery. Regression test `hostd:TestDecideApprovalOnce` |
-| FW2 | NEEDS DECISION | W4 | #565 | A move leaves in-flight instances in the old host's DO storage: gone from the new copy (404, as documented now), their approvals stay listed in `tw approvals` and can't be decided, and a move back to that host resumes them (6, 7, 33 and 31 resumptions in seeds 3, 11, 15, 21). The same holds for every Durable Object, contrary to `docs/locks.md` ("never served again"; fixed in the docs). Whether a move back should start empty is Ross's call |
+| FW2 | FIXED (branch `do-storage-565-577`; decision: start empty) | W4 | #565 | A move leaves in-flight instances in the old host's DO storage: gone from the new copy (404, as documented now), their approvals stay listed in `tw approvals` and can't be decided, and a move back to that host resumes them (6, 7, 33 and 31 resumptions in seeds 3, 11, 15, 21). The same holds for every Durable Object, contrary to `docs/locks.md` ("never served again"; fixed in the docs). Decided: start empty. mgmt records where the lease's run on its holder began (`leaseSince`, `mgmt/leasesince.go`); a host discards DO storage it last wrote before it, with its pending approvals (`hostd/dostorage.go`), and `tw approvals` lists a pending approval only from the lease holder (`mgmt/approvalsmoved.go`). `hostd:TestDOStorageMoveBack`, `mgmt:TestLeaseSince`. Not rerun on this loop yet |
 
 ## Hypotheses
 

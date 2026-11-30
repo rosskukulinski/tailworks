@@ -5912,6 +5912,13 @@ components:
           maxItems: 16
           description: Smart placement targets the host should measure paths to (`PUT /v1/hosts/{id}/paths`).
           items: { type: string }
+        leaseSince:
+          type: integer
+          format: int64
+          description: >-
+            The epoch at which the workload's lease came to this host from another host. Durable Object storage the
+            host last wrote at an older epoch is from an earlier run and is discarded before the workload starts, so
+            a move back to a host starts its objects empty. Absent or 0: not known (keep the local storage).
         maxLive: { type: integer }
         maxDepth: { type: integer }
         public: { $ref: "#/components/schemas/PublicAssignment" }

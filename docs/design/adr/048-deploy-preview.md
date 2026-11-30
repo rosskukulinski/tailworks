@@ -43,7 +43,16 @@ results in `status/preview-deploys-issue-45.md`). Drafted as
 2. **A preview never shares Durable Object state, and never takes the
    workload's lease.** Its lease is its own, so deploying it never moves,
    renews or fences the workload's lease or host, and its Durable Objects
-   start with empty storage wherever it is placed. Sharing the
+   start with empty storage wherever it is placed: they never see the
+   workload's. The preview's own storage then follows the rules of any
+   workload's: deployed again by the same alias on the host where it ran
+   (after `tw promote` or `tw undeploy`, its lease never having gone to
+   another host), it continues that storage, as a workload deployed again
+   after an undeploy does
+   ([#577](https://github.com/rosskukulinski/tailworks/issues/577)); on
+   any other host, or back on that host after its lease went elsewhere,
+   it starts empty
+   ([#565](https://github.com/rosskukulinski/tailworks/issues/565)). Sharing the
    workload's DO storage would mean two copies of a DO class running
    against one store, which is what fencing exists to prevent; and a
    preview that wrote to production state would not be a preview.

@@ -17,8 +17,8 @@ consecutive clean seeds per scenario. Nightly runs `deploys-mixed` with the
 date as the seed (`make e2e-dataplane-deploys`).
 
 Runs carry the fixes for F1 (#563), F2 (#578) and F3 (#584) until those
-PRs land. F4 (#577) is open and needs a decision: the checkers report it
-as a note naming the issue (`known_deploys_test.go`), not a failure.
+PRs land. F4 (#577) is fixed (branch `do-storage-565-577`): the checkers
+report it as a failure again (`known_deploys_test.go` has no open entry).
 
 ## Findings
 
@@ -27,7 +27,7 @@ as a note naming the issue (`known_deploys_test.go`), not a failure.
 | F1 | FIXED (#563) | V5 | #563 | A history read racing a rollback erased its `rollbackOf` for good: `fillRecord` backfilled the hash with the empty `rollbackOf` it had read, after `afterDeploy` had written it. `SetDeploymentMeta` no longer overwrites a recorded value with an empty one. `TestStoreSetDeploymentMetaKeepsRollbackOf` |
 | F2 | FIXED (#578) | V4 | #578 | Secret writes of one workload through two replicas lost one: a `DELETE SEC_C` (r1) and a `PUT SEC_B` (r2) 1 ms apart, both 2xx, and the next deployment got SEC_C back. Read-modify-write of one custody entry under a per-process mutex. Now a Postgres advisory lock per workload. `TestMM_H24_SecretWritesAcrossReplicas`, `TestStoreLockName` |
 | F3 | FIXED (#584) | V1 | #584 | A deploy of epoch 145 held up 8 s (its bundle fetch went through a replica whose Postgres link was blackholed) finished after the epoch-147 assignment and set the workload's epoch back to 145: one copy answered at 147, then 145. Fencing tokens are built on that epoch. `deploy` now only raises it. `TestDeployNeverLowersEpoch` |
-| F4 | CONFIRMED, needs a decision (#577) | V6 (and V3 before the workload reported Durable Object errors) | #577 | A preview deployed again on a host where promote had undeployed it: the workload node answers, the deployment is `active`, but its Durable Object answers `410 killed` until the preview lands on another host. A kill writes `__tw_killed` into the object's storage, and DO storage outlives `tw undeploy`. Same for any workload undeployed and deployed again on the same host. Also: such a preview reuses the old storage, though ADR-048 says it starts empty |
+| F4 | FIXED (branch `do-storage-565-577`; decision: keep the storage, revive the objects) | V6 (and V3 before the workload reported Durable Object errors) | #577 | A preview deployed again on a host where promote had undeployed it: the workload node answers, the deployment is `active`, but its Durable Object answers `410 killed` until the preview lands on another host. A kill writes `__tw_killed` into the object's storage, and DO storage outlives `tw undeploy`. Same for any workload undeployed and deployed again on the same host. Also: such a preview reuses the old storage, though ADR-048 says it starts empty. Fix: the platform asks hostd once before answering `killed` from the marker, and clears it when hostd vouches for the object (mgmt forgot the kill); a deploy that recreates the entry node forgets the workload's tombstones (`hostd/undeployrevive.go`). The storage is kept (ADR-048 now says so). `cmd/tw:TestCLIEndToEnd` (redeploy after undeploy: the agent object answers with its storage), `hostd:TestRedeployForgetsUndeployTombstones`. Not rerun on this loop yet |
 
 | F5 | FIXED in PR #607 (Linux, SQLite mgmt) | V6 | #604 | A ready report lost to a mgmt restart is never sent again: the node joined at 00:13:27.73, mgmt had been SIGKILLed 70 ms earlier, the PATCH failed with `connection reset by peer`, and the deployment's endpoint stayed `minted` past the end of the run. hostd retries a ready report only after `lease_lost` (#210) |
 

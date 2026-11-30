@@ -493,7 +493,9 @@ func crashNear(faults []faultEv, host string, t time.Time) string {
 // checkW4 — moves: an instance lives on one host's storage, so it only ever
 // acts there, and only while that host holds the lease (+5 s for a live
 // move's fence). After a move it is visibly gone from the new copy (status
-// not found). Resuming after the workload moved back is noted.
+// not found), and a move back to its host doesn't bring it back: that host
+// discards its old storage (#565). Its pending approval leaves `tw
+// approvals` once the lease is on another host.
 func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 	r := result{ID: "W4", Pass: true}
 	x := indexWF(wh)
@@ -523,7 +525,7 @@ func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 			if !lastAt.IsZero() && leftHost(deps, home, lastAt, a.at) && !away {
 				away = true
 				resumed++
-				r.note("%s: resumed on %s at %s (%s) after the workload had moved away (last acted %s)", inst, home, a.at.Format("15:04:05.000"), a.what, lastAt.Format("15:04:05.000"))
+				r.fail("%s: resumed on %s at %s (%s) after the workload had moved away (last acted %s): a move back must start empty (#565)", inst, home, a.at.Format("15:04:05.000"), a.what, lastAt.Format("15:04:05.000"))
 			}
 			lastAt = a.at
 		}
@@ -539,12 +541,12 @@ func checkW4(wh *wfHist, deps []depEv, faults []faultEv) result {
 			}
 		}
 	}
-	// A gone instance's approval stays listed on the host it was left on.
+	// mgmt lists a pending approval only from the workload's lease holder.
 	stuckListed := 0
 	for _, a := range wh.listed {
 		if a.Status == "pending" && a.Host != wh.finalDep {
 			stuckListed++
-			r.note("%s: still listed as waiting for approval on %s; the workload runs on %s", a.Instance, a.Host, wh.finalDep)
+			r.fail("%s: still listed as waiting for approval on %s; the workload runs on %s (#565)", a.Instance, a.Host, wh.finalDep)
 		}
 	}
 	r.Summary = fmt.Sprintf("%d instances on another host than their storage, %d stale actions, %d resumed after a move back, %d gone from the final copy (%d still listed as waiting for approval), %d wrong final statuses",

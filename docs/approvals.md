@@ -66,14 +66,20 @@ move](locks.md). So when the workload moves (`tw deploy --replace
   host, and none acts on the old host after it is fenced
   (`e2e/dataplane:TestDataplaneWorkflows`, scenario `workflows-move`, W4).
   Create them again on the new copy if they must finish.
-- **Their approvals stay listed** in `tw approvals` (on the old host) and
-  can't be decided: `tw approve` answers `approval_not_pending`.
-- **A move back resumes them.** If the workload later returns to a host
-  it ran on before, that host's old storage is used again: its instances
-  replay from their stored steps, late sleeps end at once, and they wait
-  for their events and approvals as before. Whether a move back should
-  start empty instead is
-  [#565](https://github.com/rosskukulinski/tailworks/issues/565).
+- **Their approvals leave the list.** `tw approvals` lists a pending
+  approval only from the host that holds its workload's lease now, so the
+  old host's waits no longer show (decided ones stay in `--all`).
+- **A move back starts empty too.** If the workload later returns to a
+  host it ran on before, that host discards its old copy of the
+  workload's Durable Object storage before the workload starts, and the
+  approvals that were still pending there go with it: the instances
+  don't come back
+  ([#565](https://github.com/rosskukulinski/tailworks/issues/565)).
+- **`tw undeploy`, then a deploy again on the same host, keeps them.**
+  The lease never went to another host, so the storage is the newest copy:
+  instances, and their pending approvals, carry on
+  ([#577](https://github.com/rosskukulinski/tailworks/issues/577)). While
+  the workload is undeployed its pending approvals aren't listed.
 - Not supported: `script_name` (another Worker's Workflow; call that
   workload over the tailnet) and `schedules` (use `triggers.crons` and
   create the instance in `scheduled()`). Both are refused at deploy.

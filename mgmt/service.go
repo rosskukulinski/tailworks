@@ -1332,6 +1332,11 @@ type Assignment struct {
 	// PlacementTargets are what the host should measure paths to for this
 	// workload (smart placement, ADR-033; empty = nothing).
 	PlacementTargets []string `json:"placementTargets,omitempty"`
+
+	// LeaseSince is the epoch at which the lease came to this host from
+	// another one (0 = not known): DO storage the host wrote before it is
+	// stale (leasesince.go, #565).
+	LeaseSince int64 `json:"leaseSince,omitempty"`
 }
 
 func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, error) {
@@ -1346,6 +1351,7 @@ func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, er
 			BundleURL: "/v1/deployments/" + d.ID + "/bundle", Epoch: d.Epoch,
 			Lease: LeaseName(d.TenantID, d.Workload), Tailnet: t.Tailnet, ControlURL: t.ControlURL, Namespaces: []ClassConfig{}, Fence: d.Fence, Containers: d.Containers}
 		a.Public = m.publicAssignment(ctx, t, d)
+		a.LeaseSince = d.LeaseSince
 		if d.Placement != nil && d.Placement.Mode == PlacementSmart {
 			a.PlacementTargets = d.Placement.Targets
 		}

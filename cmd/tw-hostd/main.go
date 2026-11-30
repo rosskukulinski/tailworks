@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd"
+	"github.com/rosskukulinski/tailworks/hostd/dobucket"
 	"github.com/rosskukulinski/tailworks/hostd/image"
 	"github.com/rosskukulinski/tailworks/hostd/r2"
 	"github.com/rosskukulinski/tailworks/hostd/vm/helperapi"
@@ -133,9 +134,15 @@ func run() error {
 	nodeHeap := flag.Int("node-heap-mib", hostd.DefaultNodeHeapMiB, "Node tier: the app's --max-old-space-size in MiB, unless node.args or NODE_OPTIONS set one (-1 = no cap)")
 	var r2f r2.Flags // R2 bucket blob backend (ADR-036)
 	r2f.Register(flag.CommandLine)
+	var dobf dobucket.Flags // replicated DO storage (hostd/docluster.go)
+	dobf.Register(flag.CommandLine)
 	defaultTier := hostdDeprecatedFlags(flag.CommandLine) // deprecated.go
 	flag.Parse()
 	r2b, err := r2f.Open(*dataDir, os.Getenv)
+	if err != nil {
+		return err
+	}
+	dob, err := dobf.Open(os.Getenv)
 	if err != nil {
 		return err
 	}
@@ -167,6 +174,7 @@ func run() error {
 		R2:             r2b}
 	o.RequestLogMaxAge = *reqMaxAge // hostd/telemetry_retention.go
 	o.R2GC = r2f.GCOptions()        // hostd/r2/gc.go
+	o.DOBucket = dob                // hostd/docluster.go
 	o.WorkerdHeapMiB, o.NodeHeapMiB = *wdHeap, *nodeHeap
 	o.AllowExperimentalFlags = *allowExp // hostd/gen/compatflags.go (#337)
 	o.PyodideDir = *pyodideDir           // hostd/pyodide.go

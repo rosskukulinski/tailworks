@@ -133,6 +133,7 @@ func cmdUp(args []string) error {
 	mgmtKey := f.String("mgmt-authkey-file", "", "TS_AUTHKEY=… file for mgmt's node (unattended join: tests, automation); default: the tenant's credential mints it")
 	localDev := f.Bool("local-dev", false, "DEVELOPMENT ONLY: hostd and the CLI use mgmt's unix socket with the per-host token instead of the tailnet (hermetic tests). Normal operation is tsnet only")
 	storeF := addStoreFlags(f) // up_store.go: --db, --db-file, --custody, --setec-url
+	doBucketF := addDOBucketFlags(f)
 	separate := f.Bool("separate-host", false, "run tw-hostd as its own process on its own tag:tw-host tailnet node (the scale-out layout; default: ONE process, the host agent embedded in tw-mgmt, mgmt's node the only infrastructure device). --local-dev implies it")
 	pos, err := f.parse(args)
 	if err != nil {
@@ -482,6 +483,9 @@ func cmdUp(args []string) error {
 		return err
 	}
 	if err := saveWorkerInternet(&s.Cfg, *workerInet); err != nil {
+		return err
+	}
+	if err := doBucketF.save(&s.Cfg); err != nil {
 		return err
 	}
 	s.Cfg.LocalDev, s.Cfg.Mode = *localDev, layout
@@ -1012,6 +1016,7 @@ func cmdSupervise(args []string) error {
 	hargs = append(hargs, s.Cfg.identityHostdArgs()...)
 	hargs = append(hargs, s.Cfg.retentionHostdArgs()...) // up_retention.go
 	hargs = append(hargs, s.Cfg.workerInternetHostdArgs()...)
+	hargs = append(hargs, s.Cfg.doBucketHostdArgs()...) // up_dobucket.go
 	mg := &child{name: "tw-mgmt", args: margs, logPath: s.log("mgmt")}
 	hd := &child{name: "tw-hostd", args: hargs, logPath: s.log("hostd")}
 
@@ -1165,6 +1170,9 @@ func superviseSingle(s *state, logf func(string, ...any)) error {
 	s.Cfg.retentionSingle(nil, &ho) // up_retention.go
 	s.Cfg.identitySingle(nil, &ho)  // up_identity.go
 	s.Cfg.workerInternetSingle(&ho) // up_workerinternet.go
+	if err := s.Cfg.doBucketSingle(&ho); err != nil {
+		return err
+	}
 	hrt, err := hostdrun.New(ctx, ho)
 	if err != nil {
 		logf("host agent failed to start: %v", err)

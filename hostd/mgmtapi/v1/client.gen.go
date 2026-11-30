@@ -351,6 +351,27 @@ func (e ContainerImagePinArch) Valid() bool {
 	}
 }
 
+// Defines values for DOReplicationState.
+const (
+	BucketUnreachable DOReplicationState = "bucket_unreachable"
+	Local             DOReplicationState = "local"
+	Replicated        DOReplicationState = "replicated"
+)
+
+// Valid indicates whether the value is a known member of the DOReplicationState enum.
+func (e DOReplicationState) Valid() bool {
+	switch e {
+	case BucketUnreachable:
+		return true
+	case Local:
+		return true
+	case Replicated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeploymentStatus.
 const (
 	DeploymentStatusActive     DeploymentStatus = "active"
@@ -1455,12 +1476,32 @@ type Credential struct {
 	Tags     []string `json:"tags"`
 }
 
+// DOReplication The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects.
+type DOReplication struct {
+	Detail *string `json:"detail,omitempty"`
+
+	// State - `replicated`: every DO commit is in the bucket before its output is released.
+	// - `local`: the host has a bucket, but this workload's DO storage stays on its disk; `detail` says why.
+	// - `bucket_unreachable`: workerd stopped because the bucket stopped answering (the stateless Worker
+	//   too); the host restarts it once the bucket answers.
+	State DOReplicationState `json:"state"`
+}
+
+// DOReplicationState - `replicated`: every DO commit is in the bucket before its output is released.
+//   - `local`: the host has a bucket, but this workload's DO storage stays on its disk; `detail` says why.
+//   - `bucket_unreachable`: workerd stopped because the bucket stopped answering (the stateless Worker
+//     too); the host restarts it once the bucket answers.
+type DOReplicationState string
+
 // DeploymentReport defines model for DeploymentReport.
 type DeploymentReport struct {
 	// CronLast The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet.
-	CronLast     *int64  `json:"cronLast,omitempty"`
-	DeploymentID string  `json:"deploymentID"`
-	Error        *string `json:"error,omitempty"`
+	CronLast     *int64 `json:"cronLast,omitempty"`
+	DeploymentID string `json:"deploymentID"`
+
+	// DoReplication The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects.
+	DoReplication *DOReplication `json:"doReplication,omitempty"`
+	Error         *string        `json:"error,omitempty"`
 
 	// Status - `assigned`: mgmt placed it; the host has not reported yet.
 	// - `starting`: the host is starting it.

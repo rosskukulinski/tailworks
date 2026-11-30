@@ -655,6 +655,17 @@ while one replica is down; one mgmt on Postgres doesn't. `tw-mgmt migrate
 runs on it. HA runs `tw-mgmt` directly on each replica machine. Both are in
 [postgres.md](postgres.md).
 
+### Replicate Durable Objects to your bucket (experimental)
+
+Durable Objects (and D1, KV and Workflows, which are built on them) live on
+the host's disk, so `tw backup` is what protects them. With an
+S3-compatible bucket you bring (R2, S3, or a server with conditional
+writes), `tw up --do-bucket s3://bucket/prefix --do-bucket-credentials
+<file>` replicates every commit to it before it is acknowledged, and
+objects follow a workload to another host. tailworks never runs the bucket
+for you. Read the limits first: a bucket outage stops the whole workload,
+stateless Worker included. See [do-replication.md](do-replication.md).
+
 ## Uninstall
 
 ```sh

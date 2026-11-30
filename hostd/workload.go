@@ -71,6 +71,9 @@ type workload struct {
 
 	// httpsOn: the workload node serves tailnet HTTPS (tailnethttps.go).
 	httpsOn atomic.Bool
+
+	// doRepl is its DO storage replication (docluster.go; nil: none).
+	doRepl *DOReplicationStatus
 }
 
 // fences reports whether heartbeat loss must stop this workload (stateful,
@@ -88,6 +91,7 @@ func (w *workload) statusSnapshot() mgmtapi.DeploymentStatus {
 	if !w.cronLast.IsZero() {
 		st.CronLast = w.cronLast.UnixMilli() // cronseed.go: for the workload's next host (#600)
 	}
+	st.DOReplication = w.doReplicationReportLocked() // docluster.go
 	return st
 }
 
@@ -506,6 +510,9 @@ type instance struct {
 
 	node *nodeProc // Node process tier (runtime "node"); nil for workerd
 
+	// doc: replicated DO storage (docluster.go); nil: local disk.
+	doc *doCluster
+
 	// stackMaps: the bundle's parsed source maps (stackmap.go);
 	// inspector: workerd's inspector address, if on (inspector.go).
 	stackMaps stackMaps
@@ -635,16 +642,25 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 		opts.Loopback = &gen.LoopbackNet{EgressObj: loop["obj"].Addr().String(), EgressWL: loop["wl"].Addr().String(),
 			HostAPI: loop["api"].Addr().String(), Token: token}
 	}
-	t0 := time.Now()
-	res, err := gen.Generate(app, opts)
+	dc, err := h.doClusterSetup(w, app, tier, &opts) // docluster.go
 	if err != nil {
 		for _, l := range loop {
 			l.Close()
 		}
 		return nil, err
 	}
+	t0 := time.Now()
+	res, err := gen.Generate(app, opts)
+	if err != nil {
+		for _, l := range loop {
+			l.Close()
+		}
+		dc.close()
+		return nil, err
+	}
 	inst := &instance{h: h, w: w, depID: depID, dir: dir, app: app, res: res, tier: tier, doStorage: opts.DOStorage,
 		phases: map[string]int64{"generate": time.Since(t0).Milliseconds()}}
+	inst.doc = dc
 	inst.pyodide = pyDir
 	var vol *sandbox.Volume
 	if vmTier {
@@ -1077,11 +1093,12 @@ func (inst *instance) stop() {
 		cmd.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-ex:
-		case <-time.After(3 * time.Second):
+		case <-time.After(inst.doStopWait()): // docluster.go: a cluster instance hands its objects off
 			cmd.Process.Kill()
 			<-ex
 		}
 	}
+	inst.doc.close() // docluster.go: no bucket access after the process
 	for _, s := range inst.servers {
 		s.Close()
 	}

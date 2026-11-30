@@ -182,6 +182,18 @@ type DeploymentStatus struct {
 	// CronLast is the last minute whose cron triggers ran here (Unix ms,
 	// UTC; 0 = none): mgmt hands it to the workload's next host (#600).
 	CronLast int64 `json:"cronLast,omitempty"`
+
+	// DOReplication is the workload's DO storage replication to the
+	// operator's bucket (hostd/docluster.go); nil without one.
+	DOReplication *DOReplication `json:"doReplication,omitempty"`
+}
+
+// DOReplication is a workload's DO storage replication: State is
+// "replicated", "local" (a bucket is configured, but this workload stays
+// on local disk; Detail says why) or "bucket_unreachable".
+type DOReplication struct {
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
 }
 
 type HeartbeatRequest struct {

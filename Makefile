@@ -145,7 +145,9 @@ e2e-dataplane-routing: deps
 ## issue #680, ADR-056) run directly with a hand-written cluster config against RustFS in Docker,
 ## a test-only fixture (tailworks never ships S3 storage). Bucket conditional writes, ack durability across
 ## kill -9, failed commits, a partition through a fault proxy, alarms and facets across a takeover, routing,
-## commit latency, bucket outage. Skips without Docker; RUSTFS_IMAGE, TW_DOC_DIVISOR, TW_DOC_S3_ENDPOINT.
+## commit latency, bucket outage; then real tw-mgmt + tw-hostd -do-bucket (hostd/docluster.go): ADR-028 fence vs the
+## bucket, outage in tw status, redeploy, crash, pre-cluster data. Skips without Docker; RUSTFS_IMAGE, TW_DOC_DIVISOR,
+## TW_DOC_S3_ENDPOINT.
 .PHONY: e2e-do-cluster
 e2e-do-cluster: deps
 	$(GO) test -tags e2edocluster -count=1 -v -timeout 15m ./e2e/docluster/...

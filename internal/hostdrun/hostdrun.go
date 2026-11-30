@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd"
+	"github.com/rosskukulinski/tailworks/hostd/dobucket"
 	"github.com/rosskukulinski/tailworks/hostd/image"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
 	"github.com/rosskukulinski/tailworks/hostd/r2"
@@ -172,6 +173,9 @@ type Options struct {
 
 	// R2GC is hostd.Config.R2GC (zero: the defaults).
 	R2GC r2.GCOptions
+
+	// DOBucket is hostd.Config.DOBucket (nil: DO storage on local disk).
+	DOBucket *dobucket.Config
 
 	// QueueVisibility is hostd.Config.QueueVisibility (0 = default).
 	QueueVisibility time.Duration
@@ -396,6 +400,7 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 	}
 	hcfg.QueueVisibility = o.QueueVisibility
 	hcfg.R2GC = o.R2GC
+	hcfg.DOBucket = o.DOBucket // hostd/docluster.go
 	hcfg.Telemetry.RecordMaxAge = o.RequestLogMaxAge
 	hcfg.WorkerdHeapMiB = o.WorkerdHeapMiB
 	hcfg.NodeHeapMiB = o.NodeHeapMiB

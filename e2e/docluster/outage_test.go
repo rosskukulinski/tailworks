@@ -16,8 +16,8 @@ import (
 // (divisor 1) and at the suite's divisor. After the bucket is back, a
 // restarted instance on the same disk serves every acked write.
 //
-// What hostd and `tw status` show for this needs the hostd integration,
-// which this suite does not have (it runs workerd directly).
+// The "hostd and tw status" subtest runs the same outage under a real
+// tw-hostd with -do-bucket (hostd_test.go).
 func TestBucketOutage(t *testing.T) {
 	divs := []int{1}
 	if d := divisor(); d != 1 {
@@ -29,7 +29,7 @@ func TestBucketOutage(t *testing.T) {
 		})
 	}
 	t.Run("hostd and tw status", func(t *testing.T) {
-		t.Skip("#680 item 8, second half: needs cluster mode wired into hostd (out of scope for this suite, which runs workerd directly); the process exit measured above is what hostd will see")
+		hostdOutage(t) // hostd_test.go
 	})
 }
 

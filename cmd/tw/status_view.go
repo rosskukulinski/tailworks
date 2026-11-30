@@ -139,6 +139,9 @@ func printHostStatus(s *state, r statusResult, hv hostd.StatusView, hostOK bool)
 			}
 		}
 		fmt.Printf("%s workload    %s %s (tenant %s, %s, epoch %d, %d requests%s)%s\n", statusMark(w.Status == "active"), w.Workload, w.Status, w.TenantID, w.DeploymentID, w.Epoch, w.Requests, sb, e)
+		if r := w.DOReplication; r != nil {
+			fmt.Print(doReplicationLine(r.State, r.Detail)) // status_doreplication.go
+		}
 	}
 	printDegradedStores(r.DegradedStores)
 	printContainers(r.Capacity, r.Reservations, r.Containers, hv.ImageCacheBytes)
@@ -166,7 +169,8 @@ func printRemoteStatus(s *state, w *mgmt.WhoAmI, hosts []mgmt.Host, tenants []re
 		}
 		fmt.Printf("✓ tenant      %s (%s, mint mode %s) · %s (tw ls)\n", t.Tailnet, t.TenantID, mintModeName(t.MintMode), n)
 		for _, d := range t.Deployments {
-			if d.Error == "" && d.Status == "active" {
+			bucketDown := d.DOReplication != nil && d.DOReplication.State == mgmt.DOBucketUnreachable
+			if d.Error == "" && d.Status == "active" && !bucketDown {
 				continue
 			}
 			e := ""
@@ -174,6 +178,9 @@ func printRemoteStatus(s *state, w *mgmt.WhoAmI, hosts []mgmt.Host, tenants []re
 				e = " · " + tsafe(d.Error)
 			}
 			fmt.Printf("! workload    %s %s · http://%s/%s\n", tsafe(d.Workload), tsafe(d.Status), tsafe(d.Endpoint.MagicDNS), e)
+			if r := d.DOReplication; r != nil {
+				fmt.Print(doReplicationLine(r.State, r.Detail)) // status_doreplication.go
+			}
 		}
 	}
 	printDegradedStores(degraded)

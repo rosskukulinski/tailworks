@@ -35,6 +35,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/hostd/dobucket"
 	"github.com/rosskukulinski/tailworks/hostd/image"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
 	"github.com/rosskukulinski/tailworks/hostd/r2"
@@ -272,6 +273,11 @@ type Config struct {
 
 	// R2GC tunes R2's garbage collector (r2gc.go; zero: the defaults).
 	R2GC r2.GCOptions
+
+	// DOBucket, if set, replicates the DO storage of process-tier
+	// workloads to this bucket (docluster.go; tw-hostd -do-bucket). nil:
+	// DO storage stays on this host's disk.
+	DOBucket *dobucket.Config
 
 	// Upgrades (ADR-041, upgrade.go): Version overrides
 	// the reported version (tests; "" = internal/version's). SelfUpgrade

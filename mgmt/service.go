@@ -670,6 +670,7 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 		if d.DeploymentID != "" {
 			m.setDepStatus(hostID, d.DeploymentID, d)
 			m.recordCronLast(ctx, hostID, d) // cronlast.go (#600)
+			m.recordDOReplication(ctx, hostID, d)
 		}
 	}
 	now := m.now()
@@ -1088,6 +1089,10 @@ type DeploymentStatus struct {
 	// CronLast is the last cron minute the host evaluated (Unix ms; 0 =
 	// none), kept for the workload's next host (cronlast.go, #600).
 	CronLast int64 `json:"cronLast,omitempty"`
+
+	// DOReplication is the workload's DO storage replication as the host
+	// reports it (doreplication.go; nil: no bucket on the host).
+	DOReplication *DOReplication `json:"doReplication,omitempty"`
 }
 
 // setDepStatus records a deployment's status in the store, shared by every
@@ -1132,6 +1137,10 @@ type DeploymentView struct {
 
 	// Replicas (tailworks.jsonc "replicas" > 1): every copy with its status.
 	Replicas []ReplicaRef `json:"replicas,omitempty"`
+
+	// DOReplication is the host's last report of the workload's DO
+	// storage replication (doreplication.go).
+	DOReplication *DOReplication `json:"doReplication,omitempty"`
 }
 
 // GetDeployment returns a deployment with the host-reported status and its
@@ -1153,6 +1162,7 @@ func (m *Mgmt) GetDeployment(ctx context.Context, id string) (DeploymentView, er
 	}
 	v.Public = m.publicView(ctx, d)
 	v.Replicas = m.replicaView(ctx, d, v.Status)
+	v.DOReplication = m.doReplicationFor(ctx, d.ID) // doreplication.go
 	if o, err := m.store.GetObjectByName(ctx, d.TenantID, d.Workload, WorkloadNamespace, d.Workload); err == nil {
 		v.Endpoint.ObjectID, v.Endpoint.MagicDNS, v.Endpoint.Status = o.ID, o.MagicDNS, o.Status
 		v.Endpoint.Node, _, _ = strings.Cut(o.MagicDNS, ".")

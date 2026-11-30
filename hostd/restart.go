@@ -145,6 +145,7 @@ func (inst *instance) onExit() {
 		return
 	}
 	d := restartBackoff(n)
+	d = inst.doClusterExit(d, tail) // docluster.go: a bucket outage waits for the bucket
 	if ready && n >= 2 {
 		inst.w.crashloop(inst.depID, n, d, tail)
 	}
@@ -218,6 +219,7 @@ func (inst *instance) watchRecovery() {
 		default:
 		}
 		if code, _ := inst.admin(map[string]any{"kind": "admin", "op": "health"}); code == 200 {
+			inst.doClusterRecovered() // docluster.go
 			if inst.w.recovered(inst) {
 				inst.h.log.Info("workerd recovered", "workload", inst.w.name, "deployment", inst.depID)
 				inst.h.syncService(inst.w, false)

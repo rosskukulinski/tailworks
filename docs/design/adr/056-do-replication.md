@@ -410,6 +410,19 @@ Two conditions:
 - **Don't turn it on for a workload's stateless Workers until Gap 1 is
   solved.**
 
+  *Revised by the first hostd integration (2026-11-30, `hostd/docluster.go`,
+  [docs/do-replication.md](../../do-replication.md)):* splitting stateful
+  namespaces into a second workerd was too large for the first version, so a
+  replicated workload's stateless Worker still shares the process. Because
+  the bucket is opt-in, this is accepted and documented as the first known
+  limit: hostd reports `bucket_unreachable` and restarts workerd as soon as
+  the bucket answers. The split is
+  [#696](https://github.com/rosskukulinski/tailworks/issues/696), and the
+  crash-restart lease wait (Gap 6) is
+  [#697](https://github.com/rosskukulinski/tailworks/issues/697). Bucket
+  credentials stay in hostd: workerd reaches the bucket only through a
+  per-workload loopback proxy (Q6 option 2), scoped to the workload's prefix.
+
 The short-term #38 fixes (a read-path deadline and serve-stale, and the
 docs about mgmt outages) are still needed and are tracked separately.
 

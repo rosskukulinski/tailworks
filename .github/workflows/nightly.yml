@@ -92,9 +92,9 @@ jobs:
           - target: e2e-dataplane-routing
             timeout: 30
             allow_failure: ""
-          # workerd cluster mode against RustFS in the runner's Docker (#680), about 2 min.
+          # workerd cluster mode against RustFS in the runner's Docker (#680), and under hostd, about 6 min.
           - target: e2e-do-cluster
-            timeout: 20
+            timeout: 30
             allow_failure: ""
           - target: e2e-headscale
             timeout: 45

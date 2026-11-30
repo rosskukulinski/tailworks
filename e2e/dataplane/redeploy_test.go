@@ -23,9 +23,6 @@ import (
 // revoke-binding): the host rejoined the node from its saved state, whose
 // object mgmt had purged at the undeploy, and the endpoint stayed pending.
 func TestRedeployAfterUndeploy(t *testing.T) {
-	if os.Getenv("TW_DP_KNOWN_FAILURES") == "" {
-		t.Skip("known failure, #593 (TW_DP_KNOWN_FAILURES=1 runs it)")
-	}
 	wd, err := nettest.WorkerdBinary()
 	if err != nil {
 		t.Skip(err)

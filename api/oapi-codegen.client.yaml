@@ -39,6 +39,7 @@ output-options:
     - ListTenants
     - PullQueueMessages
     - PutTenantTelemetry
+    - R2ReferencedBlobs
     - ReadStoreJournal
     - RegisterHost
     - ReportHostPaths

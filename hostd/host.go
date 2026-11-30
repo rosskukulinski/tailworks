@@ -270,6 +270,9 @@ type Config struct {
 	// <DataDir>/r2). Only hostd talks to it.
 	R2 r2.Backend
 
+	// R2GC tunes R2's garbage collector (r2gc.go; zero: the defaults).
+	R2GC r2.GCOptions
+
 	// Upgrades (ADR-041, upgrade.go): Version overrides
 	// the reported version (tests; "" = internal/version's). SelfUpgrade
 	// lets mgmt's upgrade runs install a release on this host and restart
@@ -321,6 +324,9 @@ type Host struct {
 	mgmt   *mgmtapi.Client
 	ctx    context.Context
 	cancel context.CancelFunc
+
+	// r2gc deletes superseded R2 blobs after a grace (r2gc.go).
+	r2gc *r2.Deferred
 
 	mu        sync.Mutex
 	tenants   map[string]*tenant
@@ -488,6 +494,7 @@ func New(cfg Config) (*Host, error) {
 	}
 	h.ctr = newCtrManager(h)
 	h.tel = newTelemetry(h)
+	h.r2gc = newR2GC(h) // r2gc.go
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -588,6 +595,7 @@ func (h *Host) Start(ctx context.Context) error {
 	go h.cronLoop()
 	h.wg.Add(1)
 	go h.queueLoop() // queue consumers (queues.go)
+	h.startR2GC()    // r2gc.go
 	return nil
 }
 

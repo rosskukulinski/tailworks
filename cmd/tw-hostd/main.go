@@ -166,6 +166,7 @@ func run() error {
 		WorkerInternet: *wkInet,
 		R2:             r2b}
 	o.RequestLogMaxAge = *reqMaxAge // hostd/telemetry_retention.go
+	o.R2GC = r2f.GCOptions()        // hostd/r2/gc.go
 	o.WorkerdHeapMiB, o.NodeHeapMiB = *wdHeap, *nodeHeap
 	o.AllowExperimentalFlags = *allowExp // hostd/gen/compatflags.go (#337)
 	o.PyodideDir = *pyodideDir           // hostd/pyodide.go

@@ -22,6 +22,7 @@ func TestRealMgmtStores(t *testing.T) {
 		{"KV", testWorkersKV},
 		{"D1", testD1},
 		{"R2", testR2Binding},
+		{"R2GC", testR2GC},
 		{"Queues", testQueues},
 		{"Secrets", testWorkerSecrets},
 	} {

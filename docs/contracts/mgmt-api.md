@@ -202,6 +202,7 @@ What `tw`, the admin UI, tenant admins and agents call.
 | `PUT` | `/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value` | admin\|tenant:data | yes | `PutKVValue` | Write one KV value |
 | `DELETE` | `/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value` | admin\|tenant:data | yes | `DeleteKVValue` | Delete one KV value |
 | `GET` | `/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects` | admin\|tenant:data | no | `ListR2Objects` | List an R2 bucket's objects |
+| `POST` | `/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced` | admin\|host | no | `R2ReferencedBlobs` | Which of these blobs an R2 bucket's index still names |
 | `GET` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:read | no | `GetWorkloadStore` | Get one store |
 | `PUT` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:data | yes | `PutWorkloadStore` | Create a store (idempotent) |
 | `DELETE` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:data | yes | `DeleteWorkloadStore` | Delete a store and its data |
@@ -2031,6 +2032,43 @@ recreated during the read.
 | Status | Body | Description |
 |---|---|---|
 | 200 | `R2ObjectPage` | One page of objects. |
+| 400 | `Error` | Malformed request, body, filter or cursor. |
+| 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
+| 404 | `Error` | No such resource (or none the caller may see). |
+| 409 | `Error` | The request conflicts with the resource's current state. |
+| default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
+
+### `POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced` — Which of these blobs an R2 bucket's index still names
+
+`R2ReferencedBlobs` · role **admin\|host** · audited: no
+
+The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+asks, for the blobs of a bucket it holds on its own disk, which
+ones the bucket's index (its journal: live objects and the parts
+of unfinished multipart uploads) still names, and deletes the
+rest. That reclaims what the workload's garbage collector can't
+reach, such as the old blobs on a host the workload moved away
+from. The host gives the blob IDs it holds, and mgmt answers only
+which of those are referenced, so no lease is needed: the answer
+tells a host nothing about blobs it doesn't already have.
+
+A bucket mgmt has no store for (never written, or deleted) names
+nothing: `referenced` is empty. `409 version_skew` if the index
+has entries written by a newer tailworks; `409 store_conflict` if
+the bucket was deleted or recreated during the read. Either way
+the host deletes nothing.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
+| `workload` | path | string | yes | Workload name (a DNS label). |
+| `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
+
+**Request** `application/json`: `R2BlobRefsQuery`
+
+| Status | Body | Description |
+|---|---|---|
+| 200 | `R2BlobRefs` | The referenced subset of the IDs asked about. |
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
@@ -4822,6 +4860,18 @@ Extends `Page`.
 | `bytes` | integer (int64) | yes |  |
 | `ids` | array of string | yes | The new messages' IDs, in order. |
 | `oldestAt` | integer (int64) | no |  |
+
+#### `R2BlobRefs`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `referenced` | array of string | yes | The IDs asked about that the bucket's index names, in the order asked. |
+
+#### `R2BlobRefsQuery`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ids` | array of string | yes | Blob IDs (32 lowercase hex characters) the host holds for the bucket. |
 
 #### `R2Object`
 

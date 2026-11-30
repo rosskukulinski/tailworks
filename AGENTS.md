@@ -161,6 +161,7 @@ goes red, fixing it comes before landing anything else.
    | `mgmt` store or `mgmt/migrations/` | `make test-pg` |
    | anything in `mgmt` every replica runs (leases, mints, reaper, throttles, kills, audit) | `make e2e-multimgmt` (needs Docker) |
    | placement, leases, D1 across moves | `make e2e-placement` |
+   | the workerd pin, or anything that uses workerd's cluster mode (DO replication to a bucket) | `make e2e-do-cluster` (needs Docker) |
    | locks / leader election | `make e2e-locks` |
    | Queues | `make e2e-queues` |
    | logs, metrics, traces | `make e2e-observability` |

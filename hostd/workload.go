@@ -419,17 +419,20 @@ func (h *Host) deploySerial(w *workload, a mgmtapi.Assignment, app *bundle.App, 
 }
 
 // rejoinObjects: objects of this workload saved from a previous run
-// rejoin now (nodes stay online; no auth key, no registration budget).
+// rejoin now (nodes stay online; no auth key, no registration budget),
+// once mgmt re-confirmed them for this deployment (rejoinreconfirm.go).
 func (h *Host) rejoinObjects(w *workload, app *bundle.App) {
+	var jobs []rejoinJob
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	for _, o := range h.objects {
 		if o.TenantID == w.tenantID && o.Workload == w.name && !o.live && !o.terminal() {
 			if rejoinsWith(o, app) {
-				h.startNodeLocked(o)
+				jobs = h.rejoinLocked(w, o, jobs)
 			}
 		}
 	}
+	h.mu.Unlock()
+	go h.rejoinReconfirm(w, jobs)
 }
 
 // undeploy stops serving a workload: workerd stops and its nodes close

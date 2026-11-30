@@ -27,4 +27,10 @@ client.gen.go: 44,137 lines / 1,777,338 bytes before, 16,606 lines /
 
 ## Tests
 
-See the PR body.
+PR #673.
+
+- `make lint`: pass. `make api`, `go build ./...`: pass.
+- `make test` (mbp runner): one failure, `TestCLISingleProcess` (kill/agent
+  flow, unrelated to the client); it passed on a local rerun, and CI `test`
+  and `ci-ok` passed on PR #673.
+- Skipped `make e2e-upgrade`: only the spec's description text changed.

@@ -1,8 +1,9 @@
 package hostd
 
 // The R2 garbage collector, host side (hostd/r2/gc.go; #666, #580).
-// DELETE /v1/r2/blob queues the blobs (r2.Deferred) instead of deleting
-// them: they go Config.R2GC.Grace later, so a get that read the index
+// DELETE /v1/r2/blob queues the blobs (r2.Deferred, kept in
+// <data-dir>/r2-gc.queue across restarts) instead of deleting them: they
+// go Config.R2GC.Grace later, so a get that read the index
 // before an overwrite still finds the bytes it looked up. With the fs
 // backend the host also sweeps its own disk every SweepEvery: blobs no
 // bucket's index names any more (asked of mgmt, which answers only about
@@ -10,6 +11,7 @@ package hostd
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/r2"
@@ -17,7 +19,7 @@ import (
 
 func newR2GC(h *Host) *r2.Deferred {
 	h.cfg.R2GC = h.cfg.R2GC.WithDefaults()
-	return r2.NewDeferred(h.cfg.R2, h.cfg.R2GC.Grace, h.log)
+	return r2.NewDeferred(h.cfg.R2, h.cfg.R2GC.Grace, filepath.Join(h.cfg.DataDir, "r2-gc.queue"), h.log)
 }
 
 // startR2GC runs the deferred deletes and, with the fs backend, the sweep.

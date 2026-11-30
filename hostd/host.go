@@ -494,7 +494,6 @@ func New(cfg Config) (*Host, error) {
 	}
 	h.ctr = newCtrManager(h)
 	h.tel = newTelemetry(h)
-	h.r2gc = newR2GC(h) // r2gc.go
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -503,6 +502,7 @@ func New(cfg Config) (*Host, error) {
 	h.pubCreates = newPublicCreates(h.publicCreatesPath())
 	h.admits = map[string]time.Time{}
 	os.Chmod(cfg.DataDir, 0o700)
+	h.r2gc = newR2GC(h) // r2gc.go
 	if h.cfg.RunDir == "" {
 		d, err := os.MkdirTemp("/tmp", "tw-h-")
 		if err != nil {

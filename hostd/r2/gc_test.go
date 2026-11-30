@@ -46,6 +46,11 @@ func (m *memBackend) got() []string {
 	defer m.mu.Unlock()
 	return slices.Clone(m.deleted)
 }
+func (m *memBackend) times() []time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.at)
+}
 
 // TestDeferredGrace: a delete happens exactly Grace after it is asked
 // for, never sooner, in the order asked (#666: a get that read the index
@@ -53,7 +58,7 @@ func (m *memBackend) got() []string {
 func TestDeferredGrace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		be := &memBackend{}
-		d := r2.NewDeferred(be, 10*time.Minute, nil)
+		d := r2.NewDeferred(be, 10*time.Minute, "", nil)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go d.Run(ctx)
@@ -68,8 +73,8 @@ func TestDeferredGrace(t *testing.T) {
 		}
 		time.Sleep(time.Nanosecond)
 		synctest.Wait()
-		if got := be.got(); !slices.Equal(got, []string{"a"}) || !be.at[0].Equal(start.Add(10*time.Minute)) {
-			t.Fatalf("at the grace: %v at %v", got, be.at)
+		if got := be.got(); !slices.Equal(got, []string{"a"}) || !be.times()[0].Equal(start.Add(10*time.Minute)) {
+			t.Fatalf("at the grace: %v at %v", got, be.times())
 		}
 		time.Sleep(time.Minute)
 		synctest.Wait()
@@ -84,7 +89,7 @@ func TestDeferredGrace(t *testing.T) {
 func TestDeferredRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		be := &memBackend{fail: 2}
-		d := r2.NewDeferred(be, time.Minute, nil)
+		d := r2.NewDeferred(be, time.Minute, "", nil)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go d.Run(ctx)
@@ -92,10 +97,12 @@ func TestDeferredRetries(t *testing.T) {
 		d.Delete("a")
 		time.Sleep(3*time.Minute + time.Second)
 		synctest.Wait()
-		if got := be.got(); !slices.Equal(got, []string{"a"}) || !be.at[0].Equal(start.Add(3*time.Minute)) {
-			t.Fatalf("after two failures: %v at %v", got, be.at)
+		if got := be.got(); !slices.Equal(got, []string{"a"}) || !be.times()[0].Equal(start.Add(3*time.Minute)) {
+			t.Fatalf("after two failures: %v at %v", got, be.times())
 		}
+		be.mu.Lock()
 		be.fail = 3
+		be.mu.Unlock()
 		d.Delete("b")
 		time.Sleep(10 * time.Minute)
 		synctest.Wait()
@@ -103,6 +110,50 @@ func TestDeferredRetries(t *testing.T) {
 			t.Fatalf("a delete failing three times is dropped: %v, %d pending", got, d.Pending())
 		}
 	})
+}
+
+// TestDeferredRestart: the queue is kept in its file, so deletes queued
+// before a stop happen after the next start, when they were due; none
+// is done twice or dropped, and the file shrinks as the queue drains.
+func TestDeferredRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r2-gc.queue")
+	synctest.Test(t, func(t *testing.T) {
+		be := &memBackend{}
+		d := r2.NewDeferred(be, 10*time.Minute, path, nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { d.Run(ctx); close(done) }()
+		start := time.Now()
+		d.Delete("a")
+		time.Sleep(time.Minute)
+		d.Delete("b")
+		time.Sleep(9*time.Minute + 30*time.Second) // a is due and goes; b waits
+		synctest.Wait()
+		cancel()
+		<-done
+		if got := be.got(); !slices.Equal(got, []string{"a"}) {
+			t.Fatalf("before the stop: %v", got)
+		}
+
+		be2 := &memBackend{}
+		d2 := r2.NewDeferred(be2, 10*time.Minute, path, nil)
+		if d2.Pending() != 1 {
+			t.Fatalf("after a restart: %d pending, want 1 (b)", d2.Pending())
+		}
+		ctx2, cancel2 := context.WithCancel(t.Context())
+		defer cancel2()
+		go d2.Run(ctx2)
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if got := be2.got(); !slices.Equal(got, []string{"b"}) || !be2.times()[0].Equal(start.Add(11*time.Minute)) {
+			t.Fatalf("after the restart: %v at %v, want b at its due time", got, be2.times())
+		}
+	})
+	// A torn last line is skipped.
+	os.WriteFile(path, []byte("123 t/x/w/y/b/z/0123\n45"), 0o600)
+	if d := r2.NewDeferred(&memBackend{}, time.Minute, path, nil); d.Pending() != 1 {
+		t.Fatalf("torn file: %d pending, want 1", d.Pending())
+	}
 }
 
 // TestFSSweep: the sweep asks about blobs older than the minimum age,

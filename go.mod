@@ -13,7 +13,7 @@ require (
 	github.com/klauspost/compress v1.20.5
 	github.com/landlock-lsm/go-landlock v0.11.2
 	github.com/oapi-codegen/nullable v1.2.0
-	github.com/oapi-codegen/runtime v1.9.0
+	github.com/oapi-codegen/runtime v1.9.1
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
 	github.com/tailscale/peercred v0.0.0-20250107143737-35a0c7bd7edc
 	golang.org/x/net v0.63.0
@@ -21,7 +21,7 @@ require (
 	golang.org/x/term v0.48.0
 	golang.org/x/time v0.16.0
 	gvisor.dev/gvisor v0.0.0-20260915211658-a6f909f08a72
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.64.0
 
 	// tailscale.com is pinned to main commit 5030108 (2026-11-07), not a tag.
 	// Why: the design spikes (RFC "Prototype results") ran on that commit,

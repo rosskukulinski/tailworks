@@ -22,3 +22,12 @@ which can lag by up to 10 minutes. The test now polls `tw doctor` for up to
 10 minutes instead of checking once. A branch rehearsal can't run it (the
 release environment only deploys from master and tags), so the tag run
 checks it.
+
+Also: `mac-vz` `e2e-vz` fails on `TestE2EVMPythonSnapshot`'s skip. That test
+is Firecracker-only, like `TestE2EVMSnapshot`, which this step already allows
+to skip.
+
+Not fixed here (rehearsal only): the tarball npm check failed because
+`tw upgrade 0.5.0-rc.<sha> --plan` planned `0.5.0`. `upgradeWantVersion`
+drops the prerelease suffix. On a tag, VERSION has no suffix, so the
+check passes.

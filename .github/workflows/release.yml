@@ -259,7 +259,12 @@ jobs:
         run: go install github.com/google/go-containerregistry/cmd/crane@v0.20.6
       - name: make deps (TestCLIImages needs workerd and node)
         run: make deps
+      # Allowed skip: TestDefaultAliasSourcesResolve has nothing to resolve
+      # while every sandbox source digest in internal/registry/aliassource.go
+      # is a placeholder; it runs once one is published.
       - name: make test-images
+        env:
+          TW_CI_ALLOW_SKIP: "TestDefaultAliasSourcesResolve"
         run: scripts/ci-suite.sh make test-images CRANE="$(go env GOPATH)/bin/crane"
 
   test-pg:
@@ -568,10 +573,11 @@ jobs:
         run: make deps
       # -o guest-image: test the shipped rootfs, don't build another.
       # Allowed skips: TestBootBench is an opt-in benchmark; TestContainerSmoke
-      # runs in the e2e-container step below, with the images.
+      # and TestContainerScratchFresh run in the e2e-container step below,
+      # with the images.
       - name: make e2e-vm (shipped amd64 guest)
         env:
-          TW_CI_ALLOW_SKIP: "TestBootBench|TestContainerSmoke"
+          TW_CI_ALLOW_SKIP: "TestBootBench|TestContainerSmoke|TestContainerScratchFresh"
         run: scripts/ci-suite.sh make -o guest-image e2e-vm GUEST_ARCH=amd64 GUEST_OUT=dist/vm-assets-amd64 TW_VM_KERNEL="$ASSETS/vmlinux"
       # TestE2EContainerRegistry needs the D3 build (e2e-container-build);
       # it runs in mac-firecracker's e2e-container-registry.
@@ -711,11 +717,12 @@ jobs:
           scripts/e2e-container-prep.sh "$RUNNER_TEMP/ctr-apps"
           scripts/ci-suite.sh make e2e-container-build CTR_APPS="$RUNNER_TEMP/ctr-apps" CTR_BUILT="$RUNNER_TEMP/ctr-built"
       # Allowed skips: TestBootBench is an opt-in benchmark; e2e-vm's
-      # TestContainerSmoke is run by e2e-container, and e2e-container's
-      # TestE2EContainerRegistry by e2e-container-registry, in this step.
+      # TestContainerSmoke and TestContainerScratchFresh are run by
+      # e2e-container, and e2e-container's TestE2EContainerRegistry by
+      # e2e-container-registry, in this step.
       - name: e2e-vm, e2e-container, e2e-container-registry in Lima (shipped arm64 guest)
         env:
-          TW_CI_ALLOW_SKIP: "TestBootBench|TestContainerSmoke|TestE2EContainerRegistry"
+          TW_CI_ALLOW_SKIP: "TestBootBench|TestContainerSmoke|TestContainerScratchFresh|TestE2EContainerRegistry"
         run: |
           scripts/ci-suite.sh scripts/ci-lima-make.sh \
             -c "dist/vm-assets-arm64:vm-assets" \

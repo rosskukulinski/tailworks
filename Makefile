@@ -326,7 +326,7 @@ e2e-container: deps guest-image $(VM_KERNEL_DEP)
 	@[ -f "$(CTR_APPS)/unmodified.txt" ] || scripts/e2e-container-prep.sh $(CTR_APPS)
 	$(GO) test -c -o bin/vmsmoke.test ./hostd/vm
 	$(GO) test -c -tags e2econtainer -o bin/e2econtainer.test ./e2e/container
-	sudo env $(CTR_ENV) bin/vmsmoke.test -test.v -test.count=1 -test.run TestContainerSmoke
+	sudo env $(CTR_ENV) bin/vmsmoke.test -test.v -test.count=1 -test.run 'TestContainerSmoke|TestContainerScratchFresh'
 	cd e2e/container && sudo env $(CTR_ENV) ../../bin/e2econtainer.test -test.v -test.count=1 -test.timeout 20m
 
 ## e2e-container-build (developer machine, docker buildx) then e2e-container-registry (Lima):

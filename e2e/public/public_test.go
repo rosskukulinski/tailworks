@@ -602,7 +602,11 @@ func TestE2EPublic(t *testing.T) {
 		var doc struct {
 			Checks []struct{ Name, Status, Detail string }
 		}
-		e.MustJSON(&doc, "doctor")
+		// tw doctor exits 1 while a check fails: read its JSON anyway.
+		so, _, _, _ := e.Tw("doctor", "--json")
+		if err := json.Unmarshal([]byte(so), &doc); err != nil {
+			t.Fatalf("tw doctor --json: %v\n%s", err, so)
+		}
 		probe = ""
 		for _, c := range doc.Checks {
 			if strings.HasPrefix(c.Name, "public_probe") {

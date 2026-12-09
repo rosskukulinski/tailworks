@@ -594,16 +594,25 @@ func TestE2EPublic(t *testing.T) {
 	check("audit_public_requests", n >= 8 && !strings.Contains(raw, "secret-value"), fmt.Sprintf("%d public_request records", n))
 	check("audit_public_rejected", notPublic >= 2 && badRequest >= 1, fmt.Sprintf("public_rejected summaries: notPublic %d, badRequest %d (want ≥2, ≥1: the route checks)", notPublic, badRequest))
 
-	// 11. tw doctor probes the public URL.
-	var doc struct {
-		Checks []struct{ Name, Status, Detail string }
-	}
-	e.MustJSON(&doc, "doctor")
+	// 11. tw doctor probes the public URL. The fetches above dial Funnel's
+	// address directly; doctor resolves the name through public DNS, which
+	// can lag the first certificate by up to 10 minutes, so poll for it.
 	probe := ""
-	for _, c := range doc.Checks {
-		if strings.HasPrefix(c.Name, "public_probe") {
-			probe = c.Status + " " + c.Detail
+	for deadline := time.Now().Add(10 * time.Minute); ; {
+		var doc struct {
+			Checks []struct{ Name, Status, Detail string }
 		}
+		e.MustJSON(&doc, "doctor")
+		probe = ""
+		for _, c := range doc.Checks {
+			if strings.HasPrefix(c.Name, "public_probe") {
+				probe = c.Status + " " + c.Detail
+			}
+		}
+		if strings.HasPrefix(probe, "ok") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(15 * time.Second)
 	}
 	check("doctor_public_probe", strings.HasPrefix(probe, "ok"), probe)
 

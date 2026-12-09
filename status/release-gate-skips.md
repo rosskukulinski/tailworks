@@ -14,3 +14,11 @@ instead of running" (scripts/ci-suite.sh):
 
 Verified by a rehearsal from this branch with
 `only=test-images,microvm-amd64,mac-firecracker` (see the PR).
+
+Also: `tailnet` failed in `e2e-public` on `doctor_public_probe` ("no public
+DNS record ... yet"), although the public fetches had passed. Those dial
+Funnel's address directly, while doctor resolves the name through public DNS,
+which can lag by up to 10 minutes. The test now polls `tw doctor` for up to
+10 minutes instead of checking once. A branch rehearsal can't run it (the
+release environment only deploys from master and tags), so the tag run
+checks it.

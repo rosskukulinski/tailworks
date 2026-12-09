@@ -196,10 +196,9 @@ func probePublicHost(ctx context.Context, host string) publicProbe {
 		}
 		return publicProbe{Status: "pending", Detail: fmt.Sprintf("public DNS lookup of %s: %v", host, err)}
 	}
-	d := &net.Dialer{Timeout: 10 * time.Second}
-	conn, err := tls.DialWithDialer(d, "tcp", net.JoinHostPort(addrs[0], "443"), &tls.Config{ServerName: host})
+	conn, err := dialTLSAny(ctx, addrs, "443", &tls.Config{ServerName: host})
 	if err != nil {
-		return publicProbe{Status: "fail", Detail: fmt.Sprintf("TLS to %s (%s): %v", host, addrs[0], err)}
+		return publicProbe{Status: "fail", Detail: fmt.Sprintf("TLS to %s: %v", host, err)}
 	}
 	defer conn.Close()
 	certs := conn.ConnectionState().PeerCertificates
@@ -208,6 +207,24 @@ func probePublicHost(ctx context.Context, host string) publicProbe {
 	}
 	return publicProbe{Status: "ok", NotAfter: certs[0].NotAfter,
 		Detail: fmt.Sprintf("%s answers over Funnel · certificate valid until %s", host, certs[0].NotAfter.UTC().Format("2006-01-02"))}
+}
+
+// dialTLSAny completes a TLS handshake with the first of addrs that
+// answers on port, in DNS order. Funnel names have AAAA and A records, and
+// an IPv4-only machine can't reach the IPv6 one ("network is
+// unreachable"), so one address failing doesn't fail the probe. The error
+// names every address that was tried.
+func dialTLSAny(ctx context.Context, addrs []string, port string, cfg *tls.Config) (*tls.Conn, error) {
+	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: cfg}
+	var errs []string
+	for _, a := range addrs {
+		c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(a, port))
+		if err == nil {
+			return c.(*tls.Conn), nil
+		}
+		errs = append(errs, a+": "+err.Error())
+	}
+	return nil, errors.New(strings.Join(errs, "; "))
 }
 
 // doctorPublic adds the public-ingress rows (ADR-029 D6): https_certs (from

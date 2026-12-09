@@ -21,4 +21,8 @@ On Linux, the process-tier sandbox now lets workerd read
 `/sys/devices/system/node`: workerd's allocator reads the NUMA topology at
 startup since cloudflare/workerd#8650 and aborts when Landlock refuses it.
 
+Python Workers on the current compatibility dates now load Pyodide bundle
+`pyodide_314.0.6_2026-08-17_13` (was `_12`). Hosts fetch it on first use,
+and the microVM guest image carries it.
+
 Operator action: workerd moves to 1.20261208.1.

@@ -14,3 +14,16 @@ pin's V8 was a milestone behind Chrome stable).
   in the `twd-dev` Lima VM (Landlock): `TestWorkerdUnderSandbox` fails
   without the fix and passes with it. This is also why Dependabot's #692
   failed.
+- Pyodide: the new workerd asks for `pyodide_314.0.6_2026-08-17_13`, not
+  `_12`. `TestBundlesMatchWorkerd` didn't notice because it checks only the
+  version and date in the binary, not the trailing build number. `make
+  e2e-compat` caught it: py-image-gen and py-mcp-server failed to fetch the
+  bundle. `internal/pyodide/bundles.txt` is updated.
+
+## Tests
+- `make lint test` (macOS): pass.
+- `make e2e-compat`: all JS projects pass. Two Python projects failed until
+  the bundle fix; after it, `TW_COMPAT_ONLY=py- make e2e-compat` passes all 21.
+- `make e2e-do-cluster`: pass.
+- Lima twd-dev (Landlock): `internal/procsb` and the hostd Sandbox/Landlock/Python
+  tests pass.

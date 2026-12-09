@@ -1,4 +1,4 @@
-# The Pyodide bundles workerd 1.20261121.1 asks for, one per line, oldest
+# The Pyodide bundles workerd 1.20261208.1 asks for, one per line, oldest
 # first: <file name> <sha256> <size in bytes>. Read by internal/pyodide (the
 # process tier fetches them per host) and guest/build-image.sh (the microVM
 # guest image carries them). Update with the workerd pin

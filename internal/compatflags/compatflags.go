@@ -42,7 +42,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
 )
 
-// Experimental is every compatibility flag workerd 1.20261121.1 marks
+// Experimental is every compatibility flag workerd 1.20261208.1 marks
 // $experimental (one per line, sorted; the `experimental` flag itself is
 // one). Update it with the workerd pin: `make test` runs
 // TestExperimentalMatchesUpstream, which prints the diff.
@@ -67,6 +67,7 @@ var Experimental = []string{
 	"expose_draining_reader",
 	"expose_serialization_test_class",
 	"increase_websocket_message_size",
+	"internal_new_http_client",
 	"js_rpc",
 	"kv_direct_binding",
 	"memory_cache_delete",
@@ -77,7 +78,6 @@ var Experimental = []string{
 	"python_zstd_snapshot",
 	"r2_binding_jsrpc",
 	"replica_routing",
-	"rpc_dispose_cancels_call",
 	"rtti_api",
 	"service_binding_extra_handlers",
 	"spec_compliant_property_attributes",

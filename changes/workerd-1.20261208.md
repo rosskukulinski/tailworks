@@ -17,4 +17,8 @@ the status code's reason phrase (#8764); `console.count()` and
 experimental, and `internal_new_http_client` is a new experimental flag that
 tailworks refuses like the others. Apps don't need changes.
 
+On Linux, the process-tier sandbox now lets workerd read
+`/sys/devices/system/node`: workerd's allocator reads the NUMA topology at
+startup since cloudflare/workerd#8650 and aborts when Landlock refuses it.
+
 Operator action: workerd moves to 1.20261208.1.

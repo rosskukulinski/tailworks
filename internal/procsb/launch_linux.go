@@ -29,13 +29,15 @@ func init() {
 var systemRO = []string{"/usr", "/lib", "/lib64", "/lib32", "/bin", "/sbin", "/etc", "/opt", "/nix/store", "/run/current-system"}
 
 // procRO and sysRO are the global /proc and /sys files runtimes read (CPU
-// count, memory, cgroup limits). Not /proc itself: other processes' cmdline,
+// count, memory, NUMA topology, cgroup limits). workerd's tcmalloc reads
+// /sys/devices/system/node at startup and aborts on any error but ENOENT, so
+// a sandboxed workerd from 1.20261124.2 on doesn't start without it. Not /proc itself: other processes' cmdline,
 // environ (the Node tier's caller key) and /proc/net/unix (every socket's
 // path) stay unreadable.
 var procRO = []string{"/proc/cpuinfo", "/proc/meminfo", "/proc/stat", "/proc/loadavg", "/proc/uptime",
 	"/proc/version", "/proc/version_signature", "/proc/filesystems", "/proc/sys/kernel", "/proc/sys/vm", "/proc/sys/fs",
 	"/proc/sys/net/core/somaxconn"}
-var sysRO = []string{"/sys/devices/system/cpu", "/sys/fs/cgroup"}
+var sysRO = []string{"/sys/devices/system/cpu", "/sys/devices/system/node", "/sys/fs/cgroup"}
 
 // selfProc are the process's own /proc entries (by pid: exec keeps it).
 // Not task/ or net/ (net/unix lists every unix socket's path).

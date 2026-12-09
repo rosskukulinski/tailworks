@@ -85,8 +85,17 @@ func TestWorkerdEnvNotInherited(t *testing.T) {
 					t.Errorf("hostd's %s reached the workerd process", k)
 				}
 			}
-			if runtime.GOOS == "linux" && len(got) != len(want) {
-				t.Errorf("workerd env has %d variables %v, want exactly %d (WorkerdEnv)", len(got), names, len(want))
+			// workerd sets GLIBC_TUNABLES itself and re-execs (from
+			// 1.20261124.2: tcmalloc's per-CPU caches need glibc's rseq off),
+			// so that one variable, with exactly that value, is workerd's own.
+			own := 0
+			if got["GLIBC_TUNABLES"] == workerdTunables {
+				if _, passed := want["GLIBC_TUNABLES"]; !passed {
+					own = 1
+				}
+			}
+			if runtime.GOOS == "linux" && len(got)-own != len(want) {
+				t.Errorf("workerd env has %d variables %v, want exactly %d (WorkerdEnv, plus workerd's own GLIBC_TUNABLES)", len(got), names, len(want))
 			}
 		})
 	}
@@ -122,3 +131,7 @@ func processEnv(t *testing.T, pid int) map[string]string {
 	}
 	return env
 }
+
+// workerdTunables is the GLIBC_TUNABLES value workerd sets for itself on
+// Linux before it re-execs.
+const workerdTunables = "glibc.pthread.rseq=0"

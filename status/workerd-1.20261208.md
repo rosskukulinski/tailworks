@@ -27,3 +27,9 @@ pin's V8 was a milestone behind Chrome stable).
 - `make e2e-do-cluster`: pass.
 - Lima twd-dev (Landlock): `internal/procsb` and the hostd Sandbox/Landlock/Python
   tests pass.
+- `hostd:TestWorkerdEnvNotInherited` failed on Linux CI: the new workerd sets
+  `GLIBC_TUNABLES=glibc.pthread.rseq=0` for itself and re-execs (the
+  `glibc.pthread.rseq=0` string is in the binary). Nothing reaches it from
+  hostd. The test now accepts that one variable with exactly that value and
+  still requires everything else to be absent. It passes in Lima twd-dev
+  (none and landlock).

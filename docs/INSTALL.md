@@ -225,11 +225,23 @@ Funnel, no HTTPS requirement.**
    `"tag:tw": ["autogroup:admin"]` line in `tagOwners` has to be pasted by
    hand (the tag must exist before the console lets you tag a client with
    it): with **Policy File › Write** on the client (step 2), `tw up`
-   (step 3) offers to write the rest. The whole snippet, to paste
-   yourself instead, is in step 2 of the
-   [README quick start](../README.md#quick-start) (offline: `tw docs show
-   ../README.md#quick-start`); `tw up` prints the lines that are missing. To let your Prometheus
-   scrape `/metrics`, add the grant in
+   (step 3) offers to write the rest; `tw up` prints the lines that are
+   missing. The whole snippet, to paste yourself instead:
+
+   ```jsonc
+   "tagOwners": {
+     "tag:tw":      ["autogroup:admin"],
+     "tag:tw-mgmt": ["autogroup:admin", "tag:tw"],
+     "tag:tw-host": ["autogroup:admin", "tag:tw"],
+   },
+   "grants": [
+     {"src": ["tag:tw-host"], "dst": ["tag:tw-mgmt"], "ip": ["tcp:443", "tcp:80"]},
+     {"src": ["tag:tw-mgmt"], "dst": ["tag:tw-host"], "ip": ["tcp:7474"]},
+     {"src": ["autogroup:admin"], "dst": ["tag:tw-mgmt"], "ip": ["tcp:443", "tcp:80"], "app": {"github.com/rosskukulinski/tailworks/cap/admin": [{}]}},
+   ],
+   ```
+
+   To let your Prometheus scrape `/metrics`, add the grant in
    [observability.md](observability.md).
 2. **Generate the client** (admin console › Settings › Trust credentials ›
    **Credential** › **OAuth**). When a scope asks for a tag, pick **`tag:tw`**.
@@ -339,9 +351,7 @@ on `tag:tw-mgmt`). Install tailworks there too (steps 1–2), then:
 
 ```sh
 tw link tw-mgmt.<tailnet>.ts.net       # https first, then http on :80; or just `tw link`: finds tw-mgmt through MagicDNS
-tw init support --template agent        # or hello, mcp, static-site; tw init --list for every template
-cd support && tw dev                    # optional: run it locally against an embedded control plane
-tw deploy                               # bundles here (built-in esbuild), uploads to mgmt over the tailnet, waits until the node is ready
+tw init hello && cd hello && tw deploy  # bundles here (built-in esbuild), uploads to mgmt over the tailnet, waits until the node is ready
 tw ls · tw audit <object> · tw kill <object>
 ```
 
@@ -409,13 +419,13 @@ sandbox lets every workload read: `tw up` refuses `--state-dir
 `sandbox_layout_unsafe`; `/var/lib/tailworks` is fine). `tw deploy` preflights
 the grants your app declares (`tailnet.connects`), bundles it, and waits
 until the workload node is on your tailnet, then prints its address:
-`http://tw-support-<id>.<tailnet>.ts.net/`. To call it, a grant must let
+`http://tw-hello-<id>.<tailnet>.ts.net/`. To call it, a grant must let
 you reach the workload's tag on port 80 (`tw deploy` offers to write
 one for a new app; the
 [quick start](../README.md#quick-start)
 shows it, and `tw deploy` prints it with the tagOwners for new tags). If
 the first deploy doesn't answer, see [troubleshooting.md](troubleshooting.md).
-Day 2: `tw ls`, `tw logs support`, `tw kill <object>`,
+Day 2: `tw ls`, `tw logs hello`, `tw kill <object>`,
 `tw audit <object>`, `tw status`.
 
 #### A second tenant (another tailnet) on the same Mac

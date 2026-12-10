@@ -33,7 +33,9 @@ func TestUpMgmtJoinKeyRemoved(t *testing.T) {
 	defer ctl.Close()
 	const requiredKey = "not-the-minted-key"
 	ctl.Server.RequireAuthKey = requiredKey // before any node talks to it
-	api := httptest.NewServer(newFakeTS(t))
+	fts := newFakeTS(t)
+	fts.ctl = ctl
+	api := httptest.NewServer(fts)
 	defer api.Close()
 	bin := cliflow.BuildBinaries(t)
 	state, _ := hostdtest.ShortDir("tw-jk-")

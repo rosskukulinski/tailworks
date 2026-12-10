@@ -17,7 +17,7 @@ import (
 )
 
 // tw up --apply-policy on Tailscale (issue #320): instead of pasting the
-// bootstrap snippet (README quick start, step 2) into the admin console,
+// bootstrap snippet (docs/INSTALL.md#the-oauth-client) into the admin console,
 // tw up writes it with the OAuth client, before anything is minted. It is
 // the same write as tw policy --apply (policyapply.go): print the lines,
 // ask (or take --yes), merge additively, validate, write with If-Match and

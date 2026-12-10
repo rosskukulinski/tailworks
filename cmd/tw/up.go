@@ -782,7 +782,7 @@ func cmdUp(args []string) error {
 				fmt.Printf("› sleep    %s\n", res.SleepHint)
 			}
 		}
-		fmt.Printf("ready in %.1fs · `tw init hello --template agent && cd hello && tw deploy`\n", timings["total"]/1000)
+		fmt.Printf("ready in %.1fs · `tw init hello && cd hello && tw deploy`\n", timings["total"]/1000)
 	})
 	return nil
 }

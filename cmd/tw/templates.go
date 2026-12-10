@@ -123,8 +123,9 @@ func cmdInitList(f *flags) error {
 	return nil
 }
 
-// printInitNext is the next-step hint after tw init: try it locally, then
-// deploy (writing the policy lines it needs, after asking).
+// printInitNext is the next-step hint after tw init: deploy (writing the
+// policy lines it needs, after asking), or try it locally first. The
+// deploy line matches the README quick start (issue #483).
 func printInitNext(dir, tmpl string) {
 	cd := "cd " + dir + " && "
 	if tmpl == "node-workflow" {
@@ -132,8 +133,8 @@ func printInitNext(dir, tmpl string) {
 		// machine's Node.js; nothing is vendored for it.
 		cd += "npm install && "
 	}
-	fmt.Printf("  %-40s # try it here, no tailnet\n", cd+"tw dev")
-	fmt.Printf("  %-40s # shows the policy lines, asks, writes, deploys\n", "tw deploy --apply-policy")
+	fmt.Printf("  %-40s # shows the policy lines, asks, writes, deploys\n", cd+"tw deploy")
+	fmt.Printf("  %-40s # or try it there first, no tailnet\n", "tw dev")
 	switch tmpl {
 	case "node-workflow":
 		fmt.Printf("  needs Node.js ≥ 24 and npm on this machine; `npm install` fetches the template's dependencies, so this one can't be built or deployed offline\n")

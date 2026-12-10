@@ -598,6 +598,7 @@ func (b *Backend) claimAt(ctx context.Context, m *Machine, s sandbox.Spec, t0 ti
 	stage("claim")
 	ld := &proto.Load{UnixNano: time.Now().UnixNano(), WorkerdArgs: s.WorkerdArgs, HealthCF: s.HealthCF, Debug: s.Debug,
 		Entropy: make([]byte, 64), BootID: newUUID()}
+	ld.PySnapshotSHA256 = s.PySnapshotSHA256
 	rand.Read(ld.Entropy)
 	if v := s.Volume; v != nil {
 		f, format, err := openVolume(v)

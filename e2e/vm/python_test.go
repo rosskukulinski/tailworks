@@ -15,6 +15,9 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
 	"github.com/rosskukulinski/tailworks/hostd/hostdtest"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
+	tvm "github.com/rosskukulinski/tailworks/hostd/vm"
+	"github.com/rosskukulinski/tailworks/internal/pyodide"
+	"github.com/rosskukulinski/tailworks/internal/version"
 	"github.com/rosskukulinski/tailworks/netd/nettest"
 )
 
@@ -35,7 +38,9 @@ class Default(WorkerEntrypoint):
         ts = getattr(request.js_object.cf, "tailscale", None)
         c = getattr(ts, "caller", None) if ts else None
         n = await self.env.COUNTER.getByName("a").increment()
-        return Response(json.dumps({"n": n, "caller": c.to_py() if c else None, "python": sys.version.split()[0], "greeting": self.env.GREETING}))
+        import _cf_internal_snapshot_info as snap
+        return Response(json.dumps({"n": n, "caller": c.to_py() if c else None, "python": sys.version.split()[0], "greeting": self.env.GREETING,
+                                    "baseline": bool(snap.loadedBaselineSnapshot)}))
 `
 
 // TestE2EVMPython (ADR-055 decision 9), on the default warm pool: a Python Worker and a Python
@@ -43,7 +48,11 @@ class Default(WorkerEntrypoint):
 // the bundles in the read-only guest image (the guest has no network), a
 // tailnet caller reaches the Worker with its verified identity, and the
 // object's storage is on the guest's encrypted DO volume, so it survives a
-// hostd restart (a new VM).
+// hostd restart (a new VM). When the guest image's workerd is the pinned
+// release (the host's, here), every VM restores the Pyodide baseline
+// snapshot hostd made and shipped in its bundle, checked by guestd
+// (ADR-058 decision 5); with an image of another build it
+// gets none and still works.
 func TestE2EVMPython(t *testing.T) { runE2EVMPython(t, 0, false) }
 
 // TestE2EVMPythonSnapshot is TestE2EVMPython with the pool off and
@@ -61,6 +70,12 @@ func runE2EVMPython(t *testing.T, pool int, snapshot bool) {
 	if kernel == "" || rootfs == "" {
 		t.Skip("TW_VM_KERNEL and TW_VM_ROOTFS must be set (make e2e-vm / e2e-vz)")
 	}
+	gv, _, err := tvm.ImageWorkerd(rootfs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBaseline := gv == version.WorkerdPin // the host's workerd here is the pin
+	t.Logf("guest image workerd %q: want a restored baseline snapshot: %v", gv, wantBaseline)
 	be, _, err := newBackend(kernel, rootfs, 2, pool, snapshot)
 	if err != nil {
 		t.Fatalf("microVM backend unavailable: %v", err)
@@ -71,8 +86,12 @@ func runE2EVMPython(t *testing.T, pool int, snapshot bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(ctl.Close)
+	pd, err := pyodide.UserDir() // the host makes the snapshot from its own bundles
+	if err != nil {
+		t.Fatal(err)
+	}
 	e := hostdtest.Start(t, hostdtest.Options{ControlURL: ctl.URL, Fake: fakeStatic(), Ephemeral: true, KillTombstone: 5 * time.Second,
-		VM: be, Tenant: mgmtapi.Tenant{Tailnet: "ttest.ts.net", ControlURL: ctl.URL, MintMode: "static", Tier: bundle.TierMicroVM}})
+		VM: be, PyodideDir: pd, Tenant: mgmtapi.Tenant{Tailnet: "ttest.ts.net", ControlURL: ctl.URL, MintMode: "static", Tier: bundle.TierMicroVM}})
 	ctx := context.Background()
 	client, err := nettest.NewNode(ctx, ctl.URL, nettest.DummyKey, "ttest-client", filepath.Join(e.Dir, "client"))
 	if err != nil {
@@ -116,13 +135,14 @@ func runE2EVMPython(t *testing.T, pool int, snapshot bool) {
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
 		var r struct {
-			N      float64        `json:"n"`
-			Caller map[string]any `json:"caller"`
-			Python string         `json:"python"`
-			Greet  string         `json:"greeting"`
+			N        float64        `json:"n"`
+			Caller   map[string]any `json:"caller"`
+			Python   string         `json:"python"`
+			Greet    string         `json:"greeting"`
+			Baseline bool           `json:"baseline"`
 		}
-		if json.Unmarshal(b, &r) != nil || resp.StatusCode != 200 || r.N != want || r.Caller == nil || r.Greet != "hi" {
-			t.Fatalf("GET /: %d %s (want n=%v and a caller)", resp.StatusCode, b, want)
+		if json.Unmarshal(b, &r) != nil || resp.StatusCode != 200 || r.N != want || r.Caller == nil || r.Greet != "hi" || r.Baseline != wantBaseline {
+			t.Fatalf("GET /: %d %s (want n=%v, a caller, baseline %v)", resp.StatusCode, b, want, wantBaseline)
 		}
 		t.Logf("n=%v, Python %s, caller %v", r.N, r.Python, r.Caller["hostname"])
 	}
@@ -150,10 +170,11 @@ func runE2EVMPython(t *testing.T, pool int, snapshot bool) {
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	var r struct {
-		N      float64 `json:"n"`
-		Python string  `json:"python"`
+		N        float64 `json:"n"`
+		Python   string  `json:"python"`
+		Baseline bool    `json:"baseline"`
 	}
-	if json.Unmarshal(b, &r) != nil || r.N != 4 || !strings.HasPrefix(r.Python, "3.14") {
+	if json.Unmarshal(b, &r) != nil || r.N != 4 || !strings.HasPrefix(r.Python, "3.14") || r.Baseline != wantBaseline {
 		t.Fatalf("compatibility_date 2026-11-01: %d %s (want Python 3.14, n=4)", resp.StatusCode, b)
 	}
 	t.Logf("redeployed: n=%v, Python %s", r.N, r.Python)

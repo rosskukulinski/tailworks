@@ -51,10 +51,11 @@ func guestPyodideArgs(app *bundle.App) []string {
 	return pyodide.WorkerdArgs(pyodide.GuestDir)
 }
 
-// pyodideArgs are workerd's flags for the instance's Pyodide directory.
+// pyodideArgs are workerd's flags for the instance's Pyodide directory
+// and the baseline snapshot under it (pysnapshot.go), both read-only.
 func (inst *instance) pyodideArgs() []string {
 	if inst.pyodide == "" {
 		return nil
 	}
-	return pyodide.WorkerdArgs(inst.pyodide)
+	return append(pyodide.WorkerdArgs(inst.pyodide), pySnapshotArgs(inst.pySnapshot)...)
 }

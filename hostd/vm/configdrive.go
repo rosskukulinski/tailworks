@@ -35,6 +35,7 @@ const guestMAC = "06:00:c0:a8:48:02"
 func writeConfigDrive(path string, s sandbox.Spec, mtu int, token string, extra func(*proto.GuestConfig)) error {
 	gc := proto.GuestConfig{UnixNano: time.Now().UnixNano(), IP: proto.GuestIP, Gateway: proto.GatewayIP, Prefix: proto.PrefixLen,
 		MTU: mtu, WorkerdArgs: s.WorkerdArgs, HealthCF: s.HealthCF, Debug: s.Debug, CtlToken: token}
+	gc.PySnapshotSHA256 = s.PySnapshotSHA256
 	if s.Volume != nil {
 		gc.Volume = proto.VolumeDev
 	}

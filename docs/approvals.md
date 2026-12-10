@@ -173,7 +173,13 @@ amount, and the on-call bot may only reject:
 ```
 
 A refused decision is `403 cap_missing`, naming what was missing and the
-grant to add (`snippet`); the instance keeps waiting.
+grant to add (`snippet`); the instance keeps waiting. So is
+`GET /_tw/approvals` from someone with no grant toward the node at all,
+which is what the app's page shows first. The `snippet` is a complete
+grant with your own identity as `src` and the real `dst`: the node's tags
+(and `tcp:443` when the app has `tailnet.https`) for a decision on the
+app's page, or `tag:tw-mgmt` for `tw approve` and the admin UI. If others
+should approve too, put a group in `src` instead.
 
 An approval is decided once. The first decision tailworks accepts is the
 one delivered; any other, including one sent at the same moment by

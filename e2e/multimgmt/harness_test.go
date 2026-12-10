@@ -103,6 +103,40 @@ type fakeTS struct {
 	deletedDevs  []string
 	hold         bool // while true, key creation answers 503 (objects stay pending)
 	held         int  // 503s served while holding
+
+	// keyMeta: key ID → who created it and when (the I3 oracle,
+	// i3oracle_test.go). Each replica calls its own listener (urlFor).
+	keyMeta    map[string]mmKey
+	replicaSrv map[int]*httptest.Server
+	t          *testing.T
+}
+
+// urlFor returns replica i's own URL for the fake API: one listener per
+// replica, so the fake knows which replica created each key.
+func (f *fakeTS) urlFor(i int) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if srv := f.replicaSrv[i]; srv != nil {
+		return srv.URL
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(i, w, r) }))
+	f.t.Cleanup(srv.Close)
+	f.replicaSrv[i] = srv
+	return srv.URL
+}
+
+// liveObjectKeys returns the live keys made for objects (not the warm pool).
+func (f *fakeTS) liveObjectKeys() []mmKey {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []mmKey
+	for id, o := range f.liveKeys {
+		if strings.HasPrefix(o, "pool:") {
+			continue
+		}
+		out = append(out, f.keyMeta[id])
+	}
+	return out
 }
 
 func (f *fakeTS) setHold(v bool) { f.mu.Lock(); f.hold = v; f.mu.Unlock() }
@@ -141,13 +175,15 @@ const fakePolicy = `{
 }`
 
 func newFakeTS(t *testing.T) *fakeTS {
-	f := &fakeTS{keysByObject: map[string][]string{}, liveKeys: map[string]string{}, keyTags: map[string]string{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	f := &fakeTS{keysByObject: map[string][]string{}, liveKeys: map[string]string{}, keyTags: map[string]string{},
+		keyMeta: map[string]mmKey{}, replicaSrv: map[int]*httptest.Server{}, t: t}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(-1, w, r) }))
 	t.Cleanup(f.srv.Close)
 	return f
 }
 
-func (f *fakeTS) serve(w http.ResponseWriter, r *http.Request) {
+// serve answers replica's request (-1: a caller other than a replica).
+func (f *fakeTS) serve(replica int, w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/api/v2/oauth/token" { // the OAuth client's exchange (mint mode oauth)
 		json.NewEncoder(w).Encode(map[string]any{"access_token": fakeAPIToken, "token_type": "Bearer", "expires_in": 3600})
 		return
@@ -189,6 +225,7 @@ func (f *fakeTS) serve(w http.ResponseWriter, r *http.Request) {
 		f.keysByObject[obj] = append(f.keysByObject[obj], id)
 		f.liveKeys[id] = obj
 		f.createTimes = append(f.createTimes, time.Now())
+		f.keyMeta[id] = mmKey{ID: id, Object: obj, Replica: replica, Created: time.Now()}
 		json.NewEncoder(w).Encode(map[string]any{"id": id, "key": "fake-authkey-" + id})
 	case r.Method == "DELETE" && strings.Contains(r.URL.Path, "/keys/"):
 		delete(f.liveKeys, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
@@ -273,6 +310,9 @@ type cluster struct {
 	env       map[int][]string // extra environment per replica
 	argsFor   map[int][]string // extra flags per replica (after extraArgs)
 	clients   map[int]*http.Client
+
+	// kills: SIGKILL times per replica (the I3 oracle; guarded by repMu).
+	kills map[int][]time.Time
 }
 
 // proxy returns replica i's Postgres fault proxy.
@@ -327,7 +367,7 @@ func (c *cluster) start(i int) {
 	}
 	fmt.Fprintf(lf, "=== start %s\n", time.Now().UTC().Format(time.RFC3339Nano))
 	args := append([]string{"-local-dev", "-socket", rp.sock, "-host-token-file", c.tokenFile, "-state-dir", rp.dir,
-		"-db", viaProxy(c.t, c.dsn, rp.pg.addr()), "-custody", "setec", "-setec-url", c.setec.URL, "-tsapi-url", c.ts.srv.URL, "-reap-interval", "2s",
+		"-db", viaProxy(c.t, c.dsn, rp.pg.addr()), "-custody", "setec", "-setec-url", c.setec.URL, "-tsapi-url", c.ts.urlFor(i), "-reap-interval", "2s",
 		"-no-loopback",
 		// Delete devices with the kill (tw-mgmt defaults to 8 s since #489):
 		// the invariants (I6) check every killed object's device right after
@@ -359,10 +399,14 @@ func (c *cluster) stop(i int, sig syscall.Signal) {
 		return
 	}
 	c.repMu.Unlock()
+	if sig == syscall.SIGKILL {
+		c.recordKill(i)
+	}
 	rp.cmd.Process.Signal(sig)
 	select {
 	case <-rp.exited:
 	case <-time.After(10 * time.Second):
+		c.recordKill(i)
 		rp.cmd.Process.Kill()
 		<-rp.exited
 	}
@@ -375,6 +419,27 @@ func (c *cluster) stop(i int, sig syscall.Signal) {
 	}
 	c.repMu.Unlock()
 	os.Remove(rp.sock)
+}
+
+// recordKill notes a SIGKILL of replica i, sent now.
+func (c *cluster) recordKill(i int) {
+	c.repMu.Lock()
+	defer c.repMu.Unlock()
+	if c.kills == nil {
+		c.kills = map[int][]time.Time{}
+	}
+	c.kills[i] = append(c.kills[i], time.Now())
+}
+
+// killTimes returns a copy of the SIGKILL times per replica.
+func (c *cluster) killTimes() map[int][]time.Time {
+	c.repMu.Lock()
+	defer c.repMu.Unlock()
+	out := map[int][]time.Time{}
+	for i, ts := range c.kills {
+		out[i] = append([]time.Time(nil), ts...)
+	}
+	return out
 }
 
 func (c *cluster) running(i int) bool {

@@ -1064,6 +1064,7 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		// from an earlier deploy must not keep serving (ADR-029).
 		m.killPublicNode(ctx, t.ID, r.Workload, "public routes removed", r.By)
 	}
+	m.syncEntryNodeName(ctx, t, d) // workloadname.go (#714)
 	resp.DeploymentID, resp.Host, resp.Epoch, resp.Placement = d.ID, host, lease.Epoch, &dec
 	resp.Endpoint.Node = t.Name(r.Workload) + "-" + host
 	resp.Endpoint.MagicDNS = resp.Endpoint.Node + "." + t.Tailnet
@@ -1332,6 +1333,12 @@ type Assignment struct {
 	Tailnet      string        `json:"tailnet"`
 	ControlURL   string        `json:"controlURL,omitempty"`
 	WorkloadTags []string      `json:"workloadTags,omitempty"`
+
+	// WorkloadHostname is the name the workload's entry node should have
+	// (without the host's prefix); a host with features.WorkloadNodeName
+	// renames the node to it (workloadname.go, #714).
+	WorkloadHostname string `json:"workloadHostname,omitempty"`
+
 	// Service: the Tailscale Service the workload node advertises while the
 	// deployment is active and healthy ("" = none).
 	Service string `json:"service,omitempty"`
@@ -1378,6 +1385,7 @@ func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, er
 		for _, c := range d.Namespaces {
 			if c.Class == WorkloadNamespace {
 				a.WorkloadTags, a.Service = c.Tags, c.Service
+				a.WorkloadHostname = m.entryNodeName(t, d.Workload, d.Public != nil, true) // workloadname.go (#714)
 				continue
 			}
 			if c.Class == PublicNamespace {
@@ -1605,6 +1613,9 @@ func (m *Mgmt) CreateObject(ctx context.Context, r CreateObjectRequest) (CreateO
 		return resp, errf(409, "identity_conflict", "object ID %s is already taken by another identity", id)
 	}
 	hostname := t.Name(id) // teams.go: the tenant's name prefix, if any
+	if r.Namespace == WorkloadNamespace {
+		hostname = m.entryNodeName(t, workload, dep.Public != nil, m.hostRenamesEntry(ctx, r.hostID)) // workloadname.go (#714)
+	}
 	if r.Namespace == PublicNamespace {
 		// The public URL is https://<workload>.<tailnet>.ts.net (ADR-029 D2).
 		hostname = t.Name(workload)

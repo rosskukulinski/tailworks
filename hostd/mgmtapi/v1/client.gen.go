@@ -1074,12 +1074,15 @@ type Assignment struct {
 	Public *PublicAssignment `json:"public,omitempty"`
 
 	// Service The Tailscale Service the workload entry node advertises while the deployment is active and healthy; the host withdraws it on drain, undeploy, fencing, kill, or failed health checks.
-	Service      *string   `json:"service,omitempty"`
-	Tailnet      string    `json:"tailnet"`
-	TenantID     string    `json:"tenantID"`
-	Tier         *Tier     `json:"tier,omitempty"`
-	Workload     string    `json:"workload"`
-	WorkloadTags *[]string `json:"workloadTags,omitempty"`
+	Service  *string `json:"service,omitempty"`
+	Tailnet  string  `json:"tailnet"`
+	TenantID string  `json:"tenantID"`
+	Tier     *Tier   `json:"tier,omitempty"`
+	Workload string  `json:"workload"`
+
+	// WorkloadHostname The name the workload entry node should have, without the host's hostname prefix: the workload name (with the tenant's name prefix), or its ID-derived name when the workload declares public routes or the name is reserved. A host that advertises the `workload-node-name` feature renames an existing entry node to it. Absent from an older mgmt.
+	WorkloadHostname *string   `json:"workloadHostname,omitempty"`
+	WorkloadTags     *[]string `json:"workloadTags,omitempty"`
 }
 
 // AssignmentPage defines model for AssignmentPage.

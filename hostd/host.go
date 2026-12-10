@@ -895,6 +895,7 @@ func (h *Host) syncAssignments(ctx context.Context) error {
 		h.mu.Unlock()
 		w.mu.Lock()
 		w.placementTargets = a.PlacementTargets
+		w.entryHostname = a.WorkloadHostname
 		h.cronSeed(w, a.CronLast) // cronseed.go: the minute the old host ran (#600)
 		w.mu.Unlock()
 		if w.wantDeploy(a) {

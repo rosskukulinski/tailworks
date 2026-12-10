@@ -69,6 +69,9 @@ type workload struct {
 	cronLast         time.Time       // the last minute whose cron triggers were evaluated (UTC)
 	cronRunning      map[string]bool // cron expressions with a run in progress
 
+	// entryHostname: the latest assignment's WorkloadHostname (entryname.go).
+	entryHostname string
+
 	// httpsOn: the workload node serves tailnet HTTPS (tailnethttps.go).
 	httpsOn atomic.Bool
 
@@ -263,6 +266,7 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 		return
 	}
 	h.forgetRevivedTombstones(w, wasKilled)
+	h.renameEntryNode(w, wl, a.WorkloadHostname) // entryname.go (#714)
 	w.mu.Lock()
 	w.wl = wl
 	w.mu.Unlock()

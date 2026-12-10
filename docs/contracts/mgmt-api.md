@@ -3438,6 +3438,7 @@ What a host must run; `bundleURL` is `GET /v1/deployments/{id}/bundle`.
 | `tenantID` | string | yes |  |
 | `tier` | `Tier` | no |  |
 | `workload` | string | yes |  |
+| `workloadHostname` | string | no | The name the workload entry node should have, without the host's hostname prefix: the workload name (with the tenant's name prefix), or its ID-derived name when the workload declares public routes or the name is reserved. A host that advertises the `workload-node-name` feature renames an existing entry node to it. Absent from an older mgmt. |
 | `workloadTags` | array of string | no |  |
 
 #### `AssignmentPage`

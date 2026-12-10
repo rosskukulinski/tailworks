@@ -286,6 +286,11 @@ type Assignment struct {
 	Epoch        int64           `json:"epoch"`
 	// WorkloadTags (v0.1, optional) are the workload entry node's tags.
 	WorkloadTags []string `json:"workloadTags,omitempty"`
+
+	// WorkloadHostname (#714) is the name the entry node should have,
+	// without this host's prefix ("" = an older mgmt: keep the name).
+	WorkloadHostname string `json:"workloadHostname,omitempty"`
+
 	// Service is the Tailscale Service the workload node advertises while
 	// the deployment is active and healthy ("" = none).
 	Service    string `json:"service,omitempty"`

@@ -200,6 +200,7 @@ func (h *Host) applyPublic(w *workload, spec *mgmtapi.PublicAssignment) {
 	ctx, cancel := context.WithTimeout(h.ctx, 45*time.Second)
 	defer cancel()
 	if po == nil {
+		h.renameEntryBeforePublic(w) // entryname.go: the entry node gives up the name first (#714)
 		o, err := h.ensure(ctx, w, mgmtapi.PublicNamespace, w.name, nil, nil, "")
 		if err != nil {
 			h.log.Warn("public node: create failed", "workload", w.name, "err", err)

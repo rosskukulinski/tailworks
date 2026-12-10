@@ -59,7 +59,8 @@ prints the line to add if not. It never adds owners to an existing tag.
   `400 reserved_tag`.
 - `--name-prefix` (up to 11 of a-z, 0-9 and inner hyphens) goes in front of
   every tailnet name tailworks generates for the tenant:
-  - object and workload nodes: `pay-<object ID>`;
+  - workload nodes: `pay-<workload>`;
+  - object nodes: `pay-<object ID>`;
   - Services: `svc:pay-<name>`;
   - public URLs: `https://pay-<workload>.<tailnet>/`;
   - deploy endpoints: `pay-<workload>-<host>`.

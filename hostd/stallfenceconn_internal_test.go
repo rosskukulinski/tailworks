@@ -200,3 +200,134 @@ func (s *stallClient) recv() (string, error) {
 	l, err := s.br.ReadString('\n')
 	return strings.TrimSpace(l), err
 }
+
+// TestStallFenceOpenTunnels (#769): the egress twin of
+// TestStallFenceOpenConnections. A stateful workload's egress TCP tunnel
+// (connect(), relayed by spliceCount) that was open before a stall closes
+// at its first read or write after it: bytes the object wrote into it
+// while hostd was stopped don't go out, and nothing from the far side
+// reaches the object. A stateless workload's tunnel is untouched. Same
+// timing as TestStallFenceOpenConnections: a real 2 s fence window.
+func TestStallFenceOpenTunnels(t *testing.T) {
+	t.Parallel()
+	const fence = 2 * time.Second
+	h, _ := ctrHost(t, func(c *Config) { c.FenceAfter = fence })
+	stateful := stallWorkload(h, "dp", true)
+	stateless := stallWorkload(h, "web", false)
+	far := newStallTCPEcho(t)
+
+	h.mu.Lock()
+	h.lastHB = time.Now()
+	h.mu.Unlock()
+	out := far.tunnel(t, h, stateful, "out")      // object → far side
+	in := far.tunnel(t, h, stateful, "in")        // far side → object
+	keeps := far.tunnel(t, h, stateless, "keeps") // keeps going
+	for _, c := range []*stallClient{out, in, keeps} {
+		c.send(t, "before")
+		if got, err := c.recv(); err != nil || got != "before" {
+			t.Fatalf("before the stall: %q, %v", got, err)
+		}
+	}
+
+	// The stall: no heartbeat for longer than FenceAfter.
+	time.Sleep(fence + 200*time.Millisecond)
+
+	out.send(t, "queued")
+	out.wantClosed(t, "the object's bytes")
+	far.tell("in", "pushed")
+	in.wantClosed(t, "the far side's bytes")
+	if far.saw("queued") {
+		t.Error("bytes written into a tunnel of a stalled host went out")
+	}
+	keeps.send(t, "after")
+	if got, err := keeps.recv(); err != nil || got != "after" {
+		t.Errorf("stateless workload's tunnel after the stall: %q, %v, want it to keep going", got, err)
+	}
+}
+
+// stallTCPEcho is the far side of an egress tunnel: it echoes lines back
+// and knows each connection by its first line.
+type stallTCPEcho struct {
+	ln    net.Listener
+	mu    sync.Mutex
+	lines []string
+	conns map[string]net.Conn
+}
+
+func newStallTCPEcho(t *testing.T) *stallTCPEcho {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	e := &stallTCPEcho{ln: ln, conns: map[string]net.Conn{}}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				label, err := br.ReadString('\n')
+				if err != nil {
+					return
+				}
+				e.mu.Lock()
+				e.conns[strings.TrimSpace(label)] = c
+				e.mu.Unlock()
+				for {
+					l, err := br.ReadString('\n')
+					if err != nil {
+						return
+					}
+					e.mu.Lock()
+					e.lines = append(e.lines, strings.TrimSpace(l))
+					e.mu.Unlock()
+					if _, err := c.Write([]byte(l)); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return e
+}
+
+// tunnel opens an egress tunnel of w to e the way serveConnect relays one
+// (stallFenceTunnel, then spliceCount), and returns the object's end.
+func (e *stallTCPEcho) tunnel(t *testing.T, h *Host, w *workload, label string) *stallClient {
+	t.Helper()
+	up, err := net.Dial("tcp", e.ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := up.Write([]byte(label + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	obj, hostSide := net.Pipe() // the object's end, and the end workerd hands hostd
+	t.Cleanup(func() { obj.Close() })
+	go spliceCount(hostSide, bufio.NewReader(hostSide), h.stallFenceTunnel(up, w))
+	return &stallClient{c: obj, br: bufio.NewReader(obj)}
+}
+
+func (e *stallTCPEcho) tell(label, line string) {
+	e.mu.Lock()
+	c := e.conns[label]
+	e.mu.Unlock()
+	if c != nil {
+		c.Write([]byte(line + "\n"))
+	}
+}
+
+func (e *stallTCPEcho) saw(line string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, l := range e.lines {
+		if l == line {
+			return true
+		}
+	}
+	return false
+}

@@ -66,7 +66,8 @@ func (s *stallFenceWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // errStallFenced is what a read or write of a fenced connection returns.
 var errStallFenced = errors.New("connection closed: the workload is fenced (no fresh heartbeat to mgmt)")
 
-// stallConn is a hijacked client connection of a stateful workload.
+// stallConn is an open connection of a stateful workload: an upgraded
+// ingress connection, or an egress TCP tunnel.
 type stallConn struct {
 	net.Conn
 	h     *Host
@@ -107,4 +108,26 @@ func (c *stallConn) Write(p []byte) (int, error) {
 		return 0, errStallFenced
 	}
 	return c.Conn.Write(p)
+}
+
+// stallFenceTunnel wraps up, an egress TCP tunnel of wl that netd dialled
+// (connect() in connect.go, the Node tier's CONNECT in node.go), so that it
+// closes once wl is stall-fenced (#769). holdEgress refuses a new tunnel
+// then, but one that was already open kept relaying: bytes an object wrote
+// into it while hostd was stopped went out on resume, before the first
+// heartbeat brought the revoke. Stateless workloads get up back unchanged.
+func (h *Host) stallFenceTunnel(up net.Conn, wl *workload) net.Conn {
+	if h.cfg.FenceAfter <= 0 || !wl.fences() {
+		return up
+	}
+	return &stallConn{Conn: up, h: h, wl: wl}
+}
+
+// CloseWrite half-closes as the wrapped connection does (splice); one
+// that can't is closed.
+func (c *stallConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return c.Conn.Close()
 }

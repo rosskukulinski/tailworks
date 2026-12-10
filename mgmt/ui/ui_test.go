@@ -330,7 +330,7 @@ func TestStaticAndHeaders(t *testing.T) {
 		for k, want := range map[string]string{
 			"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
 			"X-Content-Type-Options":  "nosniff",
-			"Referrer-Policy":         "no-referrer",
+			"Referrer-Policy":         "same-origin",
 			"X-Frame-Options":         "DENY",
 			"Cache-Control":           "no-store",
 		} {

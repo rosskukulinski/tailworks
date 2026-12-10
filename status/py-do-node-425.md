@@ -48,4 +48,20 @@ Branch `py-do-node-425`, PR #765. Design: `docs/design/adr/python-do-node.md`
   pass; `go test -run Python ./hostd/gen/` pass
 - vz microVM: `go test -tags e2evm -run TestE2EVMPythonDONode ./e2e/vm`
   with the `VZ_ENV` paths: pass
-- `make lint`: pass. Full-suite results are in the PR body.
+- `make lint`: pass (after merging origin/master)
+- `make test`: one failure, `hostd:TestContainerPolyfill/StreamingStdinKill`
+  ("total 932ms", a wall-clock bound; containers aren't touched here).
+  `go test -count=3 -run TestContainerPolyfill ./hostd/` passed; filed #770.
+  `make test-js`, which `make test` didn't reach after the Go failure:
+  pass. mbp was unreachable, so everything ran locally.
+- `make e2e-compat`: every project passed or xfailed except
+  `ag-mcp-worker-auth`: the real tailnet issued no HTTPS certificate in 8
+  minutes (certificate issuance, not the app). `c3-python` passed.
+- e2e-vz: the Makefile's two commands, run with `VZ_ENV`
+  (`go test -run 'TestVZ|TestDgram' ./hostd/vm`;
+  `go test -tags e2evm -timeout 15m ./e2e/vm`): all pass, including
+  `TestE2EVMPythonDONode` and `TestE2EVMPython`. The assets were a
+  cached copy whose inputs hash matched this tree before the merge
+  (workerd 1.20261208.1). I didn't run `vz-assets` itself, because it
+  wipes a shared Lima dir.
+- `make test-sdk`: pass.

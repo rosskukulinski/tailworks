@@ -37,9 +37,9 @@ func TestDocPolicySnippetsMatchCode(t *testing.T) {
 		file  string
 		wants []want
 	}{
-		{"../../README.md", []want{{"operatorSnippet", operatorSnippet(), 1}, {"the tag:tw line", twOnly, 1}}},
-		// INSTALL.md links the README's snippet; a copy here must match too.
-		{"../../docs/INSTALL.md", []want{{"operatorSnippet", operatorSnippet(), 0}, {"the tag:tw line", twOnly, 0}}},
+		{"../../README.md", []want{{"operatorSnippet", operatorSnippet(), 0}, {"the tag:tw line", twOnly, 1}}},
+		// INSTALL.md has the whole snippet, for pasting it by hand.
+		{"../../docs/INSTALL.md", []want{{"operatorSnippet", operatorSnippet(), 1}, {"the tag:tw line", twOnly, 0}}},
 		{"../../docs/headscale.md", []want{{"policy.Headscale(baseSnippet())", headscaleSnippet(), 1}}},
 		{"../../docs/public-ingress.md", []want{{"policy.PublicSnippet", policy.PublicSnippet(), 1}}},
 	} {

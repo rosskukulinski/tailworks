@@ -70,7 +70,7 @@ func TestInitList(t *testing.T) {
 }
 
 // TestInitNextHint: tw init prints the same two next steps for every
-// template (tw dev, then tw deploy --apply-policy); node-workflow runs
+// template (cd <dir> && tw deploy, or tw dev first); node-workflow runs
 // npm install first and ai-agent adds a line about its mcp dependency.
 func TestInitNextHint(t *testing.T) {
 	if _, err := createTailworksDir(); err != nil {
@@ -82,16 +82,16 @@ func TestInitNextHint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		dev := "cd " + dir + " && tw dev"
+		deploy := "cd " + dir + " && tw deploy"
 		if tmpl == "node-workflow" {
-			dev = "cd " + dir + " && npm install && tw dev"
+			deploy = "cd " + dir + " && npm install && tw deploy"
 		}
-		for _, want := range []string{dev, "# try it here, no tailnet", "\n  tw deploy --apply-policy ", "# shows the policy lines, asks, writes, deploys"} {
+		for _, want := range []string{deploy, "# shows the policy lines, asks, writes, deploys", "\n  tw dev ", "# or try it there first, no tailnet"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: output lacks %q:\n%s", tmpl, want, out)
 			}
 		}
-		if strings.Contains(out, "tw policy &&") {
+		if strings.Contains(out, "tw policy &&") || strings.Contains(out, "--apply-policy") {
 			t.Errorf("%s: old hint:\n%s", tmpl, out)
 		}
 		if got := strings.Contains(out, "mcp template deployed"); got != (tmpl == "ai-agent") {

@@ -237,4 +237,4 @@ case ":$PATH:" in
 	;;
 esac
 say ""
-say "Next: tw doctor   then   tw up --oauth-client-file <file>   (an OAuth client: no browser, no Funnel; see INSTALL.md)"
+say "Next: tw doctor   then   tw up"

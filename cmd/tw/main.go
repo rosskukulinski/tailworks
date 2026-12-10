@@ -5,7 +5,7 @@
 //
 //	tw up --oauth-client-file <file> [--service] --yes      # an OAuth client of your tailnet mints every node key
 //	tw link tw-mgmt.<tailnet>.ts.net                       # a developer machine: every command below goes to mgmt over the tailnet (WhoIs)
-//	tw init hello --template agent && cd hello && tw deploy
+//	tw init hello && cd hello && tw deploy
 //	tw ls · tw kill <object> · tw audit <object> · tw logs <workload>
 //	tw down
 //

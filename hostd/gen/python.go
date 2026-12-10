@@ -149,7 +149,7 @@ func writePython(py *bundle.App, workload string, write func(string, []byte) err
 	}
 	var c strings.Builder
 	fmt.Fprintf(&c, "const tenantPy :Workerd.Worker = (\n  compatibilityDate = %s,\n  compatibilityFlags = [", cq(py.CompatDate))
-	for i, f := range pythonWorkerFlags(py) { // pysnapshot.go: no dedicated snapshots
+	for i, f := range pythonWorkerFlags(py) { // pysnapshot.go, pydo.go
 		if i > 0 {
 			c.WriteString(", ")
 		}
@@ -178,8 +178,9 @@ func writePython(py *bundle.App, workload string, write func(string, []byte) err
 	c.WriteString("  bindings = [\n")
 	c.WriteString(workflowsTenantBindings(py)) // workflows.go: env.<binding> over WorkflowGate
 	for _, b := range py.Bindings {
-		fmt.Fprintf(&c, "    (name = %s, durableObjectNamespace = %s),\n", cq(b.Name), cq(b.Class))
+		c.WriteString(pyNamespaceBinding(py, b)) // pydo.go
 	}
+	c.WriteString(pyTailnetBinding())
 	vars := make([]string, 0, len(py.Vars))
 	for k := range py.Vars {
 		vars = append(vars, k)

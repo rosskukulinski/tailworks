@@ -32,7 +32,9 @@ const (
 )
 
 // pythonWorkerFlags are tenant-py's compatibility flags: the app's, with
-// dedicated snapshots off (see above).
+// dedicated snapshots off (see above) and, for an app with a node class,
+// ctx.exports off (pyDOFlags). The baseline config uses the same list, so
+// the snapshot is taken under exactly the flags the serving worker has.
 func pythonWorkerFlags(py *bundle.App) []string {
 	out := make([]string, 0, len(py.CompatFlags)+1)
 	for _, f := range py.CompatFlags {
@@ -40,7 +42,7 @@ func pythonWorkerFlags(py *bundle.App) []string {
 			out = append(out, f)
 		}
 	}
-	return append(out, pyNoDedicatedFlag)
+	return pyDOFlags(py, append(out, pyNoDedicatedFlag))
 }
 
 // PythonBaselineConfig is the workerd config hostd runs (`workerd test`

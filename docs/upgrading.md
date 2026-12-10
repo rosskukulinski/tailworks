@@ -168,7 +168,10 @@ From `npx`, `npx tailworks@latest …` always runs the newest release.
 `tw down` first, so the daemons of the old one aren't left running.
 
 `tw-hostd -self-upgrade` refuses on an npm install for the same reason.
-A remote host that should upgrade itself needs the release tarball.
+A remote host that should upgrade itself needs the release tarball. A
+host joined with `tw up --join` from npm runs its host agent without
+`-self-upgrade`: a fleet upgrade run shows it as an operator step and
+waits until you upgrade it with the commands above.
 
 ## A fleet (tw-mgmt replicas and remote hosts)
 
@@ -223,9 +226,13 @@ tw upgrade fleet status | pause | resume | abort
 
      A host started with `tw-hostd -self-upgrade` installs the pushed
      release itself and restarts. Run it under a service manager that
-     restarts it: it exits with status 75. Any other host shows an operator
-     step ("install tailworks X on host h and restart tw-hostd"), and the run
-     continues once it re-registers.
+     restarts it: it exits with status 75. A host joined with `tw up
+     --join` from a release tarball does this on its own: its supervisor
+     passes `-self-upgrade` and, on status 75, restarts itself and the
+     host agent from the new release ([hosts.md](hosts.md)). Any other
+     host (an npm install, a hand-run `tw-hostd` without the flag) shows
+     an operator step ("install tw X on host h and restart it"), and the
+     run continues once it re-registers at X.
 - **When a gate fails,** for example a host that doesn't come back within
   `--settle` or a canary that fails its soak, the run **pauses** with the
   reason. Fix the cause, then run `tw upgrade fleet resume`. `abort` ends the run

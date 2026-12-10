@@ -24,6 +24,6 @@ Last update: 2026-12-09 21:45 PT. Hermetic device delete removes the node from M
   5/5 pass, no "unanswered requests" lines. An instrumented run showed 14
   device deletes, all found in testcontrol.
 - `make lint`: pass. `make changes-check`: ok (no release note needed).
-- `make test`: see the PR.
+- `make test` (offloaded to mbp): every package passes except `mgmt`, where `TestMM_H05_CredentialWaitSeesOtherReplicasMint` missed its 2 s wall-clock bound (a timing flake, not related to this change). Run again alone: pass.
 - `make e2e-headscale`: not run; it uses Headscale, not testcontrol or
   this fake API.

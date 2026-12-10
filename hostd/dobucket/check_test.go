@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,9 +24,16 @@ type checkFake struct {
 	racy        bool // checks the condition, then writes without holding a lock
 	weakETag    bool
 	status      int // answer every request with this, when set
+	// gcs is Cloud Storage's XML API: If-Match and If-None-Match on a PUT
+	// are ignored, x-goog-if-generation-match is the precondition, and each
+	// write gets a new x-goog-generation (its ETag is the MD5 of the bytes).
+	gcs bool
 
-	mu   sync.Mutex
-	objs map[string]string
+	mu       sync.Mutex
+	objs     map[string]string
+	gens     map[string]int64
+	lastGen  int64
+	unsigned []string // x-goog-* headers sent but not signed
 }
 
 func (f *checkFake) etag(body string) string {
@@ -67,11 +75,16 @@ func (f *checkFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET":
 		f.mu.Lock()
 		b, ok := f.objs[key]
+		gen := f.gens[key]
 		f.mu.Unlock()
 		if !ok {
 			w.WriteHeader(404)
 			return
 		}
+		if f.gcs {
+			w.Header().Set("x-goog-generation", strconv.FormatInt(gen, 10))
+		}
+		w.Header().Set("ETag", f.etag(b))
 		io.WriteString(w, b)
 	case r.Method == "DELETE":
 		f.mu.Lock()
@@ -81,9 +94,25 @@ func (f *checkFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "PUT":
 		body, _ := io.ReadAll(r.Body)
 		inm, im := r.Header.Get("If-None-Match"), r.Header.Get("If-Match")
+		f.mu.Lock()
+		for k := range r.Header {
+			if lk := strings.ToLower(k); strings.HasPrefix(lk, "x-goog-") && !strings.Contains(r.Header.Get("Authorization"), lk) {
+				f.unsigned = append(f.unsigned, lk)
+			}
+		}
+		f.mu.Unlock()
 		ok := func() bool {
 			cur, exists := f.objs[key]
 			switch {
+			case f.gcs:
+				g := r.Header.Get("x-goog-if-generation-match")
+				switch {
+				case g == "":
+					return true
+				case g == "0":
+					return !exists
+				}
+				return exists && strconv.FormatInt(f.gens[key], 10) == g
 			case f.ignoreConds:
 				return true
 			case inm == "*":
@@ -103,7 +132,7 @@ func (f *checkFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			f.mu.Lock()
-			f.objs[key] = string(body)
+			f.write(key, string(body))
 			f.mu.Unlock()
 		} else {
 			f.mu.Lock()
@@ -112,8 +141,11 @@ func (f *checkFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(412)
 				return
 			}
-			f.objs[key] = string(body)
+			gen := f.write(key, string(body))
 			f.mu.Unlock()
+			if f.gcs {
+				w.Header().Set("x-goog-generation", strconv.FormatInt(gen, 10))
+			}
 		}
 		w.Header().Set("ETag", f.etag(string(body)))
 	default:
@@ -121,13 +153,26 @@ func (f *checkFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// write stores body under key with a new generation (f.mu held).
+func (f *checkFake) write(key, body string) int64 {
+	f.lastGen++
+	f.objs[key], f.gens[key] = body, f.lastGen
+	return f.lastGen
+}
+
 func checkAgainst(t *testing.T, f *checkFake) (*checkFake, error) {
+	return checkAgainstAs(t, f, false)
+}
+
+// checkAgainstAs runs the check with the bucket given as gs:// (gcs) or
+// s3://.
+func checkAgainstAs(t *testing.T, f *checkFake, gcs bool) (*checkFake, error) {
 	t.Helper()
-	f.objs = map[string]string{}
+	f.objs, f.gens = map[string]string{}, map[string]int64{}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	u, _ := url.Parse(srv.URL)
-	c := &Config{Bucket: "bkt", Prefix: "tw/", Region: "us-east-1", Endpoint: u,
+	c := &Config{Bucket: "bkt", Prefix: "tw/", Region: "us-east-1", Endpoint: u, GCS: gcs,
 		getenv: func(k string) string {
 			return map[string]string{"AWS_ACCESS_KEY_ID": "AK", "AWS_SECRET_ACCESS_KEY": "SK"}[k]
 		}}
@@ -177,5 +222,25 @@ func TestCheckUnreachable(t *testing.T) {
 		getenv: func(k string) string { return "x" }}
 	if err := c.Check(context.Background()); !IsCheckKind(err, CheckUnreachable) {
 		t.Fatalf("Check against a closed port = %v, want unreachable", err)
+	}
+}
+
+// A Cloud Storage bucket passes as gs:// (the check, like the proxy,
+// sends generation preconditions, signed) and fails as s3://, where its
+// XML API ignores If-None-Match and If-Match on a PUT.
+func TestCheckGCS(t *testing.T) {
+	f, err := checkAgainstAs(t, &checkFake{gcs: true}, true)
+	if err != nil {
+		t.Fatalf("gs:// against Cloud Storage: %v", err)
+	}
+	if len(f.unsigned) > 0 {
+		t.Fatalf("x-goog-* headers sent unsigned: %v", f.unsigned)
+	}
+	if len(f.objs) != 0 {
+		t.Fatalf("Check left keys behind: %v", f.objs)
+	}
+	_, err = checkAgainstAs(t, &checkFake{gcs: true}, false)
+	if !IsCheckKind(err, CheckUnsupported) || !strings.Contains(err.Error(), "ignores If-None-Match") {
+		t.Fatalf("s3:// against Cloud Storage = %v, want unsupported: ignores If-None-Match", err)
 	}
 }

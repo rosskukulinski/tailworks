@@ -19,7 +19,8 @@ It is off unless you turn it on. Without a bucket nothing changes.
 tailworks doesn't ship, bundle or run S3-compatible storage. You point it
 at a bucket you run or rent:
 
-- Cloudflare R2 or AWS S3, or
+- Cloudflare R2 or AWS S3,
+- Google Cloud Storage, as `gs://` (below), or
 - a self-hosted S3-compatible server that supports conditional writes
   (`If-None-Match: *` and `If-Match`). workerd checks this each time it
   starts and refuses a server that ignores them.
@@ -44,9 +45,10 @@ racing writes both succeed. So tailworks checks the bucket itself:
   `do_bucket_denied`, `do_bucket_unreachable` in
   [errors.md](errors.md#do_bucket_unsupported)).
 - **`tw doctor`** checks the saved bucket (`do_bucket`).
-- **`tw-hostd -do-bucket`** checks it at startup and won't start on a
-  bucket that fails or refuses its credentials. If the bucket doesn't
-  answer, it only warns, and replicated workloads wait for the bucket.
+- **The host** checks it at startup (`tw-hostd -do-bucket`, and the host
+  inside a single-process `tw up`). It won't start on a bucket that fails
+  or refuses its credentials. If the bucket doesn't answer, it only warns,
+  and replicated workloads wait for the bucket.
 
 The check takes a second or two. It writes a few small objects under
 `<prefix>/_tw-bucket-check/` and deletes them afterwards. It checks:
@@ -62,7 +64,7 @@ The check takes a second or two. It writes a few small objects under
 | AWS S3 | Works (conditional writes since 2024). |
 | RustFS | Passes. It's the fixture of `make e2e-do-cluster` (pinned version in `e2e/docluster`). |
 | Garage | **Doesn't work.** It accepts conditional headers and ignores them, and says it never will support them. It is fine as an R2 backend ([r2.md](r2.md)). |
-| Google Cloud Storage | **Doesn't work** through its S3 interoperability API, which ignores `If-Match` on a PUT. workerd's own `gs://` client isn't supported by tailworks yet. |
+| Google Cloud Storage | Works as **`gs://`**, with HMAC keys. Cloud Storage ignores `If-Match` and `If-None-Match` on a PUT, so the host agent turns them into its generation preconditions, as workerd's own Cloud Storage client does. As `s3://` it **doesn't work**, and the check says so. Tested against a fake of the XML API (`make e2e-do-cluster`), not yet against Cloud Storage itself. |
 | MinIO, SeaweedFS, Ceph RGW, others | Run the check. Some releases of each have let two racing conditional creates both succeed, or have ignored `If-None-Match: *`. |
 
 Whatever the server, the check passing is what counts. Run `tw doctor`
@@ -103,6 +105,31 @@ credentials, have a timer write them to a new file and rename it over the
 credentials file. tailworks rereads the file when it changes. With AWS CLI
 v2, `aws configure export-credentials --format env-no-export` prints the
 lines the file needs.
+
+### Google Cloud Storage
+
+1. Create a bucket, preferably in one region near your hosts, with
+   Object Versioning off. Add a lifecycle rule that deletes incomplete
+   multipart uploads.
+2. Create a service account with the **Storage Object User** role
+   (`roles/storage.objectUser`) on that bucket only, and an **HMAC key** for
+   it (Cloud Storage → Settings → Interoperability).
+3. Put the HMAC key's access ID and secret in the credentials file, as
+   `AWS_ACCESS_KEY_ID=` and `AWS_SECRET_ACCESS_KEY=` lines.
+4. Use `--do-bucket gs://my-bucket/tailworks`. The endpoint defaults to
+   `https://storage.googleapis.com`, and the signing region to `auto`.
+
+workerd still speaks S3, to the host agent's loopback proxy. The proxy
+speaks Cloud Storage's XML API:
+
+- an object's version is its generation (`x-goog-generation`), and the
+  proxy reports it to workerd as the ETag;
+- `If-None-Match: *` becomes `x-goog-if-generation-match: 0`;
+- `If-Match` becomes `x-goog-if-generation-match: <generation>`;
+- object metadata is `x-goog-meta-*`.
+
+Service-account JSON keys and workload identity aren't supported: the host
+agent signs with an HMAC key.
 
 ### A self-hosted server
 

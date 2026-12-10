@@ -142,7 +142,7 @@ func (h *Host) doClusterSetup(w *workload, app *bundle.App, tier string, o *gen.
 	}}
 	o.Cluster = dc.cfg
 	if cur := w.doReplication(); cur == nil || cur.State != DOBucketUnreachable {
-		w.setDOReplication(DOReplicated, "s3://"+b.Bucket+"/"+scope+"/")
+		w.setDOReplication(DOReplicated, b.URL(scope+"/"))
 	}
 	return dc, nil
 }
@@ -247,7 +247,7 @@ func (inst *instance) doClusterRecovered() {
 		return
 	}
 	if cur := inst.w.doReplication(); cur != nil && cur.State == DOBucketUnreachable {
-		inst.w.setDOReplication(DOReplicated, "s3://"+inst.h.cfg.DOBucket.Bucket+"/"+inst.doc.proxy.Scope()+"/")
+		inst.w.setDOReplication(DOReplicated, inst.h.cfg.DOBucket.URL(inst.doc.proxy.Scope()+"/"))
 		inst.h.log.Info("DO storage bucket reachable again; workload serving", "workload", inst.w.name)
 	}
 }

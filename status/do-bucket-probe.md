@@ -1,4 +1,32 @@
-Last update: 2026-12-09 PT. A bucket check for replicated DO storage: racing conditional writes, run by tw up, tw doctor and tw-hostd (#542).
+Last update: 2026-12-09 PT. Google Cloud Storage (gs://) through hostd's proxy; the startup check now runs in the single-process host too.
+
+## Google Cloud Storage, and the single-process host (2026-12-09, second change)
+
+- `--do-bucket gs://bucket/prefix`, with HMAC keys. The endpoint defaults to `https://storage.googleapis.com`, the region to `auto`.
+  - workerd still speaks S3 to hostd's loopback proxy. `hostd/dobucket/gcs.go` translates both ways, as workerd's own GCS dialect (`server/cluster/gcs.rs`) does:
+    - `If-None-Match: *` becomes `x-goog-if-generation-match: 0`, and `If-Match` becomes `x-goog-if-generation-match: <gen>`. An `If-Match` that isn't a generation gets 412 without reaching the bucket.
+    - `x-goog-generation` is answered as the ETag.
+    - `x-amz-meta-*` and `x-goog-meta-*` are swapped in each direction.
+    - Reads send `Accept-Encoding: gzip`.
+  - The bucket check uses the same translation.
+  - `hostd/r2` SigV4 now signs `x-goog-*` headers.
+  - Listings pass through unchanged, because workerd's parser already prefers `<Generation>`.
+- The startup check moved from `cmd/tw-hostd` into `hostdrun.New` (`internal/hostdrun/dobucket.go`), so the host inside a single-process `tw up` runs it too.
+- Tests:
+  - `go test -race ./hostd/dobucket/`: pass (`TestCheckGCS`, `TestProxyGCS`, `TestGCSHeaderTranslation`).
+  - `go test ./internal/hostdrun/ -run TestNewRefusesUnsupportedDOBucket`: pass.
+  - `go test ./cmd/tw/ -run 'TestUpDOBucket|TestDoctorDOBucket'`: pass.
+  - `TestHostdGCS` (e2e, real workerd and hostd against an in-memory fake of the XML API that ignores S3 conditions): pass. Over startup, writes and a redeploy, the fake saw 33 generation-0 creates and 38 generation replaces, with 48 refused and no S3 conditional headers.
+  - `make lint`: pass.
+  - `make test`: pass.
+  - `make e2e-do-cluster`: pass (16 tests, 309 s, now including `TestHostdGCS`).
+- Not tested against Cloud Storage itself (no credentials or gcloud here). In particular, unverified:
+  - that `x-goog-if-generation-match` is honoured on HMAC/SigV4 requests;
+  - that region `auto` signs;
+  - that ListObjectsV2 returns `<Generation>`.
+
+  Run `tw doctor` against a real bucket before calling it supported.
+
 
 ## What's built
 
@@ -35,5 +63,3 @@ Last update: 2026-12-09 PT. A bucket check for replicated DO storage: racing con
 ## Gaps and next steps
 
 - Not run against real R2 or AWS S3 (no credentials in this session).
-- `gs://` (workerd's native GCS client) isn't supported. The hostd proxy speaks S3 only.
-- The embedded hostd in single-process `tw up` doesn't run the check at startup. `tw up` checks when the bucket changes, and `tw doctor` checks any time.

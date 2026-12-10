@@ -258,12 +258,16 @@ func (ck *checker) do(ctx context.Context, method, key string, q url.Values, bod
 	if body != nil {
 		req.ContentLength = int64(len(body))
 	}
+	if err := ck.cfg.toBackend(req.Header, method); err != nil { // gcs.go: as the proxy sends it
+		return http.StatusPreconditionFailed, http.Header{}, nil, nil
+	}
 	r2.SignV4(req, creds, ck.cfg.Region, r2.UnsignedPayload, time.Now())
 	resp, err := ck.client.Do(req)
 	if err != nil {
 		return 0, nil, nil, &CheckError{Kind: CheckUnreachable, Msg: "the bucket at " + ck.cfg.Endpoint.Redacted() + " didn't answer: " + err.Error()}
 	}
 	defer resp.Body.Close()
+	ck.cfg.fromBackend(resp.Header) // gcs.go
 	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	switch code := s3Code(rb); {
 	case resp.StatusCode == 401 || resp.StatusCode == 403:

@@ -149,6 +149,9 @@ type twEnv struct {
 	mu       sync.Mutex
 	procs    map[string]*twProc
 	proxies  map[string]*mgmtProxy
+
+	// scheme is the -do-bucket scheme: "" (s3) or "gs" (gcs_test.go).
+	scheme string
 }
 
 // newTwEnv starts mgmt and a tailnet client; hosts come from startHost.
@@ -254,7 +257,11 @@ func (e *twEnv) startHost(id string, noBucket bool) {
 		"-host-id", id, "-data-dir", filepath.Join(hd, "data"), "-run-dir", filepath.Join(hd, "run"),
 		"-control-url", e.ctl.URL, "-ephemeral", "-sandbox", "auto", "-workerd", e.workerd, "-hostname-prefix", id + "-", "-log-level", "debug"}
 	if !noBucket {
-		args = append(args, "-do-bucket", "s3://"+e.bucket+"/tw", "-do-bucket-endpoint", "http://"+e.rf.addr, "-do-bucket-credentials", e.credFile)
+		scheme := "s3"
+		if e.scheme != "" {
+			scheme = e.scheme
+		}
+		args = append(args, "-do-bucket", scheme+"://"+e.bucket+"/tw", "-do-bucket-endpoint", "http://"+e.rf.addr, "-do-bucket-credentials", e.credFile)
 	}
 	e.start(id, "tw-hostd", args...)
 	for i := 0; ; i++ {

@@ -98,3 +98,27 @@ func TestDoctorDOBucket(t *testing.T) {
 		}
 	}
 }
+
+// gs:// is Cloud Storage: its endpoint and signing region default for it.
+func TestUpDOBucketGCS(t *testing.T) {
+	cf := filepath.Join(t.TempDir(), "do.env")
+	os.WriteFile(cf, []byte("AWS_ACCESS_KEY_ID=GOOG1\nAWS_SECRET_ACCESS_KEY=s\n"), 0o600)
+	defer func(f func(*dobucket.Config) error) { doBucketCheck = f }(doBucketCheck)
+	var got *dobucket.Config
+	doBucketCheck = func(b *dobucket.Config) error { got = b; return nil }
+	str := func(s string) *string { return &s }
+	var c Config
+	if err := (doBucketFlags{str("gs://bkt/tw"), str(""), str(""), str(cf)}).save(&c); err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || !got.GCS || got.Endpoint.String() != "https://storage.googleapis.com" || got.Region != "auto" {
+		t.Fatalf("checked %+v, want Cloud Storage at storage.googleapis.com, region auto", got)
+	}
+	if want := []string{"-do-bucket", "gs://bkt/tw", "-do-bucket-credentials", cf}; !slices.Equal(c.doBucketHostdArgs(), want) {
+		t.Fatalf("hostd args %v, want %v", c.doBucketHostdArgs(), want)
+	}
+	// s3:// still defaults to us-east-1.
+	if err := (doBucketFlags{str("s3://bkt/tw"), str(""), str(""), str(cf)}).save(&c); err != nil || got.GCS || got.Region != "us-east-1" {
+		t.Fatalf("s3://: %v %+v", err, got)
+	}
+}

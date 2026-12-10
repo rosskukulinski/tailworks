@@ -27,10 +27,10 @@ func addDOBucketFlags(f *flags) doBucketFlags {
 		"do-bucket-credentials",
 	)
 	return doBucketFlags{
-		bucket:   f.String("do-bucket", "", "replicate Durable Object storage to your S3-compatible bucket, s3://bucket[/prefix] (R2, S3, or a server with conditional writes; workerd's experimental cluster mode; docs/do-replication.md). Default: DO storage stays on this machine's disk"),
-		endpoint: f.String("do-bucket-endpoint", "", "--do-bucket: its S3 endpoint URL, e.g. https://<account>.r2.cloudflarestorage.com (default AWS S3 in --do-bucket-region)"),
-		region:   f.String("do-bucket-region", "", "--do-bucket: signing region (default us-east-1; R2: auto)"),
-		creds:    f.String("do-bucket-credentials", "", "--do-bucket: 0600 file of AWS_ACCESS_KEY_ID= and AWS_SECRET_ACCESS_KEY= lines (tw.json keeps only its path; workerd never sees it)"),
+		bucket:   f.String("do-bucket", "", "replicate Durable Object storage to your bucket: s3://bucket[/prefix] (R2, S3, or a server with conditional writes) or gs://bucket[/prefix] (Google Cloud Storage, HMAC keys); workerd's experimental cluster mode; docs/do-replication.md. Default: DO storage stays on this machine's disk"),
+		endpoint: f.String("do-bucket-endpoint", "", "--do-bucket: its endpoint URL, e.g. https://<account>.r2.cloudflarestorage.com (default AWS S3 in --do-bucket-region; gs://: https://storage.googleapis.com)"),
+		region:   f.String("do-bucket-region", "", "--do-bucket: signing region (default us-east-1; R2 and gs://: auto)"),
+		creds:    f.String("do-bucket-credentials", "", "--do-bucket: 0600 file of AWS_ACCESS_KEY_ID= and AWS_SECRET_ACCESS_KEY= lines (gs://: an HMAC key's access ID and secret; tw.json keeps only its path; workerd never sees it)"),
 	}
 }
 
@@ -73,11 +73,8 @@ func (df doBucketFlags) save(c *Config) error {
 }
 
 func (c Config) doBucketFlags() *dobucket.Flags {
-	region := c.DOBucketRegion
-	if region == "" {
-		region = "us-east-1"
-	}
-	return &dobucket.Flags{Bucket: c.DOBucket, Endpoint: c.DOBucketEndpoint, Region: region, Credentials: c.DOBucketCredentials, TimeDivisor: 1}
+	// An empty region is Open's default for the scheme (us-east-1; gs://: auto).
+	return &dobucket.Flags{Bucket: c.DOBucket, Endpoint: c.DOBucketEndpoint, Region: c.DOBucketRegion, Credentials: c.DOBucketCredentials, TimeDivisor: 1}
 }
 
 // doBucketHostdArgs are tw-hostd's flags for it (--separate-host).
@@ -128,7 +125,7 @@ func doBucketCheckErr(err error) error {
 	const recipes = "see docs/do-replication.md#which-buckets-work"
 	switch {
 	case dobucket.IsCheckKind(err, dobucket.CheckUnsupported):
-		return fail("do_bucket_unsupported", "--do-bucket: "+err.Error()).withFix("use a bucket that passes (Cloudflare R2, AWS S3, or a self-hosted server with atomic conditional writes); " + recipes)
+		return fail("do_bucket_unsupported", "--do-bucket: "+err.Error()).withFix("use a bucket that passes (Cloudflare R2, AWS S3, gs:// for Google Cloud Storage, or a self-hosted server with atomic conditional writes); " + recipes)
 	case dobucket.IsCheckKind(err, dobucket.CheckDenied):
 		return fail("do_bucket_denied", "--do-bucket: "+err.Error()).withFix("check the bucket name, --do-bucket-endpoint, --do-bucket-region and the keys in --do-bucket-credentials; " + recipes)
 	}

@@ -51,7 +51,7 @@ class Default(WorkerEntrypoint):
 // hostd restart (a new VM). When the guest image's workerd is the pinned
 // release (the host's, here), every VM restores the Pyodide baseline
 // snapshot hostd made and shipped in its bundle, checked by guestd
-// (ADR-python-snapshots decision 5); with an image of another build it
+// (ADR-058 decision 5); with an image of another build it
 // gets none and still works.
 func TestE2EVMPython(t *testing.T) { runE2EVMPython(t, 0, false) }
 

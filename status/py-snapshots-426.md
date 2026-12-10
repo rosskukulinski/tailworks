@@ -2,7 +2,7 @@ Last update: 2026-12-10 12:20 PT. Baseline Pyodide snapshots are built for the p
 
 # py-snapshots-426: Pyodide memory snapshots (issue #426)
 
-Design and measurements: [ADR-python-snapshots](../docs/design/adr/python-snapshots.md),
+Design and measurements: [ADR-058](../docs/design/adr/058-python-snapshots.md),
 which amends ADR-055.
 
 ## Built

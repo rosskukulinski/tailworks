@@ -30,7 +30,7 @@ const (
 	AppDir = "/run/tailworks/app"
 	// PySnapshotDir holds a Python app's Pyodide baseline snapshot
 	// (PySnapshotFile) inside AppDir, when the host sent one
-	// (GuestConfig.PySnapshotSHA256; ADR-python-snapshots).
+	// (GuestConfig.PySnapshotSHA256; ADR-058).
 	PySnapshotDir  = "pysnap"
 	PySnapshotFile = "snapshot.bin"
 	// DODir is the guest's DO storage directory: the persistent volume

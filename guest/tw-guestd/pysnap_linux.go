@@ -11,7 +11,7 @@ import (
 	"github.com/rosskukulinski/tailworks/guest/proto"
 )
 
-// A Python app's Pyodide baseline snapshot (ADR-python-snapshots): the
+// A Python app's Pyodide baseline snapshot (ADR-058): the
 // host produced it, put it in the bundle (AppDir/pysnap/snapshot.bin) and
 // sent its SHA-256 in the config. guestd checks the file against that
 // digest before workerd starts and adds the flags that load it only if it

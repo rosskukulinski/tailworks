@@ -2,7 +2,7 @@ package vm
 
 // TestPySnapBench measures a Python Worker's cold start in a microVM with
 // and without a Pyodide memory snapshot (issue #426, the measurements in
-// docs/design/adr/python-snapshots.md). It boots the guest TW_PYSNAP_N
+// docs/design/adr/058-python-snapshots.md). It boots the guest TW_PYSNAP_N
 // times per case with an app dir that scripts/pysnap-bench/gen.py and
 // vzcfg.py wrote under TW_PYSNAP_ROOT (vz.capnp: the Python worker behind
 // a JavaScript front, as hostd generates it), plus the case's snapshot,

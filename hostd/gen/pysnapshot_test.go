@@ -8,7 +8,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/gen"
 )
 
-// TestPythonBaselineConfig (ADR-python-snapshots): tenant-py runs with
+// TestPythonBaselineConfig (ADR-058): tenant-py runs with
 // dedicated snapshots off, even when the app asks for them (it would
 // otherwise refuse a baseline snapshot), and the baseline producer's
 // config has tenant-py's date and flags and none of the app's code.

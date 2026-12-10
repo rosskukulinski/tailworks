@@ -20,7 +20,7 @@ import (
 )
 
 // Pyodide baseline memory snapshots for Python Workers on the process tier
-// (ADR-python-snapshots, docs/python.md#cold-starts).
+// (ADR-058, docs/python.md#cold-starts).
 //
 // A baseline snapshot is Pyodide's memory after start-up and before any of
 // the app's files are mounted, so it holds no tenant code or data. hostd

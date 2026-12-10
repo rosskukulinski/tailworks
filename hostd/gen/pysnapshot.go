@@ -7,7 +7,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
 )
 
-// Pyodide baseline memory snapshots (ADR-python-snapshots, docs/python.md#cold-starts).
+// Pyodide baseline memory snapshots (ADR-058, docs/python.md#cold-starts).
 //
 // A baseline snapshot is Pyodide's linear memory after the interpreter and
 // its standard imports are set up, taken before any of the app's files are

@@ -319,7 +319,7 @@ Until then, hostd runs every Python worker with
 apps, the top-level code runs at every cold start, not once at deploy.
 Code that counts on running only once, or that does slow work at import,
 behaves as it would on Cloudflare without a snapshot. The design and the
-measurements are in [ADR-python-snapshots](design/adr/python-snapshots.md).
+measurements are in [ADR-058](design/adr/058-python-snapshots.md).
 
 ### Offline hosts
 

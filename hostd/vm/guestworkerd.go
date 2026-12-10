@@ -13,7 +13,7 @@ import (
 // its manifest.json (guest/build-image.sh): the npm version and the
 // binary's SHA-256. hostd ships a Python app's Pyodide baseline snapshot
 // to the guest only when its own workerd is that build
-// (ADR-python-snapshots). Empty fields: no manifest, or one that predates
+// (ADR-058). Empty fields: no manifest, or one that predates
 // them.
 func (b *Backend) GuestWorkerd() (version, sha256 string, err error) {
 	return ImageWorkerd(b.cfg.Rootfs)

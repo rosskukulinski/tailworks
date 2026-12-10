@@ -2,7 +2,7 @@
 # matrix.sh <port> <runs> <cfg:mode>...: bench.py per case; mode is none or a
 # snapshot dir, both relative to the current dir (where gen.py wrote the
 # configs). PYODIDE: the bundle dir; PROBE: the path; WORKERD: the binary.
-# Issue #426, docs/design/adr/python-snapshots.md.
+# Issue #426, docs/design/adr/058-python-snapshots.md.
 
 here=$(cd "$(dirname "$0")" && pwd)
 P=${PYODIDE:?the Pyodide bundle dir}

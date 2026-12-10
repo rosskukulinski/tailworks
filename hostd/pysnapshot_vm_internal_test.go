@@ -49,7 +49,7 @@ type fakeGuestBackend struct {
 
 func (b fakeGuestBackend) GuestWorkerd() (string, string, error) { return b.version, b.sha, nil }
 
-// TestGuestPySnapshot (ADR-python-snapshots decision 5): for a Python app
+// TestGuestPySnapshot (ADR-058 decision 5): for a Python app
 // on the microVM tier, hostd puts the host-made baseline snapshot into the
 // VM's bundle (the instance dir) and returns its digest for guestd to
 // check, when the guest image's workerd is the host's; for another

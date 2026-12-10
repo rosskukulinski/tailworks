@@ -41,7 +41,7 @@ class Default(WorkerEntrypoint):
 	}
 }
 
-// TestPythonBaselineSnapshot (issue #426, ADR-python-snapshots): on the
+// TestPythonBaselineSnapshot (issue #426, ADR-058): on the
 // process tier, hostd produces a Pyodide baseline snapshot once (under the
 // sandbox) and tenant-py's workerd restores it: the Worker reports a
 // restored baseline, even with python_dedicated_snapshot set. The snapshot

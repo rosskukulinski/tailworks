@@ -1,12 +1,12 @@
-# ADR-python-snapshots: Pyodide memory snapshots (amends ADR-055)
+# ADR-058: Pyodide memory snapshots (amends ADR-055)
 
 **Date:** 2026-12-10
-**Status:** Proposed (branch `py-snapshots-426`, issue
-[#426](https://github.com/rosskukulinski/tailworks/issues/426)). Decisions
-1 to 5 are built on the branch. Decision 6 (dedicated snapshots) was
-decided by the maintainer on #426 and is
+**Status:** Accepted 2026-12-10 (issue #426). Amends
+[ADR-055](055-python-workers.md), whose consequences said no memory
+snapshots are written. Decisions 1 to 5 are built. Decision 6 (dedicated
+snapshots) is
 [#768](https://github.com/rosskukulinski/tailworks/issues/768), a separate
-change. Gets a number when it merges (AGENTS.md rule 5).
+change.
 
 ## Context
 

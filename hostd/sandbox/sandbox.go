@@ -41,7 +41,7 @@ type Spec struct {
 	Debug bool
 	// PySnapshotSHA256 is the digest of the Pyodide baseline snapshot
 	// AppDir carries for the guest to check and load, "" for none
-	// (proto.GuestConfig.PySnapshotSHA256; ADR-python-snapshots).
+	// (proto.GuestConfig.PySnapshotSHA256; ADR-058).
 	PySnapshotSHA256 string
 	// Volume, if set, is the workload's persistent DO storage: attached
 	// to the guest as a block device and mounted at proto.DODir.

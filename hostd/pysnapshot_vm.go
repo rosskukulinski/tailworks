@@ -17,7 +17,7 @@ import (
 	"github.com/rosskukulinski/tailworks/internal/version"
 )
 
-// Pyodide baseline snapshots on the microVM tier (ADR-python-snapshots
+// Pyodide baseline snapshots on the microVM tier (ADR-058
 // decision 5). hostd produces the baseline on the host exactly as for the
 // process tier (pysnapshot.go) and ships it in the VM's bundle (the
 // instance dir: the config drive of a cold boot, the load of a pool or

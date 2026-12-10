@@ -7,7 +7,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.10.3",
+    "@cloudflare/vitest-plugin": "1.10.4",
     "@tailworks/tailnet": "file:../../js/packages/tailnet",
     "vitest": "5.1.2"
   }

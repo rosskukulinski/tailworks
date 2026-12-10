@@ -55,7 +55,12 @@ After merging origin/master (2026-12-09):
 - `make e2e-multimgmt`: first run S2–S5 passed, then S6 onward failed
   because another worktree's `e2e-multimgmt` run recreated the shared
   `tw-mm-pg` container mid-run (Postgres EOFs, replicas with the other
-  run's setec URL). Rerun results are below.
+  run's setec URL). Rerun alone afterwards: pass (all 25 tests, S1–S12
+  and H01–H24).
+- CI: the first run failed `cmd/tw TestCLILink` (tw logs got connection
+  refused from mgmt's tailnet node after 64 s; embedded `tw up`, no daemon
+  flags involved). It passed locally twice (`-count=2`) and on the CI
+  rerun; ci-ok is green.
 - Targeted: `go test ./cmd/tw-hostd ./cmd/tw-mgmt ./internal/hostdrun
   ./internal/flagsections ./docs ./internal/mgmtd`.
 - Not run: `e2e-dataplane-vm` (its container loop changed to the env

@@ -29,6 +29,10 @@ exit) arriving in between cleared `running` for the new run, and a second
 - `go test -count=1 -run TestContainerPolyfill ./hostd/`: ok.
 - `make templates-typecheck`: ok. `make test-sdk`: ok.
 - `make changes-check`: ok (no fragment asked for).
-- `make e2e-compat`: see the PR (the deployed compat projects don't start
-  containers; the container examples are listed as process-tier only).
+- `make e2e-compat`: 79 PASS, 2 FAIL, both unrelated and both pass on a
+  rerun (`TW_COMPAT_ONLY='^(openauth|ag-mcp-worker-auth)$'`):
+  ag-mcp-worker-auth (the tailnet issued no HTTPS certificate within 8m) and
+  openauth (`KV PUT failed: 400 Invalid expiration_ttl of 59`, a
+  TTL-rounding flake: openauth's computed TTL landed one second under KV's
+  60 s minimum). The deployed compat projects don't start containers.
 - Not run: `make e2e-container` (Linux + KVM).

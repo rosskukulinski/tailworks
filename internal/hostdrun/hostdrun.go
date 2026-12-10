@@ -291,6 +291,9 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	if err := checkDOBucket(ctx, o.DOBucket, log); err != nil { // dobucket.go
+		return nil, err
+	}
 	home, _ := os.UserHomeDir()
 	joinSrc := "" // tsnet: where the host ID, mgmt and control URLs came from
 	if o.Client == nil && !o.LocalDev {

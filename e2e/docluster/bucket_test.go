@@ -3,12 +3,15 @@
 package docluster
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sync"
 	"testing"
+
+	"github.com/rosskukulinski/tailworks/hostd/dobucket"
 )
 
 // TestBucketRequirements is issue #680 item 1: the fixture must do what
@@ -177,4 +180,29 @@ func artifactDir(t *testing.T) string {
 	d := filepath.Join("results", unsafeName.ReplaceAllString(t.Name(), "_"))
 	os.MkdirAll(d, 0o755)
 	return d
+}
+
+// TestBucketCheck runs hostd's own bucket check (hostd/dobucket/check.go,
+// the one tw up --do-bucket, tw doctor and tw-hostd run) against the
+// fixture: a server the suite shows to be fit must pass it.
+func TestBucketCheck(t *testing.T) {
+	rf := startRustFS(t)
+	b := rf.bucket(t, "check")
+	f := dobucket.Flags{Bucket: "s3://" + b.bucket + "/tw", Endpoint: b.endpoint, Region: "us-east-1", TimeDivisor: 1}
+	cfg, err := f.Open(func(k string) string {
+		return map[string]string{"AWS_ACCESS_KEY_ID": b.key, "AWS_SECRET_ACCESS_KEY": b.sec}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Check(context.Background()); err != nil {
+		t.Fatalf("hostd's bucket check refused %s: %v", rf.where(), err)
+	}
+	keys, _, err := b.list("tw/", 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 0 {
+		t.Fatalf("the check left keys behind: %v", keys)
+	}
 }

@@ -286,7 +286,7 @@ in a second guard (`browserGuard`, `mgmt/server.go`):
 Every UI response carries
 `Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'`
 (no inline script or style anywhere in the templates),
-`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
 `X-Frame-Options: DENY` and `Cache-Control: no-store`. The UI stores nothing
 client-side: no cookies, no localStorage, no tokens.
 

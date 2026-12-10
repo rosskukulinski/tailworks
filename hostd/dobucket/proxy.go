@@ -97,7 +97,8 @@ func (p *Proxy) Credentials() r2.Credentials { return p.creds }
 // Scope is the workload's key prefix (without the trailing slash).
 func (p *Proxy) Scope() string { return p.scope }
 
-// Bucket is workerd's cluster bucket URL: s3://<bucket>/<scope>.
+// Bucket is workerd's cluster bucket URL: s3://<bucket>/<scope>. It is
+// s3:// for a gs:// bucket too: workerd speaks S3 to the proxy (gcs.go).
 func (p *Proxy) Bucket() string { return "s3://" + p.cfg.Bucket + "/" + p.scope }
 
 // Close stops the proxy: no new requests, and the ones in flight are
@@ -315,6 +316,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength == 0 {
 		out.Body = http.NoBody
 	}
+	if err := p.cfg.toBackend(out.Header, r.Method); err != nil { // gcs.go
+		p.note(http.StatusPreconditionFailed, nil)
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusPreconditionFailed)
+		io.WriteString(w, "<Error><Code>PreconditionFailed</Code><Message>"+xmlEscape(err.Error())+"</Message></Error>")
+		return
+	}
 	r2.SignV4(out, creds, p.cfg.Region, r2.UnsignedPayload, time.Now())
 	resp, err := p.client.Do(out)
 	if err != nil {
@@ -330,6 +338,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	p.note(resp.StatusCode, nil)
+	p.cfg.fromBackend(resp.Header) // gcs.go
 	for k, vs := range resp.Header {
 		if !dropHeaders[http.CanonicalHeaderKey(k)] {
 			w.Header()[k] = vs

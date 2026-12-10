@@ -10,13 +10,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { ToolLoopAgent, stepCountIs } from "ai";
 import { createMCPClient } from "@ai-sdk/mcp";
-import { getCaller, principalKey, isTailnetError, type Caller } from "@tailworks/tailnet";
+import { getCaller, principalKey, isTailnetError, fromResponse, type Caller } from "@tailworks/tailnet";
 import { mcpFetch } from "@tailworks/mcp";
 import { model } from "./model";
 
-// Env (MCP_URL and the AiAgent namespace) is the global interface `tw types`
-// writes to worker-configuration.d.ts. Run `tw types` again after changing
-// wrangler.jsonc or tailworks.jsonc.
+// Env (the MCP service binding, MCP_URL and the AiAgent namespace) is the
+// global interface `tw types` writes to worker-configuration.d.ts. Run
+// `tw types` again after changing wrangler.jsonc or tailworks.jsonc.
 
 // A typed tailworks error (peer_not_visible, cap_missing, namespace_conflict…),
 // possibly wrapped by the MCP client, becomes its catalog response.
@@ -33,12 +33,26 @@ async function run(ctx: any, env: Env, prompt: string, who: Caller): Promise<Res
   }
 }
 
+// The MCP server: the MCP service binding (the `mcp` workload of this
+// tenant), or MCP_URL when it is set. Either way the request leaves from
+// this node (the agent's own, in a Durable Object), a tailworks refusal
+// throws a typed error, and mcpFetch propagates the trace ID.
+function mcpTransport(ctx: any, env: Env, who: Caller) {
+  if (env.MCP_URL) return { type: "http" as const, url: env.MCP_URL, fetch: mcpFetch(ctx, { traceId: who.traceId }) };
+  const binding = {
+    async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+      const r = await env.MCP.fetch(input, init);
+      const err = await fromResponse(r); // service_not_found, peer_not_visible, acl_denied…
+      if (err) throw err;
+      return r;
+    },
+  };
+  // The binding sends the request to the mcp workload whatever the URL's host.
+  return { type: "http" as const, url: "http://mcp/mcp", fetch: mcpFetch({ tailnet: binding }, { traceId: who.traceId }) };
+}
+
 async function loop(ctx: any, env: Env, prompt: string, who: Caller): Promise<Response> {
-  // mcpFetch: requests leave via ctx.tailnet.fetch (this node's identity);
-  // tailworks egress refusals throw typed errors; the trace ID is propagated.
-  const mcp = await createMCPClient({
-    transport: { type: "http", url: env.MCP_URL, fetch: mcpFetch(ctx, { traceId: who.traceId }) },
-  });
+  const mcp = await createMCPClient({ transport: mcpTransport(ctx, env, who) });
   try {
     const tools = await mcp.tools();
     const agent = new ToolLoopAgent({

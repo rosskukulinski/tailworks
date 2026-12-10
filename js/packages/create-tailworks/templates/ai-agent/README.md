@@ -9,7 +9,7 @@ message stream (what `useChat` reads).
 **This is a two-workload demo.** The agent's tools live in a second app made
 from the `mcp` template, and a grant in your tailnet policy says which of
 those tools the agent may call. On its own (and under `tw dev`, which runs
-one app) the agent's only reply is the typed refusal `peer_not_visible`.
+one app) the agent's only reply is the typed refusal `service_not_found`.
 
 The model is a **scripted mock** (`src/model.ts`), so the template runs with
 no provider and no keys. It **ignores the prompt**: every request calls
@@ -23,8 +23,10 @@ tailnet policy (admin console › Access controls). Both apps go in sibling
 directories.
 
 **1. Deploy the MCP server as workload `mcp`.** The name matters: the
-agent's `vars.MCP_URL` is `http://tw-mcp/mcp` (its node is `tw-` plus the
-workload name), and its `tailnet.connects` is `tag:tw-wl-mcp`.
+agent reaches it through a service binding to the workload `mcp`
+(`wrangler.jsonc` `services`), and its `tailnet.connects` is
+`tag:tw-wl-mcp`. Deploy both apps with the same tailworks login (one
+tenant): a service binding names a workload of its own tenant.
 
 ```sh
 tw init mcp --template mcp
@@ -67,8 +69,10 @@ tw deploy          # prints the workload's URL: http://tw-ai-agent….ts.net/
 curl -N '<that URL>'
 ```
 
-You can call it only if a grant lets you reach `tag:tw-wl-ai-agent` on
-port 80; `tw policy` prints one for everyone on your tailnet.
+No `--var` is needed: `env.MCP` finds the `mcp` workload wherever it runs,
+whatever its node is called. You can call the agent only if a grant lets
+you reach `tag:tw-wl-ai-agent` on port 80; `tw policy` prints one for
+everyone on your tailnet.
 
 ### What a working reply looks like
 
@@ -89,10 +93,11 @@ refund: [{"type":"text","text":"{\"code\":\"cap_missing\",\"message\":\"tool \\\
   `"limits": {"refund": {"maxUsd": 50, "perDayUsd": 200}}`) to the grant
   and every request refunds $10, until `perDayUsd` is spent.
 
-A `403` with `tw-error: peer_not_visible` means the agent can't see
-`tw-mcp`: the `mcp` workload isn't deployed under that name, or the
-`tcp:80` grant to `tag:tw-wl-mcp` is missing. `cap_missing` in every
-tool's result means the capability grant in step 3 is missing.
+A `404` with `tw-error: service_not_found` means no workload `mcp` is
+deployed in your tenant. A `403` with `tw-error: peer_not_visible` or
+`acl_denied` means the `tcp:80` grant to `tag:tw-wl-mcp` is missing.
+`cap_missing` in every tool's result means the capability grant in step 3
+is missing.
 
 ### Routes
 
@@ -104,7 +109,7 @@ The scripted model ignores `prompt`; a real model reads it.
 ### Under `tw dev`
 
 `tw dev` runs one app on its own local control plane, so there is no MCP
-server to reach: every request returns `peer_not_visible`, which is what
+server to reach: every request returns `service_not_found`, which is what
 `test/app.test.js` checks. Use it to work on the agent code; try the tools
 with a deployment.
 
@@ -115,10 +120,12 @@ with a deployment.
   `fetch: ctx.tailnet.fetch` so requests leave from the agent's node
   (the file has the code). Keep any API key in a secret
   (`tw secret put LLM_API_KEY`), not in `vars`.
-- `wrangler.jsonc` `vars.MCP_URL`: your MCP server's address. A bare name
-  matches the first label of a node in the agent's netmap (`tw-mcp`), so
-  a different workload name, or a `tw up --hostname-prefix` other than
-  `tw-`, needs a different URL. `tw deploy --var MCP_URL=…` overrides it
+- `wrangler.jsonc` `services`: the MCP server's workload name, if it isn't
+  `mcp`.
+- `wrangler.jsonc` `vars.MCP_URL`: set it to call an MCP server that isn't
+  a workload of your tenant, by URL (`http://<node>/mcp`; a bare name
+  matches the first label of a node in the agent's netmap). The call
+  still leaves from the agent's node. `tw deploy --var MCP_URL=…` sets it
   for one deploy.
 - `tailworks.jsonc` `tailnet.connects`: the MCP server's tag, so `tw deploy`
   checks the `tcp:80` grant. The capability in the grant (step 3) carries

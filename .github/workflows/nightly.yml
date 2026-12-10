@@ -3,8 +3,9 @@
 #
 #   suite    one matrix job per Makefile target, so they run in parallel and
 #            report separately. Each needs only `make deps` (npm ci, workerd,
-#            the JS builds), Go and Node; e2e-do-cluster, e2e-headscale,
-#            e2e-multimgmt and e2e-dataplane-r2 also use the runner's Docker. (e2e-local, templates-typecheck and
+#            the JS builds), Go and Node; demo-test, e2e-do-cluster,
+#            e2e-headscale, e2e-multimgmt and e2e-dataplane-r2 also use the
+#            runner's Docker. (e2e-local, templates-typecheck and
 #            test-vitest moved to ci.yml, so every PR runs them: #163.)
 #   test-pg  `make test-pg` against a Postgres 17 service container
 #            (scripts/test-pg.sh uses TW_TEST_POSTGRES_DSN instead of
@@ -62,6 +63,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The launch demo (scripts/demo.sh) against a Headscale tailnet in
+          # Docker, called from a stock Tailscale client container (#738).
+          - target: demo-test
+            timeout: 30
+            allow_failure: ""
           - target: e2e-coldid
             timeout: 30
             allow_failure: ""

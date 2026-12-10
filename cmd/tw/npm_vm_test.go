@@ -33,7 +33,7 @@ func TestNPMGuest(t *testing.T) {
 	if _, d, _ := doctorInstall(); !strings.Contains(d, "no microVM guest") || !strings.Contains(d, fix) {
 		t.Fatalf("doctor install (no guest): %s", d)
 	}
-	if st, d, f := doctorContainersFor(offHost); st != "skip" || !strings.Contains(d, "has no microVM guest") || !strings.HasPrefix(f, fix) {
+	if st, d, f := doctorContainersFor(offHost, npmOffWhy); st != "skip" || !strings.Contains(d, "has no microVM guest") || !strings.HasPrefix(f, fix) {
 		t.Fatalf("containers (no guest): %s %s %s", st, d, f)
 	}
 	if got := npmUninstallPackages(in); got != "tailworks" {
@@ -48,7 +48,7 @@ func TestNPMGuest(t *testing.T) {
 	if ok || !strings.Contains(why, "is 0.6.0") || !strings.HasPrefix(f, fix) {
 		t.Fatalf("mismatch: %q %q %v", why, f, ok)
 	}
-	if st, d, _ := doctorContainersFor(offHost); st != "skip" || !strings.Contains(d, "is 0.6.0") {
+	if st, d, _ := doctorContainersFor(offHost, npmOffWhy); st != "skip" || !strings.Contains(d, "is 0.6.0") {
 		t.Fatalf("containers (mismatch): %s %s", st, d)
 	}
 	if got := npmUninstallPackages(in); got != "tailworks @tailworks/vm-darwin-arm64" {
@@ -69,7 +69,7 @@ func TestNPMGuest(t *testing.T) {
 	if got := vmShareDir(); got != "/g/lib/node_modules/@tailworks/vm-darwin-arm64/vm" {
 		t.Fatalf("vmShareDir = %q", got)
 	}
-	if _, d, _ := doctorContainersFor(offHost); d != "needs the microVM tier, which is off here" {
+	if _, d, _ := doctorContainersFor(offHost, npmOffWhy); d != "needs the microVM tier, which is off here" {
 		t.Fatalf("containers (guest, tier off for another reason): %s", d)
 	}
 
@@ -85,4 +85,12 @@ func TestNPMGuest(t *testing.T) {
 	if got := hostSetupMicroVMCommand(); got != "sudo ~/.tailworks/bin/tw host setup --microvm" {
 		t.Fatalf("setup command (tarball) = %q", got)
 	}
+}
+
+// npmOffWhy is the containers row's reason from npmGuestProblem alone.
+func npmOffWhy() (string, string) {
+	if why, fix, ok := npmGuestProblem(); !ok {
+		return why, fix
+	}
+	return "", ""
 }

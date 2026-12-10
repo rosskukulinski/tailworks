@@ -6,8 +6,11 @@
 # Pins that need more than CI get their own group so they never ride along
 # in the grouped PR:
 #   - tailscale.com and github.com/tailscale/*: netd uses upstream internals
-#     (go.mod explains the pin); run `make e2e-placement` and `make e2e-real`
-#     before merging.
+#     (go.mod explains the pin); run `make e2e-placement`, `make e2e-real`,
+#     `make e2e-headscale` (its stock-client check: released tailscaled
+#     clients call a workload) and `make demo-test` before merging. tsnet on
+#     both ends can't show a bump that breaks stock clients, and PR CI runs
+#     none of these (#738).
 #   - workerd: changes the platform runtime; needs a `workerd` release-note
 #     fragment and a compat check (docs/RELEASING.md).
 # Security updates (Dependabot alerts) are separate PRs and ignore the

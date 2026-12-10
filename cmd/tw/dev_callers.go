@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/netd"
 	"github.com/rosskukulinski/tailworks/netd/nettest"
 )
@@ -138,7 +139,7 @@ func startDevCallers(ctx context.Context, controlURL, tmp string, specs callerFl
 			return nil, func() {}, err
 		}
 		srv := &http.Server{Handler: rp, ReadHeaderTimeout: 10 * time.Second}
-		go srv.Serve(ln)
+		go srv.Serve(shutconn.Listener(ln)) // #784
 		closers = append(closers, func() { srv.Close() })
 		c.URL = "http://" + ln.Addr().String()
 		out[i] = c

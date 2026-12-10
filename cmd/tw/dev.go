@@ -27,6 +27,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
 	"github.com/rosskukulinski/tailworks/hostd/fakemgmt"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/netd"
 	"github.com/rosskukulinski/tailworks/netd/nettest"
 )
@@ -250,7 +251,7 @@ func cmdDev(args []string) error {
 		handler = devScheduled(h, tr.TenantID, a.Name, rp)
 	}
 	psrv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	go psrv.Serve(pl)
+	go psrv.Serve(shutconn.Listener(pl)) // #784: tw dev starts workerd
 	defer psrv.Close()
 	res.URL = "http://" + pl.Addr().String()
 	extra, stopCallers, err := startDevCallers(ctx, ctl.URL, tmp, callers, func() string { return cur.Load().(string) })

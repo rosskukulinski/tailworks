@@ -21,6 +21,7 @@ import (
 	"github.com/tailscale/peercred"
 
 	"github.com/rosskukulinski/tailworks/internal/procsb"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 )
 
 // Principal is the authenticated caller of an API request.
@@ -290,7 +291,8 @@ func ListenUnix(path string) (net.Listener, error) {
 	// Sandboxed workloads (Linux: procsb) are refused too, even with our
 	// uid: on kernels whose Landlock can't refuse unix-socket connects
 	// (ABI < 9), this is what keeps tenant code off the admin API.
-	return procsb.Guard(&uidListener{Listener: ln, uid: strconv.Itoa(os.Getuid())}, nil), nil
+	// shutconn (#784): tw up's mgmt shares its process with hostd's children.
+	return shutconn.Listener(procsb.Guard(&uidListener{Listener: ln, uid: strconv.Itoa(os.Getuid())}, nil)), nil
 }
 
 func dirOf(p string) string {

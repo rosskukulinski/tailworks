@@ -21,6 +21,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/internal/version"
 	"log/slog"
 	"net"
@@ -178,7 +179,7 @@ func listenUnix(path string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	return procsb.Guard(ln, nil), os.Chmod(path, 0o600)
+	return shutconn.Listener(procsb.Guard(ln, nil)), os.Chmod(path, 0o600) // #784
 }
 
 func readKeyFile(path string) (string, error) {

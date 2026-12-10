@@ -26,6 +26,7 @@ import (
 	"github.com/rosskukulinski/tailworks/guest/proto"
 	"github.com/rosskukulinski/tailworks/hostd/sandbox"
 	"github.com/rosskukulinski/tailworks/hostd/vm/vzapi"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/internal/version"
 	"github.com/rosskukulinski/tailworks/netd"
 )
@@ -626,7 +627,9 @@ func (l *fdListener) Accept() (net.Conn, error) {
 		if err != nil {
 			continue
 		}
-		return c, nil
+		// Like accept, the received fd was not close-on-exec until the
+		// CloseOnExec above: a child forked in between holds it (#784).
+		return shutconn.Conn(c), nil
 	}
 }
 

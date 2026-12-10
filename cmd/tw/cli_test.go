@@ -44,6 +44,10 @@ type fakeTS struct {
 	oauthTokens          map[string]bool
 	oauthExchanges       int
 	bearers              map[string]int // bearer → requests (which credential minted)
+
+	// ctl, when set, is the testcontrol a device delete removes the node
+	// from, as the real API does (issue #722).
+	ctl *nettest.Control
 }
 
 func newFakeTS(t *testing.T) *fakeTS {
@@ -115,6 +119,9 @@ func (f *fakeTS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimPrefix(p, "/api/v2/device/")
 		if r.Method == "DELETE" {
 			f.devDel[id] = true
+			if f.ctl != nil {
+				f.ctl.DeleteNode(tailcfg.StableNodeID(id))
+			}
 			return
 		}
 		if f.devDel[id] {
@@ -147,6 +154,7 @@ func TestCLIEndToEnd(t *testing.T) {
 		cliflow.MCPCap:  []tailcfg.RawMessage{`{"tools":["lookup_order"]}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	api := httptest.NewServer(fts)
 	defer api.Close()
 
@@ -232,6 +240,7 @@ func TestCLILink(t *testing.T) {
 		mgmt.AdminCap:   []tailcfg.RawMessage{`{}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	api := httptest.NewServer(fts)
 	defer api.Close()
 	bin := cliflow.BuildBinaries(t)
@@ -608,6 +617,7 @@ func TestCLIOAuth(t *testing.T) {
 		cliflow.MCPCap:  []tailcfg.RawMessage{`{"tools":["lookup_order"]}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	fts.oauthID, fts.oauthSecret = "kTestOAuthCNTRL", "tskey-"+"client-kTestOAuthCNTRL-"+strings.Repeat("S", 24)
 	api := httptest.NewServer(fts)
 	defer api.Close()
@@ -751,6 +761,7 @@ func TestCLISingleProcess(t *testing.T) {
 		cliflow.MCPCap:  []tailcfg.RawMessage{`{"tools":["lookup_order"]}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	// The policy an OAuth-mode tw up checks for: the fixture plus the
 	// grant that makes autogroup:admin tailworks admins over the tailnet.
 	withAdmin, err := policy.MergeWith(fts.policy, policy.Snippet{Grants: []map[string]any{policy.AdminGrant("autogroup:admin", mgmt.MgmtTag, mgmt.AdminCap)}},

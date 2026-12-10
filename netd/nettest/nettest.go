@@ -13,6 +13,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/client/local"
@@ -44,6 +46,11 @@ type Control struct {
 	URL     string
 	Server  *testcontrol.Server
 	closers []func()
+
+	// deleted and seq are DeleteNode's state (delete.go).
+	delMu   sync.Mutex
+	deleted map[tailcfg.StableNodeID]uint64
+	seq     atomic.Uint64
 }
 
 // StartControl starts testcontrol, DERP and STUN. Call Close when done.
@@ -88,30 +95,25 @@ func StartControl() (*Control, error) {
 	ctl.HTTPTestServer = httptest.NewUnstartedServer(ctl)
 	ctl.HTTPTestServer.Start()
 	ctl.SetGlobalAppCaps(tailcfg.PeerCapMap{TestCap: []tailcfg.RawMessage{TestCapValue}})
+	c := &Control{URL: ctl.HTTPTestServer.URL, Server: ctl}
 	// Production control renames a node when its Hostinfo.Hostname changes
 	// (measured: a peer sees it ~210 ms later); testcontrol only names a node
 	// at registration. Emulate production: after each map request, follow
 	// the node's hostname (async: the hook runs under testcontrol's lock,
 	// before the request's Hostinfo is stored).
 	ctl.SetOnMapRequest(func(k key.NodePublic) {
+		seq := c.seq.Add(1)
 		go func() {
 			for _, d := range []time.Duration{30 * time.Millisecond, 150 * time.Millisecond, 500 * time.Millisecond} {
 				time.Sleep(d)
-				n := ctl.Node(k)
-				if n == nil || !n.Hostinfo.Valid() || n.Hostinfo.Hostname() == "" {
-					continue
-				}
-				want := n.Hostinfo.Hostname() + "." + MagicDNSDomain + "."
-				if n.Name != want {
-					n.Name = want
-					ctl.UpdateNode(n)
-				}
+				c.followHostname(k, seq)
 			}
 		}()
 	})
-	return &Control{URL: ctl.HTTPTestServer.URL, Server: ctl, closers: []func(){
+	c.closers = []func(){
 		ctl.HTTPTestServer.Close, scancel, ds.Close, func() { d.Close() },
-	}}, nil
+	}
+	return c, nil
 }
 
 // Close stops everything.

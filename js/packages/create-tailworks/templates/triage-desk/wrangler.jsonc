@@ -1,0 +1,47 @@
+{
+  "name": "triage-desk",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "assets": {
+    // the page (index.html, app.js, style.css); the Worker answers /api/*
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "404-page"
+  },
+  // Tickets, customers, orders, the help center, the agent's trace and the
+  // actions it proposes all live in one D1 database. tailworks journals
+  // every write in mgmt, so the data survives a host restart or move.
+  // `tw dev` applies migrations/ at start; after a deploy, run
+  // `tw d1 migrations apply triage-desk`.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "triage-desk",
+      "database_id": "local",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // An LLM gateway on your tailnet that speaks the Anthropic Messages API
+    // (POST /v1/messages), e.g. Aperture: "http://<aperture-hostname>".
+    // The Worker calls it from its own node, so the gateway knows the caller
+    // by its tag, with no API key in the app. Empty: a scripted mock model
+    // (what `tw dev` uses, since it has no tailnet).
+    "LLM_URL": "",
+    // The default model, and others (comma-separated) a person may pick on
+    // the page: models the gateway serves on /v1/messages.
+    "LLM_MODEL": "",
+    "LLM_MODELS": ""
+  },
+  // `tw dev --env test` (npm test): the scripted model, whatever the vars
+  // above say.
+  "env": {
+    "test": {
+      "d1_databases": [
+        { "binding": "DB", "database_name": "triage-desk", "database_id": "local", "migrations_dir": "migrations" }
+      ],
+      "vars": { "LLM_URL": "", "LLM_MODEL": "", "LLM_MODELS": "" }
+    }
+  }
+}

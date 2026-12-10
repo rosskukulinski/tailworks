@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/rosskukulinski/tailworks/master/schema/tailworks.schema.json",
+  "tailnet": {
+    // the workload node's tag
+    "tags": ["tag:tw-wl-triage-desk"]
+    // With LLM_URL pointing at Aperture, name Aperture here so `tw policy`
+    // and `tw deploy` check the grant, by tag if it has one, e.g.
+    //   "connects": ["tag:aperture"]
+  }
+}

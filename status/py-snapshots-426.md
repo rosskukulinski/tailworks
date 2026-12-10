@@ -96,6 +96,6 @@ FastAPI example, cold start as no snapshot / baseline / dedicated:
   - `go test -count=1 -run "TestPythonBaselineSnapshot|TestPythonWorkerSandboxed|TestCheckPySnapshot|TestVerifyPySnapshot|TestGuestPySnapshot|TestGuestWorkerdMismatch" -v ./hostd/`: pass.
   - `go test ./guest/... ./hostd/vm/`: pass (includes `guest/tw-guestd:TestPySnapshotArgs`).
 - **macOS:** the same hostd tests pass under Seatbelt.
-- **Earlier on this branch:** `TW_COMPAT_ONLY='^py-' make e2e-compat-dev`
-  passed all 17 Python examples under `tw dev`.
+- **`TW_COMPAT_ONLY='^py-' make e2e-compat-dev`** (at HEAD): pass, all 17
+  Python examples under `tw dev`.
 - **Skipped:** `make e2e-compat` needs tailnet credentials.

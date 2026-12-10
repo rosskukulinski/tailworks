@@ -11,7 +11,7 @@ faults and invariants N0–N6). Findings are filed as GitHub issues labelled
 | public | 1, 2, 3 | Seed 1 counts its rerun (the first run hit a harness bug) |
 | bindings | 1, 2, 3 | Seed 2 counts its rerun (#593 before `revoke-binding` redeployed on the same host) |
 | websockets | 1, 2, 3 | Seed 1 after the #572 fix; seed 2 counts its rerun (N5 crash case, now a note) |
-| routing | 2, 3, 4 | Seed 1 found #572; seed 2 counts its rerun (N4 checker fix) |
+| routing | 2, 3, 4; with rt-tcp (#778): 1, 2, 3 | Seed 1 found #572; seed 2 counts its rerun (N4 checker fix) |
 
 All 4-minute runs on macOS (18 cores, shared). Linux (lima twd-dev, arm64):
 `public` 11, `bindings` 11, `websockets` 11 and 12 (`hibernate` and `move`
@@ -33,6 +33,16 @@ seed).
 | HR1 | OPEN | A WebSocket that is open when its host's hostd crashes (SIGKILL) is ended by a reset from the restarted node | Not always: in websockets 2 the host was stopped again 5 s after the restart and the workload moved away, so its node never answered again and the 3 sockets stayed open (black-holed) for 4.5 min, until the run ended. Nothing on the server remembers a connection across a crash; only the client's own TCP timeout or a WebSocket ping ends it. N5 reports these as notes ("left open across a host crash") and still fails a socket that is black-holed without a crash. Clients that must notice should ping |
 
 ## Harness notes (not product bugs)
+
+- **rt-tcp (#778)** covers open outbound TCP tunnels (#769, fixed by #777
+  before the loop had a `connect()` workload). The peer's numbered lines
+  alone did not catch #769 with the fix removed: lines sent during a stall
+  wait in the peer's own TCP retransmit backoff, so few reach the stopped
+  host before it resumes. The object's own writes do: it writes a short
+  line every second, stamped with when it wrote it, and N1 judges it by
+  that stamp. At one line per 200 ms the writes stopped ~14 s into a stall
+  (the local socket buffers filled), before the takeover, so nothing
+  stale was written; at one per second a whole stall fits.
 
 - **testcontrol keeps duplicate names.** mgmt deletes a moved object's
   previous device through the API, which the fake API ignores, and a node
@@ -95,3 +105,8 @@ seed).
 | Linux 20261125T072813Z-routing-11 | routing 11 | **N0 fail: R2 (#593)**, found here first |
 | Linux 20261125T074048Z-routing-11 | routing 11 (rerun, `revoke-binding` on the same host) | pass, 3 revocations: no binding answer from a revoked copy at all |
 | Linux websockets-12 | websockets 12, `hibernate` and `move`, 2–3 min | pass; after the probe fix 5 object boots (evictions), 0 lost |
+| 20261210T212441Z-routing-1 | routing 1, `pause-hostd-takeover` of rt-tcp, 2 min, #777's wrapper removed | **N1 fail**, 24 stale (the object's own writes, sent on resume) |
+| 20261210T212821Z-routing-2 | same, seed 2, wrapper removed | **N1 fail**, 51 stale |
+| 20261210T213217Z-routing-3 | same, seed 3, wrapper removed | **N1 fail**, 150 stale (105 answers, 45 own writes) |
+| 20261210T213545Z-routing-1, …213851Z-routing-2, …214137Z-routing-3 | same narrow loop on master, seeds 1–3 | pass, 0 stale |
+| 20261210T214433Z-routing-1, …214926Z-routing-2, …215412Z-routing-3 | routing 1–3 with rt-tcp (4 min) | pass, 0 stale |

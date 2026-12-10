@@ -392,8 +392,11 @@ host ⇄ mgmt grants (`tag:tw-host → tag:tw-mgmt tcp:80,443`,
 
 `tw up` runs **one process** by default: the supervisor hosts tw-mgmt and
 the host agent together, so `tw-mgmt` is the only infrastructure device
-tailworks adds to your tailnet. To add hosts (`tw host add`), see how mgmt
-places a workload on them, or size them: [hosts.md](hosts.md).
+tailworks adds to your tailnet. To add a host, run `tw host add <host-id>`
+on this machine, install tw on the new one, copy the join file there and
+run `tw up --join <host-id>.join.env`: that machine runs only the host
+agent, with no OAuth client. How mgmt places a workload on hosts, and how
+to size them: [hosts.md](hosts.md).
 
 `tw up --local-dev` keeps the old unix socket + per-host token for
 `tw dev` and hermetic tests only; `tw doctor` flags it.
@@ -822,7 +825,7 @@ enables and starts it. Logs go to the same `<state>/logs/` (`mgmt.log` and
 **One process by default; scale out with `tw host add`.** As on macOS,
 `tw up` adds one device to your tailnet (mgmt's node) and runs the host
 agent inside the same process; only when you add machines (`tw host add
-<id>`, then `tw-hostd -join-token-file <id>.join.env` there) do hosts get their own
+<id>`, then `tw up --join <id>.join.env` there) do hosts get their own
 `tag:tw-host` nodes, which is also what the printed `tag:tw-host` policy
 lines are for. `systemctl --user restart tw` brings tailworks back
 in a few seconds, and deployed workloads rejoin with the same tailnet nodes

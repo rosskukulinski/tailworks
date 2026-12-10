@@ -134,6 +134,7 @@ func cmdUp(args []string) error {
 	localDev := f.Bool("local-dev", false, "DEVELOPMENT ONLY: hostd and the CLI use mgmt's unix socket with the per-host token instead of the tailnet (hermetic tests). Normal operation is tsnet only")
 	storeF := addStoreFlags(f) // up_store.go: --db, --db-file, --custody, --setec-url
 	doBucketF := addDOBucketFlags(f)
+	join := f.String("join", "", upJoinUsage) // up_join.go
 	separate := f.Bool("separate-host", false, "run tw-hostd as its own process on its own tag:tw-host tailnet node (the scale-out layout; default: ONE process, the host agent embedded in tw-mgmt, mgmt's node the only infrastructure device). --local-dev implies it")
 	pos, err := f.parse(args)
 	if err != nil {
@@ -143,6 +144,9 @@ func cmdUp(args []string) error {
 		return fail("bad_request", "tw up takes no arguments", "usage: tw "+usageOf("up"))
 	}
 	warnRemovedUpFlags(f.FlagSet, os.Stderr)
+	if done, err := upJoin(f, *join, retention, workerInet, doBucketF); done { // up_join.go: a host only
+		return err
+	}
 	pmode := policyModeOf(f, *apply, *yes) // policy_ask.go: ask on a terminal (#481)
 	if _, err := storeF.validate(); err != nil {
 		return err
@@ -990,6 +994,9 @@ func cmdSupervise(args []string) error {
 		if s.Cfg.MgmtIP == "" {
 			mgmtURL = "http://" + s.Cfg.MgmtDNSName
 		}
+		if s.Cfg.joined() {
+			mgmtURL = s.Cfg.JoinMgmtURL // up_join.go: mgmt is on another machine
+		}
 		mgmtURLArg = len(hargs) + 1
 		port := s.Cfg.PushPort
 		if port == 0 {
@@ -997,7 +1004,7 @@ func cmdSupervise(args []string) error {
 		}
 		hargs = append(hargs, "-mgmt", mgmtURL, "-tsnet-control-url", s.Cfg.ControlURL, "-tsnet-dir", s.hostTsnetDir(),
 			"-join-token-file", s.hostJoinFile(), "-push-port", strconv.Itoa(port))
-		if s.Cfg.headscale() {
+		if s.Cfg.headscale() || s.Cfg.JoinKeyTagsOnly {
 			hargs = append(hargs, "-tsnet-key-tags-only")
 		}
 	}
@@ -1029,6 +1036,9 @@ func cmdSupervise(args []string) error {
 		st.stop(nil)
 	}()
 	waitMgmt := func() bool {
+		if s.Cfg.joined() {
+			return true // up_join.go: no mgmt here; hostd waits for the remote one
+		}
 		for i := 0; i < 600; i++ {
 			if s.mgmtHealthy(context.Background()) {
 				return true
@@ -1082,8 +1092,11 @@ func cmdSupervise(args []string) error {
 		}
 	}
 	logf("supervising in %s (tailnet %s)", s.Dir, s.Cfg.Tailnet)
-	wg.Add(2)
-	go supervise(mg, nil)
+	wg.Add(1)
+	if !s.Cfg.joined() { // up_join.go: a joined host runs the host agent only
+		wg.Add(1)
+		go supervise(mg, nil)
+	}
 	go supervise(hd, func() bool {
 		if !waitMgmt() {
 			return false
@@ -1253,6 +1266,9 @@ func cmdDown(args []string) error {
 		what := "tw-hostd, tw-mgmt"
 		if s.Cfg.single() {
 			what = "tw-mgmt with the embedded host"
+		}
+		if s.Cfg.joined() {
+			what = "tw-hostd (host " + s.Cfg.HostID + ", joined to " + s.Cfg.JoinMgmtURL + ")"
 		}
 		fmt.Printf("✓ stopped  %s (%.1fs) · state kept in %s\n", what, res.Timings["total"]/1000, s.Dir)
 		if res.ServiceRemoved {
@@ -1433,6 +1449,9 @@ func cmdStatus(args []string) error {
 	}
 	if !s.configured() {
 		return fail("not_up", "tw is not set up in "+s.Dir).withFix("tw up   (on the host)", "tw link <tw-mgmt.<tailnet>.ts.net>   (on a developer machine)")
+	}
+	if s.Cfg.joined() {
+		return statusJoined(f, s) // up_join_status.go
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

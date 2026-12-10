@@ -27,18 +27,31 @@ this option stays two-process). Object nodes are the same in both layouts.
 Add a second machine as a host with `tw host add <host-id>`: mgmt records
 it (pending) and writes a join file (0600) with a single-use join key, the
 one-time registration secret, and the host ID, mgmt's URL and the control
-URL (plus key-tags-only on Headscale). Copy it to the new machine and run
+URL (plus key-tags-only on Headscale). Install tw on the new machine
+([INSTALL.md](INSTALL.md)), copy the file there and run
 
 ```sh
-tw-hostd -join-token-file <host-id>.join.env
+tw up --join <host-id>.join.env
 ```
 
-No other flags are needed: tw-hostd joins with the key, deletes the file
-and keeps the settings beside the node state (`<data-dir>/tsnet/join.env`),
-so later starts need no flags either. A flag still wins over the file. To
-run it as a service, use systemd with `Restart=always` and add
-`-self-upgrade`. `tw-hostd join --token-file <file>` (join only, then
-exit) reads the same file.
+That machine then runs tailworks as a **host only**: the supervisor starts
+the host agent on its own `tag:tw-host` node and no mgmt (`tw.json`:
+`"mode": "joined"`). No OAuth client or Headscale API key is read or asked
+for there: the join key is the only credential, and no other flags are
+needed. The key is used once, the file is deleted, and the settings are
+kept beside the node state (`hostd/tsnet/join.env` in the state dir), so a
+later plain `tw up` (after `tw down`, a reboot or `tw upgrade`) brings the
+same host back. As on the first machine, `tw up` installs the login
+service (`--service`). On the joined host, `tw status` and `tw doctor` show
+it as a host joined to mgmt with the host agent's health, `tw logs
+--component hostd` reads its log, `tw down` stops it and `tw upgrade`
+upgrades the install. Commands that need mgmt (`tw deploy`, `tw host ls`, …)
+run on the mgmt machine or a linked one. `tw up --join` refuses a state
+dir that already holds a control plane, and the flags that only apply to
+one (`--apply-policy`, `--mgmt-hostname`, `--separate-host`, `--local-dev`,
+`--oauth-client-file`, …). For containers and hand-written service units,
+`tw-hostd -join-token-file <host-id>.join.env` is the low-level path: it
+reads the same file.
 `tw host ls` / `tw host rm <id> [--force]` manage hosts; `tw tenant set`
 (PATCH) and `tw tenant rm`, `tw undeploy <workload>` round out the CRUD.
 More hosts still share one mgmt; for more than one mgmt replica, see

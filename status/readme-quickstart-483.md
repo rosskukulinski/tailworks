@@ -29,3 +29,13 @@ agrees.
 - The `tenant-host-install-microvm-hint` fold-in: it applies only if
   install.sh's Linux summary line is touched, and it isn't here (only the
   final `Next:` line changed).
+
+## Tests
+
+- `make lint`: ok (after merging origin/master).
+- `make test` (offloaded to mbp with mbp-test.sh): ok, no failures.
+- `make install-test`: ok (install.sh's Next line changed).
+- `make templates-typecheck test-sdk`: ok (create-tailworks hint changed).
+- `make cli-docs`: no change to docs/cli.md.
+- `make demo-test`: not run; no demo-relevant output changed (the demo
+  scripts don't read the init, up or link hints).

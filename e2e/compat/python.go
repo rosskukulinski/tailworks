@@ -134,8 +134,11 @@ func pythonProjects() []*Project {
 				return err
 			}
 		}),
-		pyRefused("py-workflows", "workflows", "Python Workflow", "workflows: not supported for Python Workers",
-			"Python Workflows aren't supported yet (docs/python.md#limits)"),
+		pyEx("py-workflows", "workflows", func(p *Project) {
+			p.What = "Python Workflow: steps with dependencies, run concurrently. (Its `/status/<id>` route fails on plain workerd too: at the example's compatibility date the built-in `workers` SDK's `status()` returns an unawaited promise; the probe reads the run's log)"
+			p.Exercises = []string{"python", "workflows"}
+			p.Probe = pyWorkflowsProbe
+		}),
 		pyEx("py-assets", "assets", func(p *Project) {
 			p.What = "Python Worker serving static assets through env.ASSETS"
 			p.Exercises = []string{"python", "assets"}
@@ -299,6 +302,27 @@ func pyChatroomProbe(r *Run) error {
 		}
 	}
 	return fmt.Errorf("the first client got no broadcast")
+}
+
+// pyWorkflowsProbe: /start creates an instance, whose last step logs once
+// the two before it are done (they sleep 1 to 15 s). The example's
+// /status/<id> route is called and its answer noted, not checked: at the
+// example's compatibility date the built-in workers SDK's status() returns
+// the binding's promise unawaited, so Response.json() raises "Object of
+// type PyodideFuture is not JSON serializable" (a 500) on plain workerd
+// too, with no tailworks code in the path (ADR-python-workflows).
+func pyWorkflowsProbe(r *Run) error {
+	res := r.Get("/start")
+	if err := res.Want(200, "Just kicked off a workflow with ID: "); err != nil {
+		return err
+	}
+	id := strings.TrimSpace(strings.TrimPrefix(res.Body, "Just kicked off a workflow with ID: "))
+	if _, err := r.WaitLog("I awaited the first two steps and now I am done", 120*time.Second); err != nil {
+		return err
+	}
+	st := r.Get("/status/" + id)
+	r.Note("GET /status/%s: %d (the example's SDK bug, not checked)", id, st.Code)
+	return nil
 }
 
 // pythonNotRun are the Python examples without a Project.

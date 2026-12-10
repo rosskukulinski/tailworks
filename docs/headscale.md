@@ -11,6 +11,17 @@ an older server with `profile_unsupported`. Tested against v0.29.7 with
 `make e2e-headscale`, which runs a pinned release in Docker. The RFC's
 "latest two minor versions" promise applies from v0.30 on.
 
+**Known Headscale v0.29.7 limit: keep Tailscale clients on one release
+line.** On v0.29.7, two stock Tailscale clients of different minor versions
+(1.104.x and 1.106.x) see each other and answer `tailscale ping`, but TCP
+between them never completes: the WireGuard handshake gets no answer. Two
+1.106 clients work. This happens with no tailworks involved, so it is a
+Headscale bug, not a Tailscale incompatibility. Tailworks' nodes are built
+from `tailscale.com` v1.107.0-pre (the 1.106 line); `make demo-test` checks
+that a stock 1.106.4 client reaches them; a 1.104 client couldn't in a manual
+test (#738). On
+v0.29.7, run 1.106 or later on the machines that call your workloads.
+
 ## What's different from Tailscale
 
 | | Tailscale | Headscale profile |

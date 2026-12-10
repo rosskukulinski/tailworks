@@ -322,8 +322,12 @@ func TestCLILink(t *testing.T) {
 		t.Fatalf("remote ls deployedBy: %+v (actor %q)", ls.Deployments, lk.Actor)
 	}
 	// Linked tw status: a count per tenant, and the same $defs/status (#455).
+	// A list mgmt didn't answer is unhealthy with its error, never "0
+	// deployments" (#670): checkStatus prints that error.
 	if st := checkStatus(t, dev, "1 deployment (tw ls)"); st["stateDir"] == "" || st["linked"] == nil {
 		t.Fatalf("linked status: stateDir %v linked %v", st["stateDir"], st["linked"])
+	} else if tn, _ := st["tenants"].([]any); len(tn) != 1 || tn[0].(map[string]any)["deploymentsError"] != nil || len(tn[0].(map[string]any)["deployments"].([]any)) != 1 {
+		t.Fatalf("linked status --json tenants: %v (hostsError %v, tenantsError %v)", st["tenants"], st["hostsError"], st["tenantsError"])
 	}
 	// The workload's log, read by mgmt from the host over the push channel.
 	if _, se, _, err := dev.Tw("logs", ls.Deployments[0].Workload, "-n", "5"); err != nil {

@@ -267,20 +267,24 @@ nodes() {
 }
 node_of() { nodes | awk -F'|' -v ns="$1" -v name="$2" '$1 == ns && $2 == name { print $4; exit }'; }
 
-# call_raw <tool> [<seconds>]: the agent calls one MCP tool, asked by a
-# tailnet device. curl gives up after <seconds> (default 60).
+# call_raw <tool> [<curl option>...]: the agent calls one MCP tool, asked by
+# a tailnet device. curl gives up after 60 s unless the options say otherwise.
 call_raw() {
+	call_tool=$1
+	shift
 	# shellcheck disable=SC2086
-	$CALL -sS -m "${2:-60}" "http://$AGENT_DNS/agents/support-agent/$AGENT/tool?server=http://$MCP_DNS/mcp&name=$1" 2>&1 || true
+	$CALL -sS -m 60 "$@" "http://$AGENT_DNS/agents/support-agent/$AGENT/tool?server=http://$MCP_DNS/mcp&name=$call_tool" 2>&1 || true
 }
 
 # wait_for <tool> <pattern>: policy changes take a moment to reach the nodes.
-# Each try gets 30 s and the whole wait 180 s, so a call that never answers
-# (a dead connection) fails in minutes, with the last answer (#736).
+# Each try gets 10 s to connect and 30 s in all, the whole wait 180 s, so a
+# call that never answers (a dead connection) fails in minutes, with the
+# last answer (#736). The first try can stall connecting while the path to
+# a new node comes up; the next one then answers at once.
 wait_for() {
 	wait_end=$(($(date +%s) + 180))
 	while :; do
-		wait_out=$(call_raw "$1" 30)
+		wait_out=$(call_raw "$1" -m 30 --connect-timeout 10)
 		case $wait_out in *"$2"*) return 0 ;; esac
 		[ "$(date +%s)" -lt "$wait_end" ] || break
 		sleep 1

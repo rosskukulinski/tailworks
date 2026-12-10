@@ -24,7 +24,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 D=${DEMO_HS_DIR:-/tmp/tw-demo-hs}
 PORT=${DEMO_HS_PORT:-18473}
 IMAGE=${HEADSCALE_IMAGE:-headscale/headscale:v0.29.7}
-CLIENT_IMAGE=${DEMO_HS_CLIENT_IMAGE:-tailscale/tailscale:stable}
+# The client is pinned, not :stable. Headscale v0.29.7 can't connect two
+# stock clients of different minor versions (1.104 and 1.106 fail even with
+# no tailworks involved, #738), so it has to be from the same release as
+# the tailscale.com tailworks is built with. Bump it with tailscale.com.
+CLIENT_IMAGE=${DEMO_HS_CLIENT_IMAGE:-tailscale/tailscale:v1.106.4}
 DOMAIN=demo.tw.test
 HS=tw-demo-hs
 CLIENT=laptop

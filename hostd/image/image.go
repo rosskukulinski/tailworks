@@ -319,18 +319,16 @@ func (s *Store) Check() error {
 		_, err := os.Stat(s.Mkfs)
 		return err
 	}
-	if _, err := exec.LookPath("mkfs.erofs"); err != nil {
-		return errors.New("mkfs.erofs not found (install erofs-utils)")
-	}
-	return nil
+	_, err := lookMkfsErofs() // mkfspath.go
+	return err
 }
 
 func (s *Store) mkfs(a *archive, out, hx string) error {
 	mk := s.Mkfs
 	if mk == "" {
 		var err error
-		if mk, err = exec.LookPath("mkfs.erofs"); err != nil {
-			return errors.New("mkfs.erofs not found (install erofs-utils)")
+		if mk, err = lookMkfsErofs(); err != nil {
+			return err
 		}
 	}
 	layers := make([]Layer, len(a.layers))

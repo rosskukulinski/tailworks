@@ -1601,7 +1601,7 @@ func tierLine(s *state) (line string) {
 		if slices.Contains(hv.Tiers, "microvm") {
 			return "tiers: process [" + sb + "], microvm [Virtualization.framework, one VMM + VM service per guest, via " + hv.VMVia + "; \"tier\": \"microvm\" in tailworks.jsonc]"
 		}
-		return "tier: process [" + sb + "]"
+		return "tier: process [" + sb + "; microVM tier off: see `tw doctor`]"
 	}
 	if slices.Contains(hv.Tiers, "microvm") {
 		return "tiers: process [" + sb + "], microvm [Firecracker, jailed, via " + hv.VMVia + "; \"tier\": \"microvm\" in tailworks.jsonc]"

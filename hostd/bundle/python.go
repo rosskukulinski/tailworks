@@ -13,7 +13,9 @@ import (
 // its modules in a Python worker of their own behind a generated
 // JavaScript front (hostd/gen/python.go), so the front keeps the caller
 // seal, the public/tailnet split and tracing. Python Durable Objects are
-// internal objects: plain-DO mode with no node of their own.
+// internal objects: plain-DO mode with no node of their own. A Python
+// Workflow runs on the same engine as a JavaScript one, through a
+// generated JavaScript class in the front (hostd/gen/pyworkflows.go).
 
 // PythonFlag is the compatibility flag every Python Worker sets.
 const PythonFlag = "python_workers"
@@ -63,11 +65,16 @@ func finishPython(a *App) error {
 	unsupported := func(what string) error {
 		return fmt.Errorf("bundle: %s: not supported for Python Workers yet (docs/python.md#limits)", what)
 	}
-	switch {
-	case len(a.Workflows) > 0:
-		return unsupported("workflows")
-	case len(a.Containers) > 0:
+	if len(a.Containers) > 0 {
 		return unsupported("containers")
+	}
+	// A Python Workflow class is run by a generated JavaScript class of the
+	// same name in the front (hostd/gen/pyworkflows.go), whose own names
+	// start with __TW.
+	for _, w := range a.Workflows {
+		if strings.HasPrefix(w.Class, "__TW") {
+			return fmt.Errorf("bundle: workflows %q: class names starting with __TW are reserved", w.Name)
+		}
 	}
 	// Python Durable Objects are internal: plain-DO mode, no node of their
 	// own (the per-object wrapper is JavaScript; hostd/gen/python.go).

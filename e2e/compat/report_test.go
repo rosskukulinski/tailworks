@@ -75,7 +75,7 @@ func TestVerify(t *testing.T) {
 		},
 		"an outcome the project doesn't expect": func(p *Published) {
 			r := p.Deployed.Results["py-workflows"]
-			r.Outcome = "PASS"
+			r.Outcome = "XFAIL"
 			p.Deployed.Results["py-workflows"] = r
 		},
 		"a result for an unpublished project": func(p *Published) {

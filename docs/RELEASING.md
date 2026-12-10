@@ -254,15 +254,28 @@ scripts/release-notes.sh v0.1.0 v0.2.0
      `@tailworks/cli-linux-amd64`. Each is the extracted tarball without
      `install.sh`, the checksums and the microVM guest, with `os`/`cpu`/`libc`
      set. They go out first, and `tailworks` (`js/cli/tailworks`, the shim
-     whose `optionalDependencies` name them) goes out last, so it is never
-     on npm without them.
+     whose `optionalDependencies` name them) goes out after them, so it is
+     never on npm without them.
+   - The same script makes the opt-in microVM guest packages (issue #759):
+     `@tailworks/vm-darwin-arm64`, `@tailworks/vm-linux-arm64` and
+     `@tailworks/vm-linux-amd64`. Each holds the tarball's
+     `share/tailworks/vm` as `vm/` (the guest kernel and image; on Linux
+     also Firecracker and the jailer), with the same version and
+     `os`/`cpu`/`libc`. A release tarball without the guest is refused.
+     Nothing depends on them (users add one), so they are published last: a
+     guest package that fails to publish never holds back the CLI. tw uses
+     a guest package only at its own version, so publish all of them for
+     every release.
    - Each platform package is about 120 MB to download and 400 MB unpacked,
-     most of it workerd. The npm registry's size limit isn't documented, so
+     most of it workerd; each guest package is about 90 MB to download and
+     265 MB unpacked. The npm registry's size limit isn't documented, so
      if a publish fails with `413`, that is the cause.
    - The same packages were already installed and run on each platform
      before the draft existed: release.yml's tarball jobs run
      `scripts/ci-npm-cli-check.sh` (npm install -g, `tw doctor`,
-     `tw init`, `tw dev --once`, `tw upgrade` refusing). The `ready` gate
+     `tw init`, `tw dev --once`, `tw upgrade` refusing, then the guest
+     package: `tw doctor` finds it, and on macOS `bin/tw-vz` still has its
+     virtualization entitlement). The `ready` gate
      runs `make npm-cli-test`.
    - Auth is npm [trusted publishing](https://docs.npmjs.com/trusted-publishers)
      (OIDC): npm trusts this repository's `npm-publish.yml` for each
@@ -277,8 +290,9 @@ scripts/release-notes.sh v0.1.0 v0.2.0
      then `sh scripts/npm-publish.sh 0.2.0 --cli-dist /tmp/rel`
      (`--dry-run` to check first; release.yml's gates already ran one,
      without `--cli-dist`).
-   - Check it: `npm view tailworks version` and
-     `npm view @tailworks/cli-linux-amd64 version` show the release, and on a
+   - Check it: `npm view tailworks version`,
+     `npm view @tailworks/cli-linux-amd64 version` and
+     `npm view @tailworks/vm-linux-amd64 version` show the release, and on a
      clean machine with Node.js,
      `npx tailworks@<VERSION> init hello && cd hello && npx tailworks@<VERSION> dev --once`
      answers. `npx tailworks@<VERSION> doctor` says
@@ -290,11 +304,15 @@ scripts/release-notes.sh v0.1.0 v0.2.0
    - Trusted publishing setup (each package: `@tailworks/tailnet`,
      `@tailworks/node`, `@tailworks/mcp`, `create-tailworks`, `tailworks`,
      `@tailworks/cli-darwin-arm64`, `@tailworks/cli-linux-arm64`,
-     `@tailworks/cli-linux-amd64`). npm adds a trusted publisher only to a
-     package that exists. So the first release of `tailworks` and the three
-     `@tailworks/cli-*` packages is published by hand, with `npm login` (see
-     "By hand" above). Then set up trusted publishing for them like the
-     others:
+     `@tailworks/cli-linux-amd64`, `@tailworks/vm-darwin-arm64`,
+     `@tailworks/vm-linux-arm64`, `@tailworks/vm-linux-amd64`). npm adds a
+     trusted publisher only to a package that exists. So the first release
+     of `tailworks` and the three `@tailworks/cli-*` packages was published
+     by hand, with `npm login` (see "By hand" above), and so is the first
+     release of the three `@tailworks/vm-*` packages: after the workflow
+     published the rest (it fails on the guest packages, which go last), run
+     "By hand" for the tag; it skips what is already published. Then set up
+     trusted publishing for them like the others:
      1. Configure it just before a release: a new trusted publisher must be
         used by a publish within 2 days or it expires (then delete it and
         add it again).

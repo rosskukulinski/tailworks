@@ -71,7 +71,7 @@ func (i installInfo) upgradeCommand(v string) string {
 		return "tw upgrade"
 	case channelNPM:
 		// npm has no signature check or rollback: back up first.
-		return "tw backup && tw down && npm install -g tailworks@" + v + " && tw up"
+		return "tw backup && tw down && npm install -g " + npmUpgradePackages(i.NPM, v) + " && tw up" // npm_vm.go
 	case channelNPX:
 		return "npx tailworks@latest …"
 	case channelSource:

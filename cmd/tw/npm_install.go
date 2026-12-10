@@ -46,7 +46,7 @@ func doctorInstall() (string, string, string) {
 	case channelNPM, channelNPX:
 		in := ch.NPM
 		d := "npm package " + in.Package + " " + in.Version + " (" + in.Kind() + ") in " + in.Dir +
-			"; npm owns it, so tw upgrade doesn't replace it; the npm package has no microVM guest (process tier only: the microVM tier needs the release tarball, scripts/get.sh)" + up
+			"; npm owns it, so tw upgrade doesn't replace it; " + npmGuestFact(in) + up // npm_vm.go
 		if in.NPX {
 			return "info", d + "; npx's cache can be cleared at any time, so tw up runs without a login service", "for a login service: " + npminstall.UpgradeCommand
 		}

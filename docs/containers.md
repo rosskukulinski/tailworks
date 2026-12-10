@@ -172,6 +172,13 @@ a per-container proxy on the host:
 | macOS, Apple silicon (vz) | ✅ verified | needs `mkfs.erofs` (`brew install erofs-utils`). With `tw-hostd -vm-rosetta` (a host you add with `tw host add`; `tw up`'s own host doesn't set it) the stock amd64 images run under Rosetta; without it, the arm64 rebuilds |
 | no KVM / NAS / process-only hosts | ❌ | they don't offer `containers`; a container bundle is not placed there and `start()` throws `tier_unavailable` (no fallback) |
 
+Every row needs the microVM guest. A release tarball has it; an npm install
+(`npm install -g tailworks`) doesn't until you add the guest package for
+the platform at the same version, `npm install -g
+@tailworks/vm-<os>-<arch>@<version>`, then `tw down && tw up`
+([INSTALL.md](INSTALL.md#install-with-npm)). Without it, `tw doctor`'s
+`containers` row names the package.
+
 `tw dev` uses the process tier, so `ctx.container.start()` throws
 `tier_unavailable` there.
 

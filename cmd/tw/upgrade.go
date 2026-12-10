@@ -956,6 +956,9 @@ func startTw(s *state, prefix string, service, running bool, upFlags ...string) 
 // waitHealthy waits for mgmt to answer with every replica and host on want
 // and every deployment that was active before (before) active again.
 func waitHealthy(s0 *state, want string, timeout time.Duration, before deploymentsSnapshot) error {
+	if s0.Cfg.joined() {
+		return waitJoinedHealthy(s0, timeout) // up_join_status.go: no mgmt here
+	}
 	deadline := time.Now().Add(timeout)
 	last := "not answering"
 	for time.Now().Before(deadline) {

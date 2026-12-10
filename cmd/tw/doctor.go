@@ -203,6 +203,8 @@ func cmdDoctor(args []string) error {
 			return "info", "this machine is linked to " + s.Link.Endpoint + " (tw link: your Tailscale identity, no key or token here)", ""
 		case s == nil || !s.configured():
 			return "skip", "tw up not run here (tw up --oauth-client-file <file>: mint mode oauth)", ""
+		case s.Cfg.joined():
+			return "info", "host joined to mgmt " + s.Cfg.JoinMgmtURL + " (tw up --join): no mint credential here; mgmt mints every node key", ""
 		case s.Cfg.oauth():
 			d := "oauth: OAuth client " + s.Cfg.OAuthClientID + " from " + s.Cfg.OAuthClientFile + " mints every node key"
 			st, err := os.Stat(s.Cfg.OAuthClientFile)
@@ -228,6 +230,8 @@ func cmdDoctor(args []string) error {
 			return "ok", "tsnet: " + s.transport() + " → " + s.Link.Endpoint + " (WhoIs identity; no key or token here)", ""
 		case !s.configured():
 			return "skip", "tw up not run here (normal operation: tsnet only)", ""
+		case s.Cfg.joined():
+			return doctorJoinedTransport(s) // up_join_status.go
 		case s.Cfg.LocalDev:
 			return "warn", "local-dev: mgmt serves a unix socket with the per-host token and hostd uses it (tw up --local-dev; development only, not the product transport)", "tw down --purge, remove " + s.Dir + ", tw up (without --local-dev)"
 		}
@@ -304,7 +308,7 @@ func cmdDoctor(args []string) error {
 			if s.Cfg.ControlURL == "" {
 				return "fail", "tw.json has no explicit control URL", "tw down, then tw up --tailnet <tailnet> …"
 			}
-			notes = append(notes, "tw nodes are tsnet nodes of "+s.Cfg.Tailnet+" (control "+s.Cfg.ControlURL+", state under "+filepath.Join(s.Dir, "hostd")+")")
+			notes = append(notes, "tw nodes are tsnet nodes of "+cmpOr(s.Cfg.Tailnet, "mgmt's tailnet")+" (control "+s.Cfg.ControlURL+", state under "+filepath.Join(s.Dir, "hostd")+")")
 			if s.Cfg.MgmtDNSName != "" {
 				notes = append(notes, "mgmt's node "+s.Cfg.MgmtDNSName+" is a tsnet node too (state under "+s.mgmtTsnetDir()+"), joined by its own login")
 			}

@@ -92,7 +92,8 @@ test-images:
 	TW_TEST_DOCKER=1 TW_TEST_IMAGE_SOURCES=1 TW_CRANE="$(CRANE)" $(GO) test -count=1 -v -run 'TestBuildAndPush|TestCraneConformance|TestCLIImages|TestDefaultAliasSourcesResolve' ./internal/imagebuild/ ./internal/registry/ ./cmd/tw/
 
 ## e2e-placement: smart placement (ADR-033) and D1 across a restart and a move (ADR-038), hermetic: real tw-mgmt + two tw-hostd processes on
-## testcontrol + local DERP, a tag:db peer, one host forced onto DERP; placement, stickiness, --replace.
+## testcontrol + local DERP, a tag:db peer, one host forced onto DERP; placement, stickiness, --replace. Also tw up --join
+## (#744): a second state dir joins a tw up's mgmt as a host only, takes a deploy pinned to it, and comes back after tw down.
 .PHONY: e2e-placement
 e2e-placement: deps
 	$(GO) test -tags e2eplacement -count=1 -v -timeout 10m ./e2e/placement/...

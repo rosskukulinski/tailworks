@@ -16,13 +16,15 @@ end: [Environment](#environment).
 start tailworks on this machine
 
 ```text
-tw up: start tailworks on this machine (one process: mgmt + embedded host; --separate-host for the two-node layout); an OAuth client of your tailnet mints every node key (Headscale: its API key); the first tw up asks for the client secret and saves it to ~/.config/tailworks/oauth.env, and installs a login service
+tw up: start tailworks on this machine (one process: mgmt + embedded host; --separate-host for the two-node layout); an OAuth client of your tailnet mints every node key (Headscale: its API key); the first tw up asks for the client secret and saves it to ~/.config/tailworks/oauth.env, and installs a login service. tw up --join <file> (the join file tw host add wrote) adds this machine as a host only, with no OAuth client
 
-usage: tw up [--apply-policy [--yes]] [--service=false]
+usage: tw up [--apply-policy [--yes]] [--service=false] | up --join <file>
 
 flags:
   -apply-policy
     	write the tagOwners and grants tailworks needs to the tailnet policy instead of printing them (additive, validated first, written with If-Match); tw up shows the lines and asks first (--yes to skip). Without the flag tw up asks only on a terminal (not with --json or --yes); --apply-policy=false never asks or writes. Tailscale: the OAuth client needs Policy File write. Headscale: needs policy.mode database
+  -join string
+    	add this machine as a host only, with the join file tw host add <host-id> wrote on the mgmt machine: the host agent on its own tag:tw-host node, no mgmt and no OAuth client here. The file names the host ID, mgmt and the control server; it is consumed, and a later plain tw up restarts the same host
   -oauth-client-file string
     	mint mode "oauth" (Tailscale): file with TS_OAUTH_CLIENT_SECRET=tskey-client-… (an OAuth client with Auth Keys write, tag tag:tw; tightened to 0600). Default on the default state dir: ~/.config/tailworks/oauth.env, asked for and saved on the first tw up
   -service
@@ -1556,7 +1558,7 @@ tw host <subcommand> --help   its flags
 ```text
 flags:
   -out string
-    	write the join file here (default ./<host-id>.join.env): the join key (TS_AUTHKEY=…), the one-time registration secret (TW_REGISTRATION_SECRET=…), and the host ID, mgmt URL and control URL tw-hostd -join-token-file reads
+    	write the join file here (default ./<host-id>.join.env): the join key (TS_AUTHKEY=…), the one-time registration secret (TW_REGISTRATION_SECRET=…), and the host ID, mgmt URL and control URL tw up --join reads on the new machine
 
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
 ```

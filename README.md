@@ -101,6 +101,24 @@ curl http://tw-hello-<id>.<tailnet>.ts.net/    # {"hello":"<you>","caller":{…}
 tw logs hello -f                               # one line per request
 ```
 
+**Now a real app.** Cloudflare's to-do list template is a Remix app on
+Workers KV with static assets. It deploys unmodified, with no tailworks
+files, from an empty directory:
+
+```sh
+git clone --depth 1 https://github.com/cloudflare/templates
+cd templates/to-do-list-kv-template
+npm ci --legacy-peer-deps && npm run build    # the flag works around a wrangler peer conflict in its lockfile
+tw deploy
+```
+
+Open the URL `tw deploy` prints
+(`http://tw-to-do-list-kv-template.<tailnet>.ts.net/`) in a browser
+on any device on your tailnet and add items: they are stored in KV on your
+own machine. Other Workers projects deploy the same way:
+[docs/wrangler.md](docs/wrangler.md); KV details are in
+[docs/COMPAT.md](docs/COMPAT.md#kv).
+
 Stuck? See [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ### Try it: a static site with a Worker

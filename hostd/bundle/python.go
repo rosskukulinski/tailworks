@@ -14,7 +14,9 @@ import (
 // JavaScript front (hostd/gen/python.go), so the front keeps the caller
 // seal, the public/tailnet split and tracing. A Python Durable Object
 // class is internal (no node) unless tailnet.objects gives it tags; then a
-// platform DO fronts each object (ADR-python-do-node).
+// platform DO fronts each object (ADR-059). A Python Workflow
+// runs on the same engine as a JavaScript one, through a generated
+// JavaScript class in the front (hostd/gen/pyworkflows.go).
 
 // PythonFlag is the compatibility flag every Python Worker sets.
 const PythonFlag = "python_workers"
@@ -64,15 +66,20 @@ func finishPython(a *App) error {
 	unsupported := func(what string) error {
 		return fmt.Errorf("bundle: %s: not supported for Python Workers yet (docs/python.md#limits)", what)
 	}
-	switch {
-	case len(a.Workflows) > 0:
-		return unsupported("workflows")
-	case len(a.Containers) > 0:
+	if len(a.Containers) > 0 {
 		return unsupported("containers")
+	}
+	// A Python Workflow class is run by a generated JavaScript class of the
+	// same name in the front (hostd/gen/pyworkflows.go), whose own names
+	// start with __TW.
+	for _, w := range a.Workflows {
+		if strings.HasPrefix(w.Class, "__TW") {
+			return fmt.Errorf("bundle: workflows %q: class names starting with __TW are reserved", w.Name)
+		}
 	}
 	// A Python Durable Object class is internal (plain-DO mode, no node of
 	// its own) unless tailnet.objects gives it tags. Then each object gets a
-	// node, fronted by a platform Host_<Class> DO (ADR-python-do-node), and
+	// node, fronted by a platform Host_<Class> DO (ADR-059), and
 	// its egress leaves as the workload: the per-object egress wrapper is
 	// JavaScript (hostd/gen/pydo.go).
 	for _, n := range a.ClassNames() {
@@ -91,6 +98,12 @@ func finishPython(a *App) error {
 			return unsupported("tailnet.objects." + n + ".public")
 		}
 		c.Egress = EgressWorkload
+		if slices.Contains(a.CompatFlags, "enable_ctx_exports") {
+			// tenant-py runs with disable_ctx_exports when a class has a
+			// node: ctx.exports would reach the class around the platform's
+			// Host (hostd/gen/pydo.go).
+			return fmt.Errorf("bundle: compatibility_flags: \"enable_ctx_exports\" can't be used with a Python Durable Object class with a node (tailnet.objects.%s): ctx.exports would reach its objects around the platform's checks (docs/python.md#objects-with-a-node)", n)
+		}
 	}
 	return nil
 }

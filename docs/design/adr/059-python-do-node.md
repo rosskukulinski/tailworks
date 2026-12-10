@@ -1,10 +1,9 @@
-# ADR-python-do-node: Python Durable Objects with their own node (amends ADR-055)
+# ADR-059: Python Durable Objects with their own node (amends ADR-055)
 
 **Date:** 2026-12-10
-**Status:** Accepted (2026-12-10, the maintainer's decision on
-[#425](https://github.com/rosskukulinski/tailworks/issues/425); built on
-branch `py-do-node-425`). Amends ADR-055 decisions 3 and 4. Gets a number
-when it merges (AGENTS.md rule 5).
+**Status:** Accepted 2026-12-10 (issue #425). Amends
+[ADR-055](055-python-workers.md) decisions 3 and 4. Drafted as
+`ADR-python-do-node` on branch `py-do-node-425`.
 
 ## Context
 
@@ -165,7 +164,8 @@ needs a ticket passed along too.
 
 ## Decision
 
-Option A with A1 and (i), with `disable_ctx_exports` on `tenant-py`.
+Option A with A1 and (i), with `disable_ctx_exports` on `tenant-py` when
+the app has a Python class with a node.
 
 1. **A platform DO fronts each Python object with a node.** A Python class
    listed in `tailnet.objects` with tags is node-backed (`bundle.Parse`;
@@ -179,7 +179,9 @@ Option A with A1 and (i), with `disable_ctx_exports` on `tenant-py`.
    namespace binding only the platform has); `routeObject`, the admin
    `kill` and `/_tw/o` reach the Host. `tenant-py`'s own binding for the
    class is the Host namespace, and `tenant-py` runs with
-   `disable_ctx_exports`, so no Python code reaches the raw class. The
+   `disable_ctx_exports` (an app with no class with a node keeps
+   `ctx.exports`, and `enable_ctx_exports` with one is refused at parse,
+   `bad_bundle`), so no Python code reaches the raw class. The
    Host ensures the object with hostd before any Python code runs, so the
    raw binding reaches existing objects and mints nothing; it refuses
    tenant calls to `_tw*` methods. The Python object's storage keeps its
@@ -225,7 +227,8 @@ generated Python only acts when the platform asks it to.
   revisited if someone needs it.
 - A cron run or a queue batch of a Python Worker has no request ticket, so
   it reaches existing node-backed objects but can't create them.
-- Python code can't use `self.ctx.exports`.
+- Python code of an app with a node-backed class can't use
+  `self.ctx.exports`; other Python apps keep it.
 - Tests: `hostd/gen:TestPythonDONode` (admission, the raw binding, a
   forged claim, `ctx.exports`, the hook not reachable, kill on every path,
   an alarm set before the kill, an alarm handler running at the kill),

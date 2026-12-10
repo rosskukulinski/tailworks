@@ -149,8 +149,8 @@ Until then, the storage story is single-host
 - **You write Python Workers that need Cloudflare-only pieces.** Python
   Workers run ([python.md](python.md)), with Durable Objects, KV, R2 and D1
   cron triggers, Queues, static assets and packages vendored by
-  pywrangler, on both isolation tiers. Python Workflows don't yet, and a
-  Python Durable Object with a node of its own egresses as the workload.
+  pywrangler, and Workflows, on both isolation tiers. A Python Durable
+  Object with a node of its own egresses as the workload.
 - **You are building a public SaaS.** tailworks identifies callers by
   tailnet identity, so its model fits internal tools and agents. Public
   routes exist, as opt-in paths over Tailscale Funnel

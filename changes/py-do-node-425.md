@@ -10,5 +10,6 @@ for Python). Create admission applies as for JavaScript: Python code
 creates, spawns and kills objects through `tailnet()` in the python
 template's `tailworks.py`, and `tw kill` refuses every later call
 (`killed`), deletes the object's alarm and closes its WebSockets. The Python
-side of a Python Worker now runs with `disable_ctx_exports`. See
+side of a Python Worker with such a class runs with `disable_ctx_exports`
+(`enable_ctx_exports` is refused for it). See
 docs/python.md#objects-with-a-node.

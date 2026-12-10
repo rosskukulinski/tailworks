@@ -124,6 +124,70 @@ class Default(WorkerEntrypoint):
             m.ack()
 ```
 
+## Workflows
+
+A Python `WorkflowEntrypoint` runs on the same engine as a JavaScript
+[Workflow](COMPAT.md#workflows), declared the same way:
+
+```jsonc
+// wrangler.jsonc
+"workflows": [{ "name": "refund", "binding": "REFUND", "class_name": "Refund" }]
+```
+
+```python
+from js import Object
+from pyodide.ffi import to_js
+from workers import Response, WorkerEntrypoint, WorkflowEntrypoint
+
+
+class Refund(WorkflowEntrypoint):
+    async def run(self, event, step):
+        @step.do("look up")
+        async def look_up():
+            return {"amount": event["payload"]["amount"]}
+
+        @step.do("quote", depends=[look_up])
+        async def quote(order):
+            return order["amount"] * 100
+
+        cents = await quote()
+        await step.sleep("cool off", "10 seconds")
+        ev = (await step.wait_for_event("approve", "approval", timeout="24 hours")).to_py()
+        return to_js({"cents": cents, "approver": ev["payload"]["approver"]},
+                     dict_converter=Object.fromEntries)
+
+
+class Default(WorkerEntrypoint):
+    async def fetch(self, request):
+        i = await self.env.REFUND.create(to_js({"params": {"amount": 50}},
+                                               dict_converter=Object.fromEntries))
+        return Response(i.id)
+```
+
+`step.do` (with `depends`, `concurrent` and `config` retries), `step.sleep`,
+`step.sleep_until` and `step.wait_for_event` work as on Cloudflare, and the
+instances live in the workload's Durable Object storage, so they survive a
+hostd restart. The binding's `create`, `create_batch` and `get`, and an
+instance's `status`, `pause`, `resume`, `terminate`, `restart` and
+`send_event`, are the `workers` SDK's. As on Cloudflare, a `dict` that
+`run()` returns must be converted (`to_js(…,
+dict_converter=Object.fromEntries)`, as above); a step's return value is
+converted for you. With the SDK built in (before `compatibility_date`
+2026-04-21) an instance's methods return the binding's promise unawaited,
+so `await (await instance.status())`; the vendored `workers-runtime-sdk`
+awaits it.
+
+[Approvals](approvals.md) work as in JavaScript: a wait for an `approval`
+or `approval-*` event is listed (`tw approve`, the admin UI), and only a
+tailnet identity holding the approve grant can decide it. The Workflow sees
+the approver's verified identity in the event's `payload.approver`. App code
+can't send an approval: `send_event` with such a type fails with
+`approval_requires_identity`, and an `approver` in any other event's
+payload is removed. tailworks runs the class through a generated JavaScript
+Workflow class that forwards each run to it, so these rules are the same
+code as for a JavaScript Workflow
+([ADR-057](design/adr/057-python-workflows.md)).
+
 ## Durable Objects
 
 A Python `DurableObject` class works with its storage (`self.ctx.storage`,
@@ -171,7 +235,7 @@ a tailnet node of its own, as a JavaScript Durable Object does:
 - `ttl` works; `public` is refused for a Python class.
 
 A platform Durable Object fronts each object
-([ADR-python-do-node](design/adr/python-do-node.md)). Before any Python code
+([ADR-059](design/adr/059-python-do-node.md)). Before any Python code
 runs for a name, hostd must know the object or have admitted its creation
 ([create admission](create-admission.md)), so `self.env.AGENT.getByName(name)`
 reaches an existing object but never creates one. Create objects
@@ -219,9 +283,11 @@ its hibernatable WebSockets are closed. A WebSocket accepted with
 `ws.accept()` instead of `ctx.acceptWebSocket()` is not tracked by the
 runtime and isn't closed, as in a JavaScript plain-DO object.
 
-The Python side of a Python Worker runs with `disable_ctx_exports`, so
-`self.ctx.exports` isn't available: it would reach the classes around the
-platform's checks.
+When an app has a class with a node, its Python side runs with
+`disable_ctx_exports`, so `self.ctx.exports` isn't available: it would reach
+the class's objects around the platform's checks. Such an app can't set
+`enable_ctx_exports` (`tw deploy` refuses it, `bad_bundle`). An app with
+no class with a node keeps `self.ctx.exports`.
 
 [Egress modes](egress-modes.md) compares this with JavaScript's modes.
 
@@ -304,17 +370,17 @@ change and needs a new guest image.
 Not supported for Python Workers yet; `tw deploy` and `tw dev` refuse each
 one with a message naming it:
 
-- Workflows and containers ([#424](https://github.com/rosskukulinski/tailworks/issues/424));
+- containers;
 - `--wrangler` and `--from-wrangler-out`: they bundle JavaScript.
 
 A named entrypoint of a Python Worker (a binding with `entrypoint`) answers
 RPC calls but not `fetch()`, which gets `service_not_found`; bind the
 default entrypoint for `fetch()`. The generated main module is named
 `_tw_main.py`, so the app can't have a module of that name, and its main
-module can't define a `TailworksRpc`. A Durable Object class with a node
-gets a `_tw_kill` method from that module (the platform calls it on a
-kill), and Python code can't call methods starting with `_tw` on such an
-object.
+module can't define a `TailworksRpc`. A Python Workflow class can't be
+named starting with `__TW`. A Durable Object class with a node gets a
+`_tw_kill` method from that module (the platform calls it on a kill), and
+Python code can't call methods starting with `_tw` on such an object.
 
 Also different from Cloudflare: no memory snapshots, so every cold start
 loads Pyodide (about a second on a laptop;

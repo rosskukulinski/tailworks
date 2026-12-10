@@ -7,7 +7,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
 )
 
-// Python Durable Objects with a node of their own (ADR-python-do-node,
+// Python Durable Objects with a node of their own (ADR-059,
 // amends ADR-055 decision 3).
 //
 // The per-object wrapper is JavaScript and can't import a Python class, so
@@ -101,12 +101,18 @@ func pyTailnetBinding() string {
 	return "    (name = \"__TW\", service = (name = \"platform\", entrypoint = \"TailnetApi\", props = (json = \"{\\\"kind\\\":\\\"workload\\\"}\"))),\n"
 }
 
-// pyFlags are tenant-py's compatibility flags: the app's, with ctx.exports
-// off, so Python code can't reach a class's raw namespace around its Host.
-func pyFlags(flags []string) []string {
-	out := make([]string, 0, len(flags)+1)
-	for _, f := range flags {
-		if f != "enable_ctx_exports" && f != "disable_ctx_exports" {
+// pyFlags are tenant-py's compatibility flags: the app's, plus
+// disable_ctx_exports when the app has a class with a node, so Python code
+// can't reach that class's raw namespace around its Host. An app without
+// one keeps ctx.exports (bundle.finishPython refuses enable_ctx_exports
+// with a node class).
+func pyFlags(py *bundle.App) []string {
+	if len(pyNodeClasses(py)) == 0 {
+		return py.CompatFlags
+	}
+	out := make([]string, 0, len(py.CompatFlags)+1)
+	for _, f := range py.CompatFlags {
+		if f != "disable_ctx_exports" {
 			out = append(out, f)
 		}
 	}
@@ -130,7 +136,7 @@ func pyKillHooks(py *bundle.App) string {
 const pyKillHooksSource = `
 
 # Kill hooks for the Durable Object classes with a node of their own
-# (ADR-python-do-node). The platform's Host_<Class> gates every call to the
+# (ADR-059). The platform's Host_<Class> gates every call to the
 # object; on a kill it calls _tw_kill, which acts and checks nothing: it
 # deletes the object's alarm and closes its WebSockets. An alarm handler
 # running at that moment deletes the alarm again as it returns, so an alarm

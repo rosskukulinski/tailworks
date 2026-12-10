@@ -10,7 +10,7 @@ import (
 )
 
 // A Python app whose Agent class has a node of its own (tailnet.objects
-// with tags; ADR-python-do-node). Log is internal: alarms write to it, so
+// with tags; ADR-059). Log is internal: alarms write to it, so
 // the test can see whether a killed object's alarm ran.
 const pyDOEntry = `import asyncio
 import json
@@ -310,4 +310,23 @@ func TestPythonDONode(t *testing.T) {
 			t.Fatalf("the alarm set during the kill ran: %v", l)
 		}
 	})
+}
+
+// TestPythonCtxExportsKept: a Python app with no class with a node keeps
+// ctx.exports (disable_ctx_exports is only for apps that have one).
+func TestPythonCtxExportsKept(t *testing.T) {
+	files := pyDOFiles()
+	files["tailworks.jsonc"] = []byte(`{"tailnet": {"objects": {"Agent": {"node": false}, "Log": {"node": false}}}}`)
+	app, err := bundle.Parse(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := generate(t, app)
+	if strings.Contains(cfg, "disable_ctx_exports") {
+		t.Fatal("disable_ctx_exports set for an app with no class with a node")
+	}
+	in := startFiles(t, files)
+	if code, _, r := in.get("/exports", wl); code != 200 || r["exports"] == nil || r["err"] != nil {
+		t.Fatalf("ctx.exports: %d %v", code, r)
+	}
 }

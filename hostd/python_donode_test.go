@@ -16,7 +16,7 @@ import (
 )
 
 // pyDONodeEntry: a Python Worker whose Agent class has a node of its own
-// (ADR-python-do-node). Log is internal; alarms write to it.
+// (ADR-059). Log is internal; alarms write to it.
 const pyDONodeEntry = `import json
 from urllib.parse import parse_qs, urlparse
 

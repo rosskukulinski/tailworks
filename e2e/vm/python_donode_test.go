@@ -73,7 +73,7 @@ class Default(WorkerEntrypoint):
         return out({})
 `
 
-// TestE2EVMPythonDONode (#425, ADR-python-do-node) on the microVM tier: a
+// TestE2EVMPythonDONode (#425, ADR-059) on the microVM tier: a
 // Python Durable Object with a node of its own is created only under
 // create admission, answers on its own node, and a kill refuses every
 // later call and cancels its alarm.

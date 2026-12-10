@@ -2,8 +2,8 @@ Last update: 2026-12-10 PT. Built to the maintainer's decision on #425 (option A
 
 # Python Durable Objects with their own node (#425)
 
-Branch `py-do-node-425`, PR #765. Design: `docs/design/adr/python-do-node.md`
-(ADR-python-do-node, amends ADR-055 decisions 3 and 4).
+Branch `py-do-node-425`, PR #765. Design: `docs/design/adr/059-python-do-node.md`
+(ADR-059, amends ADR-055 decisions 3 and 4).
 
 ## What's built
 

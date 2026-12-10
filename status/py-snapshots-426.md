@@ -1,4 +1,4 @@
-Last update: 2026-12-10 12:20 PT. Baseline Pyodide snapshots are built for the process tier and, per the maintainer's decision on #426, the microVM tier; dedicated snapshots are #768.
+Last update: 2026-12-10 12:25 PT. Merged master (#766 Python Workflows); ADR numbered 058 (Accepted); make lint test and e2e-upgrade pass.
 
 # py-snapshots-426: Pyodide memory snapshots (issue #426)
 
@@ -68,7 +68,29 @@ FastAPI example, cold start as no snapshot / baseline / dedicated:
 - Flaky test seen under load, unrelated to this branch: #772
   (TestContainerPolyfill/InactivityTimeout).
 
-## Tests run (2026-12-10, after merging origin/master)
+## Tests run after merging #766 and numbering ADR-058 (2026-12-10 12:25)
+
+- **Merge:** one conflict, in the COMPAT.md `python` row. I took master's
+  regenerated table and re-applied only this branch's text: the snapshot
+  sentence and three test names.
+  `hostd/gen/python.go` and `docs/python.md` merged cleanly. Workflows run
+  in tenant-py, so there is still one Python worker per instance.
+- **`make lint`:** pass.
+- **`make changes-check`:** ok.
+- **`make test`** (local, load average about 27): pass.
+- **`make e2e-upgrade`:** pass (TestUpgradePreviousToCandidate).
+- **Landlock, Lima twd-dev:**
+  - `go test -count=1 -run "TestPythonBaselineSnapshot|TestPythonWorkerSandboxed|TestCheckPySnapshot|TestVerifyPySnapshot|TestGuestPySnapshot|TestGuestWorkerdMismatch|TestPythonWorkflowSurvivesRestart|TestPythonQueues|TestPythonRPC" -v ./hostd/`: pass.
+  - `go test -run "TestPython|TestGeneratePython" ./hostd/gen/`: pass.
+  - `go test ./guest/... ./hostd/vm/`: pass.
+- **vz, same guest image** (the merge changed only comments under `guest/`):
+  - `go test -tags e2evm -run TestE2EVMPython .`: pass. TestE2EVMPython
+    restores the baseline, and TestE2EVMPythonWorkflows (new from #766)
+    passes with it.
+  - The other-build manifest copy: TestE2EVMPython passes with no
+    snapshot.
+
+## Earlier test runs (2026-12-10, after the first merge of origin/master)
 
 - **`make lint`:** pass.
 - **`make test`:** one failure, `hostd:TestContainerPolyfill/InactivityTimeout`

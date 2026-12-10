@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -882,6 +883,24 @@ func TestMM_S9_HotTenant(t *testing.T) {
 	})
 }
 
+// stormKillTimeout bounds one storm-kill request (issue #788). The shared
+// client's 5 s is too tight for these: a cascade kill works through its
+// tree one object at a time (kill write, custody delete, device delete,
+// and an audit append each), and every audit append in the cluster takes
+// the mgmt chain's head row (audit_heads ... FOR UPDATE) for its own short
+// transaction, so 12 overlapping cascade kills queue on that row behind
+// each other and behind the background workload's appends. No network call
+// or device delete runs under the lock; on a loaded runner the queue alone
+// passed 5 s on all replicas at once. 30 s still fails a kill that hangs.
+const stormKillTimeout = 30 * time.Second
+
+// stormClient is replica i's client with stormKillTimeout. It shares the
+// replica's transport, so it opens no connections of its own.
+func (c *cluster) stormClient(i int) *http.Client {
+	hc := c.client(i)
+	return &http.Client{Transport: hc.Transport, Timeout: stormKillTimeout}
+}
+
 // S10: kill storm: every 3 s, overlapping cascade kills of the same live
 // trees through every replica at once.
 func TestMM_S10_KillStorm(t *testing.T) {
@@ -912,7 +931,7 @@ func TestMM_S10_KillStorm(t *testing.T) {
 					go func() {
 						defer wg.Done()
 						t0 := time.Now()
-						st, b, err := c.callAs(rep, "", "DELETE", "/v1/objects/"+root+"?cascade=true&reason=storm", nil)
+						st, b, err := c.callWith(c.stormClient(rep), "", "DELETE", "/v1/objects/"+root+"?cascade=true&reason=storm", nil)
 						rec := opRec{T: t0.UnixMilli(), Op: "storm-kill", Arg: root, Replica: rep, Status: st, Ms: time.Since(t0).Milliseconds()}
 						if err != nil {
 							rec.Err = err.Error()

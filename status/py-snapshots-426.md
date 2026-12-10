@@ -74,4 +74,9 @@ Cold start, as no snapshot / baseline / dedicated:
     passes, and `go test -run TestPython ./hostd/gen/` passes.
   - The test was also checked against a broken build: with snapshot loading
     disabled, it fails ("loaded=False").
-- **`make lint test`:** see the PR's Tests section.
+- **`make lint`** (local, after merging origin/master) passes.
+- **`make test`** (local; mbp was unreachable) passes.
+- **`TW_COMPAT_ONLY='^py-' make e2e-compat-dev`** passes: all 17 Python examples under `tw dev`, which now uses the baseline.
+- **Skipped:**
+  - `make e2e-compat`: it needs tailnet credentials.
+  - `make e2e-vm` / `e2e-vz`: the microVM tier is unchanged. The microVM measurements used `hostd/vm:TestPySnapBench` with a guest image built from this branch.

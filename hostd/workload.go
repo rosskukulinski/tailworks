@@ -66,11 +66,11 @@ type workload struct {
 
 	// placementTargets: what to measure paths to (smart placement).
 	placementTargets []string
+	cronLast         time.Time       // the last minute whose cron triggers were evaluated (UTC)
+	cronRunning      map[string]bool // cron expressions with a run in progress
 
 	// entryHostname: the latest assignment's WorkloadHostname (entryname.go).
 	entryHostname string
-	cronLast         time.Time       // the last minute whose cron triggers were evaluated (UTC)
-	cronRunning      map[string]bool // cron expressions with a run in progress
 
 	// httpsOn: the workload node serves tailnet HTTPS (tailnethttps.go).
 	httpsOn atomic.Bool

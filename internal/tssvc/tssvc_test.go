@@ -101,3 +101,44 @@ func TestHostRouting(t *testing.T) {
 		t.Fatalf("close: %v prefs %v cb %v", err, p.p.AdvertiseServices, n.cb != nil)
 	}
 }
+
+// TestHostPorts (#749): a Service advertised on :80 and :443 intercepts
+// and routes both; advertised again on :80 alone, :443 is dropped from the
+// serve config and no longer routed.
+func TestHostPorts(t *testing.T) {
+	ctx := context.Background()
+	n, p := &fakeNode{}, &fakePrefs{}
+	h := NewHost(n, p)
+	h.Route(80, func(net.Conn) {})
+	h.Route(443, func(net.Conn) {})
+	src := netip.MustParseAddrPort("100.64.0.2:5555")
+	vip443 := netip.MustParseAddrPort("100.96.0.9:443")
+	svc := tailcfg.ServiceName("svc:web")
+
+	if err := h.Advertise(ctx, "svc:web", 80, 443); err != nil {
+		t.Fatal(err)
+	}
+	for _, port := range []uint16{80, 443} {
+		if th := p.sc.Services[svc].TCP[port]; th == nil || *th != (ipn.TCPPortHandler{}) {
+			t.Fatalf("serve config :%d handler %+v: must be empty (in-process delivery, no TLS by serve)", port, th)
+		}
+	}
+	if _, ok := n.cb(src, vip443); !ok {
+		t.Fatal(":443 VIP flow not routed")
+	}
+	if err := h.Advertise(ctx, "svc:web", 80); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := p.sc.Services[svc].TCP[443]; ok {
+		t.Fatalf("serve config still intercepts :443: %+v", p.sc.Services[svc].TCP)
+	}
+	if p.sc.Services[svc].TCP[80] == nil {
+		t.Fatal(":80 dropped")
+	}
+	if _, ok := n.cb(src, vip443); ok {
+		t.Fatal(":443 still routed after re-advertising on :80 only")
+	}
+	if !slices.Equal(p.p.AdvertiseServices, []string{"svc:web"}) {
+		t.Fatalf("prefs %v", p.p.AdvertiseServices)
+	}
+}

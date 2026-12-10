@@ -21,7 +21,7 @@ func TestServiceCapWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := serviceCapWarnings(pol, "svc:web", []string{"tag:tw-wl-web"})
+	w := serviceCapWarnings(pol, "svc:web", []string{"tag:tw-wl-web"}, false)
 	if len(w) != 1 {
 		t.Fatalf("warnings = %q, want one", w)
 	}
@@ -31,7 +31,7 @@ func TestServiceCapWarnings(t *testing.T) {
 			t.Errorf("warning %q lacks %q", w[0], want)
 		}
 	}
-	if w := serviceCapWarnings(pol, "", []string{"tag:tw-wl-web"}); w != nil {
+	if w := serviceCapWarnings(pol, "", []string{"tag:tw-wl-web"}, false); w != nil {
 		t.Errorf("no Service: %q", w)
 	}
 }

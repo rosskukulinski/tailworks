@@ -3,8 +3,9 @@
 // E2E-SVC on tailnet 1, driven only through the tailworks CLI: a workload with
 // tailworks.jsonc tailnet.service. tw up (apikey) → deploy → mgmt created the
 // Service definition (owned by tailworks) → a tag:ttest client reaches the
-// workload through the Service VIP by name, with its own identity →
-// redeploy keeps the same name and VIP → tw kill of the workload node
+// workload through the Service VIP by name, with its own identity, on
+// http:// and (tailnet.https, #749) on https:// with the Service's own
+// certificate → redeploy keeps the same name and VIP → tw kill of the workload node
 // stops the Service → tw down → zero leftover devices and keys.
 //
 //	TW_E2E_API_KEY_FILE=~/.config/tailnet-agents-design/tailnet1_api.env TW_E2E_TAILNET=tail7906d5.ts.net \
@@ -13,7 +14,8 @@
 // Policy (tailnet 1, added by hand; this test never writes the policy):
 // tagOwners tag:tw-wl-svc; autoApprovers.services "svc:ttest-svc-hello":
 // ["tag:tw-wl-svc"]; grant tag:ttest → svc:ttest-svc-hello, tag:tw-wl-svc
-// tcp:80. Cleanup deletes exactly this run's IDs and the Service.
+// tcp:80, tcp:443. The tailnet issues HTTPS certificates. Cleanup deletes
+// exactly this run's IDs and the Service.
 package svc
 
 import (
@@ -21,6 +23,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -89,7 +92,7 @@ func TestE2EService(t *testing.T) {
 	run := hex.EncodeToString(b)
 	testPrefix, prefix, _ := cliflow.RunPrefixes("svc", run)
 	res := cliflow.NewResults("svc-"+run, tailnet)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	if _, err := api.GetService(ctx, svcName); err == nil {
 		t.Fatalf("%s already exists on %s (a previous run's leftover?); delete it first", svcName, tailnet)
@@ -167,7 +170,9 @@ func TestE2EService(t *testing.T) {
   "tailnet": {
     "tags": ["` + wlTag + `"],
     // the Tailscale Service the workload node hosts
-    "service": "` + strings.TrimPrefix(svcName, "svc:") + `"
+    "service": "` + strings.TrimPrefix(svcName, "svc:") + `",
+    // and on https:// (the Service's own certificate, #749)
+    "https": true
   }
 }
 `)
@@ -190,7 +195,7 @@ func TestE2EService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mgmt did not create %s: %v", svcName, err)
 	}
-	if !strings.HasPrefix(def.Comment, "managed by tailworks: tenant=") || !slices.Contains(def.Ports, "tcp:80") || len(def.Addrs) == 0 {
+	if !strings.HasPrefix(def.Comment, "managed by tailworks: tenant=") || !slices.Contains(def.Ports, "tcp:80") || !slices.Contains(def.Ports, "tcp:443") || len(def.Addrs) == 0 {
 		t.Fatalf("service definition %+v", def)
 	}
 	res.Pass("service_definition", def.Comment+" "+strings.Join(def.Addrs, ","))
@@ -208,7 +213,12 @@ func TestE2EService(t *testing.T) {
 	clientID := string(cst.Self.ID)
 
 	url := "http://" + dep.Endpoint.Service.MagicDNS + "/"
+	httpsURL := "https://" + dep.Endpoint.Service.MagicDNS + "/"
+	var getURL func(url string, d time.Duration) (int, string, map[string]any, error)
 	get := func(d time.Duration) (code int, raddr string, body map[string]any, err error) {
+		return getURL(url, d)
+	}
+	getURL = func(url string, d time.Duration) (code int, raddr string, body map[string]any, err error) {
 		req, _ := http.NewRequest("GET", url, nil)
 		req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(i httptrace.GotConnInfo) {
 			raddr = i.Conn.RemoteAddr().String()
@@ -260,6 +270,38 @@ func TestE2EService(t *testing.T) {
 	}
 	res.Pass("service_caller_identity", "VIP "+raddr+" caller "+clientID)
 	t.Logf("served through %s (VIP %s) %v after deploy, caller %s", svcName, raddr, wait.Round(time.Millisecond), clientID)
+
+	// 1b. https:// on the Service name (#749): TLS with the Service's own
+	// (publicly trusted) certificate, terminated by tailworks, so the
+	// caller is still the client. The first certificate took 35 s to 4 min
+	// (ACME dns-01) in the runs so far.
+	t0 := time.Now()
+	var hbody map[string]any
+	var hraddr string
+	var herr error
+	for time.Since(t0) < 10*time.Minute {
+		var code int
+		code, hraddr, hbody, herr = getURL(httpsURL, 20*time.Second)
+		if herr == nil && code == 200 {
+			break
+		}
+		if herr == nil {
+			herr = fmt.Errorf("status %d", code)
+		}
+		time.Sleep(time.Second)
+	}
+	if herr != nil {
+		t.Fatalf("%s not served within 10m: %v", httpsURL, herr)
+	}
+	if !isVIP(hraddr) || !strings.HasSuffix(hraddr, ":443") {
+		t.Fatalf("%s answered from %s, not a Service VIP on :443", httpsURL, hraddr)
+	}
+	if hc, _ := hbody["caller"].(map[string]any); hc["nodeId"] != clientID {
+		t.Fatalf("caller via https on the Service = %v, want %s", hc, clientID)
+	}
+	res.Numbers["service_https_first_ok_ms"] = float64(time.Since(t0).Milliseconds())
+	res.Pass("service_https_caller_identity", "VIP "+hraddr+" caller "+clientID)
+	t.Logf("https through %s (VIP %s) %v after the http one, caller %s", svcName, hraddr, time.Since(t0).Round(time.Millisecond), clientID)
 
 	// 2. Redeploy: same name, same VIP, still served.
 	var dep2 depRes

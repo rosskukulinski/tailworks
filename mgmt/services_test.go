@@ -80,12 +80,12 @@ func TestServiceDeploy(t *testing.T) {
 	})
 
 	t.Run("UnmanagedServiceRefused", func(t *testing.T) {
-		e.ts.services["svc:admin-made"] = map[string]any{"name": "svc:admin-made", "comment": "", "ports": []string{"tcp:443"}}
+		e.ts.services["svc:admin-made"] = map[string]any{"name": "svc:admin-made", "comment": "", "ports": []string{"tcp:8443"}}
 		c.fail("POST", "/v1/deployments", map[string]any{"tenantID": tn, "workload": "x", "bundle": svcBundle(t, `, "service": "admin-made"`)}, 409, "service_conflict")
 		// Handing it over: the admin sets the ownership comment; tailworks adds its port.
 		e.ts.services["svc:admin-made"]["comment"] = serviceOwner(tn, "x")
 		c.ok("POST", "/v1/deployments", map[string]any{"tenantID": tn, "workload": "x", "bundle": svcBundle(t, `, "service": "admin-made"`)}, nil)
-		if p := js(e.ts.services["svc:admin-made"]["ports"]); !strings.Contains(p, "tcp:443") || !strings.Contains(p, ServicePort) {
+		if p := js(e.ts.services["svc:admin-made"]["ports"]); !strings.Contains(p, "tcp:8443") || !strings.Contains(p, ServicePort) {
 			t.Fatalf("ports %s", p)
 		}
 	})

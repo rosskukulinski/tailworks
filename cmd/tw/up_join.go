@@ -160,7 +160,6 @@ func upJoined(f *flags, s *state, joinFile string, retention retentionFlags, wor
 			return err
 		}
 	}
-	firstUp := !wasJoined
 	if wasJoined {
 		keepSavedUpFlags(fs, s.Cfg) // up_saved.go: the host's settings, as on any restart
 	} else {
@@ -216,7 +215,7 @@ func upJoined(f *flags, s *state, joinFile string, retention retentionFlags, wor
 	if err := upJoinLaunch(s, service, &res); err != nil {
 		return err
 	}
-	if err := upJoinWait(s, firstUp); err != nil {
+	if err := upJoinWait(s, !nodeState, !wasJoined); err != nil {
 		return err
 	}
 	if joinFile != "" {
@@ -327,9 +326,10 @@ func upJoinLaunch(s *state, service bool, res *upResult) error {
 
 // upJoinWait waits for the host agent: joined (on the first start), mgmt
 // reached over the tailnet, registered and answering on its socket. A
-// first start that fails is stopped, so a service doesn't retry a join
-// that can't succeed.
-func upJoinWait(s *state, firstUp bool) error {
+// join that fails is stopped (joining), so a service doesn't retry a join
+// that can't succeed; on the state dir's first tw up its service is
+// removed (firstUp).
+func upJoinWait(s *state, joining, firstUp bool) error {
 	for t0 := time.Now(); ; {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		err := s.hostd().Do(ctx, "GET", "/v1/status", nil, nil)
@@ -338,8 +338,8 @@ func upJoinWait(s *state, firstUp bool) error {
 			return nil
 		}
 		if time.Since(t0) > 3*time.Minute || !s.supervisorAlive() {
-			if firstUp {
-				stopFailedStart(s, true) // up_mgmtjoin.go
+			if joining {
+				stopFailedStart(s, firstUp) // up_mgmtjoin.go
 			}
 			return fail("host_unavailable", "the host agent did not join mgmt "+s.Cfg.JoinMgmtURL, "log: "+s.log("hostd"), lastLogLine(s.log("hostd"))).
 				withFix("tw logs --component hostd",

@@ -68,7 +68,7 @@ func TestContainerPolyfill(t *testing.T) {
 	}
 	waitState := func(class, name, state string) hostd.ContainerStatus {
 		t.Helper()
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(30 * time.Second)
 		for {
 			c := ctrOf(class, name)
 			if c.State == state || time.Now().After(deadline) {
@@ -186,13 +186,14 @@ func TestContainerPolyfill(t *testing.T) {
 	})
 
 	t.Run("MonitorAndRestart", func(t *testing.T) {
-		call("/f/m/start", "entrypoint", `["sh","-c","sleep 0.5; exit 5"]`)
-		r := call("/f/m/monitor")
+		// start() and monitor() in one request: a monitor() sent as its own
+		// request can reach a loaded host after the entrypoint has exited,
+		// and then throws "not running", as on Cloudflare (issue #755).
+		r := call("/f/m/startMonitor", "entrypoint", `["sh","-c","sleep 0.5; exit 5"]`)
 		if !strings.Contains(fmt.Sprint(r["rejected"]), "unexpected exit code: 5") || r["exitCode"] != float64(5) || r["running"] != false {
 			t.Fatalf("monitor on exit 5: %v", r)
 		}
-		call("/f/m/start", "entrypoint", `["sh","-c","sleep 0.3"]`)
-		if r := call("/f/m/monitor"); r["resolved"] != true {
+		if r := call("/f/m/startMonitor", "entrypoint", `["sh","-c","sleep 0.3"]`); r["resolved"] != true {
 			t.Fatalf("monitor on exit 0: %v", r)
 		}
 		if c := ctrOf("Box", "m"); c.Gen != 2 || c.State != "stopped" {
@@ -217,6 +218,12 @@ func TestContainerPolyfill(t *testing.T) {
 		}
 		if r := call("/f/t/startTwice"); !strings.Contains(fmt.Sprint(r["second"]), "already running") {
 			t.Fatalf("start() twice: %v", r)
+		}
+		// start() returns before hostd boots t's container: wait for it, or
+		// on a loaded host its boot lands after PlainMode's and that
+		// subtest reads t's spec as the last one (issue #755).
+		if c := waitState("Box", "t", "running"); c.State != "running" {
+			t.Fatalf("t after startTwice: %+v", c)
 		}
 	})
 

@@ -6,6 +6,25 @@ import { DurableObject } from "cloudflare:workers";
 const dec = new TextDecoder();
 const J = (v, status = 200) => Response.json(v, { status });
 
+function startOpts(q, arg) {
+  const opts = { env: { GREETING: "hi" } };
+  if (q.has("entrypoint")) opts.entrypoint = arg("entrypoint");
+  if (q.has("internet")) opts.enableInternet = q.get("internet") === "1";
+  if (q.has("instance")) opts.instance = arg("instance");
+  if (q.has("image")) opts.image = q.get("image");
+  return opts;
+}
+
+async function monitor(c) {
+  const t0 = Date.now();
+  try {
+    await c.monitor();
+    return J({ resolved: true, ms: Date.now() - t0, running: c.running });
+  } catch (e) {
+    return J({ rejected: String(e.message), exitCode: e.exitCode, ms: Date.now() - t0, running: c.running });
+  }
+}
+
 async function handle(self, req) {
   const u = new URL(req.url);
   const op = u.pathname.split("/").pop();
@@ -18,14 +37,16 @@ async function handle(self, req) {
     case "running":
       return J({ running: c.running });
     case "start": {
-      const opts = { env: { GREETING: "hi" } };
-      if (q.has("entrypoint")) opts.entrypoint = arg("entrypoint");
-      if (q.has("internet")) opts.enableInternet = q.get("internet") === "1";
-      if (q.has("instance")) opts.instance = arg("instance");
-      if (q.has("image")) opts.image = q.get("image");
-      c.start(opts);
+      c.start(startOpts(q, arg));
       // start() returns at once; running is true right away.
       return J({ running: c.running });
+    }
+    case "startMonitor": {
+      // start() then monitor() in one request, as the Container class does:
+      // a monitor() sent as a later request can arrive after a short-lived
+      // entrypoint has exited, and then rightly throws "not running".
+      c.start(startOpts(q, arg));
+      return monitor(c);
     }
     case "startTwice": {
       c.start();
@@ -85,15 +106,8 @@ async function handle(self, req) {
       ac.abort();
       return J({ code: await p.exitCode });
     }
-    case "monitor": {
-      const t0 = Date.now();
-      try {
-        await c.monitor();
-        return J({ resolved: true, ms: Date.now() - t0, running: c.running });
-      } catch (e) {
-        return J({ rejected: String(e.message), exitCode: e.exitCode, ms: Date.now() - t0, running: c.running });
-      }
-    }
+    case "monitor":
+      return monitor(c);
     case "signal":
       c.signal(Number(q.get("n") ?? 15));
       return J({ ok: true });

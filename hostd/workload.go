@@ -488,6 +488,9 @@ type instance struct {
 	// pyodide is the host's Pyodide bundle dir, for a Python Worker
 	// (pyodide.go): workerd reads it, read-only.
 	pyodide string
+	// pySnapshot is the dir of the Pyodide baseline snapshot tenant-py
+	// loads (pysnapshot.go), under pyodide; "" for none.
+	pySnapshot string
 
 	h       *Host
 	w       *workload
@@ -666,6 +669,7 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 		phases: map[string]int64{"generate": time.Since(t0).Milliseconds()}}
 	inst.doc = dc
 	inst.pyodide = pyDir
+	inst.pySnapshot = h.pythonSnapshotFor(app, pyDir) // pysnapshot.go
 	var vol *sandbox.Volume
 	if vmTier {
 		// The DO volume's key comes from mgmt custody, released only to the

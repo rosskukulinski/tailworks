@@ -40,4 +40,4 @@ fresh testcontrol, so they can't hit a stale entry. They keep their single
   `go test -count=1 ./mgmt/... ./hostd/... ./netd/...` (load average 14):
   5/5 PASS. Every run hit one or two dead entries and recovered.
 - `make lint`: ok. `make changes-check`: ok (nothing upgrade-relevant).
-- `make test`: see the PR.
+- `make test` (on mbp via `mbp-test.sh`): PASS, with no failures.

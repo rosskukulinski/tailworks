@@ -58,7 +58,7 @@ const (
 // HostNodeName is the tsnet hostname of a host's own node (mgmt.HostNodeName).
 func HostNodeName(hostID string) string { return "tw-host-" + hostID }
 
-// Options mirrors tw-hostd's flags, one field per flag (see cmd/tw-hostd).
+// Options mirrors tw-hostd's flags, one field per flag (flags.go).
 type Options struct {
 	// MgmtAddr is tw-mgmt's address: http(s)://… over the host's node, or
 	// unix:///path with LocalDev. Ignored when Client is set.
@@ -304,12 +304,12 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 		o.DataDir = filepath.Join(home, ".tailworks", "hostd")
 	}
 	if o.Heartbeat == 0 {
-		o.Heartbeat = 3 * time.Second
+		o.Heartbeat = hostd.DefaultHeartbeat
 	}
 	// CapacityNodes 0 stays 0: hostd derives it from RAM
 	// (hostd.DefaultCapacityNodes).
 	if o.KillTombstone == 0 {
-		o.KillTombstone = 10 * time.Second
+		o.KillTombstone = hostd.DefaultKillTombstone
 	}
 	if o.Sandbox == "" {
 		o.Sandbox = "auto"

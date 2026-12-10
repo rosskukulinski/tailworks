@@ -328,7 +328,11 @@ func (c *cluster) start(i int) {
 	fmt.Fprintf(lf, "=== start %s\n", time.Now().UTC().Format(time.RFC3339Nano))
 	args := append([]string{"-local-dev", "-socket", rp.sock, "-host-token-file", c.tokenFile, "-state-dir", rp.dir,
 		"-db", viaProxy(c.t, c.dsn, rp.pg.addr()), "-custody", "setec", "-setec-url", c.setec.URL, "-tsapi-url", c.ts.srv.URL, "-reap-interval", "2s",
-		"-no-loopback"}, append(warmArgs(), c.extraArgs...)...)
+		"-no-loopback",
+		// Delete devices with the kill (tw-mgmt defaults to 8 s since #489):
+		// the invariants (I6) check every killed object's device right after
+		// the run. h07_test.go sets a delay through extraArgs.
+		"-device-delete-delay", "0"}, append(warmArgs(), c.extraArgs...)...)
 	args = append(args, c.argsFor[i]...)
 	cmd := exec.Command(mgmtBinary(c.t), args...)
 	cmd.Env = append(os.Environ(), c.env[i]...)

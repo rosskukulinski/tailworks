@@ -950,7 +950,7 @@ func cmdSupervise(args []string) error {
 	if err != nil {
 		return err
 	}
-	margs := []string{mgmtBin, "-state-dir", filepath.Join(s.Dir, "mgmt"), "-device-delete-delay", s.Cfg.DeviceDeleteDelay, "-version", version}
+	margs := []string{mgmtBin, "-state-dir", filepath.Join(s.Dir, "mgmt"), "-device-delete-delay", s.Cfg.DeviceDeleteDelay}
 	margs = append(margs, s.Cfg.identityMgmtArgs()...)
 	margs = append(margs, s.Cfg.storeMgmtArgs()...)
 	margs = append(margs, s.Cfg.retentionMgmtArgs()...) // up_retention.go

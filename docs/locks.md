@@ -283,11 +283,13 @@ const isLeader = () => !!lease && Date.now() < lease.deadline;
   takeover each lock starts free on the new host. This is safe only because
   a holder's lease runs out before the takeover can happen:
   - the old host stops serving at most `FenceAfter` (30 s) after its last
-    good heartbeat (the heartbeat runs every 3 s, so about 33 s in the
-    test);
+    good heartbeat (the heartbeat runs every second by default, so about
+    31 s; the measurement above, with the 3 s heartbeat of earlier
+    releases, was about 33 s);
   - the new host can't start before the 45 s lease runs out;
   - so a holder whose last renewal the old host answered just before
-    fencing is covered if `ttl ≤ 45 − 30 − 3 − margin ≈ 10 s`.
+    fencing is covered if `ttl ≤ 45 − 30 − 1 − margin ≈ 10 s` (a host run
+    with `-heartbeat 3s` still fits).
 
   The template caps leases at **10 s** (`MAX_TTL_MS`) for this reason. In
   the test, A's lease ended at t0+41.0 s and B was granted at t0+47.9 s.
@@ -295,8 +297,8 @@ const isLeader = () => !!lease && Date.now() < lease.deadline;
   lease margin at the same time without redoing this sum. Fencing tokens
   stay correct either way.
 - **`tw deploy --replace --force-takeover` on a live host** moves the lease
-  at once. The old host stops at its next heartbeat (≤ 3 s), but the new
-  copy can start in that window with empty storage. Locks held at that
+  at once. The old host stops at its next heartbeat (≤ 1 s by default), but
+  the new copy can start in that window with empty storage. Locks held at that
   moment are forgotten, and the new host may grant them while the old
   holders' leases are still running. Tokens still order them correctly.
   Don't force-move the lock workload while its locks are in use. (This is

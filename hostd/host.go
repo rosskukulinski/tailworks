@@ -58,7 +58,7 @@ type Config struct {
 	// (macOS limits socket paths to 104 bytes). Default: a new /tmp dir.
 	RunDir     string
 	WorkerdBin string
-	// HeartbeatEvery is the heartbeat (and assignment poll) period (3 s).
+	// HeartbeatEvery is the heartbeat (and assignment poll) period (default DefaultHeartbeat).
 	HeartbeatEvery time.Duration
 	// FenceAfter: with no successful heartbeat for this long (monotonic
 	// clock), the host stops serving its *stateful* workloads (assignment
@@ -88,7 +88,7 @@ type Config struct {
 	// DrainTimeout bounds the blue/green drain of the old workerd (10 s).
 	DrainTimeout time.Duration
 	// KillTombstone keeps a killed node up (RST-ing new connections) this
-	// long before closing it (default 10 s; negative disables).
+	// long before closing it (default DefaultKillTombstone; negative disables).
 	KillTombstone time.Duration
 	// ControlURL overrides every tenant's control URL (tests: testcontrol).
 	ControlURL string
@@ -425,7 +425,7 @@ func New(cfg Config) (*Host, error) {
 		return nil, errors.New("hostd: PushInProcess excludes a tailnet push listener")
 	}
 	if cfg.HeartbeatEvery == 0 {
-		cfg.HeartbeatEvery = 3 * time.Second
+		cfg.HeartbeatEvery = DefaultHeartbeat
 	}
 	if cfg.FenceAfter == 0 {
 		cfg.FenceAfter = DefaultFenceAfter
@@ -443,7 +443,7 @@ func New(cfg Config) (*Host, error) {
 		cfg.DrainTimeout = 10 * time.Second
 	}
 	if cfg.KillTombstone == 0 {
-		cfg.KillTombstone = 10 * time.Second
+		cfg.KillTombstone = DefaultKillTombstone
 	}
 	if cfg.R2 == nil {
 		cfg.R2 = &r2.FS{Root: filepath.Join(cfg.DataDir, "r2")}

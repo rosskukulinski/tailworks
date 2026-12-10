@@ -1,10 +1,9 @@
-# ADR-python-workflows: Python Workflows (amends ADR-055)
+# ADR-057: Python Workflows (amends ADR-055)
 
 **Date:** 2026-12-10
-**Status:** Proposed (branch `py-workflows-424`; issue #424). Amends
+**Status:** Accepted 2026-12-10 (issue #424). Amends
 [ADR-055](055-python-workers.md) decision 7, which refused `workflows` for
-a Python app, and adds a decision 11. To be folded into ADR-055 when
-merged.
+a Python app, and adds a decision 11.
 
 ## Context
 

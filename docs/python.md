@@ -186,7 +186,7 @@ can't send an approval: `send_event` with such a type fails with
 payload is removed. tailworks runs the class through a generated JavaScript
 Workflow class that forwards each run to it, so these rules are the same
 code as for a JavaScript Workflow
-([ADR-python-workflows](design/adr/python-workflows.md)).
+([ADR-057](design/adr/057-python-workflows.md)).
 
 ## Durable Objects
 

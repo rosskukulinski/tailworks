@@ -6,7 +6,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
 )
 
-// Python Workflows (issue #424, ADR-python-workflows).
+// Python Workflows (issue #424, ADR-057).
 
 // pyWorkflowsFrontJS is the front module's part for a Python app's
 // Workflows: one JavaScript WorkflowEntrypoint per Workflow class, which

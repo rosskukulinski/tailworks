@@ -70,3 +70,4 @@ has no row below.
 | [054](054-exit-node-egress.md) | A host can send all internet egress through a tailnet exit node, via its own node; `tailnet.egress.via: "exit-node"` lets a workload require it | 2026-11-23 | Accepted |
 | [055](055-python-workers.md) | Python Workers run in a Python worker of their own behind a generated JavaScript front; Pyodide bundles are pinned, fetched once per host and read-only to the sandbox | 2026-11-24 | Accepted |
 | [056](056-do-replication.md) | Durable Object storage is replicated by workerd's cluster mode to a bucket the operator brings (opt-in); tailworks ships no object storage | 2026-11-30 | Accepted |
+| [057](057-python-workflows.md) | Python Workflows: a generated JavaScript Workflow class per Python class forwards `run()` to it in `tenant-py`, so the engine and the approval guard stay on the JavaScript path (amends ADR-055) | 2026-12-10 | Accepted |

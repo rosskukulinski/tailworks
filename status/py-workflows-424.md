@@ -2,9 +2,8 @@ Last update: 2026-12-10 12:30 PT. Compat tables regenerated from full runs. Pyth
 
 # py-workflows-424
 
-Design: `docs/design/adr/python-workflows.md` (`ADR-python-workflows`,
-amends ADR-055 decision 7 and adds decision 11; to be numbered/folded at
-merge).
+Design: `docs/design/adr/057-python-workflows.md` (`ADR-057`,
+amends ADR-055 decision 7 and adds decision 11; numbered at merge).
 
 ## What changed
 

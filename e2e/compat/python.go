@@ -302,7 +302,7 @@ func pyChatroomProbe(r *Run) error {
 // example's compatibility date the built-in workers SDK's status() returns
 // the binding's promise unawaited, so Response.json() raises "Object of
 // type PyodideFuture is not JSON serializable" (a 500) on plain workerd
-// too, with no tailworks code in the path (ADR-python-workflows).
+// too, with no tailworks code in the path (ADR-057).
 func pyWorkflowsProbe(r *Run) error {
 	res := r.Get("/start")
 	if err := res.Want(200, "Just kicked off a workflow with ID: "); err != nil {

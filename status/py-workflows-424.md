@@ -70,7 +70,7 @@ merge).
   `TW_DEV_VM=twd-dev sh scripts/vz-assets-lima.sh`):
   `go test -tags e2evm -run 'TestE2EVMPythonWorkflows$|TestE2EVMPython$|TestE2EVMWorkflows$' ./e2e/vm`: PASS
   (the Python instance keeps waiting across a VM kill, then completes).
-- `make lint`: ok. `make test`: see the PR.
+- `make lint`: ok. `make test` (local; mbp unreachable): ok.
 
 ## Gaps / next
 

@@ -268,6 +268,7 @@ func cmdDoctor(args []string) error {
 	run("containers", func() (string, string, string) { return doctorContainers(s) })
 
 	doctorLinuxHost(run, s) // Linux: kernel, Landlock, user namespaces, KVM, firecracker, cgroups v2, systemd, microvm_tier
+	doctorMacHost(run, s)   // macOS: microvm_tier (doctor_microvm_darwin.go)
 
 	run("node_egress", func() (string, string, string) {
 		// RT-08: the Node tier's egress proxy is a boundary only under a

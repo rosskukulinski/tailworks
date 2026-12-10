@@ -12,7 +12,11 @@
 #   4. tw init hello, then tw dev --once through the npm-installed tw (the
 #      package's daemons, workerd, bundler and vendored modules) gets the
 #      app's answer;
-#   5. tw upgrade refuses with npm_install (npm owns the directory).
+#   5. tw upgrade refuses with npm_install (npm owns the directory);
+#   6. the opt-in microVM guest, @tailworks/vm-<platform> (issue #759):
+#      npm install -g it too, and tw doctor finds it (on Linux, firecracker
+#      too); on macOS, bin/tw-vz still carries its virtualization
+#      entitlement after npm pack and install.
 set -euo pipefail
 DIST=$(cd "${1:?dist dir}" && pwd)
 PLATFORM=${2:?platform, e.g. linux-amd64}
@@ -22,7 +26,7 @@ WORK=$(mktemp -d "${RUNNER_TEMP:-/tmp}/tw-npm-cli.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 say() { printf '\n== %s\n' "$*"; }
 
-say "1. @tailworks/cli-$PLATFORM from the tarball; npm pack"
+say "1. @tailworks/cli-$PLATFORM and @tailworks/vm-$PLATFORM from the tarball; npm pack"
 sh "$ROOT/scripts/npm-cli-packages.sh" "$VERSION" "$DIST" "$WORK/out" "$PLATFORM"
 mkdir -p "$WORK/pkgs"
 cp -R "$ROOT/js/cli/tailworks" "$WORK/shim"
@@ -34,6 +38,7 @@ for (const d of Object.keys(p.optionalDependencies)) p.optionalDependencies[d] =
 fs.writeFileSync(f, JSON.stringify(p, null, 2) + "\n");
 ' "$WORK/shim/package.json" "$VERSION"
 (cd "$WORK/out/cli-$PLATFORM" && npm pack --silent --pack-destination "$WORK/pkgs")
+(cd "$WORK/out/vm-$PLATFORM" && npm pack --silent --pack-destination "$WORK/pkgs")
 (cd "$WORK/shim" && npm pack --silent --pack-destination "$WORK/pkgs")
 ls -l "$WORK/pkgs"
 
@@ -74,6 +79,36 @@ case $out in *"npm install -g tailworks@$VERSION"*) ;; *) echo "want the npm com
 if out=$(tw upgrade "$VERSION" --yes 2>&1); then echo "$out"; echo "tw upgrade ran from an npm install"; exit 1; fi
 echo "$out"
 case $out in *npm_install*) ;; *) echo "want npm_install"; exit 1 ;; esac
+
+say "6. the microVM guest: npm install -g @tailworks/vm-$PLATFORM; tw doctor finds it"
+tw doctor --json | node -e '
+let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+  const j = JSON.parse(s);
+  const c = (j.checks || j).find((c) => c.name === "install");
+  if (!c || !c.detail.includes("no microVM guest")) { console.error("install check without the guest:", JSON.stringify(c)); process.exit(1); }
+});'
+npm install -g --prefix "$G" --offline --cache "$WORK/npm-cache" --no-audit --no-fund --update-notifier=false --loglevel=error \
+	"$WORK/pkgs/tailworks-vm-$PLATFORM-$VERSION.tgz"
+tw doctor --json | node -e '
+let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+  const [platform, version] = process.argv.slice(1);
+  const j = JSON.parse(s), checks = j.checks || j;
+  const c = checks.find((c) => c.name === "install");
+  if (!c || !c.detail.includes("microVM guest @tailworks/vm-" + platform + " " + version)) { console.error("install check with the guest:", JSON.stringify(c)); process.exit(1); }
+  console.log("install: " + c.detail);
+  if (platform.startsWith("linux-")) {
+    const f = checks.find((c) => c.name === "firecracker");
+    if (!f || !f.detail.includes("vm-" + platform)) { console.error("firecracker check:", JSON.stringify(f)); process.exit(1); }
+    console.log("firecracker: " + f.detail);
+  }
+});' "$PLATFORM" "$VERSION"
+if [ "${PLATFORM%%-*}" = darwin ]; then
+	vz=$G/lib/node_modules/@tailworks/cli-$PLATFORM/bin/tw-vz
+	[ -f "$vz" ] || vz=$G/lib/node_modules/tailworks/node_modules/@tailworks/cli-$PLATFORM/bin/tw-vz
+	codesign -d --entitlements - "$vz" 2>&1 | grep -q com.apple.security.virtualization ||
+		{ codesign -d --entitlements - "$vz"; echo "$vz lost its virtualization entitlement"; exit 1; }
+	echo "tw-vz: virtualization entitlement intact"
+fi
 
 echo
 echo "ci-npm-cli-check: $PLATFORM $VERSION ok"

@@ -441,6 +441,23 @@ per contract:
     tw-hostd check the release signature (`SHA256SUMS.sig`) instead.
   - npm `@tailworks/*` packages are published at the same version from the same
     tag, after the GitHub release is published.
+  - **npm: the microVM guest (2026-12-10, issue #759).** The npm platform
+    packages (`@tailworks/cli-<os>-<arch>`) leave out the tarball's
+    `share/tailworks/vm` (about 265 MB unpacked). It ships as a separate,
+    opt-in package per target, `@tailworks/vm-<os>-<arch>`, made by
+    `scripts/npm-cli-packages.sh` from the same signed tarball and
+    published at the same version. tw finds it next to the platform package
+    the way Node resolves a package (`internal/npminstall`), and `VMAsset`,
+    `tw doctor` and `tw host setup --microvm` use it only at the CLI's own
+    version; another version is ignored, with the `npm install -g` command
+    that fixes it. Rejected: putting the guest in every platform package
+    (every install about 90 MB bigger to download, for a tier most npm
+    users don't use), and a `tw` command that downloads the guest from
+    the GitHub release (not npm delivery; only needed if npm's size limit
+    ruled the packages out). npm doesn't document a tarball size limit; the
+    platform packages (about 120 MB packed) already publish, and a guest
+    package is smaller (about 90 MB packed; measured on 0.6.0-based builds, 2026-12-10), so the limit doesn't rule
+    this out.
 - **Deprecation.** A surface deprecated in N warns (a CLI warning, plus a
   `Deprecation` header on REST) and is removed in N+2 at the earliest, with a
   **Breaking** note.

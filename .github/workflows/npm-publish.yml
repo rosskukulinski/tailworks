@@ -1,6 +1,7 @@
 # npm publish: when a maintainer publishes a GitHub release (the draft that
 # release.yml built), publish @tailworks/tailnet, @tailworks/node, @tailworks/mcp,
-# create-tailworks and the tw CLI (@tailworks/cli-<os>-<arch>, tailworks) at
+# create-tailworks and the tw CLI (@tailworks/cli-<os>-<arch>, the opt-in
+# microVM guest @tailworks/vm-<os>-<arch>, tailworks) at
 # the same version, from the same tag (ADR-041 §9: npm follows the GitHub
 # release). The CLI's packages are made from the release's own signed
 # tarballs, downloaded below (issue #240), so npm ships the same binaries. scripts/npm-publish.sh checks that every

@@ -74,3 +74,23 @@ for (const viaMonitor of [false, true]) {
     assert.equal(c.running, false, "gen 2's done still clears running");
   });
 }
+
+// #760: on a host without containers (tw dev, a process-only host) start()
+// returns without throwing, as on Cloudflare; the start fails in the
+// background, and monitor() and exec() reject with its tier_unavailable
+// error (docs/containers.md "Platforms").
+test("start() on a host without containers: no throw; monitor() and exec() reject with tier_unavailable", async () => {
+  const tw = {
+    ctr(op) {
+      if (op === "start") return Promise.resolve({ ok: false, error: { code: "tier_unavailable", message: "this host does not offer containers (no microVM container backend; ADR-032 D5: no fallback)" } });
+      return Promise.resolve({ ok: true, value: {} });
+    },
+  };
+  const c = createContainer(tw, { waitUntil() {} }, "Ctr", {});
+  assert.doesNotThrow(() => c.start());
+  assert.equal(c.running, true, "running until the start fails");
+  await assert.rejects(c.monitor(), (e) => e.code === "tier_unavailable" && /does not offer containers/.test(e.message));
+  assert.equal(c.running, false);
+  await assert.rejects(c.exec(["true"]), (e) => e.code === "tier_unavailable");
+  await assert.rejects(c.monitor(), (e) => e.code === "tier_unavailable", "monitor() after the failed start");
+});

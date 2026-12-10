@@ -149,7 +149,7 @@ func writePython(py *bundle.App, workload string, write func(string, []byte) err
 	}
 	var c strings.Builder
 	fmt.Fprintf(&c, "const tenantPy :Workerd.Worker = (\n  compatibilityDate = %s,\n  compatibilityFlags = [", cq(py.CompatDate))
-	for i, f := range py.CompatFlags {
+	for i, f := range pythonWorkerFlags(py) { // pysnapshot.go: no dedicated snapshots
 		if i > 0 {
 			c.WriteString(", ")
 		}

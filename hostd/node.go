@@ -502,6 +502,7 @@ func (h *Host) nodeConnect(w http.ResponseWriter, r *http.Request, inst *instanc
 		netd.WriteError(w, e)
 		return
 	}
+	up = h.stallFenceTunnel(up, inst.w) // stallfenceconn.go (#769)
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		up.Close()

@@ -371,13 +371,15 @@ func checkInvariants(t *testing.T, c *cluster, g *rng, s setup, h *history, r *r
 	}
 	rows.Close()
 	badCred := 0
+	var badEx []string
 	for _, id := range minted {
-		if st, _, _, _ := c.callAny(g, "h1", "POST", fmt.Sprintf("/v1/objects/%s/credentials?epoch=%d", id, s.epoch), nil); st/100 != 2 {
+		if st, b, _, _ := c.callAny(g, "h1", "POST", fmt.Sprintf("/v1/objects/%s/credentials?epoch=%d", id, s.epoch), nil); st/100 != 2 {
 			badCred++
+			badEx = append(badEx, fmt.Sprintf("%s:%d %.120s", id, st, b))
 		}
 	}
-	add("I3", liveDup == 0 && badCred == 0, "objects with >1 undeleted key: %d %v; minted objects whose credential can't be released: %d/%d; SIGKILL orphans tolerated: %d %v",
-		liveDup, first(dup, 5), badCred, len(minted), len(tolerated), first(tolerated, 5))
+	add("I3", liveDup == 0 && badCred == 0, "objects with >1 undeleted key: %d %v; minted objects whose credential can't be released: %d/%d %v; SIGKILL orphans tolerated: %d %v",
+		liveDup, first(dup, 5), badCred, len(minted), first(badEx, 5), len(tolerated), first(tolerated, 5))
 
 	// I5: no root over maxLive.
 	var over int

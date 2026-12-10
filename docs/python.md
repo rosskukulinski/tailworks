@@ -204,8 +204,9 @@ nothing else, and it never downloads anything itself.
 
 On the **microVM tier** the guest image carries the same pinned bundles, in
 `/usr/share/tailworks/pyodide` on its read-only root filesystem
-(`guest/build-image.sh`), so a microVM host fetches nothing and the guest,
-which has no network, has them at boot. A Python Worker takes more memory
+(`guest/build-image.sh`), so the guest, which has no network, has them at
+boot. (The host fetches them too, once, to make the snapshot it sends to
+the guest: [Cold starts](#cold-starts).) A Python Worker takes more memory
 than a JavaScript one: about 250 MiB for workerd with one Python Worker
 and one Durable Object, against about 30 MiB without Python. That fits the
 default 512 MiB guest (`tw-hostd -vm-mem-mib`), with less room left for the
@@ -213,11 +214,11 @@ objects' own data than a JavaScript workload has.
 
 ### Cold starts
 
-On the **process tier**, a Python Worker starts from a Pyodide *baseline*
-memory snapshot: Pyodide's memory right after start-up, before any of the
-app's files are loaded. That saves about 0.6 s per cold start, on macOS and
-Linux and under `tw dev`. With the FastAPI example, the first response comes
-after about 0.9 s instead of 1.5 s.
+A Python Worker starts from a Pyodide *baseline* memory snapshot:
+Pyodide's memory right after start-up, before any of the app's files are
+loaded. That saves about 0.6 s per cold start, on the process tier (macOS,
+Linux and `tw dev`) and in a microVM. With the FastAPI example, the first
+response comes after about 0.9 s instead of 1.5 s on the process tier.
 
 - **No tenant data.** The snapshot holds none of the app's code or data, so
   one copy serves every Python Worker on the host with the same
@@ -231,22 +232,30 @@ after about 0.9 s instead of 1.5 s.
   never loaded.
 - **Stored with the bundles.** It lives in `<pyodide dir>/snapshots/`,
   which workerd can read but not write.
+- **In a microVM**, hostd sends the snapshot in the VM's bundle with its
+  SHA-256, and guestd checks the file before the guest's workerd loads
+  it. A snapshot only fits the workerd build that made it, so hostd sends
+  one only when its own workerd is the guest image's (the image's
+  `manifest.json`). To make it, a microVM host also fetches the pinned
+  bundles once, like a process-tier host.
 
-If no snapshot can be had, the Worker starts without one, as before.
+If no snapshot can be had (another workerd build in the guest image, no
+bundles on the host, a failed check), the Worker starts without one, as
+before.
 
-The Worker's top level (its imports) still runs at every cold start.
-Cloudflare instead restores a *dedicated* snapshot, taken after the app's
-imports at deploy time. That's the default from compatibility date
-2025-10-16, and the `python_dedicated_snapshot` flag sets it for earlier
-dates. tailworks doesn't make dedicated snapshots yet: they hold the app's
-own state, so they need per-deployment scoping
-([#426](https://github.com/rosskukulinski/tailworks/issues/426)). So it
-runs the Python worker with `disable_python_dedicated_snapshot`. That flag
-only chooses which kind of snapshot the worker accepts. The design and the
-measurements are in
-[ADR-python-snapshots](design/adr/python-snapshots.md).
-
-On the **microVM tier** the guest's workerd doesn't use a snapshot yet.
+**Different from Cloudflare: the app's top level runs at every cold
+start.** Cloudflare restores a *dedicated* snapshot, taken once at deploy
+after the app's top level (its imports and globals) has run. That's what
+an app gets when its compatibility date is 2025-10-16 or later, or when
+it sets `python_dedicated_snapshot`. tailworks doesn't make dedicated
+snapshots yet: they hold the app's own state, so each needs per-deployment
+scoping ([#768](https://github.com/rosskukulinski/tailworks/issues/768)).
+Until then, hostd runs every Python worker with
+`disable_python_dedicated_snapshot`, so it accepts the baseline. For those
+apps, the top-level code runs at every cold start, not once at deploy.
+Code that counts on running only once, or that does slow work at import,
+behaves as it would on Cloudflare without a snapshot. The design and the
+measurements are in [ADR-python-snapshots](design/adr/python-snapshots.md).
 
 ### Offline hosts
 
@@ -281,8 +290,8 @@ module can't define a `TailworksRpc`.
 
 Also different from Cloudflare:
 
-- Cold starts use a baseline memory snapshot on the process tier, not a
-  dedicated one, so the app's imports run at every cold start, and a
-  microVM uses no snapshot ([Cold starts](#cold-starts),
-  [#426](https://github.com/rosskukulinski/tailworks/issues/426)).
+- Cold starts use a baseline memory snapshot, not a dedicated one, so the
+  app's top-level code runs at every cold start, not once at deploy
+  ([Cold starts](#cold-starts),
+  [#768](https://github.com/rosskukulinski/tailworks/issues/768)).
 - Packages come only from `python_modules/`, never downloaded at run time.

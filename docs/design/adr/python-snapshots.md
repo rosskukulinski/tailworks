@@ -3,9 +3,10 @@
 **Date:** 2026-12-10
 **Status:** Proposed (branch `py-snapshots-426`, issue
 [#426](https://github.com/rosskukulinski/tailworks/issues/426)). Decisions
-1 to 4 are built on the branch. Decisions 5 (the microVM tier) and 6
-(dedicated snapshots) wait on the maintainer (`needs-decision` on #426).
-Gets a number when it merges (AGENTS.md rule 5).
+1 to 5 are built on the branch. Decision 6 (dedicated snapshots) was
+decided by the maintainer on #426 and is
+[#768](https://github.com/rosskukulinski/tailworks/issues/768), a separate
+change. Gets a number when it merges (AGENTS.md rule 5).
 
 ## Context
 
@@ -163,33 +164,60 @@ What the numbers say:
    A workerd bump changes the key. Redeploying an app doesn't, so nothing
    needs invalidating. Old keys' directories (25 to 31 MB each) aren't
    removed yet.
-5. **The microVM tier is unchanged for now (open).** A guest's workerd
-   doesn't load a snapshot, so a Python VM starts as in ADR-055 decision 9.
-   The options:
-   - **(a) Ship the host-produced baseline in the load bundle.** The bundle
-     is already SHA-256 checked by guestd, on the config drive for a cold
-     boot and over vsock for a pool VM. Measured: it saves 0.5 to 0.7 s
-     for 0.1 to 0.2 s of delivery. It costs 25 to 31 MB of guest tmpfs
-     while the VM runs. hostd would then need the Pyodide bundles on the
-     host, as the process tier does. It would also need the host's workerd
-     to be the guest image's build (`manifest.json` records it); otherwise
-     the snapshot can't be used.
+5. **The microVM tier gets the same baseline, in the VM's bundle.**
+   (Decided on #426: option (a) of the three below.)
+   - **Making it.** For a Python app on the microVM tier, hostd produces
+     the baseline on the host as in decisions 1 and 2. To do that, a
+     microVM host also fetches the pinned Pyodide bundles once.
+   - **Sending it.** hostd puts it in the instance dir, which becomes the
+     VM's bundle: the config drive of a cold boot, or the load sent to a
+     warm-pool or restored VM. It goes in as `pysnap/snapshot.bin`,
+     hard-linked where it can be. Its SHA-256 goes in the guest config
+     (`GuestConfig` / `Load.PySnapshotSHA256`).
+   - **Checking it.** Before it starts workerd, guestd hashes the file and
+     adds `--python-snapshot-dir … --python-load-snapshot snapshot.bin`
+     only on a match. On a mismatch it removes the file and starts workerd
+     without it. The result is kept for workerd restarts.
+   - **Only for the same workerd build.** A snapshot only fits the build
+     that made it, so hostd sends one only when its own workerd is the
+     guest image's (`manifest.json`). That means the same binary
+     (`workerd_sha256`), or both the pinned release: the manifest's
+     `workerd_version` is the pin, and the host's `workerd --version`
+     prints the pin's date. A macOS host's workerd is a darwin binary of
+     the same release, and snapshot bytes are the same across platforms.
+     For any other build, or any failure, the VM starts without a
+     snapshot, as before.
+   - **Cost.** 25 to 31 MB more in each Python VM's bundle, held in guest
+     tmpfs while the VM runs.
+   - **Warm pool and restores.** Unchanged: they start workerd before an
+     app is assigned, and the snapshot arrives with the app's load.
+
+   Tests: `hostd:TestGuestPySnapshot` covers a matching build (the bundle
+   carries the snapshot and its digest) and a mismatched one (nothing is
+   sent). `hostd:TestGuestWorkerdMismatch` covers the match rule.
+   `guest/tw-guestd:TestPySnapshotArgs` covers guestd's check.
+   `e2e/vm:TestE2EVMPython` requires the guest's Worker to report a
+   restored baseline.
+
+   The options that were weighed:
+   - **(a) Ship the host-produced baseline in the VM's bundle.** Measured:
+     it saves 0.5 to 0.7 s for 0.1 to 0.2 s of delivery to a pool VM.
+     Chosen.
    - **(b) Bake baselines into the guest image** for a fixed set of keys.
      The key includes the app's compatibility date, so most apps would miss.
    - **(c) A second, read-only drive of snapshots.** This is a new device on
      both backends, which ADR-055 decision 9 rejected for the bundles.
-
-   Recommendation: (a), used only when the builds match.
-6. **Dedicated snapshots are not produced (open).** They give the biggest
-   gain: FastAPI starts in about 0.2 s instead of 1.5 s on the process
-   tier, and in 0.8 s instead of 2.2 s on vz. But each one is the app's
-   state:
+6. **Dedicated snapshots: yes, in a follow-up**
+   ([#768](https://github.com/rosskukulinski/tailworks/issues/768)). They
+   give the biggest gain: FastAPI starts in about 0.2 s instead of 1.5 s on
+   the process tier, and in 0.8 s instead of 2.2 s on vz. But each one is
+   the app's state:
    - It holds the app's code, plus anything its top level computed or read.
    - workerd will load any workload's dedicated snapshot into any other
      worker whose packages match, and then run that workload's code.
    - workerd doesn't check the bytes.
 
-   If adopted, the design would be:
+   The decided design:
    - **Production:** hostd produces it at deploy, per workload and
      deployment. It runs the app's top level, under the sandbox with only
      an output dir writable and no network, and with the deployment's real
@@ -203,30 +231,39 @@ What the numbers say:
    - **Access:** it is read-only to that workload's serving workerd, which
      needs one more read-only path in its sandbox.
    - **Lifetime:** it is deleted when the deployment is replaced.
-   - **microVM tier:** it would ride in the load bundle.
+   - **microVM tier:** it rides in the VM's bundle, like the baseline.
    - **Test:** one workload's instance refuses another's snapshot, both by
      path and by digest binding.
+   - **Default:** on when the app's compatibility date or flags select
+     dedicated snapshots. That restores Cloudflare's behaviour of running
+     the top level once, at deploy.
 
-   The trade-offs:
+   The costs:
    - **Deploy time:** about 1 to 2 s more.
    - **Disk:** one snapshot of 25 to 45 MB per live deployment.
-   - **Behaviour:** the top level runs once at deploy rather than at every
-     cold start. That is what Cloudflare does for these dates, but it
-     differs from tailworks today.
    - **Failures:** an app whose top level needs the network would fail to
      produce a snapshot and fall back to the baseline.
 
+   **Until #768 lands**, decision 3 applies to every app: apps whose date
+   or flags select dedicated snapshots run with
+   `disable_python_dedicated_snapshot`. Their top-level code runs at every
+   cold start rather than once at deploy. docs/python.md says so.
+
 ## Consequences
 
-- On the process tier, a Python Worker's cold start drops by about 0.6 s,
-  on both macOS and Linux and under `tw dev`. The first instance of a new
-  key on a host pays about a second to produce the baseline.
+- A Python Worker's cold start drops by about 0.6 s on the process tier
+  (macOS, Linux, `tw dev`), and in a microVM whose guest image has the
+  host's workerd build. The first instance of a new key on a host pays
+  about a second to produce the baseline.
+- A microVM host fetches the pinned Pyodide bundles once (about 53 MB),
+  as a process-tier host does. A Python VM's bundle grows by the snapshot
+  (25 to 31 MB).
 - `<pyodide dir>/snapshots/` grows by one 25 to 31 MB directory per
   workerd build and compatibility date/flags combination in use.
 - tenant-py's compatibility flags always include
   `disable_python_dedicated_snapshot`.
-- The microVM tier and dedicated snapshots stay as they were until the
-  decisions in 5 and 6 are made.
+- Until #768 lands, an app's top-level code runs at every cold start,
+  where Cloudflare runs it once at deploy.
 
 ## Alternatives considered
 

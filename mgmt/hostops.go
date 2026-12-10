@@ -193,6 +193,7 @@ func (m *Mgmt) dryPlace(ctx context.Context, d Deployment, hostID string) (strin
 	}
 	cfg, _ := BundleConfig(d.Bundle)
 	need := placementNeed{Features: features.RequiredByBundle(d.Bundle)}
+	need.Features = serviceHTTPSFeatures(need.Features, workloadService(d.Namespaces), cfg) // servicehttps.go
 	dec, _, err := m.place(ctx, t, placementInput{Workload: d.Workload, Replace: true, Config: cfg, Need: need,
 		Exclude: map[string]bool{hostID: true}})
 	if err != nil {

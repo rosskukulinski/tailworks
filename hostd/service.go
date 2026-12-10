@@ -42,6 +42,9 @@ type ServiceStatus struct {
 	// advertised.
 	Healthy bool   `json:"healthy"`
 	Reason  string `json:"reason,omitempty"`
+
+	// HTTPS: the advertisement includes :443 (tailnet.https, #749).
+	HTTPS bool `json:"https,omitempty"`
 }
 
 func (h *Host) serviceLoop() {
@@ -78,8 +81,10 @@ func (h *Host) syncService(w *workload, probe bool) {
 	defer w.svcMu.Unlock()
 	w.mu.Lock()
 	svc, inst, status, wl, t := w.service, w.active, w.status, w.wl, w.tenant
-	adv, advNetd := w.svcAdvertised, w.svcNetd
+	adv, advNetd, advHTTPS := w.svcAdvertised, w.svcNetd, w.svcHTTPS
 	w.mu.Unlock()
+	// tailnet.https: the Service is served on :443 too (#749).
+	https := w.httpsOn.Load()
 	if svc == "" && adv == "" {
 		return
 	}
@@ -139,17 +144,23 @@ func (h *Host) syncService(w *workload, probe bool) {
 		}
 		adv, advNetd = "", ""
 	}
-	if want && adv == "" {
-		if err := t.reg.AdvertiseService(ctx, netdID, svc); err != nil {
+	// Advertise, or re-advertise in place when tailnet.https changed (the
+	// ports change; the Service stays up on :80 meanwhile).
+	if want && (adv == "" || advHTTPS != https) {
+		if err := t.reg.AdvertiseServiceWith(ctx, netdID, svc, netd.ServiceOptions{HTTPS: https}); err != nil {
 			reason = "advertise failed: " + netd.Redact(err.Error())
-			h.log.Warn("service advertise failed", "workload", w.name, "service", svc, "err", err)
+			h.log.Warn("service advertise failed", "workload", w.name, "service", svc, "https", https, "err", err)
 		} else {
-			adv, advNetd, reason = svc, netdID, ""
-			h.log.Info("service advertised", "workload", w.name, "service", svc, "node", wl.Hostname)
+			adv, advNetd, advHTTPS, reason = svc, netdID, https, ""
+			h.log.Info("service advertised", "workload", w.name, "service", svc, "node", wl.Hostname, "https", https)
 		}
+	}
+	if adv == "" {
+		advHTTPS = false
 	}
 	w.mu.Lock()
 	w.svcAdvertised, w.svcNetd, w.svcReason = adv, advNetd, reason
+	w.svcHTTPS = advHTTPS
 	w.mu.Unlock()
 }
 
@@ -163,7 +174,8 @@ func (w *workload) serviceStatus() *ServiceStatus {
 		name = w.svcAdvertised
 	}
 	return &ServiceStatus{Name: name, Advertised: w.svcAdvertised != "" && w.svcAdvertised == name,
-		Healthy: w.svcHealthy, Reason: w.svcReason}
+		Healthy: w.svcHealthy, Reason: w.svcReason,
+		HTTPS: w.svcAdvertised != "" && w.svcHTTPS}
 }
 
 // probe reports whether the instance answers a health check: workerd's

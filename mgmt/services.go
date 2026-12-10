@@ -11,8 +11,9 @@ import (
 	"github.com/rosskukulinski/tailworks/internal/tssvc"
 )
 
-// ServicePort is the only port a workload Service exposes: the workload
-// node's attributed HTTP ingress.
+// ServicePort is the port every workload Service exposes: the workload
+// node's attributed HTTP ingress. With tailnet.https it exposes tcp:443
+// too (ServicePorts, servicehttps.go).
 const ServicePort = "tcp:80"
 
 // serviceOwnerPrefix marks a Service definition tailworks manages. The full
@@ -93,11 +94,12 @@ func workloadService(classes []ClassConfig) string {
 }
 
 // ensureService makes sure the tenant tailnet has the Service definition,
-// creating it (with ServicePort) if missing. An existing definition is
+// creating it (with ServicePorts(https)) if missing, and listing tcp:443
+// on an adopted one exactly when https is on. An existing definition is
 // adopted only if tailworks created it for this (tenant, workload); otherwise the
 // deploy is refused with service_conflict. The returned definition carries
 // the Service's VIPs.
-func (m *Mgmt) ensureService(ctx context.Context, t Tenant, workload, name string) (tsapi.Service, error) {
+func (m *Mgmt) ensureService(ctx context.Context, t Tenant, workload, name string, https bool) (tsapi.Service, error) {
 	api, err := m.broker.API(ctx, t, purposePolicy)
 	if err != nil {
 		return tsapi.Service{}, errf(502, "service_api_failed", "no Tailscale API credential to manage %s: %v", name, err)
@@ -116,10 +118,11 @@ func (m *Mgmt) ensureService(ctx context.Context, t Tenant, workload, name strin
 					"Pick another name in tailworks.jsonc tailnet.service, delete the Service, or, to hand an existing Service to this workload, set its comment to %q",
 				name, workload, t.ID, cur.Comment, owner)
 		}
-		if slices.Contains(cur.Ports, ServicePort) {
+		ports := serviceDefPorts(cur.Ports, https) // servicehttps.go
+		if sameServicePorts(cur.Ports, ports) {
 			return cur, nil
 		}
-		cur.Ports = append(cur.Ports, ServicePort)
+		cur.Ports = ports
 	case tsapi.IsNotFound(err):
 		// MagicDNS answers a device name before a Service record, so a
 		// Service named like an existing device would never be reached by
@@ -138,7 +141,7 @@ func (m *Mgmt) ensureService(ctx context.Context, t Tenant, workload, name strin
 				}
 			}
 		}
-		cur = tsapi.Service{Name: name, Comment: owner, Ports: []string{ServicePort}}
+		cur = tsapi.Service{Name: name, Comment: owner, Ports: ServicePorts(https)}
 	default:
 		return tsapi.Service{}, serviceAPIError(name, "read", err)
 	}
@@ -146,7 +149,7 @@ func (m *Mgmt) ensureService(ctx context.Context, t Tenant, workload, name strin
 	if err != nil {
 		return tsapi.Service{}, serviceAPIError(name, "create", err)
 	}
-	m.log.Info("tailscale service ensured", "tenant", t.ID, "workload", workload, "service", name, "addrs", out.Addrs)
+	m.log.Info("tailscale service ensured", "tenant", t.ID, "workload", workload, "service", name, "ports", out.Ports, "addrs", out.Addrs)
 	return out, nil
 }
 

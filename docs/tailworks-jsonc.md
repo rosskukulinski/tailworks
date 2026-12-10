@@ -206,8 +206,11 @@ with an `https://` `request.url` (as on Cloudflare) and
 - A new name's first certificate takes 30 to 100 seconds to issue. The host
   requests it as soon as the listener opens, but the first `https://` call
   right after the first deploy can wait for it.
-- Only the workload node: an object's own node (`tailnet.objects`) and a
-  Tailscale Service name (`tailnet.service`) stay `http://`. Public routes
+- With [`tailnet.service`](services.md#workloads) the Service name is served on
+  `https://<service>.<tailnet>.ts.net` too, with the Service's own
+  certificate; callers need `tcp:443` in their grant to the `svc:` name as
+  well ([services.md](services.md#https-on-the-service-name)).
+- An object's own node (`tailnet.objects`) stays `http://`. Public routes
   are HTTPS already (Funnel).
 - `tw dev` serves the app on its local `http://` URL only and prints a note.
 - It needs hosts that offer the `tailnet-https` feature

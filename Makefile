@@ -455,7 +455,7 @@ e2e-svc: deps
 	@if [ ! -f "$(TS_CREDS)/tailnet1_api.env" ]; then \
 		echo "e2e-svc: SKIPPED ($(TS_CREDS)/tailnet1_api.env not found)"; exit 0; fi; \
 	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
-		$(GO) test -tags e2ereal -count=1 -v -run 'TestRealService$$' ./internal/tssvc/ && \
+		$(GO) test -tags e2ereal -count=1 -v -run 'TestRealService(HTTPS)?$$' ./internal/tssvc/ && \
 	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
 		$(GO) test -tags e2esvc -count=1 -v -timeout 20m ./e2e/svc/...
 

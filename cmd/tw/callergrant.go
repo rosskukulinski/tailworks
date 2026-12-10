@@ -29,17 +29,18 @@ func callerGrantEntry(workloadTags []string, https bool) map[string]any {
 // Service: callers of the svc: name need a grant to it, and only the app
 // capabilities on that grant reach caps() on calls through the Service
 // (H22, #155; a grant to the workload tags covers only its node's own name).
-func serviceCallerGrant(service string) string {
-	return entryString(serviceCallerGrantEntry(service))
+// With tailnet.https the Service is on tcp:443 too (#749).
+func serviceCallerGrant(service string, https bool) string {
+	return entryString(serviceCallerGrantEntry(service, https))
 }
 
 // serviceCallerGrantEntry is serviceCallerGrant as a grant (nil without a
 // Service).
-func serviceCallerGrantEntry(service string) map[string]any {
+func serviceCallerGrantEntry(service string, https bool) map[string]any {
 	if service == "" {
 		return nil
 	}
-	return map[string]any{"src": []string{mgmt.CallerSrc}, "dst": []string{service}, "ip": []string{mgmt.CallerPort}}
+	return map[string]any{"src": []string{mgmt.CallerSrc}, "dst": []string{service}, "ip": mgmt.ServicePorts(https)}
 }
 
 // entryString is policy.EntryHuJSON, "" for nil.
@@ -59,7 +60,7 @@ func printCallerGrant(workloadTags []string, https bool, service string) {
 		return
 	}
 	fmt.Printf("  so people on your tailnet can call it, also add to \"grants\" (tailworks doesn't check this one; narrow src to a user or group if you like):\n    %s\n", g)
-	if sg := serviceCallerGrant(service); sg != "" {
+	if sg := serviceCallerGrant(service, https); sg != "" {
 		fmt.Printf("  and for calls through %s (put callers' app capabilities on this grant):\n    %s\n", service, sg)
 	}
 }

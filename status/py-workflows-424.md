@@ -1,4 +1,4 @@
-Last update: 2026-12-10 10:00 PT. Python Workflows run (issue #424): a generated JavaScript Workflow class in the front forwards each run to the Python class; approvals and the send guard stay JavaScript.
+Last update: 2026-12-10 12:30 PT. Compat tables regenerated from full runs. Python Workflows run (issue #424): a generated JavaScript Workflow class in the front forwards each run to the Python class; approvals and the send guard stay JavaScript.
 
 # py-workflows-424
 
@@ -63,14 +63,21 @@ merge).
 - `go test ./hostd/bundle -run Python`, `go test ./cmd/tw -run TestDevPython`: PASS.
 - `TW_COMPAT_ONLY='^py-workflows$' go test -tags e2ecompat -run TestCompatDev ./e2e/compat/`: PASS.
 - `TW_COMPAT_ONLY='^py-workflows$' make e2e-compat` (real tailnet): PASS.
-- `make compat-upstream DEV=… DEPLOYED=…` from those two runs (partial runs
-  merged over the recorded results, as the tool does; the other examples
-  were not rerun).
+- Full runs after merging origin/master (54d377d85b1c), with the published
+  tables regenerated from them (the earlier py-workflows-only runs had been
+  merged under a new run header that the other rows didn't share):
+  `make e2e-compat-dev`: PASS 46, XFAIL 4 (no FAIL); `make e2e-compat` (real
+  tailnet): PASS 75, XFAIL 6 (no FAIL); then `make compat-upstream DEV=…
+  DEPLOYED=…`. Against master's recorded results, the only outcome change
+  is py-workflows XFAIL→PASS (dev and deployed); 14 examples that had no
+  deployed result recorded now have one (10 `ag-next-*`/`ag-mcp-worker-auth`
+  PASS, `ai-mcp-http` PASS, `ai-fastify`/`ai-nest`/`ai-mcp-sse` XFAIL as
+  their dev results).
 - e2e-vz subset on this Mac (vz assets rebuilt with
   `TW_DEV_VM=twd-dev sh scripts/vz-assets-lima.sh`):
   `go test -tags e2evm -run 'TestE2EVMPythonWorkflows$|TestE2EVMPython$|TestE2EVMWorkflows$' ./e2e/vm`: PASS
   (the Python instance keeps waiting across a VM kill, then completes).
-- `make lint`: ok. `make test` (local; mbp unreachable): ok.
+- After the merge: `make lint`: ok. `make test` (local; mbp unreachable): ok.
 
 ## Gaps / next
 

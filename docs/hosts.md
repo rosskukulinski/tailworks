@@ -45,7 +45,15 @@ same host back. As on the first machine, `tw up` installs the login
 service (`--service`). On the joined host, `tw status` and `tw doctor` show
 it as a host joined to mgmt with the host agent's health, `tw logs
 --component hostd` reads its log, `tw down` stops it and `tw upgrade`
-upgrades the install. Commands that need mgmt (`tw deploy`, `tw host ls`, …)
+upgrades the install. A fleet upgrade run (`tw upgrade fleet`,
+[upgrading.md](upgrading.md#a-fleet-tw-mgmt-replicas-and-remote-hosts))
+upgrades it too: from a release tarball (install.sh), the supervisor starts
+the host agent with `-self-upgrade`, and once the run has installed the
+new release there, the supervisor restarts itself and the host agent from
+it. An npm install doesn't upgrade itself, because npm owns its binaries:
+the run shows the host as an operator step and waits until you upgrade it
+there (`tw backup && tw down && npm install -g tailworks@<version> && tw
+up`). `tw status` and `tw doctor` on the host say which applies. Commands that need mgmt (`tw deploy`, `tw host ls`, …)
 run on the mgmt machine or a linked one. `tw up --join` refuses a state
 dir that already holds a control plane, and the flags that only apply to
 one (`--apply-policy`, `--mgmt-hostname`, `--separate-host`, `--local-dev`,

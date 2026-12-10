@@ -1,0 +1,269 @@
+//go:build e2etwupgrade
+
+package twupgrade
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rosskukulinski/tailworks/e2e/cliflow"
+	"github.com/rosskukulinski/tailworks/hostd/hostdtest"
+	"github.com/rosskukulinski/tailworks/internal/releasesig"
+	"github.com/rosskukulinski/tailworks/netd"
+	"github.com/rosskukulinski/tailworks/netd/nettest"
+)
+
+// TestJoinedHostFleetUpgrade (#751): a fleet upgrade run reaches a host
+// joined with `tw up --join`. Two install.sh prefixes on testcontrol:
+//
+//   - A, the mgmt machine, runs the target release T (this tree stamped
+//     VERSION's next patch) as a single-process tw up;
+//   - B runs this tree's VERSION, joined to A's mgmt with the file
+//     `tw host add` wrote. Its supervisor passes -self-upgrade to the host
+//     agent, and tw status there says so.
+//
+// `tw upgrade import` puts T's tarball in mgmt's catalog and `tw upgrade
+// fleet T` runs: mgmt pushes the release to B's host agent, which verifies
+// it, runs its install.sh into B's prefix and exits 75; the supervisor
+// re-executes itself from the prefix's new tw (same pid), which starts the
+// new tw-hostd, and the run sees B re-register at T and finishes.
+//
+// The host agent trusts only the release keys built into it, so every
+// binary here is built with the run's key in place of the pinned ones
+// (go build -overlay on internal/releasesig/allowed_signers).
+func TestJoinedHostFleetUpgrade(t *testing.T) {
+	wd, err := nettest.WorkerdBinary()
+	if err != nil {
+		t.Skip(err)
+	}
+	root, err := nettest.FindRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	vb, _ := os.ReadFile(filepath.Join(root, "VERSION"))
+	hostV := strings.TrimSpace(string(vb))
+	targetV := joinNextPatch(t, hostV)
+
+	pub, key, _ := ed25519.GenerateKey(rand.Reader)
+	work := t.TempDir()
+	signers := filepath.Join(work, "allowed_signers")
+	if err := os.WriteFile(signers, []byte(releasesig.AuthorizedKey(pub, "e2e-twupgrade-join")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	relH := release{Version: hostV, Bins: joinBuildPinnedBins(t, root, hostV, signers), Key: key}.build(t, root, filepath.Join(work, "releases", "h"))
+	catT := []byte(fmt.Sprintf(`[{"version": %q, "date": "2099-01-01", "notes": []}]`, targetV))
+	relT := release{Version: targetV, Bins: joinBuildPinnedBins(t, root, targetV, signers), Key: key, Catalog: catT}.build(t, root, filepath.Join(work, "releases", "t"))
+
+	ctl, err := nettest.StartControl()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ctl.Close)
+	api := newFakeAPI(t, "v"+targetV)
+	base, err := hostdtest.ShortDir("tw-tj-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(work, "home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(),
+		"HOME="+home,
+		"TW_RELEASE_SIGNERS="+signers, // install.sh's check (the host agent's own uses the built-in key)
+		"TW_WORKERD="+wd,
+		"TW_NO_UPDATE_CHECK=1",
+		"TW_RELEASE_API="+api.URL,
+		"TW_ALLOW_UNSIGNED=",
+	)
+	a := &machine{t: t, prefix: filepath.Join(base, "a"), app: work, env: env}
+	b := &machine{t: t, prefix: filepath.Join(base, "b"), app: work, env: env}
+	t.Cleanup(func() {
+		if t.Failed() {
+			for _, m := range []*machine{a, b} {
+				for _, c := range []string{"supervisor", "mgmt", "hostd"} {
+					bs, _ := os.ReadFile(filepath.Join(m.prefix, "logs", c+".log"))
+					t.Logf("---- %s %s.log (tail)\n%s", filepath.Base(m.prefix), c, netd.Redact(string(bs[max(0, len(bs)-6000):])))
+				}
+			}
+		}
+		if os.Getenv("TW_KEEP") != "" {
+			t.Logf("TW_KEEP: left %s", base)
+			return
+		}
+		b.tw(work, "down")
+		a.tw(work, "down", "--purge")
+		os.RemoveAll(base)
+	})
+	joinInstall(t, relT, a.prefix, env)
+	joinInstall(t, relH, b.prefix, env)
+
+	// A: mgmt (and its embedded host h1) at T.
+	keyFile := cliflow.WriteFakeOAuthFile(t, filepath.Join(work, "oauth.env"))
+	a.must("up", "--oauth-client-file", keyFile, "--tailnet", "ttest.ts.net", "--yes", "--control-url", ctl.URL, "--tsapi-url", api.URL,
+		"--hostname-prefix", "tw-tja-", "--mgmt-hostname", "tw-tj-mgmt", "--host-id", "h1")
+	joinFile := filepath.Join(work, "h2.join.env")
+	a.must("host", "add", "h2", "--out", joinFile)
+
+	// B: joined at VERSION, taking fleet upgrades.
+	b.must("up", "--join", joinFile, "--hostname-prefix", "tw-tjb-")
+	var st struct {
+		Healthy, SelfUpgrade bool
+		Mode                 string
+	}
+	b.mustJSON(&st, "status")
+	if !st.Healthy || st.Mode != "joined" || !st.SelfUpgrade {
+		t.Fatalf("tw status on the joined host: %+v", st)
+	}
+	if out := b.must("status"); !strings.Contains(out, "fleet upgrade runs install releases here") {
+		t.Fatalf("tw status on the joined host doesn't say it self-upgrades:\n%s", out)
+	}
+	joinWaitHost(t, a, "h2")
+	pid := b.supervisorPID()
+
+	// The run: T into the catalog, then the fleet upgrade.
+	a.must("upgrade", "import", relT)
+	var plan struct {
+		From     struct{ Hosts map[string]string }
+		Blockers []string
+		Steps    []struct {
+			Kind, Host, Status string
+			SelfUpgrade        bool
+		}
+	}
+	a.mustJSON(&plan, "upgrade", "fleet", targetV, "--plan")
+	if len(plan.Blockers) > 0 || plan.From.Hosts["h2"] != hostV || !slices.ContainsFunc(plan.Steps, func(s struct {
+		Kind, Host, Status string
+		SelfUpgrade        bool
+	}) bool {
+		return s.Kind == "host" && s.Host == "h2" && s.SelfUpgrade && s.Status == "pending"
+	}) {
+		t.Fatalf("plan: %+v", plan)
+	}
+	var run struct{ ID string }
+	a.mustJSON(&run, "upgrade", "fleet", targetV, "--yes", "--soak", "0s", "--settle", "3m", "--no-wait")
+	t0 := time.Now()
+	for {
+		var r struct {
+			State, Reason string
+			Steps         []struct{ Kind, Host, Status, Phase, Detail, NeedsOperator string }
+		}
+		a.mustJSON(&r, "upgrade", "fleet", "status", run.ID)
+		if r.State == "done" {
+			break
+		}
+		if r.State != "running" || time.Since(t0) > 5*time.Minute {
+			t.Fatalf("upgrade run %s: %s (%s): %+v", run.ID, r.State, r.Reason, r.Steps)
+		}
+		time.Sleep(time.Second)
+	}
+	t.Logf("✓ fleet upgrade run %s to %s done in %v", run.ID, targetV, time.Since(t0).Round(time.Second))
+
+	// B runs T from its prefix, under the same supervisor process.
+	if v, pv := b.read("VERSION"), b.read("VERSION.prev"); v != targetV || pv != hostV {
+		t.Fatalf("B after the run: VERSION %s, VERSION.prev %s", v, pv)
+	}
+	if v := b.installedVersion(); v != targetV {
+		t.Fatalf("B's tw is %s after the run", v)
+	}
+	if p := b.supervisorPID(); p != pid {
+		t.Fatalf("B's supervisor is pid %d, was %d: it should re-execute in place", p, pid)
+	}
+	if sl := b.read(filepath.Join("logs", "supervisor.log")); !strings.Contains(sl, "restarting the supervisor from") {
+		t.Fatalf("B's supervisor log doesn't show the restart:\n%s", sl)
+	}
+	joinWaitHost(t, a, "h2")
+	plan.From.Hosts = nil
+	a.mustJSON(&plan, "upgrade", "fleet", targetV, "--plan")
+	if v := plan.From.Hosts["h2"]; v != targetV {
+		t.Fatalf("mgmt says h2 runs %q after the run, want %s", v, targetV)
+	}
+	b.mustJSON(&st, "status")
+	if !st.Healthy || !st.SelfUpgrade {
+		t.Fatalf("tw status on the joined host after the run: %+v", st)
+	}
+
+	// A plain restart keeps it (the new tw, the same joined host).
+	b.must("down")
+	b.must("up")
+	joinWaitHost(t, a, "h2")
+}
+
+// joinNextPatch is v with its patch number one higher.
+func joinNextPatch(t *testing.T, v string) string {
+	t.Helper()
+	i := strings.LastIndex(v, ".")
+	n, err := strconv.Atoi(v[i+1:])
+	if i < 0 || err != nil {
+		t.Fatalf("VERSION %q: want major.minor.patch", v)
+	}
+	return fmt.Sprintf("%s.%d", v[:i], n+1)
+}
+
+// joinBuildPinnedBins is buildBins with signers as the release keys built
+// into the binaries.
+func joinBuildPinnedBins(t *testing.T, root, v, signers string) string {
+	t.Helper()
+	ov := filepath.Join(t.TempDir(), "overlay.json")
+	b, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(root, "internal", "releasesig", "allowed_signers"): signers}})
+	if err := os.WriteFile(ov, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	cmd := exec.Command("go", "build", "-trimpath", "-overlay", ov, "-ldflags", "-X "+vpkg+".Version="+v, "-o", out+"/", "./cmd/tw", "./cmd/tw-mgmt", "./cmd/tw-hostd")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "CGO_ENABLED=0")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build (%s, pinned run key): %v\n%s", v, err, b)
+	}
+	return out
+}
+
+// joinInstall runs tgz's install.sh into prefix.
+func joinInstall(t *testing.T, tgz, prefix string, env []string) {
+	t.Helper()
+	stage := filepath.Join(t.TempDir(), "x")
+	if err := releasesig.ExtractTarGz(tgz, stage); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", filepath.Join(stage, strings.TrimSuffix(filepath.Base(tgz), ".tar.gz"), "install.sh"), "--prefix", prefix)
+	cmd.Env = env
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("install.sh %s: %v\n%s", filepath.Base(tgz), err, out.String())
+	}
+}
+
+// joinHostRow is the part of tw host ls --json joinWaitHost reads.
+type joinHostRow struct {
+	HostID, Status string
+	Features       []string
+}
+
+// joinWaitHost waits until mgmt (on a) lists host id live with the
+// self-upgrade feature.
+func joinWaitHost(t *testing.T, a *machine, id string) {
+	t.Helper()
+	var hosts []joinHostRow
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		a.mustJSON(&hosts, "host", "ls")
+		if slices.ContainsFunc(hosts, func(h joinHostRow) bool {
+			return h.HostID == id && h.Status == "live" && slices.Contains(h.Features, "self-upgrade")
+		}) {
+			return
+		}
+	}
+	t.Fatalf("host %s is not live with the self-upgrade feature on mgmt: %+v", id, hosts)
+}

@@ -213,7 +213,8 @@ e2e-upgrade: deps
 ## prefix running `tw up` on testcontrol, an app with KV and D1 data, releases signed with a run key
 ## (TW_RELEASE_SIGNERS). Unsigned, unpinned-key and tampered releases are refused before they run;
 ## a release that doesn't start and one that fails the health gate are rolled back with the data;
-## a good one upgrades (backup, restart, health gate) with the data.
+## a good one upgrades (backup, restart, health gate) with the data. Also a host joined with tw up --join
+## (#751) takes a fleet upgrade run: it installs the pushed release and its supervisor restarts into it.
 .PHONY: e2e-tw-upgrade
 e2e-tw-upgrade: deps
 	$(GO) test -tags e2etwupgrade -count=1 -v -timeout 20m ./e2e/twupgrade/...

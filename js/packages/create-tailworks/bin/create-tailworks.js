@@ -86,8 +86,8 @@ if (existsSync(path.join(dir, "gitignore"))) renameSync(path.join(dir, "gitignor
 renameApp(dir, wl);
 // The same two next steps tw init prints (cmd/tw/templates.go), in their
 // npx forms.
-const cd = `cd ${dir} && ${template === "node-workflow" ? "npm install && " : ""}npx tailworks dev`;
+const cd = `cd ${dir} && ${template === "node-workflow" ? "npm install && " : ""}npx tailworks deploy`;
 console.log(`created ${dir} from template ${template} (workload "${wl}")`);
-console.log(`  ${cd.padEnd(40)} # try it here, no tailnet`);
-console.log(`  ${"npx tailworks deploy --apply-policy".padEnd(40)} # shows the policy lines, asks, writes, deploys`);
+console.log(`  ${cd.padEnd(40)} # shows the policy lines, asks, writes, deploys`);
+console.log(`  ${"npx tailworks dev".padEnd(40)} # or try it there first, no tailnet`);
 if (template === "ai-agent") console.log(`  its tools need the mcp template deployed as workload "mcp" and a grant: see ${path.join(dir, "README.md")}`);

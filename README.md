@@ -54,10 +54,14 @@ Both install the same binaries. The tarball also has the microVM
 tier, and `tw upgrade` upgrades it; npm upgrades the npm install
 ([Install with npm](docs/INSTALL.md#install-with-npm)).
 
-### 2. Add the `tag:tw` tag to your tailnet policy
+### 2. Start tailworks
 
-In the admin console, open **Access controls** and add one line to
-`tagOwners`:
+```sh
+tw up
+```
+
+The first time, `tw up` prints the two things to do in the admin console,
+with their URLs. In **Access controls**, add one line to `tagOwners`:
 
 ```jsonc
 "tagOwners": {
@@ -65,86 +69,32 @@ In the admin console, open **Access controls** and add one line to
 },
 ```
 
-The tag has to exist before step 3 can give it to the OAuth client. This
-is the only line you paste: `tw up` (step 4) and `tw deploy` (step 5)
-offer to write the rest, after showing you the lines.
-
-<details>
-<summary>Or paste all of it now, if you'd rather not let tailworks write your policy</summary>
-
-```jsonc
-"tagOwners": {
-  "tag:tw":      ["autogroup:admin"],
-  "tag:tw-mgmt": ["autogroup:admin", "tag:tw"],
-  "tag:tw-host": ["autogroup:admin", "tag:tw"],
-},
-"grants": [
-  {"src": ["tag:tw-host"], "dst": ["tag:tw-mgmt"], "ip": ["tcp:443", "tcp:80"]},
-  {"src": ["tag:tw-mgmt"], "dst": ["tag:tw-host"], "ip": ["tcp:7474"]},
-  {"src": ["autogroup:admin"], "dst": ["tag:tw-mgmt"], "ip": ["tcp:443", "tcp:80"], "app": {"github.com/rosskukulinski/tailworks/cap/admin": [{}]}},
-],
-```
-
-</details>
-
-### 3. Create an OAuth client
-
-In the admin console, go to **Settings › Trust credentials**, click
-**Credential**, and choose **OAuth**. Select these scopes. When a scope asks
-for a tag, choose **`tag:tw`**.
+It is the only line you paste. Then, in **Settings › Trust credentials**,
+create an OAuth client with these scopes, choosing **`tag:tw`** when a
+scope asks for a tag:
 
 | Scope | Why |
 |---|---|
 | **Auth Keys › Write** | Required. tailworks mints a key for every node it runs. |
-| **Devices › Core › Write** | `tw kill` also removes the device. |
-| **Policy File › Write** | Recommended. `tw up` and `tw deploy` add tailworks' own `tag:tw*` lines to your policy (they show the lines and ask first), and `tw deploy` checks your policy. Choose **Read** to paste the lines yourself; scopes can't be changed later. |
-| **Services › Write** | For apps that use a Tailscale Service. |
+| **Devices › Core › Write** | So `tw kill` also removes the device; scopes can't be added later. |
+| **Policy File › Write** | `tw up` and `tw deploy` can then add tailworks' own `tag:tw*` lines to your policy, after showing them and asking. Pick **Read** to paste the lines yourself. |
 
-Generate it and keep the page open: you'll paste the **Client Secret** in the
-next step (it is shown only once).
+Paste the **Client Secret** when `tw up` asks (it is shown only once). `tw
+up` shows the lines it will add to your policy and asks before writing
+them, joins your tailnet as `tw-mgmt`, installs a service so tailworks
+starts at login, and prints the admin console URL:
+`http://tw-mgmt.<tailnet>.ts.net/ui/`.
 
-### 4. Start tailworks
-
-```sh
-tw up
-```
-
-Paste the Client Secret when asked. `tw up` saves it to
-`~/.config/tailworks/oauth.env` (readable by you only), shows the
-`tagOwners` and grants it will add to your policy and asks before writing
-them, joins your tailnet as `tw-mgmt`, and installs a service so tailworks
-starts at login. It prints the admin console URL:
-`http://tw-mgmt.<tailnet>.ts.net/ui/`. The bare `http://tw-mgmt.<tailnet>.ts.net`
-redirects a browser there, and `tw link` and `tw whoami` print it on other
-machines.
-
-Answer `n` (or chose **Policy File › Read**, which never asks) and `tw up`
-prints the lines still missing for you to paste. Without a terminal it
-only prints them; scripts write with `tw up --apply-policy --yes`, and
-`--apply-policy=false` never asks.
-
-### 5. Deploy an app
+### 3. Deploy an app
 
 ```sh
-tw init hello && cd hello
-tw deploy
+tw init hello && cd hello && tw deploy
 ```
 
-`tw deploy` shows the lines this app needs in your policy, asks, writes
-them, and deploys. There are two: the app's own tag, and a grant that lets
-**every user in your tailnet** call the app
-(`autogroup:member` to the app's tag, port 80).
-
-To choose the callers yourself, add your own grant to the app's tag
-instead, now or later: tailworks writes the `autogroup:member` grant only
-together with a new app's tag, never for a tag your policy already has,
-and never when a grant of yours already reaches the app. Or paste
-everything yourself: `tw policy` prints the lines, then plain `tw deploy`.
-
-### 6. Call it
-
-`tw deploy` prints the app's URL. From any device of yours on the tailnet
-(step 5 wrote the grant that lets you in):
+`tw deploy` shows the app's tag and, unless your policy already lets
+everyone reach the app, a grant that lets **every user in your tailnet**
+call it; asks; writes them; and prints the app's URL. From any device of
+yours on the tailnet:
 
 ```sh
 curl http://tw-hello-<id>.<tailnet>.ts.net/    # {"hello":"<you>","caller":{…}}
@@ -182,6 +132,16 @@ same way: [docs/wrangler.md#pages](docs/wrangler.md#pages).
   [Node.js tier](docs/node-tier.md), [Python Workers](docs/python.md).
 - An existing Workers project: [docs/wrangler.md](docs/wrangler.md).
 - More machines: `tw host add`. A separate laptop: `tw link`.
+- Choose who may call an app: add your own grant to the app's tag, now or
+  later. `tw deploy` writes the `autogroup:member` grant (`autogroup:member`
+  to the app's tag, port 80) only together with a new app's tag, never for
+  a tag your policy already has, and never when a grant of yours already
+  reaches the app. To paste the lines yourself, answer `n`: `tw up` then
+  prints what's missing, and `tw policy` in an app's directory prints its
+  lines.
+- The OAuth client in full (Services › Write for apps that use a Tailscale
+  Service, the whole policy snippet, scripted installs):
+  [INSTALL.md](docs/INSTALL.md#the-oauth-client).
 
 ## Using tailworks with a coding agent
 

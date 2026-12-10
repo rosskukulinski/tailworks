@@ -2129,8 +2129,22 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 	}
 	sp.mark(&sp.createKey)
 	own := custodyKeyName(o, k.ID)
+	// undo removes only what this attempt created: its key and its own
+	// custody entry, never the object's (another replica's) credential. It
+	// runs on a context of its own: when a stalled store or custody spent
+	// this attempt's mintFinishTimeout, ctx is already done, a DeleteKey on
+	// it never reached the API, and the retry minted a second live key for
+	// the object (#776). A replica SIGKILLed before the commit never gets
+	// here: its key stays live, unreferenced and unreleased, until it
+	// expires at the API (KeyExpiry); e2e/multimgmt's I3 tolerates only that.
+	undo := func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mintFinishTimeout)
+		defer cancel()
+		api.DeleteKey(uctx, k.ID)
+		m.custody.Delete(uctx, own)
+	}
 	if err := m.custody.Put(ctx, own, []byte(k.Secret)); err != nil {
-		api.DeleteKey(ctx, k.ID)
+		undo()
 		return true, err
 	}
 	sp.mark(&sp.custody)
@@ -2147,11 +2161,11 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 		o.Status, o.KeyID, o.KeyExpires, o.UpdatedAt = StatusMinted, k.ID, exp, m.now().UnixMilli()
 		return nil
 	})
+	if err != nil && m.mintLanded(ctx, id, k.ID) {
+		err = nil // the commit landed; only its acknowledgement was lost
+	}
 	if err != nil || killed {
-		// Undo only what this attempt created: its key and its own custody
-		// entry. Never the object's (another replica's) credential.
-		api.DeleteKey(ctx, k.ID)
-		m.custody.Delete(ctx, own)
+		undo()
 		return true, err
 	}
 	sp.mark(&sp.commit)

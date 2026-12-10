@@ -211,6 +211,43 @@ and one Durable Object, against about 30 MiB without Python. That fits the
 default 512 MiB guest (`tw-hostd -vm-mem-mib`), with less room left for the
 objects' own data than a JavaScript workload has.
 
+### Cold starts
+
+On the **process tier**, a Python Worker starts from a Pyodide *baseline*
+memory snapshot: Pyodide's memory right after start-up, before any of the
+app's files are loaded. That saves about 0.6 s per cold start, on macOS and
+Linux and under `tw dev`. With the FastAPI example, the first response comes
+after about 0.9 s instead of 1.5 s.
+
+- **No tenant data.** The snapshot holds none of the app's code or data, so
+  one copy serves every Python Worker on the host with the same
+  compatibility date and flags.
+- **Produced once by hostd.** hostd produces it the first time it's needed,
+  in a one-off workerd run under the same sandbox that runs no tenant code,
+  may write only its own work directory and has no network. That takes
+  about a second, once per workerd version and compatibility date/flags.
+- **Checked before use.** hostd records the snapshot's SHA-256 and checks
+  it before every start. A snapshot that doesn't match is produced again,
+  never loaded.
+- **Stored with the bundles.** It lives in `<pyodide dir>/snapshots/`,
+  which workerd can read but not write.
+
+If no snapshot can be had, the Worker starts without one, as before.
+
+The Worker's top level (its imports) still runs at every cold start.
+Cloudflare instead restores a *dedicated* snapshot, taken after the app's
+imports at deploy time. That's the default from compatibility date
+2025-10-16, and the `python_dedicated_snapshot` flag sets it for earlier
+dates. tailworks doesn't make dedicated snapshots yet: they hold the app's
+own state, so they need per-deployment scoping
+([#426](https://github.com/rosskukulinski/tailworks/issues/426)). So it
+runs the Python worker with `disable_python_dedicated_snapshot`. That flag
+only chooses which kind of snapshot the worker accepts. The design and the
+measurements are in
+[ADR-python-snapshots](design/adr/python-snapshots.md).
+
+On the **microVM tier** the guest's workerd doesn't use a snapshot yet.
+
 ### Offline hosts
 
 On a host with no internet access, copy the bundles into the directory before
@@ -242,7 +279,10 @@ default entrypoint for `fetch()`. The generated main module is named
 `_tw_main.py`, so the app can't have a module of that name, and its main
 module can't define a `TailworksRpc`.
 
-Also different from Cloudflare: no memory snapshots, so every cold start
-loads Pyodide (about a second on a laptop;
-[#426](https://github.com/rosskukulinski/tailworks/issues/426)); packages
-come only from `python_modules/`, never downloaded at run time.
+Also different from Cloudflare:
+
+- Cold starts use a baseline memory snapshot on the process tier, not a
+  dedicated one, so the app's imports run at every cold start, and a
+  microVM uses no snapshot ([Cold starts](#cold-starts),
+  [#426](https://github.com/rosskukulinski/tailworks/issues/426)).
+- Packages come only from `python_modules/`, never downloaded at run time.

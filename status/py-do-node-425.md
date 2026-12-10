@@ -1,4 +1,4 @@
-Last update: 2026-12-10 PT. Built to the maintainer's decision on #425 (option A + kill hook + explicit `tailnet()`).
+Last update: 2026-12-10 PT. Merged master (Python Workflows, ADR-057), scoped disable_ctx_exports, numbered ADR-059.
 
 # Python Durable Objects with their own node (#425)
 
@@ -65,3 +65,27 @@ Branch `py-do-node-425`, PR #765. Design: `docs/design/adr/059-python-do-node.md
   (workerd 1.20261208.1). I didn't run `vz-assets` itself, because it
   wipes a shared Lima dir.
 - `make test-sdk`: pass.
+
+## Follow-up (after #766 landed)
+
+- Merged origin/master and kept both features. COMPAT.md and
+  `e2e/compat/upstream-results.json` are master's, with this branch's
+  `python` row text applied again.
+- `disable_ctx_exports` now applies only when the app has a Python class
+  with a node. With such a class, `enable_ctx_exports` is refused at parse
+  (`bad_bundle`, an existing code, so docs/errors.md is unchanged). Tests:
+  `hostd/bundle:TestParsePython` (enable with no node class is accepted;
+  enable with a node class is refused), `hostd/gen:TestPythonCtxExportsKept`
+  (no node class: the flag is not set and `self.ctx.exports` works), and
+  `hostd/gen:TestPythonDONode` (node class: `ctx.exports` is off).
+- ADR-python-do-node is now ADR-059 (`docs/design/adr/059-python-do-node.md`),
+  with its row in the ADR README after 057.
+- Tests run after the merge:
+  - `make lint`: pass
+  - `make changes-check`: ok
+  - `make test`: pass
+  - Lima `twd-dev` (Landlock, private `~/pydo425`, removed afterwards):
+    `go test -run "TestPythonDONode|TestPythonWorkerSandboxed|TestPythonRPC|TestPythonWorkflow" ./hostd/`
+    pass; `go test -run "Python|Generate" ./hostd/gen/ ./hostd/bundle/` pass
+  - vz: `go test -tags e2evm -run TestE2EVMPython ./e2e/vm`: pass
+    (`TestE2EVMPythonDONode`, `TestE2EVMPython`, `TestE2EVMPythonWorkflows`)

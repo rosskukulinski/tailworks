@@ -92,7 +92,7 @@ func TestE2EService(t *testing.T) {
 	run := hex.EncodeToString(b)
 	testPrefix, prefix, _ := cliflow.RunPrefixes("svc", run)
 	res := cliflow.NewResults("svc-"+run, tailnet)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	if _, err := api.GetService(ctx, svcName); err == nil {
 		t.Fatalf("%s already exists on %s (a previous run's leftover?); delete it first", svcName, tailnet)
@@ -273,12 +273,13 @@ func TestE2EService(t *testing.T) {
 
 	// 1b. https:// on the Service name (#749): TLS with the Service's own
 	// (publicly trusted) certificate, terminated by tailworks, so the
-	// caller is still the client. The first certificate takes up to ~100 s.
+	// caller is still the client. The first certificate took 35 s to 4 min
+	// (ACME dns-01) in the runs so far.
 	t0 := time.Now()
 	var hbody map[string]any
 	var hraddr string
 	var herr error
-	for time.Since(t0) < 4*time.Minute {
+	for time.Since(t0) < 10*time.Minute {
 		var code int
 		code, hraddr, hbody, herr = getURL(httpsURL, 20*time.Second)
 		if herr == nil && code == 200 {
@@ -290,7 +291,7 @@ func TestE2EService(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	if herr != nil {
-		t.Fatalf("%s not served within 4m: %v", httpsURL, herr)
+		t.Fatalf("%s not served within 10m: %v", httpsURL, herr)
 	}
 	if !isVIP(hraddr) || !strings.HasSuffix(hraddr, ":443") {
 		t.Fatalf("%s answered from %s, not a Service VIP on :443", httpsURL, hraddr)

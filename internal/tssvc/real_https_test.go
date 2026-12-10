@@ -50,7 +50,9 @@ func TestRealServiceHTTPS(t *testing.T) {
 	}
 	api := &tsapi.Client{Tailnet: tailnet, APIKey: apiKey}
 	tracker := tsapi.NewTracker(api)
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	// The Service name's first certificate took 35 s to 4 min (ACME dns-01)
+	// in the runs so far; allow well beyond that.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	b := make([]byte, 3)
 	rand.Read(b)
@@ -91,7 +93,12 @@ func TestRealServiceHTTPS(t *testing.T) {
 		}
 		t.Cleanup(func() { api.DeleteKey(context.Background(), k.ID) })
 		s := &tsnet.Server{Hostname: name, Dir: t.TempDir(), AuthKey: k.Secret, Ephemeral: true,
-			ControlURL: "https://controlplane.tailscale.com", Logf: func(string, ...any) {}}
+			ControlURL: "https://controlplane.tailscale.com", Logf: func(f string, a ...any) {
+				// Certificate issuance is the slow, flaky part: keep its lines.
+				if l := fmt.Sprintf(f, a...); strings.Contains(strings.ToLower(l), "acme") || strings.Contains(l, "cert") {
+					t.Logf("%s: %s", name, l)
+				}
+			}}
 		st, err := s.Up(ctx)
 		if err != nil {
 			t.Fatalf("up %s: %v", name, err)

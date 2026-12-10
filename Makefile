@@ -455,9 +455,9 @@ e2e-svc: deps
 	@if [ ! -f "$(TS_CREDS)/tailnet1_api.env" ]; then \
 		echo "e2e-svc: SKIPPED ($(TS_CREDS)/tailnet1_api.env not found)"; exit 0; fi; \
 	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
-		$(GO) test -tags e2ereal -count=1 -v -run 'TestRealService(HTTPS)?$$' ./internal/tssvc/ && \
+		$(GO) test -tags e2ereal -count=1 -v -timeout 20m -run 'TestRealService(HTTPS)?$$' ./internal/tssvc/ && \
 	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
-		$(GO) test -tags e2esvc -count=1 -v -timeout 20m ./e2e/svc/...
+		$(GO) test -tags e2esvc -count=1 -v -timeout 40m ./e2e/svc/...
 
 ## e2e-svc-caps: H22 on tailnet 2: which app caps a Service host sees through the VIP vs the node's
 ## own address (svc: grant vs tag grant). Needs the policy entries in internal/tssvc/real_caps_test.go;

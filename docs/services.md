@@ -143,9 +143,9 @@ with a certificate for the Service's own name:
 - **The certificate:** control lists the Service name among a node's
   certificate domains once the node hosts the Service, and the node requests
   the certificate from Let's Encrypt through Tailscale like its own. The
-  first one takes 30 to 100 seconds; the host starts the request when it
-  advertises, so the first `https://` call right after the first deploy can
-  wait for it. A client must send the name (SNI); a TLS call to the bare VIP
+  first one took from 35 seconds to 4 minutes in our runs; the host starts
+  the request when it advertises, so the first `https://` calls right after
+  the first deploy can wait for it, or fail until it's issued. A client must send the name (SNI); a TLS call to the bare VIP
   fails the handshake.
 - **Callers need a grant on `tcp:443` too**, for example
   `{"src": ["tag:agent"], "dst": ["svc:support"], "ip": ["tcp:80", "tcp:443"]}`.

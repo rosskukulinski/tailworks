@@ -39,7 +39,7 @@ Issue #751, option 1 (the maintainer's choice).
 ## Tests run
 
 - `make lint`: ok
-- `make test`: see PR
+- `make test`: ok (local; mbp unreachable)
 - `make e2e-placement`: ok (TestUpJoinHermetic included)
 - `make e2e-tw-upgrade`: ok (new TestJoinedHostFleetUpgrade 52s, TestTwUpgradeSingleMachine, TestUpDownBudget)
 - `make e2e-upgrade`: ok

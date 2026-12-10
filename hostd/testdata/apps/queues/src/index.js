@@ -7,7 +7,7 @@
 //   fail           retry() every time (max_retries 1: then the DLQ)
 //   throw-once     throw on attempt 1 (the whole batch is retried)
 //   hang-once      hang on attempt 1 (the test kills workerd)
-//   slow-once      take 8 s the first time it arrives (the test stalls
+//   slow-once      take 12 s the first time it arrives (the test stalls
 //                  hostd's heartbeat); a redelivery, still attempt 1, is quick
 //   ack-explicit   msg.ack(), then throw (the ack holds)
 import { DurableObject } from "cloudflare:workers";
@@ -140,7 +140,7 @@ export default {
     }
     // A slow run records only when done, like a handler whose work came
     // before its log line: cancelled mid-way, it leaves no record.
-    if (slow) await new Promise((r) => setTimeout(r, 8_000));
+    if (slow) await new Promise((r) => setTimeout(r, 12_000));
     await env.LOG.getByName("log").add(recs);
     if (hang) await new Promise((r) => setTimeout(r, 120_000));
     if (throwIt) throw new Error("boom from queue()");

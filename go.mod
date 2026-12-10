@@ -34,7 +34,7 @@ require (
 	// From then on, tagged releases only, taken within two weeks of each one
 	// (Dependabot's "tailscale" group). hujson, peercred and gvisor have no
 	// tags; they follow whatever tailscale.com requires.
-	tailscale.com v1.107.0-pre
+	tailscale.com v1.105.0-pre.0.20261107202901-503010831ecd
 )
 
 require (

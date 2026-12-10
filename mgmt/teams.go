@@ -294,6 +294,9 @@ func (m *Mgmt) patchTeamFields(ctx context.Context, t *Tenant, p TenantPatch, ch
 // applyTeamService is applyService with t's name prefix in the Service's
 // name: svc:<prefix>-<name>.
 func applyTeamService(t Tenant, cfg *TwConfig, workload string, classes []ClassConfig) (string, error) {
+	if serviceDefaultSkipped(t, cfg) { // servicedefault.go
+		return "", nil
+	}
 	name, err := applyService(cfg, workload, classes)
 	if err != nil || name == "" || t.NamePrefix == "" {
 		return name, err

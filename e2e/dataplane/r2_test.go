@@ -169,7 +169,8 @@ api_bind_addr = "[::]:3900"
 }
 
 // replicaBundle is testdata/r2 as a stateless workload with two replicas:
-// no DO class, "replicas": 2.
+// no DO class, "replicas": 2, and "service": false (no default Service: this
+// checks R2, not Services).
 func replicaBundle(t *testing.T, files map[string][]byte) {
 	var w map[string]any
 	if err := bundle.UnmarshalJSONC(files["wrangler.jsonc"], &w); err != nil {
@@ -178,7 +179,7 @@ func replicaBundle(t *testing.T, files map[string][]byte) {
 	delete(w, "durable_objects")
 	delete(w, "migrations")
 	files["wrangler.jsonc"], _ = json.MarshalIndent(w, "", "  ")
-	files["tailworks.jsonc"], _ = json.MarshalIndent(map[string]any{"name": "r2", "replicas": 2, "tailnet": map[string]any{"tags": []string{"tag:ttest"}}}, "", "  ")
+	files["tailworks.jsonc"], _ = json.MarshalIndent(map[string]any{"name": "r2", "replicas": 2, "tailnet": map[string]any{"tags": []string{"tag:ttest"}, "service": false}}, "", "  ")
 }
 
 func runR2(t *testing.T, scenario string) {

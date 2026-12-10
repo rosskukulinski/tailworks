@@ -313,6 +313,11 @@ func TestE2EOAuth(t *testing.T) {
 	// the WhoIs actor, remote kill (device deleted via devices:core), audit.
 	rdir := filepath.Join(work, "remote", "mcp2")
 	dev.MustJSON(nil, "init", rdir, "--template", "mcp")
+	// Without the template's Service (#750): this step checks the remote
+	// deploy, not Services, which need the Services scope.
+	if b, err := os.ReadFile(filepath.Join(rdir, "tailworks.jsonc")); err == nil {
+		os.WriteFile(filepath.Join(rdir, "tailworks.jsonc"), cliflow.NoService(b), 0o644)
+	}
 	var dep struct {
 		DeploymentID string
 		Endpoint     struct{ Node, MagicDNS string }

@@ -543,6 +543,7 @@ func (e *Env) Run() {
 		}
 	}
 	patch(tj, addConnects)
+	patch(filepath.Join(mcpDir, "tailworks.jsonc"), NoService) // noservice.go
 	// hello declares a dependency nothing grants (the template's connects is empty).
 	patch(filepath.Join(helloDir, "tailworks.jsonc"), func(b []byte) []byte {
 		return bytes.Replace(b, []byte(`"connects": []`), []byte(`"connects": ["tag:db"]`), 1)

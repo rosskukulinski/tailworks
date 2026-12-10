@@ -101,8 +101,8 @@ func cmdPolicy(args []string) error {
 		return err
 	}
 	res.OK = res.Checked && res.Preflight.OK
-	res.ServiceCallerGrant = serviceCallerGrant(res.Preflight.Service)
-	res.Snippet = policySnippet(res.Preflight, callerGrantEntry(a.Cfg.Tailnet.Tags, a.Cfg.Tailnet.HTTPS), serviceCallerGrantEntry(res.Preflight.Service))
+	res.ServiceCallerGrant = serviceCallerGrant(res.Preflight.Service, a.Cfg.Tailnet.HTTPS)
+	res.Snippet = policySnippet(res.Preflight, callerGrantEntry(a.Cfg.Tailnet.Tags, a.Cfg.Tailnet.HTTPS), serviceCallerGrantEntry(res.Preflight.Service, a.Cfg.Tailnet.HTTPS))
 	res.Nodes = s.nodeBudgetOf(ctx, tn, a.Cfg, false) // nodebudget.go
 	res.ApproverGrants = approverGrants(a)            // approvers.go (#712)
 	if *apply {

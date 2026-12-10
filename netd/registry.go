@@ -302,6 +302,9 @@ type Object struct {
 
 	// https is the tailnet HTTPS listener on :443 (tailnethttps.go).
 	https httpsState
+
+	// svcTLS serves Service flows on :443 (servicehttps.go).
+	svcTLS svcTLSState
 }
 
 // ObjectInfo is a snapshot of an object, safe to serialize.
@@ -611,6 +614,8 @@ func (o *Object) start(ctx context.Context) error {
 	o.svcHTTP = &http.Server{Handler: hs.Handler, ReadHeaderTimeout: hs.ReadHeaderTimeout, ErrorLog: hs.ErrorLog}
 	o.svcHTTP.SetKeepAlivesEnabled(false) // until a Service is advertised
 	svcHS := o.svcHTTP
+	// Service flows on :443 (servicehttps.go).
+	o.startServiceTLSLocked(hs)
 	hopHS, hopLn := o.startHopLocked(hs) // samehost.go
 	o.state = StateReady
 	// Control can still reject the node now that it is ready (#200,
@@ -816,6 +821,8 @@ func (o *Object) teardown() {
 	o.stopPublicFlusher()
 	o.stopCertPrefetch()
 	o.stopHTTPS() // tailnethttps.go
+	// Service flows on :443 (servicehttps.go).
+	o.closeServiceTLS()
 	o.mu.Lock()
 	srv, hs, tr, ts, shs := o.srv, o.httpSrv, o.tr, o.tombSrv, o.svcHTTP
 	hop := o.hopHTTP

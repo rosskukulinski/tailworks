@@ -274,7 +274,7 @@ function createContainer(tw, ctx, cls, spec, self) {
         for (; ; ) {
           const v = await op("monitor", { gen: g });
           if (v.done) {
-            if (gen === g) {
+            if (gen === g && !starting) {
               running = false;
               save();
             }
@@ -367,7 +367,7 @@ function createContainer(tw, ctx, cls, spec, self) {
       for (; ; ) {
         const v = await op("monitor", { gen: g });
         if (!v.done) continue;
-        if (gen === g) {
+        if (gen === g && !starting) {
           running = false;
           save();
         }

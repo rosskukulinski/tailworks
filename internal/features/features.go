@@ -46,6 +46,12 @@ const (
 	// ServiceBindings is wrangler "services" (ADR-053). An
 	// older hostd leaves env.<binding> undefined.
 	ServiceBindings = "service-bindings"
+	// ServiceHTTPS is tailnet.https on a workload with a Tailscale
+	// Service: the host serves the Service on :443 too, with the
+	// Service's certificate (issue #749). mgmt requires it (the bundle
+	// alone can't tell whether the workload has a Service); an older hostd
+	// would leave :443 on the Service unanswered.
+	ServiceHTTPS = "service-https"
 	// TailnetHTTPS is tailworks.jsonc tailnet.https: the workload node
 	// also serves :443 with its ts.net certificate (issue
 	// #360). An older hostd ignores the key and serves http:// only.
@@ -75,6 +81,7 @@ func Host() []string {
 		InternetPorts,
 		Queues,
 		ServiceBindings,
+		ServiceHTTPS,
 		TailnetHTTPS,
 		Telemetry,
 		WorkerInternet,

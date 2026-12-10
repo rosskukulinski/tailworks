@@ -593,7 +593,7 @@ func cmdDeploy(args []string) error {
 			fmt.Printf("✓ replicas   %d · %s\n", len(dr.Replicas), strings.Join(parts, ", "))
 		}
 		if sv := v.Endpoint.Service; sv != nil {
-			fmt.Printf("✓ service    %s · http://%s/  (stable across redeploys and host moves; callers need a grant to %s)\n", sv.Name, sv.MagicDNS, sv.Name)
+			fmt.Printf("✓ service    %s · %s  (stable across redeploys and host moves; callers need a grant to %s)\n", sv.Name, workloadURL(a.TwRaw, sv.MagicDNS), sv.Name)
 		}
 		printServiceDefault(v.Endpoint.Service != nil, a.Cfg) // servicedefault.go
 		printPublic(v.Public)

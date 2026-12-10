@@ -19,7 +19,9 @@ package hostd
 // deployment fails with tailnet_https_unavailable before it replaces the
 // active one, rather than coming up with an https:// URL that never
 // answers. Only the workload node gets the listener: per-object nodes
-// (facets) and Tailscale Service VIPs stay http:// (not needed for #360 yet).
+// (facets) stay http://. The workload's Tailscale Service is served on :443
+// too, with the Service's own certificate (service.go, netd/servicehttps.go,
+// #749).
 
 import (
 	"context"

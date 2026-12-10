@@ -89,9 +89,14 @@ const bindingMap = Object.fromEntries(CFG.bindings.map((b) => [b.name, b.class])
 function isFacet(cls) {
   return CFG.classes[cls]?.mode === "facet";
 }
+// isPy: a Python class with a node of its own: a Host_<Class> fronts the
+// plain Python object in tenant-py (PY_<Class>; hostd/gen/pydo.go).
+function isPy(cls) {
+  return CFG.classes[cls]?.mode === "py";
+}
 
 function objectStub(env, ctx, cls, name) {
-  if (isFacet(cls)) return ctx.exports["Host_" + cls].getByName(name);
+  if (isFacet(cls) || isPy(cls)) return ctx.exports["Host_" + cls].getByName(name);
   return env["NS_" + cls].getByName(name);
 }
 
@@ -300,6 +305,10 @@ async function hostRevived(h, cls) {
 function hostFacet(h, cls) {
   // Every path to tenant code ends here: a killed object runs none (#211).
   if (h.__killed) throw new Error("[killed] object " + cls + "/" + h.ctx.id.name + " was killed: " + h.__killed);
+  if (isPy(cls)) {
+    if (!h.ctx.id.name) throw new Error("[bad_request] tw objects must be addressed by name (getByName/idFromName); newUniqueId() is not supported yet");
+    return h.env["PY_" + cls].getByName(h.ctx.id.name);
+  }
   if (!h.__w) {
     const name = h.ctx.id.name;
     if (!name) throw new Error("[bad_request] tw objects must be addressed by name (getByName/idFromName); newUniqueId() is not supported yet");
@@ -362,6 +371,7 @@ function makeHost(cls) {
         get(t, p, r) {
           if (typeof p === "symbol" || p in t) return Reflect.get(t, p, r);
           if (p === "then") return undefined;
+          if (isPy(cls) && p.startsWith("_tw")) return undefined; // the kill hook is the Host's to call (pydo.go)
           return async (...args) => {
             if (self.__killed && !(await hostRevived(self, cls))) throw new Error("[killed] object " + cls + "/" + self.ctx.id.name + " was killed: " + self.__killed);
             // No tenant code runs for an object nobody admitted (RT3-06).
@@ -425,6 +435,7 @@ function makeHost(cls) {
       return hostFacet(this, cls).__tw_intercept(key, req);
     }
     async alarm(info) {
+      if (isPy(cls)) return pyKillSweep(this, cls); // the Python object has its own alarms
       if (this.__killed) return;
       // AlarmInvocationInfo is not serializable; pass its fields.
       await hostFacet(this, cls).__tw_alarm({ retryCount: info?.retryCount ?? 0, isRetry: !!info?.isRetry });
@@ -438,6 +449,10 @@ function makeHost(cls) {
       } catch {
         /* ignore */
       }
+      if (isPy(cls)) {
+        await pyKillSweep(this, cls);
+        return true;
+      }
       try {
         this.ctx.facets.abort("app", new Error("killed"));
       } catch {
@@ -448,6 +463,32 @@ function makeHost(cls) {
   };
   Object.defineProperty(H, "name", { value: "Host_" + cls });
   return H;
+}
+
+// pyKillSweep stops a killed Python object (isPy). The Host can't abort it,
+// so it calls the object's generated _tw_kill hook (hostd/gen/pydo.go),
+// which deletes the object's alarm and closes its WebSockets, and answers
+// [alarm still set, alarm handlers still running]. Until it answers
+// neither, the Host calls it again from its own alarm. A revived object
+// (hostRevived) is left alone.
+const PY_SWEEP_MAX = 30;
+async function pyKillSweep(h, cls) {
+  if (!h.__killed) return;
+  const n = h.ctx.storage.kv.get("__tw_py_sweeps") ?? 0;
+  let clean = false;
+  try {
+    const r = await h.env["PY_" + cls].getByName(h.ctx.id.name)._tw_kill();
+    clean = Array.isArray(r) && r[0] === false && r[1] === 0;
+  } catch (e) {
+    console.warn("tw: kill of " + cls + "/" + h.ctx.id.name + ": " + String(e?.message ?? e));
+  }
+  if (clean || n >= PY_SWEEP_MAX) {
+    h.ctx.storage.kv.delete("__tw_py_sweeps");
+    if (!clean) console.error("tw: killed object " + cls + "/" + h.ctx.id.name + " still reports an alarm after " + n + " sweeps");
+    return;
+  }
+  h.ctx.storage.kv.put("__tw_py_sweeps", n + 1);
+  await h.ctx.storage.setAlarm(Date.now() + Math.min(1000 * 2 ** Math.min(n, 5), 30_000));
 }
 
 //@@HOST_CLASSES@@
@@ -821,6 +862,15 @@ export class TailnetApi extends WorkerEntrypoint {
     const as = attestedAs(p, args);
     if (p.kind !== "object" && args.as && !as) {
       return { ok: false, error: errBody("bad_request", "the workload may only act as its plain-DO objects") };
+    }
+    if (as && isPy(as.class)) {
+      // tenant-py claims a Python object (tailworks.py): only an object hostd
+      // knows (live, or admitted) may act, so a claim can't mint a name.
+      try {
+        await hostd(this.env, "ensure", { as });
+      } catch (e) {
+        return { ok: false, error: e.body ?? errBody("hostd_unavailable", String(e)) };
+      }
     }
     if (op === "alarm") {
       // Only a facet object may manage its own (delegated) alarm.

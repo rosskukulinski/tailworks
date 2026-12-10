@@ -149,7 +149,7 @@ func writePython(py *bundle.App, workload string, write func(string, []byte) err
 	}
 	var c strings.Builder
 	fmt.Fprintf(&c, "const tenantPy :Workerd.Worker = (\n  compatibilityDate = %s,\n  compatibilityFlags = [", cq(py.CompatDate))
-	for i, f := range py.CompatFlags {
+	for i, f := range pyFlags(py.CompatFlags) { // pydo.go
 		if i > 0 {
 			c.WriteString(", ")
 		}
@@ -176,8 +176,9 @@ func writePython(py *bundle.App, workload string, write func(string, []byte) err
 	}
 	c.WriteString("  ],\n  durableObjectStorage = (localDisk = \"do-storage\"),\n  bindings = [\n")
 	for _, b := range py.Bindings {
-		fmt.Fprintf(&c, "    (name = %s, durableObjectNamespace = %s),\n", cq(b.Name), cq(b.Class))
+		c.WriteString(pyNamespaceBinding(py, b)) // pydo.go
 	}
+	c.WriteString(pyTailnetBinding())
 	vars := make([]string, 0, len(py.Vars))
 	for k := range py.Vars {
 		vars = append(vars, k)

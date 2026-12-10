@@ -330,6 +330,9 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 		_, ctr := app.Containers[c]
 		cfg.Classes[c] = classCfg{m, app.Classes[c].Node, ctr}
 	}
+	for _, c := range pyNodeClasses(py) { // pydo.go
+		cfg.Classes[c] = classCfg{Mode: pyHostMode, Node: true}
+	}
 	cfgb, _ := json.MarshalIndent(cfg, "", "  ")
 
 	// platform.js with the Host_<Class> exports.
@@ -337,6 +340,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 	for _, c := range facets {
 		fmt.Fprintf(&hc, "export const Host_%s = makeHost(%s);\n", c, jsq(c))
 	}
+	hc.WriteString(pyHostExports(py)) // pydo.go
 	pjs := strings.Replace(platformJS, "//@@HOST_CLASSES@@", hc.String(), 1)
 	pjs = strings.Replace(pjs, "//@@STORES@@", storePlatformExports(app), 1)
 	for name, b := range shims {
@@ -435,6 +439,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 		fmt.Fprintf(&c, "    (className = %s, uniqueKey = %s, enableSql = true),\n", cq("Host_"+cl), uk(cl))
 	}
 	c.WriteString(storeNamespace(app, o.Workload))
+	c.WriteString(pyHostNamespaces(py, o.Workload)) // pydo.go
 	c.WriteString("  ],\n  durableObjectStorage = (localDisk = \"do-storage\"),\n  bindings = [\n")
 	c.WriteString("    (name = \"LOADER\", workerLoader = ()),\n    (name = \"NETD_EGRESS\", service = \"netd-egress\"),\n    (name = \"HOSTD\", service = \"hostd\"),\n    (name = \"EGRESS_WL\", service = \"egress-wl\"),\n    (name = \"TENANT\", service = \"tenant\"),\n")
 	fmt.Fprintf(&c, "    (name = \"MAC_KEY\", text = %s),\n", cq(res.MACKey))
@@ -449,6 +454,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 		fmt.Fprintf(&c, "    (name = %s, durableObjectNamespace = (className = %s, serviceName = \"tenant\")),\n", cq("NS_"+cl), cq(cl))
 	}
 	c.WriteString(workflowsPlatformBindings(app))
+	c.WriteString(pyPlatformBindings(py)) // pydo.go
 	c.WriteString("  ],\n  globalOutbound = \"deny\",\n);\n\n")
 
 	// tenant service

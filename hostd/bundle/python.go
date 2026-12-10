@@ -12,8 +12,9 @@ import (
 // A bundle whose main module is a .py file is a Python Worker. hostd runs
 // its modules in a Python worker of their own behind a generated
 // JavaScript front (hostd/gen/python.go), so the front keeps the caller
-// seal, the public/tailnet split and tracing. Python Durable Objects are
-// internal objects: plain-DO mode with no node of their own.
+// seal, the public/tailnet split and tracing. A Python Durable Object
+// class is internal (no node) unless tailnet.objects gives it tags; then a
+// platform DO fronts each object (ADR-python-do-node).
 
 // PythonFlag is the compatibility flag every Python Worker sets.
 const PythonFlag = "python_workers"
@@ -69,14 +70,27 @@ func finishPython(a *App) error {
 	case len(a.Containers) > 0:
 		return unsupported("containers")
 	}
-	// Python Durable Objects are internal: plain-DO mode, no node of their
-	// own (the per-object wrapper is JavaScript; hostd/gen/python.go).
+	// A Python Durable Object class is internal (plain-DO mode, no node of
+	// its own) unless tailnet.objects gives it tags. Then each object gets a
+	// node, fronted by a platform Host_<Class> DO (ADR-python-do-node), and
+	// its egress leaves as the workload: the per-object egress wrapper is
+	// JavaScript (hostd/gen/pydo.go).
 	for _, n := range a.ClassNames() {
 		c := a.Classes[n]
-		if len(c.Tags) > 0 || c.Public != nil || c.TTL != "" {
-			return fmt.Errorf("bundle: tailworks.jsonc tailnet.objects.%s: Python Durable Objects have no node of their own, so no tags, ttl or public (docs/python.md#durable-objects)", n)
+		if !c.Node || len(c.Tags) == 0 {
+			if len(c.Tags) > 0 || c.Public != nil || c.TTL != "" {
+				return fmt.Errorf("bundle: tailworks.jsonc tailnet.objects.%s: a Python Durable Object class with no node has no tags, ttl or public (docs/python.md#durable-objects)", n)
+			}
+			c.Node, c.Egress = false, EgressWorkload
+			continue
 		}
-		c.Node, c.Egress = false, EgressWorkload
+		if c.EgressSet == EgressObject {
+			return fmt.Errorf("bundle: tailworks.jsonc tailnet.objects.%s: \"egress\": \"object\" is not supported for Python Durable Objects; their egress leaves as the workload (docs/python.md#durable-objects)", n)
+		}
+		if c.Public != nil {
+			return unsupported("tailnet.objects." + n + ".public")
+		}
+		c.Egress = EgressWorkload
 	}
 	return nil
 }

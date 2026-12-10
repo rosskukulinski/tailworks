@@ -187,11 +187,11 @@ func cmdHostVMCheck(args []string) error {
 // OAuth client, or the Headscale API key). The key goes to --out as a TS_AUTHKEY=… file (0600; default
 // <host-id>.join.env in the current directory), never to the terminal or
 // the log, with the host ID, mgmt's URL and the control server. On the new
-// machine: `tw-hostd -join-token-file <file>`.
+// machine: `tw up --join <file>` (up_join.go).
 func cmdHostAdd(args []string) error {
 	f := newFlags("host add")
 	tenantF := tenantFlag(f)
-	out := f.String("out", "", "write the join file here (default ./<host-id>.join.env): the join key (TS_AUTHKEY=…), the one-time registration secret (TW_REGISTRATION_SECRET=…), and the host ID, mgmt URL and control URL tw-hostd -join-token-file reads")
+	out := f.String("out", "", "write the join file here (default ./<host-id>.join.env): the join key (TS_AUTHKEY=…), the one-time registration secret (TW_REGISTRATION_SECRET=…), and the host ID, mgmt URL and control URL tw up --join reads on the new machine")
 	pos, err := f.parse(args)
 	if err != nil {
 		return err

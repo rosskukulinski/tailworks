@@ -34,8 +34,12 @@ type ServiceAPI interface {
 
 // ServiceName returns the Tailscale Service the workload's entry node hosts,
 // from tailworks.jsonc tailnet.service: true means "svc:<workload>", a string is
-// the name ("svc:" optional), false/absent means none.
+// the name ("svc:" optional), false means none, and absent means none unless
+// ServiceDefaulted (servicedefault.go).
 func (c *TwConfig) ServiceName(workload string) (string, error) {
+	if c.ServiceDefaulted() {
+		return "svc:" + workload, nil
+	}
 	raw := c.Tailnet.Service
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", nil
@@ -75,6 +79,9 @@ func applyService(cfg *TwConfig, workload string, classes []ClassConfig) (string
 		return "", err
 	}
 	i := slices.IndexFunc(classes, func(c ClassConfig) bool { return c.Class == WorkloadNamespace })
+	if i < 0 && cfg.ServiceDefaulted() {
+		return "", nil // checkReplicas says replicas needs tailnet.tags
+	}
 	if i < 0 {
 		return "", fmt.Errorf("tailworks.jsonc: tailnet.service needs tailnet.tags: the Service is hosted by the workload's entry node, which must be a tagged node")
 	}

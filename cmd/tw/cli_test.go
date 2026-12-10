@@ -48,6 +48,9 @@ type fakeTS struct {
 	// ctl, when set, is the testcontrol a device delete removes the node
 	// from, as the real API does (issue #722).
 	ctl *nettest.Control
+
+	// services: Service definitions by name (fakets_services_test.go).
+	services map[string]map[string]any
 }
 
 func newFakeTS(t *testing.T) *fakeTS {
@@ -97,6 +100,8 @@ func (f *fakeTS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && strings.HasSuffix(p, "/acl"):
 		f.setPolicy++
 		w.WriteHeader(500)
+	case strings.Contains(p, "/services/"):
+		f.serveService(w, r) // fakets_services_test.go
 	case r.Method == "POST" && strings.HasSuffix(p, "/keys"):
 		f.n++
 		id := fmt.Sprintf("k%d", f.n)

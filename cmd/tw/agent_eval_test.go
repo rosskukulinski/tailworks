@@ -143,7 +143,8 @@ func TestAgentEval(t *testing.T) {
 	}
 	// The user adds what the hint says; the agent runs the step again.
 	fts.mu.Lock()
-	fts.policy, err = policy.MergeWith(fts.policy, policy.Snippet{TagOwners: map[string][]string{"tag:tw-wl-hello-mcp": {"autogroup:admin", "tag:tw"}}}, policy.Options{})
+	fts.policy, err = policy.MergeWith(fts.policy, policy.Snippet{TagOwners: map[string][]string{"tag:tw-wl-hello-mcp": {"autogroup:admin", "tag:tw"}},
+		AutoApprovers: policy.AutoApprovers{Services: map[string][]string{"svc:hello-mcp": {"tag:tw-wl-hello-mcp"}}}}, policy.Options{})
 	fts.etag++
 	fts.mu.Unlock()
 	if err != nil {

@@ -211,6 +211,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### internet_port_refused
 403 · netd. **When:** a Worker, Durable Object, Node app or container opened an internet flow to **TCP port 25** (`connect("smtp.example.com:25")`, `node:net`, a `fetch()` to `http://host:25/`), and the workload's `tailnet.egress.internet` doesn't name that destination with the port. Internet flows leave from the host's own address, so mail relayed from a workload would come from the operator; port 25 is refused by default, before DNS and before any dial, and the refusal is audited as `deny` with this code. Authenticated submission (465, 587) and every other port are not affected ([security-model.md](security-model.md#egress)). **Fix:** for a relay you run or trust, list it with the port in `tailnet.egress.internet` (`["smtp.example.com:25"]`; an entry that names a port covers that port only, so keep a separate entry for the host's other ports) and redeploy, or send mail through a provider's API or submission port, or through a gateway on your tailnet ([recipes.md](recipes.md#call-an-internet-api)). Hosts older than this policy need the `internet-ports` feature for the entry ([upgrading.md](upgrading.md)).
 
+### joined_host
+409 · cli. **When:** a command that needs mgmt ran on a host added with `tw up --join`: mgmt runs on another machine, so this state dir has no mgmt to ask. **Fix:** run it where mgmt is, or on a machine linked to it (`tw link <mgmt>`, with another `--state-dir` on this host). On the joined host itself, `tw status`, `tw doctor`, `tw logs --component hostd`, `tw down` and `tw upgrade` work ([hosts.md](hosts.md#one-process-by-default-scale-out-with-tw-host-add)).
+
 ### keys_in_guest
 1 · cli. **When:** `tw host vmcheck --keyscan` found key material inside a microVM guest. **Fix:** this must never happen (keys stay in hostd); report it with the output.
 
@@ -454,7 +457,7 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 429 · mgmt, netd (SDK). **When:** too many live descendants (`maxLive`) or too deep a chain (`maxDepth`) under `tailnet.spawn` in `tailworks.jsonc`. **Fix:** kill finished sub-agents (`ttl` helps). The budget's ceiling is 64 live / depth 3 and cannot be raised; if `tailworks.jsonc` lowered it, raise it back toward that.
 
 ### state_conflict
-409 · cli. **When:** the state dir is bound to another mint mode, tailnet, `--local-dev` setting or mgmt hostname than this command asks for; the API key file already serves another tenant; mgmt already has this host ID bound to another node; `tw link` on a machine that runs tailworks itself; `tw custody migrate` on an install already on setec, or into a setec that holds another value under one of the install's names. **Fix:** the detail names the binding; use another `--state-dir`, or `tw down --purge` and start over.
+409 · cli. **When:** the state dir is bound to another mint mode, tailnet, `--local-dev` setting or mgmt hostname than this command asks for; `tw up --join` on a state dir that holds a control plane, or already runs a joined host; the API key file already serves another tenant; mgmt already has this host ID bound to another node; `tw link` on a machine that runs tailworks itself; `tw custody migrate` on an install already on setec, or into a setec that holds another value under one of the install's names. **Fix:** the detail names the binding; use another `--state-dir`, or `tw down --purge` and start over.
 
 ### stop_timeout
 500 · cli. **When:** `tw down` waited 3 min for the supervisor to stop and killed it. **Fix:** `tw status`; `tw logs --component supervisor`.

@@ -1058,6 +1058,10 @@
         "mode": {
           "type": "string"
         },
+        "joinedTo": {
+          "type": "string",
+          "description": "a host added with tw up --join (mode \"joined\"): the mgmt URL it is joined to; mgmt is then false (no mgmt here) and healthy means the supervisor and the host agent run"
+        },
         "transport": {
           "type": "string"
         },
@@ -1215,6 +1219,10 @@
         },
         "mode": {
           "type": "string"
+        },
+        "joinedTo": {
+          "type": "string",
+          "description": "tw up --join (mode \"joined\": a host only): the mgmt URL this host is joined to; tenantID and mintMode are then empty"
         },
         "unsafeFlags": {
           "type": "array",

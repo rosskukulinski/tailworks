@@ -62,8 +62,18 @@ type Config struct {
 	// and API calls in-process) or "separate" (tw up --separate-host, and
 	// --local-dev: tw-mgmt and tw-hostd as two child processes, the host
 	// on its own tag:tw-host node). Empty means separate: state written
-	// before Mode existed keeps its shape.
+	// before Mode existed keeps its shape. "joined" (tw up --join,
+	// up_join.go) is a host only: the host agent on its own node, mgmt
+	// elsewhere.
 	Mode string `json:"mode,omitempty"`
+
+	// JoinMgmtURL is mgmt's URL on a joined host, from the join file.
+	JoinMgmtURL string `json:"joinMgmtURL,omitempty"`
+
+	// JoinKeyTagsOnly: a joined host's node advertises only its key's tags
+	// (Headscale), from the join file.
+	JoinKeyTagsOnly bool `json:"joinKeyTagsOnly,omitempty"`
+
 	// The store and custody mgmt runs with (tw up --db / --db-file,
 	// --custody setec --setec-url; up_store.go). Empty: SQLite in
 	// <state>/mgmt/mgmt.db and file custody in <state>/mgmt/custody.
@@ -140,6 +150,7 @@ type state struct {
 const (
 	ModeSingle   = "single"
 	ModeSeparate = "separate"
+	ModeJoined   = "joined" // tw up --join: a host only (up_join.go)
 )
 
 // single reports whether the host agent runs embedded in mgmt's process.
@@ -149,6 +160,9 @@ func (c Config) single() bool { return c.Mode == ModeSingle }
 func (c Config) modeLabel() string {
 	if c.single() {
 		return ModeSingle
+	}
+	if c.joined() {
+		return ModeJoined
 	}
 	return ModeSeparate
 }
@@ -235,7 +249,9 @@ func decodeConfig(b []byte, c *Config) error {
 	return nil
 }
 
-func (s *state) configured() bool { return s.Cfg.Tailnet != "" }
+// configured: tw up ran here. A joined host (up_join.go) may not know its
+// tailnet's name.
+func (s *state) configured() bool { return s.Cfg.Tailnet != "" || s.Cfg.joined() }
 
 // remote reports whether commands go to a linked mgmt over the tailnet:
 // link.json exists and this machine has no local `tw up` state.
@@ -252,6 +268,9 @@ func (s *state) requireUp() error {
 	}
 	if !s.configured() {
 		return fail("not_up", "tw is not set up in "+s.Dir).withFix("tw up   (on the host)", "tw link <tw-mgmt.<tailnet>.ts.net>   (on a developer machine)")
+	}
+	if s.Cfg.joined() {
+		return errJoinedHost(s) // up_join.go
 	}
 	if !s.supervisorAlive() {
 		return fail("not_running", "tw is set up in "+s.Dir+" but not running").withFix("tw up")
@@ -395,6 +414,8 @@ func (s *state) transport() string {
 		return "local-dev (unix socket + host token)"
 	case s.Cfg.single():
 		return "tsnet (loopback through mgmt's node; host embedded in the mgmt process)"
+	case s.Cfg.joined():
+		return "tsnet (this host's own node to mgmt " + s.Cfg.JoinMgmtURL + "; no mgmt here)"
 	}
 	return "tsnet (loopback through mgmt's node)"
 }

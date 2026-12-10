@@ -1,9 +1,10 @@
 # ADR-python-do-node: Python Durable Objects with their own node (amends ADR-055)
 
 **Date:** 2026-12-10
-**Status:** Proposed, waiting on a decision (branch `py-do-node-425`, issue
-[#425](https://github.com/rosskukulinski/tailworks/issues/425)). Amends
-ADR-055 decision 3. Gets a number when it merges (AGENTS.md rule 5).
+**Status:** Accepted (2026-12-10, the maintainer's decision on
+[#425](https://github.com/rosskukulinski/tailworks/issues/425); built on
+branch `py-do-node-425`). Amends ADR-055 decisions 3 and 4. Gets a number
+when it merges (AGENTS.md rule 5).
 
 ## Context
 
@@ -162,17 +163,73 @@ A Python object reaching another object can't attest its identity under A
 (all objects share `tenant-py`'s props), so object-to-object creation
 needs a ticket passed along too.
 
-## Recommendation (not decided)
-
-A with A1, plus (i), with `disable_ctx_exports` on `tenant-py`. It meets
-the issue's acceptance (one node per object with tags, its own MagicDNS
-name, kill refuses further calls with `killed`, create admission as for JS)
-at no per-object cost, keeps the guards in platform code, and keeps
-existing Python storage. Egress is attributed to the workload, as JS
-plain-DO mode. B remains possible later for classes that need per-object
-egress, at a documented per-object cost, once its env and alarm gaps are
-closed.
-
 ## Decision
 
-Open: see the question on #425.
+Option A with A1 and (i), with `disable_ctx_exports` on `tenant-py`.
+
+1. **A platform DO fronts each Python object with a node.** A Python class
+   listed in `tailnet.objects` with tags is node-backed (`bundle.Parse`;
+   a class left out, or `"node": false`, stays internal as before). It
+   runs in plain-DO mode: its egress is the **workload node's**.
+   `"egress": "object"` and `public` are refused for a Python class; `ttl`
+   works. The platform exports `Host_<Class>` (`makeHost`, mode `"py"` in
+   `tw-config.json`), with storage under its own key
+   (`tw-<workload>-pyhost.<Class>`) for the kill mark. Its `hostFacet` is
+   the Python object in `tenant-py` (`PY_<Class>`, a cross-service
+   namespace binding only the platform has); `routeObject`, the admin
+   `kill` and `/_tw/o` reach the Host. `tenant-py`'s own binding for the
+   class is the Host namespace, and `tenant-py` runs with
+   `disable_ctx_exports`, so no Python code reaches the raw class. The
+   Host ensures the object with hostd before any Python code runs, so the
+   raw binding reaches existing objects and mints nothing; it refuses
+   tenant calls to `_tw*` methods. The Python object's storage keeps its
+   key (`tw-<workload>-<Class>`), so a class that was internal keeps its
+   data.
+2. **Kill is complete, through a generated hook that acts and checks
+   nothing.** `_tw_main.py` gives each node class a `_tw_kill` method and
+   wraps its `__init__` (to keep `ctx`) and `alarm` (to count running
+   handlers). On a kill the Host sets its mark (every later call answers
+   `killed`) and calls `_tw_kill`, which deletes the alarm, closes the
+   hibernatable WebSockets (`ctx.getWebSockets()`), and, if an alarm
+   handler is running, waits (at most 5 s) for it and deletes the alarm
+   again; a running handler also deletes the alarm in its own `finally`
+   once the kill has begun, so an alarm it sets mid-run doesn't outlive the
+   kill. The hook answers `[alarm still set, handlers running]`; until
+   both are clear the Host calls it again from its own alarm (backing off,
+   at most 30 times). No `ctx.abort()` (measured 7). A WebSocket accepted
+   with `ws.accept()` isn't enumerable and isn't closed, as in JavaScript
+   plain-DO mode.
+3. **Creation is explicit, through `TailnetApi` over a binding.**
+   `tenant-py` gets `__TW` (TailnetApi with `{kind: "workload"}` props, as
+   the JavaScript tenant). The python template's `tailworks.py` adds
+   `tailnet(env, request)` (the request's create ticket, as a JavaScript
+   Worker's guarded env presents it) and `tailnet(env, obj=self)` (the
+   object claims itself, as a JavaScript plain-DO object does), with
+   `admit`, `get`, `spawn`, `ready`, `kill`, `self` and `audit`. hostd
+   decides every call as for JavaScript. One addition in the platform: a
+   claimed `as` for a Python class acts only if hostd's `ensure` accepts
+   it (the object is live or admitted), so a claim can't mint a name. The
+   implicit ticket on a forwarded request (ii) is not used: the Host
+   never reads `cf` to admit.
+
+ADR-055 decision 4 still holds: no guard is implemented in Python. The
+seal check, admission and the kill gate stay in platform code; the
+generated Python only acts when the platform asks it to.
+
+## Consequences
+
+- One node per object for Python classes that ask for it, reachable at its
+  MagicDNS name and at `/_tw/o/<Class>/<name>`; no per-object memory cost.
+- Egress is attributed to the workload, documented in docs/python.md and
+  docs/egress-modes.md. Per-object egress for Python (options B, C) can be
+  revisited if someone needs it.
+- A cron run or a queue batch of a Python Worker has no request ticket, so
+  it reaches existing node-backed objects but can't create them.
+- Python code can't use `self.ctx.exports`.
+- Tests: `hostd/gen:TestPythonDONode` (admission, the raw binding, a
+  forged claim, `ctx.exports`, the hook not reachable, kill on every path,
+  an alarm set before the kill, an alarm handler running at the kill),
+  `hostd:TestPythonDONode` (a real test tailnet, under the process
+  sandbox: own node, workload egress, `/_tw/o`, spawn from the Worker and
+  from an object, kill by mgmt and by the Worker), and
+  `e2e/vm:TestE2EVMPythonDONode` (the microVM tier).

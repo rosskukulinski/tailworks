@@ -59,9 +59,9 @@ func TestParsePython(t *testing.T) {
 	}
 
 	for name, c := range map[string]struct{ wrangler, tw, want string }{
-		"no flag":    {strings.Replace(ok, `"python_workers"`, `"nodejs_compat"`, 1), "", `add "python_workers"`},
-		"containers": {strings.Replace(ok, `"compatibility_flags"`, `"containers": [{"class_name": "Counter", "image": "./Dockerfile"}], "compatibility_flags"`, 1), "", "containers: not supported for Python"},
-		"workflow":   {strings.Replace(ok, `"compatibility_flags"`, `"workflows": [{"name": "w", "binding": "W", "class_name": "Flow"}], "compatibility_flags"`, 1), "", "workflows: not supported for Python"},
+		"no flag":          {strings.Replace(ok, `"python_workers"`, `"nodejs_compat"`, 1), "", `add "python_workers"`},
+		"containers":       {strings.Replace(ok, `"compatibility_flags"`, `"containers": [{"class_name": "Counter", "image": "./Dockerfile"}], "compatibility_flags"`, 1), "", "containers: not supported for Python"},
+		"workflow":         {strings.Replace(ok, `"compatibility_flags"`, `"workflows": [{"name": "w", "binding": "W", "class_name": "Flow"}], "compatibility_flags"`, 1), "", "workflows: not supported for Python"},
 		"node false, tags": {ok, `{"tailnet": {"objects": {"Counter": {"node": false, "tags": ["tag:x"]}}}}`, "no node has no tags"},
 		"ttl, no node":     {ok, `{"tailnet": {"objects": {"Counter": {"ttl": "1h"}}}}`, "no node has no tags"},
 		"egress object":    {ok, `{"tailnet": {"objects": {"Counter": {"tags": ["tag:x"], "egress": "object"}}}}`, `"egress": "object" is not supported`},

@@ -27,4 +27,4 @@ Last update: 2026-12-10 PT. Deflaked hostd TestContainerPolyfill StreamingStdinK
   at once, `-test.run 'TestContainerPolyfill$' -test.count=8`.
   Before: 94/96 passed, 2 StreamingStdinKill failures ("total 829ms",
   "total 946ms"). After: 96/96, twice (192/192).
-- `make lint test`: see the PR.
+- `make lint test`: pass (local, after merging origin/master).

@@ -57,6 +57,11 @@ var initTemplates = []initTemplate{
 		Guide:   "its README.md",
 	},
 	{
+		Name:    "triage-desk",
+		Purpose: "a support inbox: an LLM agent proposes, a person on the tailnet approves; D1 (mock model, or an LLM gateway)",
+		Guide:   "its README.md",
+	},
+	{
 		Name:    "refund-approval",
 		Purpose: "a Workflow that waits for a person's approval",
 		Guide:   "docs/approvals.md",

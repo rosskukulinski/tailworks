@@ -17,6 +17,7 @@ the template closest to what the user asked for:
 | `ai-agent` | a Vercel AI SDK agent (one per caller) that calls MCP tools over the tailnet; ships a scripted stand-in model, no LLM key; needs the `mcp` template deployed as workload `mcp` plus a cap grant (its README) | `/` |
 | `chat-agent` | Cloudflare's chat agent example: an `AIChatAgent` (one chat per caller) with a chat page, a server tool, a browser tool and an approval tool; a scripted model unless `vars.LLM_URL` points at an OpenAI-compatible gateway on the tailnet (its README) | `/` |
 | `pi-agent` | Cloudflare's Pi harness example: `PiHarness` in a Durable Object (one assistant per caller), with a `word_count` tool; a scripted model unless `vars.LLM_URL` points at an OpenAI-compatible gateway on the tailnet (its README) | `/?prompt=…` |
+| `triage-desk` | a support inbox with a person in the loop: an LLM agent triages tickets with tools and only proposes replies, refunds and escalations, which a person on the tailnet approves; data in D1; a scripted model unless `vars.LLM_URL` points at a gateway that speaks the Anthropic Messages API (its README) | `/` |
 | `node-workflow` | a Vercel Workflow on tailworks' Node.js process tier (needs Node.js 24+ and `npm install`) | `/` |
 
 <!-- tw-eval: scaffold -->

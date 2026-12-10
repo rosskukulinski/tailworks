@@ -70,4 +70,4 @@
   there. New code still goes through `tw deploy`.
 - Not done: no secrets, tenants, hosts, expose or telemetry tools; no
   server-to-client notifications; no per-tool limits (counts, budgets) of
-  the kind `@tailworks/mcp` has for tenant MCP servers.
+  the kind `@tailworks/tailnet/mcp` has for tenant MCP servers.

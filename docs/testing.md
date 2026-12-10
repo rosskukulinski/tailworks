@@ -102,7 +102,7 @@ vitest 5.1.1 on the `lock`, `agent`, `mcp` and `refund-approval` templates
 | Durable Objects: storage (KV and SQLite), alarms, `runInDurableObject`, `runDurableObjectAlarm` | |
 | Cloudflare Agents SDK: state, SQL, `routeAgentRequest` | `agent`, `refund-approval` |
 | Workflows binding: a Workflow instance starts and waits | `refund-approval` |
-| `createMcpHandler` + `@tailworks/mcp` authorization (caps, limits, budget DO) | with `withCaller({caps})` |
+| `createMcpHandler` + `@tailworks/tailnet/mcp` authorization (caps, limits, budget DO) | with `withCaller({caps})` |
 | `request.cf` from `new Request(url, { cf })` | survives a service binding and a Durable Object stub's `fetch()`, so `withCaller` reaches `getCaller` in your objects |
 
 What it can't do on its own, because these are tailworks', not workerd's:

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { withTailnet, caller, requester, authorizeTool, introspectionVerifier } from "../dist/index.js";
+import { withTailnet, caller, requester, authorizeTool, introspectionVerifier } from "../dist/mcp.js";
 
 const RES = "https://mcp.example.ts.net/mcp";
 const IDP = "https://idp.example.ts.net";

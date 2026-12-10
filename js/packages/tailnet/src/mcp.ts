@@ -1,0 +1,310 @@
+// @tailworks/tailnet/mcp: per-request tailnet identity for stateless MCP servers
+// (createMcpHandler from agents/mcp/server), per-tool authorization from app
+// capabilities, and DO-backed budgets. Needs "nodejs_compat" (AsyncLocalStorage).
+import { AsyncLocalStorage } from "node:async_hooks";
+import { getCaller, getRequester, isPublicRequest, principalKey } from "./caller.js";
+import type { Caller, TailnetRequester } from "./caller.js";
+import { TailnetError, isTailnetError } from "./errors.js";
+import { acceptToken, bearerToken, checkPublicOAuth, protectedResourceMetadata, unauthorized } from "./mcp-oauth.js";
+import type { PublicCaller, PublicOAuthOptions } from "./mcp-oauth.js";
+
+export type { Caller };
+export { getCaller, TailnetError, isTailnetError };
+export { introspectionVerifier } from "./mcp-oauth.js";
+export type { PublicCaller, PublicOAuthOptions, VerifiedToken, IntrospectionOptions } from "./mcp-oauth.js";
+
+/** McpRequester is this request's tailnet caller, or a verified public (OAuth) caller. */
+export type McpRequester = TailnetRequester | PublicCaller;
+
+interface Authorized {
+  cap: string;
+  tool: string;
+  /** Max across matching grants per numeric limit key (Infinity = unbounded). */
+  limits: Record<string, number>;
+}
+
+interface Store {
+  /** null for a public (OAuth) request. */
+  caller: Caller | null;
+  requester: McpRequester;
+  request: Request;
+  authorized: Record<string, Authorized>;
+}
+
+const als = new AsyncLocalStorage<Store>();
+
+type Handler = ((req: Request, env: any, ctx: any) => Promise<Response> | Response) | { fetch(req: Request, env: any, ctx: any): Promise<Response> | Response };
+
+export interface WithTailnetOptions {
+  /** Only serve this path (and below); other paths go to fallback or 404. */
+  path?: string;
+  fallback?: (req: Request, env: any, ctx: any) => Promise<Response> | Response;
+  /**
+   * Serve public (Funnel) requests that carry an OAuth bearer token this
+   * server accepts (docs/mcp-public.md). Without it, a public request gets
+   * 403 public_request. Tools see such a request through requester();
+   * caller() and authorizeTool() still refuse it.
+   */
+  publicOAuth?: PublicOAuthOptions;
+}
+
+/**
+ * withTailnet resolves getCaller(request) once per request and makes it
+ * available to tool handlers via caller() (AsyncLocalStorage). MCP is
+ * stateless here: there is no session binding; identity is per request.
+ */
+export function withTailnet(handler: Handler, opts: WithTailnetOptions = {}) {
+  const h = typeof handler === "function" ? handler : (req: Request, env: any, ctx: any) => handler.fetch(req, env, ctx);
+  const pub = opts.publicOAuth ? { o: opts.publicOAuth, ...checkPublicOAuth(opts.publicOAuth) } : null;
+  return {
+    async fetch(req: Request, env: any, ctx: any): Promise<Response> {
+      if (pub && (req.method === "GET" || req.method === "HEAD") && pub.metadataPaths.includes(new URL(req.url).pathname)) {
+        return protectedResourceMetadata(pub.o, pub.resource);
+      }
+      if (opts.path) {
+        const p = new URL(req.url).pathname;
+        if (p !== opts.path && !p.startsWith(opts.path.replace(/\/$/, "") + "/")) {
+          return opts.fallback ? opts.fallback(req, env, ctx) : new Response("not found", { status: 404 });
+        }
+      }
+      if (pub && isPublicRequest(req)) {
+        const token = bearerToken(req);
+        if (!token) return unauthorized(pub.metadataURL, false);
+        const t = acceptToken(await pub.o.verify(token, req, env, ctx), pub.resource);
+        if (!t) return unauthorized(pub.metadataURL, true);
+        const from = getRequester(req);
+        const p: PublicCaller = {
+          kind: "public",
+          subject: t.subject,
+          scopes: Object.freeze([...(t.scopes ?? [])]),
+          ip: from.kind === "public" ? from.ip : "",
+          traceId: from.traceId ?? "",
+        };
+        if (t.login !== undefined) p.login = t.login;
+        if (t.clientId !== undefined) p.clientId = t.clientId;
+        Object.freeze(p);
+        return als.run({ caller: null, requester: p, request: req, authorized: {} }, () => h(req, env, ctx));
+      }
+      let who: Caller;
+      try {
+        who = getCaller(req);
+      } catch (e) {
+        if (isTailnetError(e)) return e.toResponse();
+        throw e;
+      }
+      const requester = Object.freeze({ kind: "tailnet" as const, ...who }) as TailnetRequester;
+      return als.run({ caller: who, requester, request: req, authorized: {} }, () => h(req, env, ctx));
+    },
+  };
+}
+
+/**
+ * caller returns this request's verified tailnet caller (inside withTailnet).
+ * On a public (OAuth) request it throws public_request: use requester().
+ */
+export function caller(): Caller {
+  const s = als.getStore();
+  if (!s) throw mcpError("no_identity", "caller() called outside withTailnet (or the request has no verified caller)");
+  if (!s.caller) throw mcpError("public_request", "this MCP request came from the public internet with an OAuth token and has no tailnet caller; use requester()");
+  return s.caller;
+}
+
+/**
+ * requester returns who sent this request (inside withTailnet):
+ * `{kind: "tailnet", ...Caller}`, or `{kind: "public", subject, ...}` for a
+ * public request whose OAuth token withTailnet's publicOAuth accepted.
+ */
+export function requester(): McpRequester {
+  const s = als.getStore();
+  if (!s) throw mcpError("no_identity", "requester() called outside withTailnet (or the request has no verified caller)");
+  return s.requester;
+}
+
+/**
+ * mcpError builds a TailnetError whose message is the JSON error body, so an
+ * MCP tool result (isError: true, content[0].text = error.message) carries
+ * the typed error: {"code":"cap_missing", ...}.
+ */
+export function mcpError(code: string, detail: string, init: Record<string, unknown> = {}): TailnetError {
+  const e = new TailnetError(code, detail, init as any);
+  e.message = JSON.stringify(e.toJSON());
+  return e;
+}
+
+interface Grant {
+  tools?: string[];
+  limits?: Record<string, Record<string, number>>;
+  groups?: Record<string, string[]>;
+  [k: string]: unknown;
+}
+
+const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function who2(who: Caller) {
+  return `${who.hostname || who.nodeId}${who.tags.length ? " (" + who.tags.join(",") + ")" : ""}`;
+}
+
+/**
+ * authorizeTool checks that `who` holds app capability `cap` for
+ * facts.tool, and that every numeric fact is within the matching limit.
+ * Semantics (DX.md journey 3):
+ *  - union: the tool is allowed if ANY grant lists it in `tools` (or "*");
+ *    a grant without `tools` allows nothing;
+ *  - groups[tool] (if present) would require the human the caller acts for
+ *    to be in one of the groups. On-behalf-of assertions (RFC §4.6) are not
+ *    built, so no caller can show a group: such a grant denies the tool
+ *    (fail closed);
+ *  - numeric limits: fact `usd` is checked against `limits[tool].maxUsd`,
+ *    taking the MAX across matching grants; a matching grant without that
+ *    limit makes it unbounded.
+ * Throws cap_missing / cap_limit_exceeded (message = JSON body).
+ */
+export function authorizeTool(who: Caller, cap: string, facts: { tool: string; [k: string]: string | number }): Authorized {
+  const tool = facts?.tool;
+  if (!tool) throw mcpError("bad_request", "authorizeTool: facts.tool is required");
+  if ((who as any)?.kind === "public") {
+    throw mcpError("public_request", `tool "${tool}": a public (OAuth) caller has no tailnet grants; gate it on requester().subject`);
+  }
+  const grants = who.caps<Grant>(cap).filter((g) => g && typeof g === "object");
+  const toolOK = (g: Grant) => Array.isArray(g.tools) && (g.tools.includes(tool) || g.tools.includes("*"));
+  // A grant that names groups for the tool never matches (see above).
+  const groupOK = (g: Grant) => !g.groups?.[tool]?.length;
+  const matching = grants.filter((g) => toolOK(g) && groupOK(g));
+  if (matching.length === 0) {
+    const have = [...new Set(grants.flatMap((g) => (Array.isArray(g.tools) ? g.tools : [])))];
+    const groupBlocked = grants.some(toolOK);
+    const src = who.tags.length ? who.tags : [who.user?.login ?? who.nodeId];
+    throw mcpError(
+      "cap_missing",
+      groupBlocked
+        ? `tool "${tool}" is granted to ${who2(who)} only when acting for ${grants.filter(toolOK).flatMap((g) => g.groups?.[tool] ?? []).join(", ")}`
+        : `tool "${tool}" not granted to ${who2(who)}`,
+      {
+        missing: { cap, tool },
+        have: { cap, tools: have },
+        snippet: JSON.stringify({ src, dst: ["<this server's tag or svc>"], ip: ["tcp:80"], app: { [cap]: [{ tools: [tool] }] } }),
+      },
+    );
+  }
+  // Merge limits for the tool: max across matching grants per key.
+  const keys = new Set<string>();
+  for (const g of matching) for (const k of Object.keys(g.limits?.[tool] ?? {})) keys.add(k);
+  const limits: Record<string, number> = {};
+  for (const k of keys) {
+    let max = -Infinity;
+    for (const g of matching) {
+      const v = g.limits?.[tool]?.[k];
+      max = typeof v === "number" ? Math.max(max, v) : Infinity;
+    }
+    limits[k] = max;
+  }
+  for (const [f, v] of Object.entries(facts)) {
+    if (f === "tool" || typeof v !== "number") continue;
+    const key = "max" + upperFirst(f);
+    const lim = limits[key];
+    if (lim !== undefined && v > lim) {
+      throw mcpError("cap_limit_exceeded", `${tool} ${f}=${v} exceeds ${key}=${lim} for ${who2(who)} (max across ${matching.length} matching grant(s))`, {
+        missing: { cap, tool },
+        limit: { [key]: lim },
+      });
+    }
+  }
+  const out: Authorized = { cap, tool, limits };
+  const s = als.getStore();
+  if (s) s.authorized[tool] = out;
+  return out;
+}
+
+export interface BudgetOptions {
+  /** Daily limit; default: the first perDay* limit from authorizeTool for this tool. */
+  limit?: number;
+  /** Override the principal key (default: the user's login, else the nodeId). */
+  key?: string;
+}
+
+interface BudgetStub {
+  reserve(amount: number, limit: number | null, day: string): Promise<{ ok: boolean; used: number; limit: number | null }>;
+  used(day: string): Promise<number>;
+}
+
+/**
+ * budget returns a per-(tool, principal) daily counter backed by the
+ * TwBudget Durable Object (export it from your Worker:
+ * `export { TwBudget } from "@tailworks/tailnet/mcp/budget-do"`). reserve() is serialised
+ * by the DO and throws cap_limit_exceeded past the limit.
+ */
+export function budget(ns: { getByName(name: string): unknown }, who: Caller | PublicCaller, tool: string, opts: BudgetOptions = {}) {
+  const s = als.getStore();
+  let limit = opts.limit;
+  let limitKey = "limit";
+  if (limit === undefined) {
+    const lim = s?.authorized[tool]?.limits ?? {};
+    const k = Object.keys(lim).find((x) => x.startsWith("perDay"));
+    if (k && Number.isFinite(lim[k])) {
+      limit = lim[k];
+      limitKey = k;
+    }
+  }
+  // A public caller has no principal key: it needs opts.key (principalKey throws public_request).
+  const pk = opts.key ?? principalKey(who as Caller);
+  const stub = ns.getByName(`${tool}:${pk}`) as BudgetStub;
+  const day = () => new Date().toISOString().slice(0, 10);
+  return {
+    async reserve(amount: number) {
+      const r = await stub.reserve(amount, limit ?? null, day());
+      if (!r.ok) {
+        throw mcpError("cap_limit_exceeded", `${tool}: daily budget ${limitKey}=${r.limit} exceeded (used ${r.used}, requested ${amount}) for ${pk}`, {
+          limit: { [limitKey]: r.limit },
+          used: r.used,
+        });
+      }
+      return r;
+    },
+    used() {
+      return stub.used(day());
+    },
+  };
+}
+
+export interface McpFetchOptions {
+  /** Extra headers on every MCP request. */
+  headers?: Record<string, string>;
+  /** Trace ID to propagate as W3C `traceparent` (default: the current withTailnet caller's traceId, if any). */
+  traceId?: string;
+}
+
+/**
+ * mcpFetch returns a `fetch` for MCP clients running on tailworks (for example
+ * `createMCPClient({ transport: { type: "http", url, fetch: mcpFetch(ctx) } })`
+ * from `@ai-sdk/mcp`). Requests leave through `ctx.tailnet.fetch`, so they
+ * carry the calling object's (or workload's) own node identity, and a tailworks
+ * egress refusal (`peer_not_visible`, `forbidden_destination`, `acl_denied`,
+ * `identity_pending`…) throws a typed TailnetError instead of surfacing as an
+ * opaque "HTTP 403" from the MCP SDK. The trace ID is propagated as
+ * `traceparent` so the server's audit can join the hop.
+ *
+ * Not implemented yet (RFC §4.6): signed on-behalf-of (`actingFor`)
+ * assertions. The MCP server sees this node as the caller; it cannot yet
+ * verify which human the call is for.
+ */
+export function mcpFetch(ctx: { tailnet?: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> } } | null | undefined, opts: McpFetchOptions = {}) {
+  const tn = ctx?.tailnet;
+  if (!tn) throw new TailnetError("no_identity", "mcpFetch: ctx.tailnet is not available (not running on tailworks?)");
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    // workerd rejects redirect: "error" (the @ai-sdk/mcp default); emulate it
+    // with "manual" plus a check.
+    const wantErr = init?.redirect === "error";
+    const req = new Request(input as any, init ? { ...init, redirect: wantErr ? "manual" : init.redirect } : undefined);
+    const h = new Headers(req.headers);
+    for (const [k, v] of Object.entries(opts.headers ?? {})) h.set(k, v);
+    const trace = opts.traceId ?? als.getStore()?.requester.traceId;
+    if (trace && /^[0-9a-f]{32}$/.test(trace) && !h.has("traceparent")) {
+      const span = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      h.set("traceparent", `00-${trace}-${span}-01`);
+    }
+    const hasBody = req.method !== "GET" && req.method !== "HEAD";
+    const r = await tn.fetch(req.url, { method: req.method, headers: h, body: hasBody ? await req.arrayBuffer() : undefined, signal: init?.signal ?? undefined, redirect: req.redirect });
+    if (wantErr && r.status >= 300 && r.status < 400) throw new TypeError(`mcpFetch: redirect (${r.status}) refused (redirect: "error")`);
+    return r;
+  };
+}

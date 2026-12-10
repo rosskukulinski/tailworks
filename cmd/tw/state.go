@@ -546,7 +546,7 @@ func createTailworksDir() (string, error) {
 }
 
 // nodePaths are module fallbacks for bundling apps outside the tailworks repo
-// (@tailworks/tailnet, @tailworks/mcp, agents, … from tailworks' own node_modules).
+// (@tailworks/tailnet, agents, … from tailworks' own node_modules).
 func nodePaths(createTw string) []string {
 	var out []string
 	for d := createTw; d != "/" && d != "."; d = filepath.Dir(d) {

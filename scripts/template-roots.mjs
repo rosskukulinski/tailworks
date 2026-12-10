@@ -20,4 +20,8 @@ for (const t of fs.readdirSync(dir)) {
     if (!nodeTier || k.startsWith("@tailworks/")) roots.add(k);
   }
 }
+// @tailworks/mcp is a deprecated re-export of @tailworks/tailnet/mcp that no
+// template declares any more. Vendor it while it is published, so apps
+// scaffolded from older templates still `tw deploy` offline (issue #536).
+roots.add("@tailworks/mcp");
 console.log([...roots].sort().join("\n"));

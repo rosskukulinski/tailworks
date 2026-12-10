@@ -441,7 +441,7 @@ func devGet(u string) map[string]any {
 }
 
 // mcpRouteRE matches the route option of createMcpHandler(server, { route:
-// "/mcp" }) or @tailworks/mcp's withTailnet(handler, { path: "/mcp" }).
+// "/mcp" }) or @tailworks/tailnet/mcp's withTailnet(handler, { path: "/mcp" }).
 var mcpRouteRE = regexp.MustCompile(`(?:route|path)\s*:\s*"(/[^"]*)"`)
 
 // mcpRoute reports where the app mounts an MCP server, read from its entry

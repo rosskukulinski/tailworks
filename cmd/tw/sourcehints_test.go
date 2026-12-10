@@ -26,6 +26,10 @@ func TestSourceCheckoutHints(t *testing.T) {
 	if len(e.Fix) != 1 || !strings.Contains(e.Fix[0], "make deps") {
 		t.Fatalf("unresolved @tailworks/tailnet: fix %q", e.Fix)
 	}
+	old := `src/index.ts:7:58: ERROR: Could not resolve "@tailworks/mcp/budget-do"`
+	if e := withBundleFix(fail("build_failed", "esbuild failed for /app", old), old); len(e.Fix) != 1 || !strings.Contains(e.Fix[0], "@tailworks/tailnet/mcp") {
+		t.Fatalf("unresolved @tailworks/mcp: fix %q", e.Fix)
+	}
 	other := `src/index.ts:3:1: ERROR: Expected ";" but found "}"`
 	if e := withBundleFix(fail("build_failed", "esbuild failed for /app", other), other); len(e.Fix) != 0 {
 		t.Fatalf("syntax error got a fix: %q", e.Fix)

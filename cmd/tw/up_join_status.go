@@ -19,6 +19,9 @@ import (
 type statusJoinedResult struct {
 	statusResult
 	JoinedTo string `json:"joinedTo"`
+	// SelfUpgrade: fleet upgrade runs install releases here
+	// (up_join_upgrade.go); otherwise they show an operator step.
+	SelfUpgrade bool `json:"selfUpgrade"`
 }
 
 func statusJoined(f *flags, s *state) error {
@@ -41,11 +44,13 @@ func statusJoined(f *flags, s *state) error {
 	r.WorkerInternet = cmpOr(hv.WorkerInternet, s.Cfg.workerInternet())
 	r.Healthy = r.Supervisor && r.Host
 	r.UnsafeFlags = unsafeFlags(s.Cfg)
-	emit(f, statusJoinedResult{statusResult: r, JoinedTo: s.Cfg.JoinMgmtURL}, func() {
+	ju := joinUpgradeHere() // up_join_upgrade.go
+	emit(f, statusJoinedResult{statusResult: r, JoinedTo: s.Cfg.JoinMgmtURL, SelfUpgrade: ju.Self}, func() {
 		fmt.Printf("tw status · %s · %s · host joined to %s\n", statusVerdict(r.Healthy), s.Dir, s.Cfg.JoinMgmtURL)
 		fmt.Printf("%s supervisor  pid %d\n", statusMark(r.Supervisor), s.supervisorPID())
 		fmt.Printf("· mgmt        on another machine: %s (control %s)\n", s.Cfg.JoinMgmtURL, s.Cfg.ControlURL)
 		fmt.Printf("%s host        %s (own node %s, %s) · %s\n", statusMark(r.Host), s.Cfg.HostID, mgmt.HostNodeName(s.Cfg.HostID), mgmt.HostTag, objectsLabel(r.Objects))
+		fmt.Printf("· upgrades    %s\n", joinUpgradeLine(ju))
 		printWorkerInternetNotable(s.Cfg.workerInternet(), hv.WorkerInternet, hv.WorkerInternetProblem) // status_view.go
 		var running *bool
 		if hostOK {
@@ -65,6 +70,7 @@ func statusJoined(f *flags, s *state) error {
 // doctorJoinedTransport is tw doctor's transport row on a joined host.
 func doctorJoinedTransport(s *state) (string, string, string) {
 	d := "tsnet: the host agent on its own node " + mgmt.HostNodeName(s.Cfg.HostID) + " (" + mgmt.HostTag + "), joined to mgmt " + s.Cfg.JoinMgmtURL + " on another machine (no mgmt here)"
+	d += "; " + joinUpgradeLine(joinUpgradeHere()) // up_join_upgrade.go
 	if !s.supervisorAlive() {
 		return "info", d + "; not running", "tw up"
 	}

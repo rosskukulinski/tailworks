@@ -58,6 +58,10 @@ type release struct {
 	// SHA256SUMS was signed (the signature still verifies, the file
 	// doesn't match it).
 	TamperAfterSigning bool
+
+	// Catalog is share/tailworks/catalog.json (nil: none), which tw
+	// upgrade import needs (join_test.go).
+	Catalog []byte
 }
 
 // build writes dir/tailworks-<v>-<os>-<arch>.tar.gz and dir/SHA256SUMS
@@ -94,6 +98,9 @@ exec "$(dirname "$0")/tw.real" "$@"
 	must(os.WriteFile(filepath.Join(st, "VERSION"), []byte(r.Version+"\n"), 0o644))
 	must(os.WriteFile(filepath.Join(st, "share", "tailworks", "release.json"),
 		[]byte(fmt.Sprintf(`{"version":%q,"os":%q,"arch":%q,"workerd":"","microvm":false}`+"\n", r.Version, runtime.GOOS, runtime.GOARCH)), 0o644))
+	if r.Catalog != nil {
+		must(os.WriteFile(filepath.Join(st, "share", "tailworks", "catalog.json"), r.Catalog, 0o644))
+	}
 	inst, err := os.ReadFile(filepath.Join(root, "scripts", "install.sh"))
 	must(err)
 	sentinelLine := func(b []byte) []byte {

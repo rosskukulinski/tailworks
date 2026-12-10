@@ -872,6 +872,9 @@ type child struct {
 	cmd      *exec.Cmd
 	done     chan struct{}
 	restarts []time.Time
+
+	// onExit, if set, sees each exit status (up_join_upgrade.go).
+	onExit func(code int)
 }
 
 func (c *child) start(slog func(string, ...any)) error {
@@ -894,6 +897,9 @@ func (c *child) start(slog func(string, ...any)) error {
 		err := cmd.Wait()
 		lf.Close()
 		slog("%s exited: %v", c.name, err)
+		if c.onExit != nil {
+			c.onExit(cmd.ProcessState.ExitCode())
+		}
 		close(done)
 	}()
 	return nil
@@ -1024,6 +1030,8 @@ func cmdSupervise(args []string) error {
 	hargs = append(hargs, s.Cfg.retentionHostdArgs()...) // up_retention.go
 	hargs = append(hargs, s.Cfg.workerInternetHostdArgs()...)
 	hargs = append(hargs, s.Cfg.doBucketHostdArgs()...) // up_dobucket.go
+
+	hargs = append(hargs, joinedHostdArgs(s.Cfg, hostdBin)...) // up_join_upgrade.go
 	mg := &child{name: "tw-mgmt", args: margs, logPath: s.log("mgmt")}
 	hd := &child{name: "tw-hostd", args: hargs, logPath: s.log("hostd")}
 
@@ -1031,6 +1039,7 @@ func cmdSupervise(args []string) error {
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	st := newSupStop() // supervise_exit.go: a signal exits 0, a child giving up exits 1
 	stopping := st.done
+	hd.onExit = joinedOnHostdExit(s.Cfg, hostdBin, logf, stopping) // up_join_upgrade.go
 	go func() {
 		<-sig
 		st.stop(nil)
@@ -1592,10 +1601,10 @@ func tierLine(s *state) (line string) {
 		if slices.Contains(hv.Tiers, "microvm") {
 			return "tiers: process [" + sb + "], microvm [Virtualization.framework, one VMM + VM service per guest, via " + hv.VMVia + "; \"tier\": \"microvm\" in tailworks.jsonc]"
 		}
-		return "tier: process [" + sb + "]"
+		return "tier: process [" + sb + "; microVM tier off: see `tw doctor`]"
 	}
 	if slices.Contains(hv.Tiers, "microvm") {
 		return "tiers: process [" + sb + "], microvm [Firecracker, jailed, via " + hv.VMVia + "; \"tier\": \"microvm\" in tailworks.jsonc]"
 	}
-	return "tier: process [" + sb + "; microVM tier off: see `tw doctor`, or run `sudo ~/.tailworks/bin/tw host setup --microvm` once]"
+	return "tier: process [" + sb + "; microVM tier off: see `tw doctor`, or run `" + hostSetupMicroVMCommand() + "` once]" // npm_vm.go
 }

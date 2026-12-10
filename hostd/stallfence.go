@@ -30,23 +30,31 @@ import (
 // stallFenced reports why w must not serve or send now, or "" if it may.
 // w == nil (no workload) is never gated here.
 func (h *Host) stallFenced(w *workload) string {
+	_, why := h.stallFence(w)
+	return why
+}
+
+// stallFence is stallFenced plus how long a pass holds: until then
+// (monotonic), w passes without asking again, since only a heartbeat older
+// than FenceAfter shuts the gate. A zero until means ask every time.
+func (h *Host) stallFence(w *workload) (until time.Time, why string) {
 	if w == nil || h.cfg.FenceAfter <= 0 {
-		return ""
+		return time.Time{}, ""
 	}
 	h.mu.Lock()
 	last, fenced := h.lastHB, h.fenced
 	h.mu.Unlock()
 	if last.IsZero() { // not started: nothing is deployed yet
-		return ""
+		return time.Time{}, ""
 	}
 	since := time.Since(last)
 	if !fenced && since <= h.cfg.FenceAfter {
-		return ""
+		return last.Add(h.cfg.FenceAfter), ""
 	}
 	if !w.fences() {
-		return ""
+		return time.Time{}, ""
 	}
-	return fmt.Sprintf("this host has had no successful heartbeat to mgmt for %v (fence window %v): it was stalled or cut off, so workload %s, which holds Durable Objects, is fenced until mgmt confirms it still holds the lease (retry; after a takeover the workload serves from its new host)",
+	return time.Time{}, fmt.Sprintf("this host has had no successful heartbeat to mgmt for %v (fence window %v): it was stalled or cut off, so workload %s, which holds Durable Objects, is fenced until mgmt confirms it still holds the lease (retry; after a takeover the workload serves from its new host)",
 		since.Round(time.Second), h.cfg.FenceAfter, w.name)
 }
 

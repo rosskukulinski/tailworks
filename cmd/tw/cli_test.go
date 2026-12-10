@@ -581,6 +581,14 @@ func TestDoctor(t *testing.T) {
 			t.Fatalf("doctor on linux: glibc must run before workerd and be ok: %+v", st)
 		}
 	}
+	if runtime.GOOS == "darwin" {
+		// macOS's microvm_tier (issue #760): present, a warn here (no guest
+		// next to this test build), never a failure.
+		if st := got["microvm_tier"]; st != "warn" {
+			t.Fatalf("doctor on macOS: microvm_tier = %q: %v", st, r.Checks)
+		}
+		delete(got, "microvm_tier")
+	}
 	if !r.OK || fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("doctor: ok=%v %v", r.OK, r.Checks)
 	}

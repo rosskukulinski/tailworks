@@ -101,17 +101,17 @@ func pyTailnetBinding() string {
 	return "    (name = \"__TW\", service = (name = \"platform\", entrypoint = \"TailnetApi\", props = (json = \"{\\\"kind\\\":\\\"workload\\\"}\"))),\n"
 }
 
-// pyFlags are tenant-py's compatibility flags: the app's, plus
+// pyDOFlags adds to tenant-py's compatibility flags (pythonWorkerFlags)
 // disable_ctx_exports when the app has a class with a node, so Python code
 // can't reach that class's raw namespace around its Host. An app without
 // one keeps ctx.exports (bundle.finishPython refuses enable_ctx_exports
 // with a node class).
-func pyFlags(py *bundle.App) []string {
+func pyDOFlags(py *bundle.App, flags []string) []string {
 	if len(pyNodeClasses(py)) == 0 {
-		return py.CompatFlags
+		return flags
 	}
-	out := make([]string, 0, len(py.CompatFlags)+1)
-	for _, f := range py.CompatFlags {
+	out := make([]string, 0, len(flags)+1)
+	for _, f := range flags {
 		if f != "disable_ctx_exports" {
 			out = append(out, f)
 		}

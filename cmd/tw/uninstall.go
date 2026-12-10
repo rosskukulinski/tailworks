@@ -381,7 +381,7 @@ func planUninstall(s *state, keep, healthy, running bool) *uninstallPlan {
 	case ch.Channel == channelNPX:
 		manual("this tw runs from npx's cache (%s): nothing to uninstall there", ch.NPM.Dir)
 	case ch.Channel == channelNPM:
-		manual("npm uninstall -g tailworks   (npm owns %s)", ch.NPM.Dir)
+		manual("npm uninstall -g %s   (npm owns %s)", npmUninstallPackages(ch.NPM), ch.NPM.Dir) // npm_vm.go
 	case ch.Channel == channelSource:
 		manual("this tw is a source checkout (%s): delete the checkout yourself if you're done with it", ch.Root)
 	case prefix == "":

@@ -169,11 +169,24 @@ a per-container proxy on the host:
 |---|---|---|
 | Linux arm64, KVM (Firecracker) | ✅ verified (Lima, nested KVM) | the stock `cloudflare/sandbox` images are amd64 only, so tailworks swaps in its arm64 rebuilds through the alias map; app code is unchanged. **Prerequisite:** the rebuilds are not published yet, so the operator builds them once (`guest/images/build-sandbox-images.sh`, Docker) and pushes each with `tw image push` (see "Public bases" below); until then an arm64 deploy of `cloudflare/sandbox` fails with `image_unavailable`. Once an alias has a published `source`, mgmt fetches it on first use instead |
 | Linux amd64, KVM (Firecracker) | ⚠ built, not verified | stock images run as published (no alias). The amd64 microVM tier passed `make e2e-vm` on a nested KVM test host (2026-11-22), but `make e2e-container` has not run on amd64 yet |
-| macOS, Apple silicon (vz) | ✅ verified | needs `mkfs.erofs` (`brew install erofs-utils`). With `tw-hostd -vm-rosetta` (a host you add with `tw host add`; `tw up`'s own host doesn't set it) the stock amd64 images run under Rosetta; without it, the arm64 rebuilds |
-| no KVM / NAS / process-only hosts | ❌ | they don't offer `containers`; a container bundle is not placed there and `start()` throws `tier_unavailable` (no fallback) |
+| macOS, Apple silicon (vz) | ✅ verified | no setup ([INSTALL.md: the macOS microVM tier](INSTALL.md#macos-the-microvm-tier-virtualizationframework)); needs `mkfs.erofs` (`brew install erofs-utils`). With `tw-hostd -vm-rosetta` (a host you add with `tw host add`; `tw up`'s own host doesn't set it) the stock amd64 images run under Rosetta; without it, the arm64 rebuilds |
+| no KVM / NAS / process-only hosts | ❌ | they don't offer `containers`; a container bundle is not placed there (`no_host`), and nothing runs it another way (no fallback) |
 
-`tw dev` uses the process tier, so `ctx.container.start()` throws
-`tier_unavailable` there.
+Every row needs the microVM guest. A release tarball has it; an npm install
+(`npm install -g tailworks`) doesn't until you add the guest package for
+the platform at the same version, `npm install -g
+@tailworks/vm-<os>-<arch>@<version>`, then `tw down && tw up`
+([INSTALL.md](INSTALL.md#install-with-npm)). Without it, `tw doctor`'s
+`containers` row names the package.
+
+`tw dev` uses the process tier, so there is no container there. As on
+Cloudflare, `ctx.container.start()` returns at once and the start runs in
+the background, so it doesn't throw. The start then fails:
+`ctx.container.running` turns `false`, and `monitor()` and `exec()` reject
+with that error: `code` `tier_unavailable`, "this host does not offer
+containers". `getTcpPort(port).fetch()` fails with "the container is not
+running, consider calling start()", the message `@cloudflare/containers`
+expects.
 
 ### Not supported (v1)
 

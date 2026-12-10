@@ -1062,6 +1062,10 @@
           "type": "string",
           "description": "a host added with tw up --join (mode \"joined\"): the mgmt URL it is joined to; mgmt is then false (no mgmt here) and healthy means the supervisor and the host agent run"
         },
+        "selfUpgrade": {
+          "type": "boolean",
+          "description": "a host added with tw up --join: true when fleet upgrade runs install releases here (tw-hostd -self-upgrade from an install.sh prefix); false on an npm install or a dev build, where a run shows this host as an operator step"
+        },
         "transport": {
           "type": "string"
         },

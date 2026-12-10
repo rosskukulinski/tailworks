@@ -307,6 +307,9 @@ func (m *Mgmt) pushJSON(ctx context.Context, hostID, path string, body, out any)
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("push %s: %s", path, resp.Status)
 	}
+	if out == nil {
+		return nil // the upgrade push (upgrades.go): a 2xx is the answer (#751)
+	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(out)
 }
 

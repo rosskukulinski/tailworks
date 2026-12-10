@@ -161,7 +161,7 @@ What `tw`, the admin UI, tenant admins and agents call.
 | `GET` | `/v1/tenants/{id}` | admin\|host\|tenant:read | no | `GetTenant` | Read a tenant |
 | `PATCH` | `/v1/tenants/{id}` | admin | yes | `UpdateTenant` | Update a tenant (JSON Merge Patch) |
 | `DELETE` | `/v1/tenants/{id}` | admin | yes | `DeleteTenant` | Delete a tenant |
-| `GET` | `/v1/tenants/{id}/approvals` | admin\|approver | no | `ListApprovals` | The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI) |
+| `GET` | `/v1/tenants/{id}/approvals` | admin\|approver | no | `ListApprovals` | The Workflow approvals waiting in a tenant (`tw approve`, the admin UI) |
 | `GET` | `/v1/tenants/{id}/notifications` | admin\|tenant:read | no | `GetTenantNotifications` | Read the tenant's notification webhook (`tw notify`), without secrets |
 | `PUT` | `/v1/tenants/{id}/notifications` | admin\|tenant:deploy | yes | `PutTenantNotifications` | Set the tenant's notification webhook (`tw notify set`) |
 | `DELETE` | `/v1/tenants/{id}/notifications` | admin\|tenant:deploy | yes | `DeleteTenantNotifications` | Stop the tenant's notifications (`tw notify rm`) |
@@ -368,7 +368,7 @@ is idempotent: if it fails part way, run it again to finish.
 | 412 | `Error` | `If-Match` did not match the current `ETag`. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
-### `GET /v1/tenants/{id}/approvals` — The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI)
+### `GET /v1/tenants/{id}/approvals` — The Workflow approvals waiting in a tenant (`tw approve`, the admin UI)
 
 `ListApprovals` · role **admin\|approver** · audited: no
 
@@ -5556,7 +5556,7 @@ A tenant's notification webhook, without its secrets.
 | `tags` | array of string | no |  |
 | `tailnet` | string | no | The caller's own tailnet (the MagicDNS suffix of its node, from WhoIs). Absent for the local operator and hosts. |
 | `tenantGrants` | array of `TenantGrant` | no | The caller's valid `github.com/rosskukulinski/tailworks/cap/tenant-admin` values: the tenants it may act in, and how. Empty when it holds none. An admin's values are listed too but don't narrow it. |
-| `tenants` | array of `WhoAmITenant` | no | The tenants the caller can act in without knowing their IDs: those whose `tailnet` is the caller's own tailnet. The local operator gets every tenant; hosts get none. The admin UI's approvals page and `tw approvals` / `tw approve` default to these. A tailnet admin can still list every tenant (`GET /v1/tenants`). |
+| `tenants` | array of `WhoAmITenant` | no | The tenants the caller can act in without knowing their IDs: those whose `tailnet` is the caller's own tailnet. The local operator gets every tenant; hosts get none. The admin UI's approvals page and `tw approve` default to these. A tailnet admin can still list every tenant (`GET /v1/tenants`). |
 
 #### `WhoAmITenant`
 

@@ -169,7 +169,7 @@ a per-container proxy on the host:
 |---|---|---|
 | Linux arm64, KVM (Firecracker) | ✅ verified (Lima, nested KVM) | the stock `cloudflare/sandbox` images are amd64 only, so tailworks swaps in its arm64 rebuilds through the alias map; app code is unchanged. **Prerequisite:** the rebuilds are not published yet, so the operator builds them once (`guest/images/build-sandbox-images.sh`, Docker) and pushes each with `tw image push` (see "Public bases" below); until then an arm64 deploy of `cloudflare/sandbox` fails with `image_unavailable`. Once an alias has a published `source`, mgmt fetches it on first use instead |
 | Linux amd64, KVM (Firecracker) | ⚠ built, not verified | stock images run as published (no alias). The amd64 microVM tier passed `make e2e-vm` on a nested KVM test host (2026-11-22), but `make e2e-container` has not run on amd64 yet |
-| macOS, Apple silicon (vz) | ✅ verified | needs `mkfs.erofs` (`brew install erofs-utils`). With `tw-hostd -vm-rosetta` the stock amd64 images run under Rosetta; without it, the arm64 rebuilds |
+| macOS, Apple silicon (vz) | ✅ verified | needs `mkfs.erofs` (`brew install erofs-utils`). With `tw-hostd -vm-rosetta` (a host you add with `tw host add`; `tw up`'s own host doesn't set it) the stock amd64 images run under Rosetta; without it, the arm64 rebuilds |
 | no KVM / NAS / process-only hosts | ❌ | they don't offer `containers`; a container bundle is not placed there and `start()` throws `tier_unavailable` (no fallback) |
 
 `tw dev` uses the process tier, so `ctx.container.start()` throws
@@ -241,9 +241,9 @@ DO (workerd, any tier) ── ctx.container (polyfill in the generated wrapper)
   guest's container cgroup (`ContainerConfig.CPUQuotaUS`); `pids.max` is the
   guest's only. Isolation is the hypervisor plus one VMM process per
   container.
-- **Rosetta** (`-vm-rosetta`): guestd registers Rosetta with binfmt_misc
-  using the `F` flag, so it works in every container mount namespace. The
-  backend reports `amd64` as an emulated arch; hostd then accepts
+- **Rosetta** (`tw-hostd -vm-rosetta`, on a `tw host add` host): guestd
+  registers Rosetta with binfmt_misc using the `F` flag, so it works in
+  every container mount namespace. The backend reports `amd64` as an emulated arch; hostd then accepts
   linux/amd64 images from `-container-image-dir` and drops its local alias
   map. Images pinned by mgmt follow the host's registered arch (arm64), so
   through the registry a Rosetta Mac still runs the arm64 rebuilds.

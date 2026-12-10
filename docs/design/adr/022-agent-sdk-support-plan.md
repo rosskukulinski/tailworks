@@ -7,7 +7,7 @@
 **Decision:**
 - **MVP:**
   - The Cloudflare Agents SDK `Agent` runs natively. Its core (state, `this.sql`, scheduling, hibernating WebSockets) runs in workerd, but it needs a recent workerd, plus facets and `ctx.exports`.
-  - MCP servers use the stateless `createMcpHandler`, wrapped by `@tailworks/mcp` `withTailnet`, which resolves the caller **per request**. This matches ADR-010: no session binding.
+  - MCP servers use the stateless `createMcpHandler`, wrapped by `@tailworks/tailnet/mcp` `withTailnet`, which resolves the caller **per request**. This matches ADR-010: no session binding.
   - The Vercel AI SDK (`ToolLoopAgent`, `mcp-handler`) runs in-isolate. Estimated S, 1–1.5 eng-weeks.
 - **v1:**
   - A Workflows engine for `AgentWorkflow`.

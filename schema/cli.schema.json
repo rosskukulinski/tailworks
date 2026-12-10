@@ -3131,8 +3131,8 @@
         "requestedAt"
       ]
     },
-    "approvals": {
-      "description": "tw approvals: what waits for a decision (with --all, decided ones too).",
+    "approve.list": {
+      "description": "tw approve [workload] (no instance; also the hidden alias tw approvals): what waits for a decision (with --decided, or --all on the alias, decided ones too).",
       "type": "object",
       "properties": {
         "approvals": {
@@ -3153,7 +3153,7 @@
       ]
     },
     "approve": {
-      "description": "tw approve: the approval as decided, with the approver's verified identity.",
+      "description": "tw approve <workload> <instance>: the approval as decided, with the approver's verified identity.",
       "type": "object",
       "properties": {
         "approval": {

@@ -259,7 +259,7 @@ func runWorkload(ctx context.Context, c *cluster, g *rng, s setup, h *history, w
 	wg.Wait()
 }
 
-// hostLoop heartbeats h1 through any replica every 3 s (hostd's period).
+// hostLoop heartbeats h1 through any replica every 3 s (hostd's period before #489; it is 1 s now).
 func hostLoop(ctx context.Context, c *cluster, g *rng, s setup) {
 	for ctx.Err() == nil {
 		c.callAny(g, "h1", "PUT", "/v1/hosts/h1/status", map[string]any{"liveNodes": 0,

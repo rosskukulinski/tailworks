@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { withTailnet, caller, authorizeTool, budget } from "../dist/index.js";
-import { getCaller } from "@tailworks/tailnet";
+import { withTailnet, caller, authorizeTool, budget } from "../dist/mcp.js";
+import { getCaller } from "../dist/index.js";
 
 const CAP = "acme.com/cap/mcp";
 const mkReq = (caps) => {
@@ -73,8 +73,8 @@ test("budget reserves against the perDay limit from authorizeTool", async () => 
 });
 
 test("mcpFetch routes via ctx.tailnet.fetch with traceparent; typed errors pass through", async () => {
-  const { mcpFetch } = await import("../dist/index.js");
-  const { TailnetError } = await import("@tailworks/tailnet");
+  const { mcpFetch } = await import("../dist/mcp.js");
+  const { TailnetError } = await import("../dist/index.js");
   const seen = [];
   const ctx = { tailnet: { async fetch(url, init) { seen.push({ url, init }); if (url.includes("denied")) throw new TailnetError("peer_not_visible", "nope"); return new Response("{}"); } } };
   const f = mcpFetch(ctx, { traceId: "0123456789abcdef0123456789abcdef", headers: { "x-a": "1" } });

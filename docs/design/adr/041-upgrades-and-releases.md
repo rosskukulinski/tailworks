@@ -9,6 +9,12 @@ otherwise (first shipped in tailworks 0.2.0); results in
 status|pause|resume|abort`, `tw upgrade import` and `tw upgrade releases`
 (were `release import|ls`), and the new `tw upgrade rollback`. The old
 spellings stay hidden for one release.
+**Updated 2026-12-09 (issue #489):** daemon flags are removed the same way:
+tw-hostd's `-install-prefix`, `-vm-kernel` and the other unused path flags,
+and tw-mgmt's `-version`, stay accepted for one release, hidden and ignored
+with a warning, because `-self-upgrade` hosts restart with their service
+unit's argv. `-self-upgrade` upgrades the install.sh prefix tw-hostd runs
+from.
 
 ## Context
 

@@ -557,7 +557,7 @@ func TestNodeWorkflow(t *testing.T) {
 	}
 	// The MCP server authorized the deployment's own node, not the host or
 	// another identity: its denial names the caller by workload and tag
-	// (@tailworks/mcp who2). It used to carry the caller chain's node IDs;
+	// (@tailworks/tailnet/mcp who2). It used to carry the caller chain's node IDs;
 	// #621 dropped that unbuilt surface.
 	if text := c1["text"].(string); !strings.Contains(text, "node-workflow (tag:tw-wl-node-workflow)") {
 		t.Fatalf("MCP caller is not the workflow's node: %v", text)

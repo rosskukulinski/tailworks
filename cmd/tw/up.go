@@ -782,7 +782,7 @@ func cmdUp(args []string) error {
 				fmt.Printf("› sleep    %s\n", res.SleepHint)
 			}
 		}
-		fmt.Printf("ready in %.1fs · `tw init hello --template agent && cd hello && tw deploy`\n", timings["total"]/1000)
+		fmt.Printf("ready in %.1fs · `tw init hello && cd hello && tw deploy`\n", timings["total"]/1000)
 	})
 	return nil
 }
@@ -950,7 +950,7 @@ func cmdSupervise(args []string) error {
 	if err != nil {
 		return err
 	}
-	margs := []string{mgmtBin, "-state-dir", filepath.Join(s.Dir, "mgmt"), "-device-delete-delay", s.Cfg.DeviceDeleteDelay, "-version", version}
+	margs := []string{mgmtBin, "-state-dir", filepath.Join(s.Dir, "mgmt"), "-device-delete-delay", s.Cfg.DeviceDeleteDelay}
 	margs = append(margs, s.Cfg.identityMgmtArgs()...)
 	margs = append(margs, s.Cfg.storeMgmtArgs()...)
 	margs = append(margs, s.Cfg.retentionMgmtArgs()...) // up_retention.go

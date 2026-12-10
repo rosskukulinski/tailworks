@@ -395,7 +395,7 @@ func cmdLink(args []string) error {
 		if res.Console != "" {
 			fmt.Printf("✓ console   %s (admin UI in your browser)\n", res.Console)
 		}
-		fmt.Printf("  saved %s · `tw init hello --template agent && cd hello && tw deploy` · `tw ls` · `tw audit` · `tw link --unlink`\n", s.linkPath())
+		fmt.Printf("  saved %s · `tw init hello && cd hello && tw deploy` · `tw ls` · `tw audit` · `tw link --unlink`\n", s.linkPath())
 	})
 	return nil
 }

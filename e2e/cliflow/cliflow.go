@@ -766,7 +766,10 @@ func (e *Env) Run() {
 		}
 	}
 
-	// (e) kill --cascade: the CLI returns in < 1 s; later calls fail fast.
+	// (e) kill --cascade: the CLI returns promptly; later calls fail fast.
+	// The kill latency is reported (kill_cli_ms, kill_api_ms, kill_push_ms),
+	// not asserted: the 10 s bound only catches a hung kill, because the push
+	// to hostd alone has taken 1.4 s on a loaded runner (#723).
 	var kr struct {
 		Result struct {
 			Killed          []string `json:"killed"`
@@ -783,7 +786,7 @@ func (e *Env) Run() {
 	res.Numbers["kill_push_ms"] = kr.Result.PushMS
 	// The cascade covers the agent, its LookupAgent child and the narrowed
 	// SupportAgent child from check (d).
-	if d > e.tmo(time.Second) || len(kr.Result.Killed) != 3 || len(kr.Result.Pushed) != 3 {
+	if d > e.tmo(10*time.Second) || len(kr.Result.Killed) != 3 || len(kr.Result.Pushed) != 3 {
 		t.Fatalf("(e) kill: %v %+v", d, kr)
 	}
 	var worst time.Duration

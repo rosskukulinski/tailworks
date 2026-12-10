@@ -24,7 +24,7 @@ TEMPLATES="$*"
 
 go build -o "$WORK/tw" ./cmd/tw
 mkdir -p "$WORK/pkgs" "$WORK/apps"
-npm pack --silent -w @tailworks/tailnet -w @tailworks/mcp -w @tailworks/node -w create-tailworks --pack-destination "$WORK/pkgs" >/dev/null
+npm pack --silent -w @tailworks/tailnet -w @tailworks/node -w create-tailworks --pack-destination "$WORK/pkgs" >/dev/null
 export TW_CREATE_TAILWORKS="$ROOT/js/packages/create-tailworks"
 
 fail=0

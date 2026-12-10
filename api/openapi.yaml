@@ -539,7 +539,7 @@ paths:
     get:
       tags: [tenants, approvals]
       operationId: ListApprovals
-      summary: The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI)
+      summary: The Workflow approvals waiting in a tenant (`tw approve`, the admin UI)
       description: |
         A Workflow instance that waits for an event of type `approval` or
         `approval-*` (the Agents SDK's `waitForApproval`) is listed here
@@ -7289,7 +7289,7 @@ components:
             The tenants the caller can act in without knowing their IDs:
             those whose `tailnet` is the caller's own tailnet. The local
             operator gets every tenant; hosts get none. The admin UI's
-            approvals page and `tw approvals` / `tw approve` default to
+            approvals page and `tw approve` default to
             these. A tailnet admin can still list every tenant
             (`GET /v1/tenants`).
           items: { $ref: "#/components/schemas/WhoAmITenant" }

@@ -17,7 +17,7 @@ func KernelHasErofs(kernel string) error {
 		return err
 	}
 	if !bytes.Contains(b, []byte("\x00erofs\x00")) {
-		return fmt.Errorf("guest kernel %s has no erofs (container images need it: build one with guest/build-kernel.sh and pass -vm-container-kernel)", kernel)
+		return fmt.Errorf("guest kernel %s has no erofs (container images need it: build one with guest/build-kernel.sh and use it as the guest kernel (vmlinux), or point tw-hostd's TW_VM_CONTAINER_KERNEL at it)", kernel)
 	}
 	return nil
 }

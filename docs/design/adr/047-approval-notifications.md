@@ -4,13 +4,15 @@
 **Status:** Accepted (2026-11-16, built on master after v0.2.0: `tw notify`;
 results in `status/approver-ux-issue-50.md`). Drafted as
 `ADR-approval-notifications`.
+**Updated 2026-12-09 (issue #533):** the CLI lists waiting approvals with
+`tw approve` (no instance); the old list command is a hidden alias.
 Builds on ADR-040 (Workflows and approvals) and ADR-045 (the
 tenant's OTLP export, whose custody pattern it reuses).
 
 **Context.**
 
 - A Workflow that waits for an approval (ADR-040) is listed by
-  `tw approvals`, the admin UI and `GET /_tw/approvals`, and recorded as
+  `tw approve`, the admin UI and `GET /_tw/approvals`, and recorded as
   `approval_requested` in the host's audit chain. Nobody is told. An
   approval waits until someone happens to look, and the default timeout
   (24 hours) then rejects it.

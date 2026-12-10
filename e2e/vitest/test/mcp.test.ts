@@ -1,4 +1,4 @@
-// The mcp template (createMcpHandler + @tailworks/mcp) under @cloudflare/vitest-plugin:
+// The mcp template (createMcpHandler + @tailworks/tailnet/mcp) under @cloudflare/vitest-plugin:
 // per-caller authorization from the caller's app capability, which
 // withCaller sets. docs/testing.md.
 import { exports } from "cloudflare:workers";

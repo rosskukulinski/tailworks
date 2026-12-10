@@ -111,8 +111,9 @@ when objects can't see one another), on top of its workload's own memory.
 A host advertises a node capacity to placement and takes no more objects
 than that. By default the capacity comes from RAM: a quarter of it at 8 MiB
 per node, between 50 and 1000. So an 8 GiB host takes 256 objects, a 16 GiB
-host 512, and 32 GiB or more 1000. Set `tw-hostd -capacity-nodes N` to
-override it. Lower it if your policy lets objects see one another: then
+host 512, and 32 GiB or more 1000. On a host you add with `tw host add`,
+`tw-hostd -capacity-nodes N` overrides it (`tw up`'s own host always
+derives it). Lower it if your policy lets objects see one another: then
 every node holds every other in its netmap, and at 100 nodes each costs
 5–12 MB. Don't give hundreds of objects on one host that visibility. The
 measurements, and the command that reproduces them, are in

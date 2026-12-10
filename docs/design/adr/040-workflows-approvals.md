@@ -2,9 +2,13 @@
 
 **Date:** 2026-11-15
 **Status:** Accepted (2026-11-16, built and shipped in v0.2.0: `workflows`,
-`tw approvals`, `tw approve`, [docs/approvals.md](../../approvals.md); results
+`tw approve`, [docs/approvals.md](../../approvals.md); results
 in `status/workflows-approvals.md`). Implements the
 "Workflows engine for `AgentWorkflow`" item of ADR-022.
+**Updated 2026-12-09 (issue #533):** listing folded into `tw approve`: with
+no instance it lists what waits (`--decided` adds decided ones), with
+`<workload> <instance>` it decides. The old list command stays as a hidden
+alias that only lists. Identity and grant checks are unchanged.
 
 **Context.**
 
@@ -77,7 +81,7 @@ in `status/workflows-approvals.md`). Implements the
      `POST` must be `application/json` (a cross-site page can't send one
      without a preflight, which tailworks never answers), public requests are
      refused, and a same-origin page the app serves can use it.
-   - **Through mgmt:** `tw approve` / `tw approvals` and the admin UI call
+   - **Through mgmt:** `tw approve` and the admin UI call
      `GET /v1/tenants/{id}/approvals` and
      `POST /v1/tenants/{id}/workloads/{w}/approvals/{workflow}/{instance}`.
      mgmt vouches for its WhoIs of the caller and sends the caller's
@@ -107,7 +111,7 @@ in `status/workflows-approvals.md`). Implements the
    their timing is the workload's word. All are privileged kinds that
    tenant code cannot submit.
 
-6. **Notification, timeouts.** `tw approvals` and the admin UI list what
+6. **Notification, timeouts.** `tw approve` and the admin UI list what
    waits, with age and params. No built-in email or chat: the Workflow
    notifies from a step. A `waitForEvent` timeout rejects (nothing was
    approved; the default timeout is 24 hours), recorded as

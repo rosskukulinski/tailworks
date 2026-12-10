@@ -601,9 +601,8 @@ you change the config. In CI, run
 every machine, list their names in `.dev.vars.example` or
 `secrets.required`.
 
-`npm install` fetches `@tailworks/tailnet` (and `@tailworks/mcp`,
-`@tailworks/node`) from npm, where each tailworks release publishes them at
-its version (since v0.2.0). `tw dev` and `tw deploy` don't need it: for
+`npm install` fetches `@tailworks/tailnet` (and `@tailworks/node`) from npm,
+where each tailworks release publishes them at its version (since v0.2.0). `tw dev` and `tw deploy` don't need it: for
 workerd apps, tailworks resolves those imports from the copies in its own
 install.
 
@@ -618,7 +617,7 @@ tailworks adds. Here is what changes under `wrangler dev`:
 | `getCaller(req)`, `getRequester(req)` | throw `TailnetError` `no_identity` ("request has no verified tailnet caller"), a 500 if the handler doesn't catch it. This is deliberate: tailworks never invents an identity | a real tailnet caller (a local dev node) |
 | `fetch()` egress | leaves from your machine's own network. With tailscaled running, tailnet names resolve as **you**, not as the workload | through netd, as the workload node |
 | `tailnet.objects` (a node per DO) | ignored: plain Durable Objects, no facets, no per-object egress | as deployed (facets, per-object nodes) |
-| `ctx.tailnet` (`spawn`, `kill`), `@tailworks/mcp` caps | no `ctx.tailnet`: `no_identity` | ✅ |
+| `ctx.tailnet` (`spawn`, `kill`), `@tailworks/tailnet/mcp` caps | no `ctx.tailnet`: `no_identity` | ✅ |
 | secrets | `.dev.vars` | `.dev.vars` ([secrets.md](secrets.md)) |
 | cron triggers | `/__scheduled` (`--test-scheduled`) | `/__scheduled` with `tw dev --test-scheduled` |
 | R2 (`r2_buckets`) | simulated locally | local files and an in-memory index, for one run ([r2.md](r2.md)) |

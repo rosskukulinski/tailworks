@@ -78,6 +78,7 @@ func TestCLIImages(t *testing.T) {
 		mgmt.AdminCap:   []tailcfg.RawMessage{`{}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	api := httptest.NewServer(fts)
 	defer api.Close()
 	bin := cliflow.BuildBinaries(t)

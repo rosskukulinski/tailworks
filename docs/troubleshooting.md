@@ -56,15 +56,16 @@ After fixing the cause, run `tw up` again.
 The usual reasons a first `tw deploy` fails, or succeeds but the workload
 doesn't answer, in the order people hit them.
 
-The examples use the quick start's `support` app: workload tag
-`tag:tw-wl-support`, object class tag `tag:tw-support-support-agent`.
-Your tags are in your app's `tailworks.jsonc` (`tailnet.tags` and
+The examples use the quick start's `hello` app: workload tag
+`tag:tw-wl-hello`. An app with Durable Objects also has one tag per object
+class, `tag:tw-hello-<class>` for the `hello` app. Your tags are in your
+app's `tailworks.jsonc` (`tailnet.tags` and
 `tailnet.objects`); the words are explained in [concepts.md](concepts.md).
 
 ### `curl` hangs, or the name doesn't resolve
 
 `tw deploy` said `✓ deployed`, but
-`curl http://tw-support-<id>.<tailnet>.ts.net/…` hangs or fails with
+`curl http://tw-hello-<id>.<tailnet>.ts.net/…` hangs or fails with
 `Could not resolve host`.
 
 **Most likely: no grant lets you reach the workload.** A tailnet policy
@@ -78,8 +79,8 @@ on port 80):
 
 ```jsonc
 "grants": [
-  // everyone in the tailnet may call the support app
-  {"src": ["autogroup:member"], "dst": ["tag:tw-wl-support"], "ip": ["tcp:80"]},
+  // everyone in the tailnet may call the hello app
+  {"src": ["autogroup:member"], "dst": ["tag:tw-wl-hello"], "ip": ["tcp:80"]},
 ]
 ```
 
@@ -92,22 +93,22 @@ restart.
   in `src`.
 - To call an object on its **own** node (its name in `tw ls`'s NODE
   column) rather than through the workload's URL, grant its class tag too
-  (`tag:tw-support-support-agent`).
+  (`tag:tw-hello-<class>`).
 - To check from the calling device: `tailscale status` lists the workload
   node once a grant lets you see it, and `tailscale ping
-  tw-support-<id>` tells you if it answers.
+  tw-hello-<id>` tells you if it answers.
 - Still nothing? Is the calling device on the same tailnet as tailworks, and
   connected? Then `tw status` and `tw ls` on the host: the deployment
   should be `active`.
 
 ### `identity_pending`
 
-From **`tw deploy`**: `error [identity_pending]: support not ready after
+From **`tw deploy`**: `error [identity_pending]: hello not ready after
 3m0s (status …, node …)`. The deployment was placed, but its workload node
 never became ready within `--wait` (3 minutes by default). The status and
 node in the message say where it stopped.
 
-- `tw status` and `tw logs support`; `tw logs --component hostd` on the
+- `tw status` and `tw logs hello`; `tw logs --component hostd` on the
   host shows the node joining.
 - If the deploy said `preflight skipped`, mgmt couldn't read your tailnet
   policy, so it didn't check your tags first. A tag with no tagOwners
@@ -124,7 +125,7 @@ request to a new object normally waits for it (about 0.2 s with the
 default [pool nodes](concepts.md#pool-node-_pool)), and answers
 `identity_pending` only if the node takes longer than 30 s. Retry. If it
 keeps happening, `tw ls` shows the object's status and `tw logs
-support` the reason.
+hello` the reason.
 
 ### A tag isn't in tagOwners after renaming the app
 
@@ -166,12 +167,12 @@ tags to it, printing any that are missing:
 
 ```jsonc
 // tailworks.jsonc
-{ "tailnet": { "tags": ["tag:tw-wl-support"], "connects": ["tag:db"] } }
+{ "tailnet": { "tags": ["tag:tw-wl-hello"], "connects": ["tag:db"] } }
 ```
 
 ```jsonc
 // tailnet policy: the line tw deploy prints (port 80; change it to the port the destination listens on)
-{ "src": ["tag:tw-support-support-agent"], "dst": ["tag:db"], "ip": ["tcp:80"] },
+{ "src": ["tag:tw-hello-<class>"], "dst": ["tag:db"], "ip": ["tcp:80"] },
 ```
 
 `tw dev` has no policy evaluator (every dev node sees every other), so a
@@ -187,12 +188,12 @@ the call in process), with the same grant.
 `tw ls` shows the deployment as `failed` with an `error:` line under it:
 
 ```
-  support      dp_…                   h1       failed     http://…/
-               error: workerd exited 6 times: … · tw logs support --console
+  hello        dp_…                   h1       failed     http://…/
+               error: workerd exited 6 times: … · tw logs hello --console
 ```
 
 The host couldn't start the app: workerd (or Node) exited. The `error:`
-line is the first line of what it printed. `tw logs support --console`
+line is the first line of what it printed. `tw logs hello --console`
 shows the app's raw output (workerd's log, the Node app's log, or the
 microVM console), usually with the exception or the config error that
 stopped it. Fix it and `tw deploy` again. If the app runs under `tw dev`

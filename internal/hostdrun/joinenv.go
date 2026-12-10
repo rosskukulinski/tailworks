@@ -119,7 +119,7 @@ func resolveJoinSettings(o *Options, home string) (string, error) {
 		// A node that already joined somewhere unknown must not be pointed
 		// at Tailscale's control server (an upgraded Headscale host).
 		if _, err := os.Stat(filepath.Join(o.TSNetDir, "tailscaled.state")); err == nil {
-			return "", errors.New("-tsnet-control-url is required (this host's node has state but no saved control URL; normal operation is tsnet only; -local-dev for the unix socket)")
+			return "", errors.New("-tsnet-control-url is required (this host's node has state but no saved control URL): https://controlplane.tailscale.com for Tailscale, or your Headscale URL; -local-dev for the unix socket")
 		}
 		o.TSNetControlURL = hostd.DefaultControlURL
 		src = append(src, "control=default")

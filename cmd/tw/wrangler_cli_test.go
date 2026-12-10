@@ -40,6 +40,7 @@ func TestCLIDeployWranglerTOML(t *testing.T) {
 	}
 	defer ctl.Close()
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	api := httptest.NewServer(fts)
 	defer api.Close()
 	bin := cliflow.BuildBinaries(t)

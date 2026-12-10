@@ -251,7 +251,7 @@ func (s *state) requireUp() error {
 		return nil
 	}
 	if !s.configured() {
-		return fail("not_up", "tw is not set up in "+s.Dir).withFix("tw up --oauth-client-file <file>   (on the host)", "tw link <tw-mgmt.<tailnet>.ts.net>   (on a developer machine)")
+		return fail("not_up", "tw is not set up in "+s.Dir).withFix("tw up   (on the host)", "tw link <tw-mgmt.<tailnet>.ts.net>   (on a developer machine)")
 	}
 	if !s.supervisorAlive() {
 		return fail("not_running", "tw is set up in "+s.Dir+" but not running").withFix("tw up")
@@ -546,7 +546,7 @@ func createTailworksDir() (string, error) {
 }
 
 // nodePaths are module fallbacks for bundling apps outside the tailworks repo
-// (@tailworks/tailnet, @tailworks/mcp, agents, … from tailworks' own node_modules).
+// (@tailworks/tailnet, agents, … from tailworks' own node_modules).
 func nodePaths(createTw string) []string {
 	var out []string
 	for d := createTw; d != "/" && d != "."; d = filepath.Dir(d) {

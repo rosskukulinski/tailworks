@@ -1,7 +1,7 @@
 // The typed error catalog (DX.md "Error catalog", RFC §6.1). Every denial
 // has the same shape: from fetch() an HTTP status with a `tw-error: <code>`
 // header and a JSON body {code, message|detail, missing?, snippet?, doc_url,
-// trace_id?}; from ctx.tailnet.* and the @tailworks/mcp helpers a thrown
+// trace_id?}; from ctx.tailnet.* and the @tailworks/tailnet/mcp helpers a thrown
 // TailnetError.
 
 export type TailnetErrorCode =
@@ -123,7 +123,7 @@ export class TailnetError extends Error {
   docUrl: string;
   traceId: string;
   status: number;
-  /** Human-readable detail (message may be JSON; see @tailworks/mcp). */
+  /** Human-readable detail (message may be JSON; see @tailworks/tailnet/mcp). */
   detail: string;
   [k: string]: unknown;
 

@@ -205,12 +205,19 @@ store to Postgres first, and what each replica needs, is in
 [postgres.md](postgres.md#several-mgmt-replicas-ha).
 
 ```sh
-tw-mgmt -db-file pg.dsn -custody setec -setec-url … \
-  -tsnet-hostname tw-mgmt-1 -tsnet-control-url https://controlplane.tailscale.com \
-  -tsnet-service svc:tw-mgmt
-# every host
-tw-hostd -mgmt http://tw-mgmt.<tailnet> …
+# each replica (tw-mgmt-1, tw-mgmt-2, …); -tsnet-authkey-file only for the first start
+tw-mgmt -db-file pg.dsn -custody setec -setec-url https://secrets.<tailnet>.ts.net \
+  -registry-dir /mnt/shared/tw-registry \
+  -tsnet-hostname tw-mgmt-1 -tsnet-service svc:tw-mgmt \
+  -tsnet-control-url https://controlplane.tailscale.com \
+  -tsnet-authkey-file tw-mgmt-1.authkey.env
+# every host, with the join file `tw host add` wrote
+tw-hostd -mgmt http://tw-mgmt.<tailnet> -join-token-file <id>.join.env
 ```
+
+On Headscale, pass your Headscale URL as `-tsnet-control-url` and add
+`-tsnet-tags=`: the node then advertises no tags, and its auth key carries
+`tag:tw-mgmt` (ADR-015).
 
 - **Naming:** each replica keeps its own node (`-tsnet-hostname`, e.g.
   `tw-mgmt-1`). mgmt refuses to start if the hostname equals the Service

@@ -1,9 +1,9 @@
 // M5 conformance app: Vercel's MCP server adapter (`mcp-handler`, MCP SDK v2)
-// hosted on tailworks and wrapped with @tailworks/mcp withTailnet: per-request verified
+// hosted on tailworks and wrapped with @tailworks/tailnet/mcp withTailnet: per-request verified
 // caller, per-tool authorization from the tailnet app capability. No OAuth.
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
-import { withTailnet, caller, authorizeTool } from "@tailworks/mcp";
+import { withTailnet, caller, authorizeTool } from "@tailworks/tailnet/mcp";
 
 interface Env {
   MCP_CAP?: string;

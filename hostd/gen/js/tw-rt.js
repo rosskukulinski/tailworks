@@ -49,7 +49,7 @@ var TailnetError = class _TailnetError extends Error {
   docUrl;
   traceId;
   status;
-  /** Human-readable detail (message may be JSON; see @tailworks/mcp). */
+  /** Human-readable detail (message may be JSON; see @tailworks/tailnet/mcp). */
   detail;
   constructor(code, message, init = {}) {
     super(message ?? CATALOG[code]?.title ?? code);

@@ -846,15 +846,22 @@ func kvmHostArgs(t *testing.T, images string) []string {
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		args = append(args, "-vz-vmm", need("TW_VZ_VMM"), "-vm-kernel", need("TW_VM_KERNEL"), "-vm-rootfs", need("TW_VM_ROOTFS"))
+		// tw-hostd reads TW_VZ_VMM, TW_VM_KERNEL and TW_VM_ROOTFS itself (cmd/tw-hostd/vmenv.go).
+		need("TW_VZ_VMM")
+		need("TW_VM_KERNEL")
+		need("TW_VM_ROOTFS")
 	case "linux":
 		if os.Geteuid() != 0 {
 			t.Skip("Firecracker without tw-vmhelper needs root (make e2e-dataplane-vm runs the test binary with sudo)")
 		}
-		args = append(args, "-vm-kernel", need("TW_VM_KERNEL"), "-vm-rootfs", need("TW_VM_ROOTFS"),
-			"-vm-container-kernel", need("TW_VM_CONTAINER_KERNEL"), "-vm-helper", "/nonexistent",
-			"-firecracker", envOr("TW_VM_FIRECRACKER", "/usr/local/bin/firecracker"), "-jailer", envOr("TW_VM_JAILER", "/usr/local/bin/jailer"),
-			"-vm-pool", envOr("TW_DPK_VM_POOL", "1"), "-vm-hugepages", envOr("TW_VM_HUGEPAGES", "auto"))
+		// tw-hostd reads the guest assets and TW_VM_FIRECRACKER / TW_VM_JAILER
+		// (default /usr/local/bin) from the environment (cmd/tw-hostd/vmenv.go);
+		// a helper socket that doesn't exist makes it use the in-process helper.
+		need("TW_VM_KERNEL")
+		need("TW_VM_ROOTFS")
+		need("TW_VM_CONTAINER_KERNEL")
+		t.Setenv("TW_VM_HELPER", "/nonexistent")
+		args = append(args, "-vm-pool", envOr("TW_DPK_VM_POOL", "1"), "-vm-hugepages", envOr("TW_VM_HUGEPAGES", "auto"))
 	default:
 		t.Skipf("no microVM backend on %s", runtime.GOOS)
 	}

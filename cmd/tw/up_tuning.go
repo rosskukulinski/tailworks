@@ -4,18 +4,20 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"time"
+
+	"github.com/rosskukulinski/tailworks/hostd"
+	"github.com/rosskukulinski/tailworks/mgmt"
 )
 
 // The host's timing, which tw up no longer takes as flags (#457). They are
 // written into tw.json when its field is empty, never left to the daemons'
-// defaults: mgmt treats a device delete delay of 0 as an immediate delete,
-// and `tw kill` prints the saved delay. A value an older tw saved is kept
-// and used.
+// defaults: the embedded mgmt treats a device delete delay of 0 as an
+// immediate delete, and `tw kill` prints the saved delay. A value an older
+// tw saved is kept and used. The defaults are the daemons' own (#489).
 const (
-	upHeartbeat         = time.Second
-	upKillTombstone     = 12 * time.Second
-	upDeviceDeleteDelay = 8 * time.Second // < upKillTombstone: the tombstone answers only while the device exists
+	upHeartbeat         = hostd.DefaultHeartbeat
+	upKillTombstone     = hostd.DefaultKillTombstone
+	upDeviceDeleteDelay = mgmt.DefaultDeviceDeleteDelay // < upKillTombstone: the tombstone answers only while the device exists
 )
 
 // removedUpFlags were tw up flags until #457. They still parse (scripts and

@@ -11,6 +11,11 @@ import (
 // for a credential while replica A mints the object. B is never notified
 // locally (m.changed is per replica), so it must notice the mint through the
 // store promptly, not after the host's whole wait (hostd asks wait=10 s).
+//
+// The bound is the behaviour under test, but it is wall-clock (the poll runs
+// on real timers), so the test waits 20 s and only requires the release well
+// before half of that: a missed mint takes the whole wait, while -race on a
+// loaded runner has taken 3.6 s to see a prompt one (#725).
 func TestMM_H05_CredentialWaitSeesOtherReplicasMint(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -45,8 +50,9 @@ func TestMM_H05_CredentialWaitSeesOtherReplicasMint(t *testing.T) {
 			return nil
 		})
 	}()
+	const wait = 20 * time.Second
 	start := time.Now()
-	cred, err := b.Credential(ctx, "o1", "h1", l.Epoch, 10*time.Second)
+	cred, err := b.Credential(ctx, "o1", "h1", l.Epoch, wait)
 	took := time.Since(start)
 	if err != nil {
 		t.Fatalf("credential: %v", err)
@@ -55,7 +61,7 @@ func TestMM_H05_CredentialWaitSeesOtherReplicasMint(t *testing.T) {
 	if cred.AuthKey != "fake-authkey-k1" {
 		t.Fatalf("wrong key %q", cred.AuthKey)
 	}
-	if took > 2*time.Second {
-		t.Fatalf("I8: the long-poll only noticed another replica's mint after %v (the whole wait), not promptly", took.Round(time.Millisecond))
+	if took > wait/2 {
+		t.Fatalf("I8: the long-poll only noticed another replica's mint after %v (wait %v), not promptly", took.Round(time.Millisecond), wait)
 	}
 }

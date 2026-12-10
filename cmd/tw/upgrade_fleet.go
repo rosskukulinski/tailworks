@@ -141,7 +141,9 @@ func cmdUpgradeFleet(args []string) error {
 	return fleetUpgrade(f, s, o.request(want), *o.planOnly, *o.yes, *o.noWait) // upgrade.go
 }
 
-// upgradeWantVersion is the optional <version> argument.
+// upgradeWantVersion is the optional <version> argument, normalized
+// ("v0.6.0" → "0.6.0") but with any prerelease suffix kept: a rehearsal
+// or release candidate ("0.6.0-rc.1") is a different release (#711).
 func upgradeWantVersion(pos []string, cmd string) (string, error) {
 	if len(pos) > 1 {
 		return "", fail("bad_request", cmd+" takes at most one version", "usage: tw "+upgradeUsage)
@@ -153,5 +155,5 @@ func upgradeWantVersion(pos []string, cmd string) (string, error) {
 	if err != nil {
 		return "", fail("bad_request", err.Error(), "usage: tw "+upgradeUsage)
 	}
-	return v.String(), nil
+	return v.String() + v.Suffix, nil
 }

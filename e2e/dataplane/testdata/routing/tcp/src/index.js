@@ -45,14 +45,18 @@ export class Tun extends DurableObject {
     // The pump runs as long as the tunnel is open, and the response body
     // streams until then, which keeps the request (and the object) alive.
     let open = true;
-    // The object also writes on its own: a line {p, t} every 200 ms (t: when
-    // it wrote it). Bytes written while hostd is stopped wait in the
-    // tunnel, and must not go out once the copy is past its fence (#769).
+    // The object also writes on its own: a short line {c, p, t, host, epoch}
+    // every second (t: when it wrote it). Bytes written while hostd is
+    // stopped wait in the tunnel, and must not go out once the copy is past
+    // its fence (#769). Short and slow, so a minute of them fits the local
+    // socket buffers (a full buffer would stop the writes, and with them
+    // the evidence, partway through a stall).
     const push = async () => {
       for (let p = 1; open; p++) {
-        await new Promise((r) => setTimeout(r, 200));
+        await new Promise((r) => setTimeout(r, 1000));
         if (!open) break;
-        await w.write(line({ p, t: Date.now() }));
+        const { host, epoch } = this.id;
+        await w.write(enc.encode(JSON.stringify({ c, p, t: Date.now(), host, epoch }) + "\n"));
       }
     };
     const pump = async () => {

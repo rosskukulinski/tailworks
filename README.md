@@ -113,7 +113,7 @@ tw deploy
 ```
 
 Open the URL `tw deploy` prints
-(`http://tw-to-do-list-kv-template-<id>.<tailnet>.ts.net/`) in a browser
+(`http://tw-to-do-list-kv-template.<tailnet>.ts.net/`) in a browser
 on any device on your tailnet and add items: they are stored in KV on your
 own machine. Other Workers projects deploy the same way:
 [docs/wrangler.md](docs/wrangler.md); KV details are in

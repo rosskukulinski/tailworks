@@ -221,10 +221,13 @@ and the results are in [ledger/r2.md](ledger/r2.md).
 ## Routing (issue #422)
 
 `TestRouting` (`routing_test.go`, `check_routing_test.go`) runs the same
-cluster with three stateful workloads (`testdata/routing`): `rt-a` (public
+cluster with four stateful workloads (`testdata/routing`): `rt-a` (public
 routes, and a service binding to B), `rt-b` (the binding's target, fetch
-and RPC) and `rt-ws` (a Durable Object echoing on hibernatable
-WebSockets). Every answer carries the answering copy's (host, epoch, ver).
+and RPC), `rt-ws` (a Durable Object echoing on hibernatable
+WebSockets) and `rt-tcp` (a Durable Object that holds outbound TCP
+tunnels, `connect()`, to a peer on `rt-rec`, and answers on them;
+`routing_tcp_test.go`, #778). Every answer carries the answering copy's
+(host, epoch, ver).
 Its ledger is [ledger/routing.md](ledger/routing.md).
 
 ```sh
@@ -239,6 +242,13 @@ TW_DP_REPLAY=<results dir> go test -tags e2edataplane -run TestRoutingReplay ./e
   of scope), a tailnet caller `rt-cli` (A, B, the binding paths, the
   WebSockets, probes of every endpoint and listener ever seen), and
   `rt-rec`, which A tells about every `/gate` request before answering.
+  `rt-rec` is also the far end of `rt-tcp`'s tunnels: `rt-cli` asks the
+  object for a tunnel with a streaming request that keeps it open, and the
+  peer then sends a numbered line on it every 200 ms, which the object
+  answers, as the WebSocket clients do. The object also writes a line of
+  its own every second, stamped with when it wrote it; N1 takes that as
+  the "sent" time, so bytes a fenced copy wrote into a tunnel while hostd
+  was stopped, and that went out on resume (#769), are stale answers.
 - **Faults:** the table above's host faults, run against the host of one
   of the scenario's workloads, plus `move` (of A, B or the DO workload),
   `paths` (redeploy A with `/gate/*` added to or removed from its public
@@ -254,11 +264,11 @@ TW_DP_REPLAY=<results dir> go test -tags e2edataplane -run TestRoutingReplay ./e
 
 | ID | Invariant |
 |---|---|
-| N1 | No request (public, tailnet, binding, WebSocket) is answered by a copy past its fence: once a newer epoch of a workload has answered, an older one doesn't answer a request sent after that (live moves: 5 s). After B moves, binding calls reach its new copy within the 5 s cache TTL + 15 s of it answering directly |
+| N1 | No request (public, tailnet, binding, WebSocket, TCP tunnel) is answered by a copy past its fence: once a newer epoch of a workload has answered, an older one doesn't answer a request sent after that (live moves: 5 s). After B moves, binding calls reach its new copy within the 5 s cache TTL + 15 s of it answering directly |
 | N2 | A revoked binding (B undeployed) stops answering within the cache TTL (5 s) + 1 s |
 | N3 | B sees the calling A copy's node on every binding call (fetch and RPC) and `rt-cli` on direct calls; A sees `rt-cli` on tailnet requests and a public requester on public ones |
 | N4 | An unlisted public path never reaches workerd; a tailnet-only path over the public listener is always `404 not_public`; a route change applies within 10 s |
-| N5 | Per WebSocket: replies in order, no duplicates, none skipped (hibernation included); a message left unanswered has its connection closed within 45 s, or 15 s after its host's stall or cut ends |
+| N5 | Per WebSocket and per TCP tunnel: replies in order, no duplicates, none skipped (hibernation included); a message left unanswered has its connection closed within 45 s, or 15 s after its host's stall or cut ends |
 | N6 | Availability per path, reported; ≥ 90% outside fault windows (+60 s). Recovery time per path after each fault is in the notes |
 | N0 | Convergence: after healing, every workload active and every path answering within 60 s |
 

@@ -1,0 +1,8 @@
+{
+  "name": "rt-tcp",
+  "main": "src/index.js",
+  "compatibility_date": "2026-04-01",
+  "durable_objects": { "bindings": [{ "name": "TUN", "class_name": "Tun" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tun"] }],
+  "vars": { "VER": "t0", "PEER": "" },
+}

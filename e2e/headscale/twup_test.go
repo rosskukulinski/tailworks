@@ -147,6 +147,9 @@ func testTwUp(t *testing.T, extra []string) {
 		t.Fatalf("workload answered %d %s; want the verified caller %s %s", resp.StatusCode, b, cst.Self.ID, TestTag)
 	}
 	t.Logf("PASS call over the Headscale tailnet: caller nodeId %s tags %v", body.Caller.NodeID, body.Caller.Tags)
+	if extra == nil {
+		checkStockClient(t, ctx, hs, dep.Endpoint.MagicDNS)
+	}
 
 	// A new app deployed with --apply-policy gets the caller grant
 	// (autogroup:member → its tag, #552): Headscale accepts that source.

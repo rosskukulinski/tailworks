@@ -12,7 +12,10 @@ The design is ADR-029.
 - **One public node per public workload.** It is an extra node named after
   the workload, so the URL is `https://<workload>.<tailnet>.ts.net/`. It
   carries `tag:tw-public`, needs no grants, and listens **only** on
-  Funnel (`:443`, TLS terminated on the node).
+  Funnel (`:443`, TLS terminated on the node). The name is the public
+  node's, so while a workload declares `"public"` its workload node keeps
+  its ID-derived name (`tw-<workload>-<id>`) instead of `tw-<workload>`;
+  remove `"public"` and the next deploy gives the workload node the name.
 - **Every public request goes to the workload's Worker** (its default
   export), never straight to a Durable Object. Object nodes are never
   public. Your routing (`routeAgentRequest`, `/agents/<class>/<name>`)

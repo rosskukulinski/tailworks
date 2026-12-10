@@ -59,6 +59,12 @@ const (
 	// Workflows is wrangler "workflows" on workerd's engine, with approvals
 	// by tailnet identity (ADR-040).
 	Workflows = "workflows"
+	// WorkloadNodeName is a hostd that renames a workload's entry node to
+	// the name mgmt assigns (Assignment.WorkloadHostname, issue #714). mgmt
+	// gives the stable name tw-<workload> only to an entry node on such a
+	// host; an older host keeps the ID-derived name. Placement doesn't
+	// gate on it.
+	WorkloadNodeName = "workload-node-name"
 )
 
 // Host is what this build's hostd offers: every registered platform store
@@ -73,6 +79,7 @@ func Host() []string {
 		Telemetry,
 		WorkerInternet,
 		Workflows,
+		WorkloadNodeName,
 	}
 	out = append(out, bundle.StoreKindNames()...)
 	slices.Sort(out)

@@ -298,13 +298,7 @@ func (h *Host) create(ctx context.Context, w *workload, class, name string, pare
 	if resp.Hostname != "" && resp.Hostname != hn {
 		// mgmt names the node (M2: the object ID); keep the host's prefix
 		// (per-run test names, ttest-*/tw-*).
-		hn = resp.Hostname
-		if p := h.cfg.HostnamePrefix; p != "" && !strings.HasPrefix(hn, p) {
-			hn = label(p + hn)
-			if len(hn) > 63 {
-				hn = strings.TrimRight(hn[:63], "-")
-			}
-		}
+		hn = h.prefixedHostname(resp.Hostname) // entryname.go
 	}
 	o := &object{ID: resp.ObjectID, NetdID: netdIDFor(resp.ObjectID), TenantID: w.tenantID, Workload: w.name,
 		Class: class, Name: name, Hostname: hn, Tags: resp.Tags, Status: statusPending, Created: time.Now(), ActingFor: actingFor,

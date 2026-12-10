@@ -108,6 +108,9 @@ type Server struct {
 	resolver             *registry.Resolver
 	services             map[string]string // workload -> Tailscale Service (SetService)
 
+	// wlHostnames: workload -> Assignment.WorkloadHostname (SetWorkloadHostname).
+	wlHostnames map[string]string
+
 	// Worker secrets (secrets.go): tenant/workload -> name -> secret.
 	secrets      map[string]map[string]*fakeSecret
 	secretGrants int
@@ -167,6 +170,18 @@ func (s *Server) SetService(workload, name string) {
 		s.services = map[string]string{}
 	}
 	s.services[workload] = name
+}
+
+// SetWorkloadHostname makes every assignment of workload carry
+// WorkloadHostname name ("" clears it), as mgmt does for a workload's
+// entry node name (mgmt/workloadname.go, #714).
+func (s *Server) SetWorkloadHostname(workload, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wlHostnames == nil {
+		s.wlHostnames = map[string]string{}
+	}
+	s.wlHostnames[workload] = name
 }
 
 func (s *Server) SetLeaseLostCredentials(n int) {
@@ -546,6 +561,7 @@ func (s *Server) assignments(w http.ResponseWriter, r *http.Request) {
 			BundleURL: "/v1/deployments/" + d.DeploymentID + "/bundle", Namespaces: d.namespaces, Epoch: d.epoch,
 			WorkloadTags: d.wlTags, Service: s.services[d.workload], Lease: mgmtapi.LeaseName(d.tenantID, d.workload),
 			Tailnet: s.tenants[d.tenantID].Tailnet, ControlURL: s.tenants[d.tenantID].ControlURL, CreatedAt: ms(d.created), Fence: &d.fence, Containers: d.containers}
+		a.WorkloadHostname = s.wlHostnames[d.workload]
 		if d.public != nil {
 			exposed, set := s.exposed[d.tenantID+"/"+d.workload]
 			a.Public = &mgmtapi.PublicAssignment{Routes: d.public.Routes, Upgrade: d.public.Upgrade, Limits: d.public.Limits.Effective(),

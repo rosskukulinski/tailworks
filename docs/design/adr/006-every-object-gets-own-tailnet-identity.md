@@ -58,3 +58,43 @@ host registers 50 fresh nodes with production control in 2.6–6.3 s, at the
 rate netd's join concurrency allows
 ([limits.md](../../limits.md#registration-rate-measured)). The host's
 advertised node capacity is derived from these figures (`hostd/capacitynodes.go`).
+
+## Amendment 2026-12-09: a workload's node is named after the workload (issue #714)
+
+**Decision (Ross):** workloads get stable names, as on Cloudflare, where a
+Worker's identity is its `name` and deploys are versions behind it. A
+workload's entry node (its default export, namespace `_workload`) is named
+`t.Name(workload)`: the workload name with the tenant's name prefix
+(ADR-043), behind the host's `--hostname-prefix` (`tw-` from `tw up`), so
+a sibling can call `http://tw-<workload>/`. Per-object nodes keep their
+ID-derived names, as above. Before, the entry node was named from its
+object ID too (`tw-<workload>-<id>`), which nothing outside tailworks
+could predict.
+
+- **Same node, same name.** The entry node's object ID is deterministic,
+  so a redeploy keeps the node and its name. After `tw undeploy` (or
+  `tw down --purge`) the next deploy deletes the old device before the new
+  node registers, so Tailscale never hands out `tw-<workload>-1`.
+- **Public workloads keep the ID-derived name.** A workload that declares
+  `"public"` has a public node named `t.Name(workload)`: that name is its
+  public URL (ADR-029 D2) and is claimed per tailnet (H10), so the public
+  node keeps it and the entry node stays `tw-<workload>-<id>`. When a
+  redeploy removes `"public"`, the public node's device is deleted before
+  the entry node takes the name; when one adds it, the entry node goes back
+  to its ID-derived name before the public node is created.
+- **Reserved names.** A workload whose name would be one of tailworks' own
+  nodes', bare or behind `tw-` (`tw-mgmt`, `tw-host…`: `publicReservedName`),
+  keeps the ID-derived name instead of being refused, so existing
+  deployments still deploy. Other tenants can't collide: two tenants on one
+  tailnet have distinct name prefixes (ADR-043 D5).
+- **Existing nodes are renamed in place** at their next deploy, by the
+  node itself (LocalAPI, as for pool nodes, ADR-031), and reported to mgmt
+  with the new MagicDNS name. If control gives another name than asked
+  (another device holds it), the node keeps its old name. mgmt gives the
+  stable name only to an entry node on a host that advertises the
+  `workload-node-name` feature, so an older host keeps the old names until
+  it is upgraded.
+- **Replicas and previews** are workloads of their own (`<workload>--r2`,
+  the preview alias), so each gets its own name.
+
+Code: `mgmt/workloadname.go`, `hostd/entryname.go`.

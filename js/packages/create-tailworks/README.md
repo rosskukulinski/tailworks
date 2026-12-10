@@ -40,6 +40,12 @@ need it. The templates are in [`templates/`](templates/):
   `word_count` tool. One assistant per caller. The model is Aperture (or
   any OpenAI-compatible gateway) when `vars.LLM_URL` is set, else a
   scripted mock.
+- `triage-desk`: a support inbox where an LLM agent triages tickets with
+  tools and only *proposes* replies, refunds and escalations, and a person
+  on the tailnet approves, edits or rejects each one (recorded by tailnet
+  identity). Tickets, the agent's trace and the proposals are in D1. The
+  model is Aperture (or any gateway that speaks the Anthropic Messages API)
+  when `vars.LLM_URL` is set, else a scripted mock.
 - `lock`: a lease-based lock and leader-election service: one Durable
   Object per lock name, holders recorded by tailnet identity, fencing tokens
   that keep increasing across a move to another host, and a copyable client

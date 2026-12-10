@@ -100,6 +100,21 @@ three Django figures aren't like for like.
 stopped, and this work didn't start it. The arm64 Firecracker figures run
 under nested virtualization, which makes them slower than bare metal.
 
+**With decision 5 built, through hostd on vz.** This measures
+`e2e/vm:TestE2EVMPython`: a Python Worker with a Durable Object, from
+`tw deploy` to the workload being active, then the first request. It ran
+7 alternating rounds on the same guest image, each time once with the
+image's own manifest and once with a copy whose manifest names another
+workerd build (so hostd sends no snapshot). The load average was 17 to 31.
+
+| | Deploy to active, median | First request, median |
+|---|---|---|
+| Baseline sent (same build) | 3.02 s | 56 ms |
+| No snapshot (other build) | 3.53 s | 60 ms |
+
+Within each round, the snapshot was faster by a median of 0.8 s (0.5 to
+1.6 s).
+
 What the numbers say:
 
 - **A baseline saves about 0.6 s on the process tier**, whatever the app:

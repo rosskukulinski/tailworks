@@ -3470,6 +3470,9 @@ type PreflightResult struct {
 	TagOwnerProblems *[]string `json:"tagOwnerProblems,omitempty"`
 	TagOwnersSnippet *string   `json:"tagOwnersSnippet,omitempty"`
 
+	// UnapprovedWorkflows The bundle's Workflows (wrangler `workflows`) that no `github.com/rosskukulinski/tailworks/cap/approve` grant covers yet: none whose `dst` reaches the workload node's tags or `tag:tw-mgmt` and whose values allow the workload and Workflow (docs/approvals.md). `tw deploy` warns. Never makes `ok` false.
+	UnapprovedWorkflows *[]string `json:"unapprovedWorkflows,omitempty"`
+
 	// Unchecked `tailnet.connects` entries that are names, not tags.
 	Unchecked *[]string `json:"unchecked,omitempty"`
 

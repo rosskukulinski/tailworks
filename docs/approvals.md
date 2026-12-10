@@ -181,6 +181,15 @@ grant with your own identity as `src` and the real `dst`: the node's tags
 app's page, or `tag:tw-mgmt` for `tw approve` and the admin UI. If others
 should approve too, put a group in `src` instead.
 
+`tw deploy` warns when an app has Workflows but no approve grant covers
+them yet: none whose `dst` reaches the workload's tags or `tag:tw-mgmt`
+and whose values allow the app and Workflow. It prints the grant to paste
+with `src` left as `"<who approves>"`, and `--json` lists the warning in
+`warnings`. It's a warning, not a failure: "no approver yet" is a valid
+state. There's no warning when mgmt can't read the policy. `tw policy`
+prints both grants above for an app with Workflows, as an optional
+section; `tw policy --apply` never writes them.
+
 An approval is decided once. The first decision tailworks accepts is the
 one delivered; any other, including one sent at the same moment by
 another approver, gets `409 approval_not_pending`

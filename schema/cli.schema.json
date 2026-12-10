@@ -41,6 +41,10 @@
           "type": "string",
           "description": "everything to add to the policy, in one block"
         },
+        "approverGrants": {
+          "type": "string",
+          "description": "for an app with Workflows: the optional grants that let people approve them (to the workload's tags and to tag:tw-mgmt), with src left to fill in (docs/approvals.md). Not checked, and --apply never writes them"
+        },
         "applied": {
           "type": "object",
           "description": "--apply: what mgmt wrote to the tailnet policy (changed, added, manual, oldETag, newETag, and the preflight after it)"

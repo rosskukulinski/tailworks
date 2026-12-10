@@ -490,6 +490,9 @@ func cmdDeploy(args []string) error {
 			printPublicPreflight(pf)
 		}
 	}
+	// approvers.go (#712): warn when no one can approve the app's Workflows.
+	noteApprovers(a, pf, policyUnavailable == "", *f.json, &res)
+
 	res.Nodes = s.nodeBudgetOf(ctx, tn, a.Cfg, *preview || *previewAlias != "") // nodebudget.go
 	if !*f.json {
 		printNodeBudget("✓ preflight  nodes: ", "! preflight  nodes: ", tn.Tailnet, res.Nodes)

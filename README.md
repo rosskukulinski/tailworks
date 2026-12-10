@@ -97,7 +97,7 @@ call it; asks; writes them; and prints the app's URL. From any device of
 yours on the tailnet:
 
 ```sh
-curl http://tw-hello-<id>.<tailnet>.ts.net/    # {"hello":"<you>","caller":{…}}
+curl http://tw-hello.<tailnet>.ts.net/          # {"hello":"<you>","caller":{…}}
 tw logs hello -f                               # one line per request
 ```
 

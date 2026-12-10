@@ -75,19 +75,31 @@ async function handle(self, req) {
       return J({ exitCode: o.exitCode, stdout: dec.decode(o.stdout) });
     }
     case "stream": {
-      // The first line must arrive while the process still runs.
-      const p = await c.exec(["sh", "-c", "echo first; sleep 1; echo second; exit 7"]);
+      // The first line must arrive while the process still runs. The
+      // process prints it, then blocks on stdin; the Worker writes stdin
+      // only once it has read the first line (or after a 20 s fallback,
+      // so a buffered stdout fails the test instead of hanging it). No
+      // clocks: workerd's Date.now() is coarse, and exec() can resolve
+      // well after the process started on a loaded host (issue #770).
+      const p = await c.exec(["sh", "-c", "echo first; read x; echo second; exit 7"], { stdin: "pipe" });
       const rd = p.stdout.getReader();
-      const t0 = Date.now();
-      const first = await rd.read();
-      const tFirst = Date.now() - t0;
+      let timer;
+      const fallback = new Promise((res) => (timer = setTimeout(() => res(null), 20000)));
+      const firstP = rd.read();
+      const raced = await Promise.race([firstP, fallback]);
+      clearTimeout(timer);
+      const streamed = raced !== null;
+      const w = p.stdin.getWriter();
+      await w.write(new TextEncoder().encode("go\n"));
+      await w.close();
+      const first = await firstP;
       let rest = "";
       for (;;) {
         const { done, value } = await rd.read();
         if (done) break;
         rest += dec.decode(value);
       }
-      return J({ first: dec.decode(first.value), tFirst, rest, code: await p.exitCode, tTotal: Date.now() - t0 });
+      return J({ first: dec.decode(first.value), streamed, rest, code: await p.exitCode });
     }
     case "tail": {
       // An endless exec streamed straight to the caller.

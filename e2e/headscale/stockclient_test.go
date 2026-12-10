@@ -18,14 +18,18 @@ import (
 // ends, built from the same tailscale.com, the suite can't catch a
 // tailscale.com bump that breaks real clients (#738: on Headscale, a stock
 // client's WireGuard handshakes to the node never complete, `tx N rx 0`).
-// The break can go either way: a tailscale.com that works with one client
-// release can fail with the next. So the list has the current stable
-// release (https://pkgs.tailscale.com/stable/; image tags at
-// https://hub.docker.com/r/tailscale/tailscale/tags) and the one before it.
-// Move it along when a new stable release comes out. TW_HS_CLIENT_IMAGES
-// (space separated) overrides it.
+//
+// Only clients of the same minor as the tailscale.com in go.mod (or the
+// stable release next to it, for an unstable -pre) are listed. Headscale
+// v0.29.7 has a bug: nodes of different minors on it can't complete a
+// WireGuard handshake (two stock clients, 1.104.7 and 1.106.4, with no
+// tailworks involved, get 100% loss; #738, #746). Tailscale's own control
+// plane doesn't have it. So the image moves together with tailscale.com: a
+// tailscale.com bump that crosses a minor without moving the image fails
+// here, and that is how a Headscale break across minors shows up. Image tags:
+// https://hub.docker.com/r/tailscale/tailscale/tags. TW_HS_CLIENT_IMAGES
+// (space separated) overrides the list.
 var StockClientImages = []string{
-	"tailscale/tailscale:v1.104.7",
 	"tailscale/tailscale:v1.106.4",
 }
 
@@ -220,8 +224,9 @@ func (c *stockClient) get(ctx context.Context, magicDNS string) []byte {
 	}
 	t.Fatalf("a stock Tailscale client (%s) got no answer from the workload %s (%s) in %v: %s\n"+
 		"its `tailscale status` line for the node: %s\n"+
-		"`rx 0` there means WireGuard handshakes never complete: the tailscale.com in go.mod and this client "+
-		"release don't work together on Headscale (see #738)",
+		"`rx 0` there means WireGuard handshakes never complete. If tailscale.com in go.mod moved to another "+
+		"minor, move StockClientImages with it (Headscale v0.29.7 breaks across minors, #738); otherwise "+
+		"the tailscale.com bump breaks stock clients",
 		c.image, magicDNS, ip, stockClientTimeout, last, line)
 	return nil
 }

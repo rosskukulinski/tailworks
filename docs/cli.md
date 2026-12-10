@@ -418,7 +418,7 @@ Advanced:
   -allow-missing-grants
     	deploy even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
   -from-wrangler-out string
     	deploy a bundle wrangler already built (the --outdir of 'wrangler deploy --dry-run')
   -host string
@@ -515,7 +515,7 @@ Advanced:
   -allow-missing-grants
     	promote even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
   -host string
     	pin the workload to this host (it must be live, in the tenant's pool and offer the tier)
   -replace
@@ -543,7 +543,7 @@ Advanced:
   -allow-missing-grants
     	roll back even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
   -host string
     	pin the workload to this host (it must be live, in the tenant's pool and offer the tier)
   -replace
@@ -1577,7 +1577,7 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 ```text
 flags:
   -allow-local-state-loss
-    	also move workloads with Durable Objects (their storage stays on this host; they start empty elsewhere)
+    	also move workloads with Durable Objects on this host's disk (they start empty elsewhere); ones replicated to a DO bucket move without it
   -dry-run
     	show what would move; change nothing
 

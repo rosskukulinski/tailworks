@@ -121,7 +121,10 @@ next heartbeat. A stateful workload (Durable Objects without `"fence":
 "never"`) also needs `--force-takeover`: its DO storage stays on the old
 host's disk, and its objects start empty on the new host. A later move
 back doesn't bring the old copy back either: the old host discards it
-before it starts the workload again. `tw ls` shows each workload's placement reason.
+before it starts the workload again. With DO storage replicated to a
+bucket, the objects move with the workload and `--force-takeover` isn't
+needed ([do-replication.md](do-replication.md#moves-and-automatic-failover)).
+`tw ls` shows each workload's placement reason.
 
 
 ## Sizing: how many objects a host holds

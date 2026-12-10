@@ -65,7 +65,7 @@ app's `tailworks.jsonc` (`tailnet.tags` and
 ### `curl` hangs, or the name doesn't resolve
 
 `tw deploy` said `✓ deployed`, but
-`curl http://tw-hello-<id>.<tailnet>.ts.net/…` hangs or fails with
+`curl http://tw-hello.<tailnet>.ts.net/…` hangs or fails with
 `Could not resolve host`.
 
 **Most likely: no grant lets you reach the workload.** A tailnet policy
@@ -96,7 +96,7 @@ restart.
   (`tag:tw-hello-<class>`).
 - To check from the calling device: `tailscale status` lists the workload
   node once a grant lets you see it, and `tailscale ping
-  tw-hello-<id>` tells you if it answers.
+  tw-hello` tells you if it answers.
 - Still nothing? Is the calling device on the same tailnet as tailworks, and
   connected? Then `tw status` and `tw ls` on the host: the deployment
   should be `active`.

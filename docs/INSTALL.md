@@ -419,7 +419,7 @@ sandbox lets every workload read: `tw up` refuses `--state-dir
 `sandbox_layout_unsafe`; `/var/lib/tailworks` is fine). `tw deploy` preflights
 the grants your app declares (`tailnet.connects`), bundles it, and waits
 until the workload node is on your tailnet, then prints its address:
-`http://tw-hello-<id>.<tailnet>.ts.net/`. To call it, a grant must let
+`http://tw-hello.<tailnet>.ts.net/`. To call it, a grant must let
 you reach the workload's tag on port 80 (`tw deploy` offers to write
 one for a new app; the
 [quick start](../README.md#quick-start)

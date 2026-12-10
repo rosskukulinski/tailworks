@@ -461,6 +461,11 @@ per contract:
 - **Deprecation.** A surface deprecated in N warns (a CLI warning, plus a
   `Deprecation` header on REST) and is removed in N+2 at the earliest, with a
   **Breaking** note.
+  - 2026-12-10: one exception, by maintainer decision on #520.
+    `GET /v1/objects/{id}/certificate`, deprecated in 0.6.0 (#639), was
+    removed in the next release instead of waiting for N+2. tailworks itself
+    no longer called it; its replacement is
+    `GET /v1/certificates/{stableNodeID}?tenant=`.
 
 ## Merged features and work still in flight
 

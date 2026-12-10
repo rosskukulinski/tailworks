@@ -3278,40 +3278,6 @@ paths:
                 trace_id: 7f3a…
         default: { $ref: "#/components/responses/Error" }
 
-  /v1/objects/{id}/certificate:
-    parameters:
-      - $ref: "#/components/parameters/objectID"
-    get:
-      tags: [objects, credentials]
-      operationId: GetObjectCertificate
-      summary: Read the object's node certificate
-      deprecated: true
-      description: |
-        **Deprecated:** use `GET /v1/certificates/{stableNodeID}?tenant=`
-        with the object's `stableNodeID` and `tenantID` (both on `Object`).
-        This route returns the same certificate, sends a `Deprecation` header
-        and a `Link` to that route (`rel="successor-version"`), and will be
-        removed no earlier than two releases later. `409 not_ready` when the
-        object has no node yet; `410 killed` for tombstones.
-      x-tw-role: admin|host
-      responses:
-        "200":
-          description: The certificate.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/NodeCertificate" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: The object has no node yet (`not_ready`).
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "410": { $ref: "#/components/responses/Gone" }
-        default: { $ref: "#/components/responses/Error" }
-
   /v1/certificates/{stableNodeID}:
     get:
       tags: [credentials]
@@ -3331,7 +3297,7 @@ paths:
 
         To read an object's certificate, pass the object's `stableNodeID` and
         `tenantID` (the admin UI's object page does). Replaces
-        `GET /v0/certs/{nodeID}` and the deprecated
+        `GET /v0/certs/{nodeID}` and the removed
         `GET /v1/objects/{id}/certificate`.
       x-tw-role: admin|host
       parameters:
@@ -4648,7 +4614,6 @@ components:
         | `already_joined` | 409 | credential for an object that has a node |
         | `identity_conflict` | 409 | object ID collision across identities |
         | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-        | `not_ready` | 409 | certificate requested before `ready` |
         | `superseded` | 409 | undeploy of a non-latest deployment |
         | `tenant_has_live_objects` | 409 | tenant delete without `force` |
         | `host_holds_leases` | 409 | host delete without `drain` |
@@ -4737,7 +4702,6 @@ components:
         - already_joined
         - identity_conflict
         - namespace_ambiguous
-        - not_ready
         - superseded
         - tenant_has_live_objects
         - host_holds_leases

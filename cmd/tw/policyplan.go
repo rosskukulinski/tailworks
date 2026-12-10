@@ -37,6 +37,10 @@ type policyResult struct {
 	// grant to its svc: name (callers' app caps go on this one, #155).
 	ServiceCallerGrant string `json:"serviceCallerGrant,omitempty"`
 
+	// ApproverGrants: for an app with Workflows, the grants that let
+	// people approve them (approvers.go; never written by --apply).
+	ApproverGrants string `json:"approverGrants,omitempty"`
+
 	// Applied: --apply's result (policyapply.go).
 	Applied *mgmt.PolicyApplyResult `json:"applied,omitempty"`
 
@@ -100,6 +104,7 @@ func cmdPolicy(args []string) error {
 	res.ServiceCallerGrant = serviceCallerGrant(res.Preflight.Service)
 	res.Snippet = policySnippet(res.Preflight, callerGrantEntry(a.Cfg.Tailnet.Tags, a.Cfg.Tailnet.HTTPS), serviceCallerGrantEntry(res.Preflight.Service))
 	res.Nodes = s.nodeBudgetOf(ctx, tn, a.Cfg, false) // nodebudget.go
+	res.ApproverGrants = approverGrants(a)            // approvers.go (#712)
 	if *apply {
 		if err := policyApplyStep(ctx, s, f, a, tn, tb, *yes, &res); err != nil {
 			return err
@@ -113,6 +118,7 @@ func cmdPolicy(args []string) error {
 		return nil
 	}
 	printPolicyPlan(a, res)
+	printApproverGrants(a, res) // approvers.go
 	if res.Checked && !res.OK {
 		return policyFailure(res, false) // the snippet is printed above
 	}

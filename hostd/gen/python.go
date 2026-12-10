@@ -74,7 +74,7 @@ func pythonFront(app *bundle.App) *bundle.App {
 	f := *app
 	f.Python = false
 	f.Main = pythonFrontModule
-	f.Modules = map[string][]byte{pythonFrontModule: []byte(pythonFrontJS)}
+	f.Modules = map[string][]byte{pythonFrontModule: []byte(pyWorkflowsFrontJS(app) + pythonFrontJS)} // pyworkflows.go
 	f.ModuleTypes = nil
 	f.SourceMaps = nil
 	f.Bindings = nil
@@ -109,7 +109,7 @@ func pythonFrontBinding(py *bundle.App) string {
 	if !py.Python {
 		return ""
 	}
-	return "    (name = \"__TW_PY\", service = \"tenant-py\"),\n" + pythonFrontRPCBinding() // pyrpc.go
+	return "    (name = \"__TW_PY\", service = \"tenant-py\"),\n" + pythonFrontRPCBinding() + pyWorkflowsFrontBindings(py) // pyrpc.go, pyworkflows.go
 }
 
 // pythonModuleKind is p's workerd module type in tenant-py.
@@ -174,7 +174,9 @@ func writePython(py *bundle.App, workload string, write func(string, []byte) err
 	for _, cl := range py.ClassNames() {
 		fmt.Fprintf(&c, "    (className = %s, uniqueKey = %s, enableSql = true),\n", cq(cl), cq("tw-"+workload+"-"+cl))
 	}
-	c.WriteString("  ],\n  durableObjectStorage = (localDisk = \"do-storage\"),\n  bindings = [\n")
+	c.WriteString("  ],\n  durableObjectStorage = (localDisk = \"do-storage\"),\n")
+	c.WriteString("  bindings = [\n")
+	c.WriteString(workflowsTenantBindings(py)) // workflows.go: env.<binding> over WorkflowGate
 	for _, b := range py.Bindings {
 		fmt.Fprintf(&c, "    (name = %s, durableObjectNamespace = %s),\n", cq(b.Name), cq(b.Class))
 	}

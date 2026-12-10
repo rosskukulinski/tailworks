@@ -69,6 +69,35 @@ handler, no serve TLS)?
   svc:ttest-svc-hello, tag:tw-wl-svc` got `tcp:443` added by hand
   (validated, If-Match; backup `tailnet1_acl.pre-749-svc-hello-443.hujson`).
 
-## Tests
+- `netd/certprefetch.go`: a prefetch attempt now gets 10 minutes instead
+  of 3. tailscaled cancels the ACME order with the request's context, and a
+  Service name's first certificate took 4 minutes in one run, so a 3-minute
+  attempt could never finish.
 
-See the PR body for the final list and results.
+## Tests (2026-12-10, after merging origin/master incl. #754)
+
+- `make lint`: pass. `make test`: pass (local; mbp unreachable).
+- Hermetic, also with `-race`: `netd` `TestServiceHTTPS`,
+  `TestServiceHTTPSUnavailable` (TLS on the VIP's :443 with the Service
+  certificate, real caller, `X-Forwarded-Proto: https`, wrong SNI refused,
+  https off keeps :80, withdraw closes both); `hostd`
+  `TestWorkloadServiceHTTPS` (Worker sees `https://` `request.url` and the
+  caller through the VIP; redeploy without https closes :443; redeploy
+  without the Service withdraws both); `internal/tssvc` `TestHostPorts`;
+  `mgmt` `TestServiceHTTPSDeploy` / `TestServiceHTTPSPreflight` /
+  `TestServiceHTTPSWarnings` / `TestServiceDefPorts`; `cmd/tw`
+  `TestServiceCallerGrant`; `internal/features`.
+- Real tailnet, `TestRealServiceHTTPS` (`internal/tssvc`, tailnet 1):
+  **pass** twice (certificate 35 s and 3m58s; caller preserved).
+  `TestRealService`: pass.
+- Real tailnet, E2E-SVC (`e2e/svc` `TestE2EService` with `"https": true`):
+  **not passing here, blocked by Let's Encrypt.** The http:// part passes
+  (VIP, caller identity); the https:// call timed out in two runs because no
+  certificate was issued, the workload node's own `tailnet.https`
+  certificate included (an existing feature). A later `TestRealServiceHTTPS`
+  run logged the cause: `acme.Register: 429 ... too many new registrations
+  (10) from this IP address in the last 3h0m0s` (every fresh tsnet node
+  registers an ACME account; this machine had used them up). Needs a rerun
+  of `make e2e-svc` from a machine/IP that isn't rate limited.
+- `e2e-placement`: not run (replica placement unchanged; per-host
+  certificate behaviour is documented, not new code).

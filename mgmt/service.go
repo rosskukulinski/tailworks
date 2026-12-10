@@ -56,6 +56,12 @@ type Config struct {
 	// repeated in heartbeats (default 10 min).
 	ReapInterval     time.Duration
 	RevocationWindow time.Duration
+
+	// DOFailoverInterval is how often this replica moves replicated DO
+	// workloads off silent hosts (dofailover.go). 0: never (tests);
+	// tw-mgmt and tw up set DefaultDOFailoverInterval (internal/mgmtd).
+	DOFailoverInterval time.Duration
+
 	// MintRetries before an object is marked failed (default 5).
 	MintRetries int
 	// DeviceDeleteDelay defers kill tier 2 (device delete) after the tier-1

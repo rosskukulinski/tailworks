@@ -37,9 +37,9 @@ import (
 // epoch, not mgmt, is what keeps two processes from acknowledging writes
 // to one object. Workloads that aren't replicated keep the guarded path.
 
-// doFailoverInterval is how often a mgmt replica looks for replicated
-// workloads to move off silent hosts.
-const doFailoverInterval = 5 * time.Second
+// DefaultDOFailoverInterval is how often a mgmt replica looks for
+// replicated workloads to move off silent hosts (Config.DOFailoverInterval).
+const DefaultDOFailoverInterval = 5 * time.Second
 
 // doFailoverRetry is how long a workload whose failover failed (no host
 // with its bucket, say) waits before the next try.
@@ -104,9 +104,13 @@ func (m *Mgmt) doBucketNeed(ctx context.Context, tenantID, workload string, forc
 	return need
 }
 
-// startDOFailover runs doFailoverOnce every doFailoverInterval until Close.
-// Every mgmt replica runs it; doFailoverOne serialises them per workload.
+// startDOFailover runs doFailoverOnce every Config.DOFailoverInterval
+// until Close (never when it is 0). Every mgmt replica runs it;
+// doFailoverOne serialises them per workload.
 func (m *Mgmt) startDOFailover() {
+	if m.cfg.DOFailoverInterval <= 0 {
+		return
+	}
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -115,7 +119,7 @@ func (m *Mgmt) startDOFailover() {
 			select {
 			case <-m.ctx.Done():
 				return
-			case <-m.clock.After(doFailoverInterval):
+			case <-m.clock.After(m.cfg.DOFailoverInterval):
 				m.doFailoverOnce(m.ctx, retry)
 			}
 		}

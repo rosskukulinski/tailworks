@@ -117,11 +117,10 @@ func TestContainerPolyfill(t *testing.T) {
 
 	t.Run("StreamingStdinKill", func(t *testing.T) {
 		r := call("/f/a/stream")
-		if r["first"] != "first\n" || r["rest"] != "second\n" || r["code"] != float64(7) {
+		// streamed: the first line reached the Worker while the process
+		// was still blocked on stdin (a handshake, not a clock: #770).
+		if r["first"] != "first\n" || r["rest"] != "second\n" || r["code"] != float64(7) || r["streamed"] != true {
 			t.Fatalf("stream: %v", r)
-		}
-		if r["tFirst"].(float64) > 800 || r["tTotal"].(float64) < 950 {
-			t.Fatalf("not streamed: first after %vms, total %vms", r["tFirst"], r["tTotal"])
 		}
 		body := strings.Repeat("abcdefghij", 20000)
 		code, _, b := s.do("POST", base+"/f/a/stdin", []byte(body))
@@ -247,8 +246,18 @@ func TestContainerPolyfill(t *testing.T) {
 		if c.State != "stopped" || c.ExitReason != "inactivity timeout" {
 			t.Fatalf("idle container: %+v", c)
 		}
-		if r := call("/f/i/running"); r["running"] != false {
-			t.Fatalf("running after the inactivity stop: %v", r)
+		// The object learns of the stop from its parked monitor op, which
+		// returns just after hostd records it: poll (#772).
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			r := call("/f/i/running")
+			if r["running"] == false {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("running after the inactivity stop: %v", r)
+			}
+			time.Sleep(50 * time.Millisecond)
 		}
 	})
 

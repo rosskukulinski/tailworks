@@ -34,6 +34,10 @@ type server struct {
 	Client  *headscale.Client
 	Domain  string
 	logs    func() string
+
+	// container is the Docker container of a server this suite started
+	// ("" for an external TW_HEADSCALE_URL server).
+	container string
 }
 
 func startServer(t *testing.T) *server {
@@ -163,7 +167,7 @@ unix_socket_permission: "0770"
 		t.Fatal(err)
 	}
 	t.Logf("headscale %s at %s (base domain %s)", image, url, BaseDomain)
-	return &server{URL: url, KeyFile: kf, Domain: BaseDomain, logs: logs,
+	return &server{URL: url, KeyFile: kf, Domain: BaseDomain, logs: logs, container: name,
 		Client: &headscale.Client{BaseURL: url, APIKey: key, BaseDomain: BaseDomain}}
 }
 

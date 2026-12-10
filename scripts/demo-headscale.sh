@@ -32,6 +32,10 @@ CLIENT_IMAGE=${DEMO_HS_CLIENT_IMAGE:-tailscale/tailscale:v1.106.4}
 DOMAIN=demo.tw.test
 HS=tw-demo-hs
 CLIENT=laptop
+# The client reaches Headscale by container name on this network: the
+# published port is on the host's 127.0.0.1, which a container can't reach
+# on Linux (and host.docker.internal is Docker Desktop's).
+NET=tw-demo-hs-net
 
 die() {
 	printf 'demo-headscale: %s\n' "$*" >&2
@@ -57,6 +61,7 @@ down() {
 		i=$((i + 1))
 		sleep 0.5
 	done
+	docker network rm "$NET" >/dev/null 2>&1 || true
 	case $D in /tmp/* | /private/tmp/* | "${TMPDIR:-/nonexistent}"*) rm -rf "$D" ;; *) echo "demo-headscale: left $D in place (not under /tmp): delete it yourself" ;; esac
 }
 
@@ -124,7 +129,8 @@ unix_socket: /var/run/headscale/headscale.sock
 unix_socket_permission: "0770"
 EOF
 
-docker run -d --name "$HS" -p "127.0.0.1:$PORT:8080" \
+docker network create "$NET" >/dev/null
+docker run -d --name "$HS" --network "$NET" -p "127.0.0.1:$PORT:8080" \
 	-v "$HSDIR/config.yaml:/etc/headscale/config.yaml:ro" -v "$HSDIR/lib:/var/lib/headscale" \
 	"$IMAGE" serve >/dev/null
 i=0
@@ -141,9 +147,9 @@ key=$(docker exec "$HS" headscale apikeys create --expiration 12h | tail -n 1)
 
 docker exec "$HS" headscale users create demo >/dev/null
 join=$(docker exec "$HS" headscale preauthkeys create --user 1 --ephemeral --expiration 12h | tail -n 1)
-docker run -d --rm --name "$CLIENT" --hostname "$CLIENT" --cap-add NET_ADMIN --device /dev/net/tun \
+docker run -d --rm --name "$CLIENT" --hostname "$CLIENT" --network "$NET" --cap-add NET_ADMIN --device /dev/net/tun \
 	-e TS_AUTHKEY="$join" -e TS_USERSPACE=false -e TS_STATE_DIR=/tmp/ts -e TS_ACCEPT_DNS=true \
-	-e TS_EXTRA_ARGS="--login-server=http://host.docker.internal:$PORT" "$CLIENT_IMAGE" >/dev/null
+	-e TS_EXTRA_ARGS="--login-server=http://$HS:8080" "$CLIENT_IMAGE" >/dev/null
 i=0
 until docker exec "$CLIENT" tailscale status >/dev/null 2>&1; do
 	i=$((i + 1))

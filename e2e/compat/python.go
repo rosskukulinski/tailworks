@@ -68,14 +68,6 @@ func todoProbe(r *Run) error {
 	return r.Get("/todos").Want(200, "compat todo")
 }
 
-// pyRefused is an example tw refuses, naming why.
-func pyRefused(id, dir, what, err, why string) *Project {
-	return pyEx(id, dir, func(p *Project) {
-		p.What = what
-		p.Expect = Expect{Kind: ExpectRefused, Compat: "python", Error: err, Why: why}
-	})
-}
-
 func pythonProjects() []*Project {
 	return []*Project{
 		pyEx("py-hello", "hello", func(p *Project) {

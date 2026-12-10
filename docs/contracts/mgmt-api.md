@@ -3792,7 +3792,7 @@ The workload's Durable Object storage replication to the operator's bucket (tw-h
 |---|---|---|---|
 | `bundle` | string | yes | tar (optionally gzipped) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`. |
 | `containerImages` | `ContainerImages` | no | Images `tw deploy` built and pushed, by class: `{"<Class>": {"image": ref, "images": {name: ref}}}` with `tw.local/<tenantID>/<repo>@sha256:…` refs (an index when built for several arches). They replace the class's Dockerfile `image` / `images` entries; every ref is then pinned like any other. |
-| `forceTakeover` | boolean | no | Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there). |
+| `forceTakeover` | boolean | no | Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there). Not needed when the workload's DO storage is replicated to a bucket (`doReplication` `replicated`) and the new host uses the same bucket: such a move is audited with `doReplicated` (docs/do-replication.md). With it, placement may also pick a host without the bucket, where the objects start empty. |
 | `host` | string | no | Pin a host. |
 | `namespaces` | array of `ClassConfig` | no | Override the classes read from `tailworks.jsonc` (tests). |
 | `preview` | boolean | no | Deploy as a preview (`tw deploy --preview`, ADR-048): a workload of its own, `<workload>--preview-<alias>`, with the same tags, its own lease, Durable Object storage and stores, the workload's secrets, and no Tailscale Service, public routes or replicas. The workload itself is not touched. A bundle with queue bindings is `400 preview_unsupported`. |
@@ -4088,7 +4088,7 @@ reports 0 for every VM dimension.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `allowLocalStateLoss` | boolean | no | Move workloads with Durable Objects too; their storage stays behind on this host. |
+| `allowLocalStateLoss` | boolean | no | Move workloads with Durable Objects on this host's disk too; their storage stays behind. Workloads whose DO storage is replicated to a bucket move without it, to hosts on the same bucket. |
 | `dryRun` | boolean | no |  |
 
 #### `HostDrainResult`

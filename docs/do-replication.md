@@ -8,8 +8,11 @@ empty there.
 With a bucket, tailworks replicates them instead. Every commit of a Durable
 Object (classes, D1 and KV, Workflows) is in the bucket before its result
 is released to the caller. An object restores from the bucket wherever it
-runs next: after a crash, a fence, or a move to another host. This uses
-workerd's experimental cluster mode. The design is
+runs next: after a crash, a fence, or a move to another host. So
+`tw deploy --replace` and `tw host drain` move the workload without
+`--force-takeover`, and mgmt moves it by itself when its host is lost
+([below](#moves-and-automatic-failover)). This uses workerd's experimental
+cluster mode. The design is
 [ADR-056](design/adr/056-do-replication.md).
 
 It is off unless you turn it on. Without a bucket nothing changes.
@@ -31,7 +34,9 @@ server-side encryption, as for R2 blobs on an `s3` backend
 ([r2.md](r2.md)).
 
 Each workload uses its own prefix, `<prefix>/<tenant>/<workload>/`. Every
-host that may run the workload must use the same bucket and prefix.
+host that may run the workload must use the same bucket, prefix and
+endpoint URL: mgmt moves a replicated workload only between hosts whose
+`-do-bucket` and `-do-bucket-endpoint` match.
 
 ## Which buckets work
 
@@ -200,6 +205,47 @@ rename, not in place.
   next host serves them at once. hostd then closes that workerd's proxy, so
   nothing it still had in flight reaches the bucket.
 
+## Moves and automatic failover
+
+Without a bucket, mgmt guards every move of a workload with Durable
+Objects, because its storage stays on the old host's disk
+([ADR-028](design/adr/028-database-lease-clock-hosts-fence-themselves.md)
+§3): a takeover from a silent host needs `--force-takeover`, a
+`--replace` off a live host needs it too, and `tw host drain` needs
+`--allow-local-state-loss`.
+
+A workload whose deployment last reported `replicated` (or
+`bucket_unreachable`: its acknowledged writes are in the bucket all the
+same) moves without any of those:
+
+- **To a host on the same bucket only.** Each host with `-do-bucket`
+  advertises a fingerprint of its bucket, prefix and endpoint (the
+  `do-bucket:…` feature in `tw host ls --json`). Placement sends a
+  replicated workload only to a host with the same one. If there is none,
+  the deploy fails with `no_host` and says so. `--force-takeover` lifts
+  the requirement, and the objects start empty on a host without the
+  bucket.
+- **`tw deploy --replace`** and **`tw host drain`** move it with its
+  objects. The old workerd hands them back to the bucket as it stops.
+- **Automatic failover.** When a host stops heartbeating, mgmt waits for
+  the workload's lease to expire (45 s after the host's last renewal, so
+  the host has fenced itself 30 s in), then redeploys the workload on
+  another host with the bucket. Nobody has to run anything. The deploy is
+  audited with `by: tw-failover`, `takeoverFrom` and `doReplicated`. A
+  workload that can't move (no host with the bucket) is tried again every
+  minute.
+
+  Measured with `make e2e-do-cluster` (`TestAutoFailover`, local RustFS):
+  with the host cut off from mgmt, mgmt moved the workload 46.7 s after the
+  cut, and the object answered on the new host 0.09 s after it started,
+  with all 236 acknowledged writes. After `kill -9` of the host agent and
+  its workerd: 46.8 s and 0.07 s, with every acknowledged write. A host
+  without the bucket was never chosen.
+
+Workloads that aren't replicated (`local`, no report yet, or no bucket)
+keep the guarded path. Stateless workloads aren't moved automatically
+either; that is unchanged.
+
 ## Known limits
 
 This first version is opt-in and experimental. Know these before you turn
@@ -243,3 +289,8 @@ it on:
   its objects off. Requests wait for it, then go to the new deployment.
 - **Every host's clock must agree** within about 2 seconds with the
   bucket's.
+- **A failed-over host that resumes from a stall** (a long SIGSTOP or VM
+  pause) can run a request or two before it learns it was fenced
+  ([#501](https://github.com/rosskukulinski/tailworks/issues/501)). The
+  bucket refuses its writes to Durable Objects, but outbound requests that
+  code makes in that window aren't fenced.

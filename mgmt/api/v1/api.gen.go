@@ -2195,7 +2195,7 @@ type DeploymentCreate struct {
 	// replace the class's Dockerfile `image` / `images` entries; every ref is then pinned like any other.
 	ContainerImages *ContainerImages `json:"containerImages,omitempty"`
 
-	// ForceTakeover Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there).
+	// ForceTakeover Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there). Not needed when the workload's DO storage is replicated to a bucket (`doReplication` `replicated`) and the new host uses the same bucket: such a move is audited with `doReplicated` (docs/do-replication.md). With it, placement may also pick a host without the bucket, where the objects start empty.
 	ForceTakeover *bool `json:"forceTakeover,omitempty"`
 
 	// Host Pin a host.
@@ -2684,7 +2684,7 @@ type HostDeleteResult struct {
 
 // HostDrainRequest defines model for HostDrainRequest.
 type HostDrainRequest struct {
-	// AllowLocalStateLoss Move workloads with Durable Objects too; their storage stays behind on this host.
+	// AllowLocalStateLoss Move workloads with Durable Objects on this host's disk too; their storage stays behind. Workloads whose DO storage is replicated to a bucket move without it, to hosts on the same bucket.
 	AllowLocalStateLoss *bool `json:"allowLocalStateLoss,omitempty"`
 	DryRun              *bool `json:"dryRun,omitempty"`
 }

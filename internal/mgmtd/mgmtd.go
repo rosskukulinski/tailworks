@@ -272,7 +272,7 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 	}
 	if o.TSNetHostname != "" {
 		if o.TSNetControlURL == "" {
-			return nil, errors.New("-tsnet-hostname needs an explicit -tsnet-control-url")
+			return nil, errors.New("-tsnet-hostname needs an explicit -tsnet-control-url: https://controlplane.tailscale.com for Tailscale, or your Headscale URL")
 		}
 		ts = &tsnet.Server{Hostname: o.TSNetHostname, Dir: filepath.Join(o.StateDir, "tsnet"), ControlURL: o.TSNetControlURL,
 			Logf: func(string, ...any) {}}

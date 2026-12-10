@@ -970,10 +970,10 @@ Add `"tier": "microvm"` to the app's `tailworks.jsonc`, then `tw deploy`.
   (`volume_fenced`).
 
 **Fast starts.** tailworks keeps a small **warm pool** of pre-booted VMs that hold
-no tenant code (`tw-hostd -vm-pool`; auto: 2 within the huge-page
-reservation; `-1` turns it off). A deploy or restart claims one and loads the
-workload into it, and the VM is never reused for another workload. When the
-pool is empty, a VM is **restored from a base snapshot** of a warm VM that
+no tenant code (auto: 2 within the huge-page reservation; on a host you add
+with `tw host add`, `tw-hostd -vm-pool -1` turns it off). A deploy or
+restart claims one and loads the workload into it, and the VM is never
+reused for another workload. When the pool is empty, a VM is **restored from a base snapshot** of a warm VM that
 holds no tenant code and no keys (`-vm-snapshot`, on by default) instead of
 booting one. Use `-vm-snapshot-refill` to refill the pool by restoring too:
 refills are faster, but claims are slower. Each restored VM gets private

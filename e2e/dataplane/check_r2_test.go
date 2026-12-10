@@ -69,7 +69,7 @@ const (
 	// its next background catch-up (STALE_RETRY_MS 5 s, hostd/gen/js/store.js).
 	staleAfter = 8 * time.Second
 	// fenceBound: a fenced workload stops 30 s (FenceAfter) after its last
-	// heartbeat (every 3 s); 7 s more for the stop itself and load.
+	// heartbeat (every 1 s; 3 s before #489); 7 s more for the stop itself and load.
 	fenceBound = 40 * time.Second
 )
 

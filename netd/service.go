@@ -14,6 +14,14 @@ import (
 // address. Control routes the Service here only once it is defined and this
 // node is approved (policy autoApprovers.services for the node's tags).
 func (r *Registry) AdvertiseService(ctx context.Context, id, name string) error {
+	return r.AdvertiseServiceWith(ctx, id, name, ServiceOptions{})
+}
+
+// AdvertiseServiceWith is AdvertiseService with options: with HTTPS the
+// Service is also served on :443 with its own certificate
+// (servicehttps.go). Called again with other options, it changes the
+// ports in place.
+func (r *Registry) AdvertiseServiceWith(ctx context.Context, id, name string, so ServiceOptions) error {
 	if err := tssvc.Validate(name); err != nil {
 		return err
 	}
@@ -27,8 +35,23 @@ func (r *Registry) AdvertiseService(ctx context.Context, id, name string) error 
 	if state != StateReady || svc == nil {
 		return fmt.Errorf("netd: object %s is %s; a Service needs a ready node", id, state)
 	}
-	if err := svc.Advertise(ctx, name, uint16(r.cfg.IngressPort)); err != nil {
+	ports := []uint16{uint16(r.cfg.IngressPort)}
+	if so.HTTPS {
+		// The certificate source first: a tailnet without certificates
+		// fails here, before anything is advertised.
+		if err := o.serviceTLSOn(ctx, name); err != nil {
+			return err
+		}
+		ports = append(ports, TailnetHTTPSPort)
+	}
+	if err := svc.Advertise(ctx, name, ports...); err != nil {
+		if so.HTTPS {
+			o.serviceTLSOff(name)
+		}
 		return err
+	}
+	if !so.HTTPS {
+		o.serviceTLSOff(name)
 	}
 	o.mu.Lock()
 	if st := o.state; st != StateReady || o.svc != svc { // killed or rejoined meanwhile
@@ -44,6 +67,7 @@ func (r *Registry) AdvertiseService(ctx context.Context, id, name string) error 
 	if shs != nil {
 		shs.SetKeepAlivesEnabled(true)
 	}
+	o.setServiceTLSKeepAlives(true)
 	return nil
 }
 
@@ -67,8 +91,12 @@ func (r *Registry) WithdrawService(ctx context.Context, id, name string) error {
 		return nil
 	}
 	err := svc.Withdraw(ctx, name)
+	o.serviceTLSOff(name)
 	if none && shs != nil {
 		shs.SetKeepAlivesEnabled(false)
+	}
+	if none {
+		o.setServiceTLSKeepAlives(false)
 	}
 	return err
 }

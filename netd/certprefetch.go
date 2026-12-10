@@ -26,7 +26,10 @@ func PrefetchCert(ctx context.Context, lc *local.Client, name string, log *slog.
 	go func() {
 		st := time.Now()
 		for attempt := 1; ; attempt++ {
-			cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			// Issuance runs under this context (tailscaled cancels the
+			// ACME order with it); a Service name's first certificate
+			// has taken 4 minutes (#749), so allow 10.
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 			_, _, err := lc.CertPair(cctx, name)
 			cancel()
 			if err == nil {

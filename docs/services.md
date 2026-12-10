@@ -76,8 +76,10 @@ caps the caller didn't use (H22, measured below).
   the workload node is deployed with. On Headscale, or when those tags
   aren't defined, it stays a line for you to add.
 - **Service definition:** mgmt creates it (port `tcp:80`, the attributed
-  HTTP ingress) with the comment `managed by tw: tenant=<id> workload=<name>`.
-  - A redeploy adopts its own definition.
+  HTTP ingress, plus `tcp:443` with [`tailnet.https`](#https-on-the-service-name))
+  with the comment `managed by tw: tenant=<id> workload=<name>`.
+  - A redeploy adopts its own definition. It lists `tcp:443` exactly while
+    `tailnet.https` is on; any other port you added stays.
   - A Service with any other comment is refused with `409 service_conflict`.
     One tenant or workload can never take over another's name on a shared
     tailnet. To hand an existing Service to a workload, set its comment to
@@ -88,8 +90,8 @@ caps the caller didn't use (H22, measured below).
 - **Credential:** the OAuth client needs **Services › Write**; without it
   the deploy fails with `502 service_api_failed` and says so.
 - **Output:** the deploy prints
-  `✓ service svc:support · http://support.<tailnet>/`, and
-  `GET /v1/deployments/{id}` has `endpoint.service`.
+  `✓ service svc:support · http://support.<tailnet>/` (`https://` with
+  `tailnet.https`), and `GET /v1/deployments/{id}` has `endpoint.service`.
 
 **Callers need a grant to the `svc:` name**, for example
 `{"src": ["tag:agent"], "dst": ["svc:support"], "ip": ["tcp:80"]}`.
@@ -122,8 +124,55 @@ the VIP at once. It also turns off keep-alives on Service connections: idle
 ones close, and active ones answer `Connection: close`. Callers' pooled
 connections therefore re-resolve instead of sticking to a host that no
 longer serves. Requests already in flight finish; a kill RSTs them.
-`tw-hostd`'s status shows `Service {name, advertised, healthy, reason}` per
-workload.
+`tw-hostd`'s status shows `Service {name, advertised, healthy, reason, https}`
+per workload.
+
+### HTTPS on the Service name
+
+With `"https": true` next to `"service"` ([`tailnet.https`](tailworks-jsonc.md#tailnethttps)),
+the Service is also served on `https://support.<tailnet>.ts.net/`, port 443,
+with a certificate for the Service's own name:
+
+- **TLS is terminated by tailworks, not by Tailscale's serve.** tssvc
+  intercepts the VIP's `:443` exactly as it does `:80` (an empty serve-config
+  handler), and netd terminates TLS in process with the certificate the
+  host's node gets from its LocalAPI for `support.<tailnet>.ts.net`. Serve's
+  own HTTPS handler would proxy from loopback and lose the caller. So WhoIs
+  still sees the real caller, with caps scoped to the VIP as above, and the
+  Worker sees an `https://` `request.url` and `X-Forwarded-Proto: https`.
+- **The certificate:** control lists the Service name among a node's
+  certificate domains once the node hosts the Service, and the node requests
+  the certificate from Let's Encrypt through Tailscale like its own. The
+  first one took from 35 seconds to 4 minutes in our runs; the host starts
+  the request when it advertises, so the first `https://` calls right after
+  the first deploy can wait for it, or fail until it's issued. A client must send the name (SNI); a TLS call to the bare VIP
+  fails the handshake.
+- **Callers need a grant on `tcp:443` too**, for example
+  `{"src": ["tag:agent"], "dst": ["svc:support"], "ip": ["tcp:80", "tcp:443"]}`.
+  The grant `tw deploy` and `tw policy` print covers both ports, and the
+  preflight warns about a caller whose grant to the Service covers `tcp:80`
+  but not `tcp:443`.
+- **Health and withdrawal** are those of `:80`: both ports are advertised
+  together, and withdrawn together on undeploy, a move, a kill or failed
+  probes. A redeploy that turns `https` off re-advertises the Service on
+  `:80` alone (it stays up on `:80` meanwhile) and drops `tcp:443` from the
+  definition.
+- **No certificates on the tailnet:** the deploy fails with
+  [`tailnet_https_unavailable`](errors.md#tailnet_https_unavailable) before
+  it replaces the active deployment, as for the node's own `https://`.
+  Headscale refuses both `tailnet.service` and `tailnet.https`.
+- **Hosts:** it needs hosts that offer the `service-https` feature
+  ([upgrading.md](upgrading.md)); an older host isn't picked for such a
+  workload.
+- **Replicas:** each replica's workload node requests the Service
+  certificate on its own (its own key, its own ACME order) and renews it on
+  its own, so a renewal or a failed issuance on one host doesn't touch the
+  others. A node keeps its certificate across redeploys; a new replica or a
+  re-minted node issues a new one. Let's Encrypt allows only a few identical
+  certificates for the same name per week (5 at the time of writing), so
+  adding many replicas or re-minting nodes repeatedly in a week can leave a
+  new host without a certificate for a while; hosts that have one keep
+  serving.
 
 **The definition outlives the deployment.** `tw undeploy` and `tw down`
 withdraw the advertisement but keep the definition, so the VIP stays stable
@@ -195,7 +244,9 @@ the preflight and at the deploy.
   replicas.
 - **Service:** all replicas host the same Service, which belongs to the
   workload: `svc:<workload>` by default ([above](#when-tailworks-adds-a-service-by-default)). Each host gates its own advertisement on its replica's health
-  (above), so a stalled or failing replica drops out on its own.
+  (above), so a stalled or failing replica drops out on its own. With
+  `tailnet.https`, each host gets the Service certificate on its own
+  ([above](#https-on-the-service-name)).
 - **Lifecycle:**
   - a redeploy with a smaller count undeploys the extra replicas, and
     undeploying the workload undeploys them all;

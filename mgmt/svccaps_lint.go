@@ -15,7 +15,8 @@ import (
 // One warning per (src, cap) that a tag grant has and no svc: grant does,
 // with the grant to add. Never fails the preflight: the caps are the
 // operator's own policy, and calls to the node's own name still get them.
-func serviceCapWarnings(pol *Policy, service string, wlTags []string) []string {
+// With tailnet.https the suggested grant covers tcp:443 too (#749).
+func serviceCapWarnings(pol *Policy, service string, wlTags []string, https bool) []string {
 	if pol == nil || service == "" || len(wlTags) == 0 {
 		return nil
 	}
@@ -59,7 +60,7 @@ func serviceCapWarnings(pol *Policy, service string, wlTags []string) []string {
 	})
 	var out []string
 	for _, k := range keys {
-		g, _ := json.Marshal(map[string]any{"src": []string{k.src}, "dst": []string{service}, "ip": []string{"tcp:80"},
+		g, _ := json.Marshal(map[string]any{"src": []string{k.src}, "dst": []string{service}, "ip": ServicePorts(https),
 			"app": map[string][]json.RawMessage{k.cap: onTag[k]}})
 		out = append(out, fmt.Sprintf("%s has %s on the workload tags but not on %s, so calls through the Service won't see it in caps(); add to \"grants\": %s",
 			k.src, k.cap, service, g))

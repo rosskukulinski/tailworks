@@ -42,7 +42,6 @@ build, `scripts/npm-publish.sh`, `release.yml` npm pack,
 - `make test-sdk`: ok (CreateMcpHandlerWithTailnet, McpHandlerWithTailnet, …).
 - `make test-vitest`: 9 passed (includes the mcp template).
 - `make changes-check`: ok.
-- `make demo-test`: see the PR (local runs could not reach the demo nodes
-  from the Headscale "laptop" container; the mcp template built and deployed).
+- `make demo-test`: inconclusive. Locally the mcp template built and deployed, then the Headscale "laptop" container could not reach any demo node (hung at step 5); mbp has no Docker (skipped).
 - `make e2e-compat`: skipped; no compat row uses `@tailworks/mcp`, and it
   needs the real tailnet.

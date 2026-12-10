@@ -16,3 +16,5 @@ or the store clock without changing `Credential`. The flake took 3.6 s.
 
 - `go test -race -run TestMM_H05 -count=10 -v ./mgmt/` with 18 `yes` CPU
   burners running: PASS 10/10, released after 509 to 514 ms each.
+- `make lint`: PASS (local, after merging `origin/master`).
+- `make test` (offloaded to mbp with `mbp-test.sh`): PASS.

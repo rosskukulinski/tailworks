@@ -49,7 +49,7 @@ func signV4(req *http.Request, c Credentials, region, service, payloadHash strin
 	hdrs := map[string]string{"host": host}
 	for k, vs := range req.Header {
 		lk := strings.ToLower(k)
-		if strings.HasPrefix(lk, "x-amz-") || lk == "range" || lk == "content-md5" || lk == "content-type" {
+		if strings.HasPrefix(lk, "x-amz-") || strings.HasPrefix(lk, "x-goog-") || lk == "range" || lk == "content-md5" || lk == "content-type" {
 			for i := range vs {
 				vs[i] = strings.Join(strings.Fields(vs[i]), " ")
 			}

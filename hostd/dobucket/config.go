@@ -34,9 +34,9 @@ type Flags struct {
 
 // Register adds the flags to fs.
 func (f *Flags) Register(fs *flag.FlagSet) {
-	fs.StringVar(&f.Bucket, "do-bucket", "", "replicate Durable Object storage to this S3-compatible bucket, s3://bucket[/prefix] (workerd's experimental cluster mode; each workload under <prefix>/<tenant>/<workload>/; docs/do-replication.md). Default: DO storage stays on this host's disk")
-	fs.StringVar(&f.Endpoint, "do-bucket-endpoint", "", "-do-bucket: the S3 endpoint URL, e.g. https://<account>.r2.cloudflarestorage.com (default https://s3.<region>.amazonaws.com)")
-	fs.StringVar(&f.Region, "do-bucket-region", "us-east-1", "-do-bucket: signing region (R2: auto)")
+	fs.StringVar(&f.Bucket, "do-bucket", "", "replicate Durable Object storage to this bucket: s3://bucket[/prefix] (S3-compatible), or gs://bucket[/prefix] (Google Cloud Storage, with HMAC keys) (workerd's experimental cluster mode; each workload under <prefix>/<tenant>/<workload>/; docs/do-replication.md). Default: DO storage stays on this host's disk")
+	fs.StringVar(&f.Endpoint, "do-bucket-endpoint", "", "-do-bucket: the endpoint URL, e.g. https://<account>.r2.cloudflarestorage.com (default https://s3.<region>.amazonaws.com; gs://: https://storage.googleapis.com)")
+	fs.StringVar(&f.Region, "do-bucket-region", "", "-do-bucket: signing region (default us-east-1; R2 and gs://: auto)")
 	fs.StringVar(&f.Credentials, "do-bucket-credentials", "", "-do-bucket: 0600 file of AWS_ACCESS_KEY_ID=, AWS_SECRET_ACCESS_KEY= (and AWS_SESSION_TOKEN=) lines, reread when it changes; only tw-hostd reads it, never workerd (default: those variables in tw-hostd's environment)")
 	fs.IntVar(&f.TimeDivisor, "do-cluster-time-divisor", 1, "-do-bucket, tests only: workerd's unsafeTimeDivisor (shortens its 20 s node lease; bucket stalls past the shortened bounds stop the workload)")
 }
@@ -57,9 +57,16 @@ func (f *Flags) Open(getenv func(string) string) (*Config, error) {
 	c.Region = f.Region
 	if c.Region == "" {
 		c.Region = "us-east-1"
+		if c.GCS {
+			c.Region = "auto"
+		}
 	}
 	ep := f.Endpoint
-	if ep == "" {
+	switch {
+	case ep != "":
+	case c.GCS:
+		ep = gcsEndpoint
+	default:
 		ep = "https://s3." + c.Region + ".amazonaws.com"
 	}
 	u, err := url.Parse(ep)
@@ -97,6 +104,11 @@ type Config struct {
 	// TimeDivisor is workerd's unsafeTimeDivisor (1 outside tests).
 	TimeDivisor int
 
+	// GCS: the bucket is Google Cloud Storage (gs://), reached through its
+	// XML API with HMAC keys. workerd still speaks S3 to the proxy, which
+	// translates conditions and versions (gcs.go).
+	GCS bool
+
 	credsFile string
 	getenv    func(string) string
 
@@ -107,11 +119,15 @@ type Config struct {
 
 var bucketRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
-// Parse reads s3://bucket[/prefix].
+// Parse reads s3://bucket[/prefix] or gs://bucket[/prefix].
 func Parse(s string) (*Config, error) {
+	gcs := false
 	rest, ok := strings.CutPrefix(s, "s3://")
 	if !ok {
-		return nil, fmt.Errorf("-do-bucket %q: want s3://bucket[/prefix]", s)
+		rest, gcs = strings.CutPrefix(s, "gs://")
+	}
+	if !ok && !gcs {
+		return nil, fmt.Errorf("-do-bucket %q: want s3://bucket[/prefix] or gs://bucket[/prefix]", s)
 	}
 	b, p, _ := strings.Cut(rest, "/")
 	if !bucketRE.MatchString(b) {
@@ -126,14 +142,22 @@ func Parse(s string) (*Config, error) {
 	if p != "" {
 		p += "/"
 	}
-	return &Config{Bucket: b, Prefix: p}, nil
+	return &Config{Bucket: b, Prefix: p, GCS: gcs}, nil
 }
 
 var segRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
 // String is the bucket as the operator gave it.
 func (c *Config) String() string {
-	return "s3://" + c.Bucket + "/" + c.Prefix + " at " + c.Endpoint.Redacted()
+	return c.URL(c.Prefix) + " at " + c.Endpoint.Redacted()
+}
+
+// URL is the bucket's URL, s3:// or gs://, with path p.
+func (c *Config) URL(p string) string {
+	if c.GCS {
+		return "gs://" + c.Bucket + "/" + p
+	}
+	return "s3://" + c.Bucket + "/" + p
 }
 
 // Scope is a workload's key prefix in the bucket, without the trailing

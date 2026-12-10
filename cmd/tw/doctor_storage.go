@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/hostd/dobucket"
 	"github.com/rosskukulinski/tailworks/mgmt"
 )
 
@@ -30,6 +32,30 @@ const (
 func doctorStorage(run func(string, func() (string, string, string)), s *state) {
 	run("data_disk", func() (string, string, string) { return doctorDataDisk(s) })
 	run("store_sizes", func() (string, string, string) { return doctorStoreSizes(s) })
+	run("do_bucket", func() (string, string, string) { return doctorDOBucket(s) })
+}
+
+// doctorDOBucket runs hostd's bucket check (hostd/dobucket/check.go)
+// against tw up's --do-bucket, when one is set.
+func doctorDOBucket(s *state) (string, string, string) {
+	if s == nil || s.remote() || s.Cfg.DOBucket == "" {
+		return "skip", "no --do-bucket: Durable Objects stay on this machine's disk (docs/do-replication.md)", ""
+	}
+	bc, err := s.Cfg.doBucketFlags().Open(os.Getenv)
+	if err != nil {
+		return "fail", "tw.json do-bucket: " + err.Error(), "tw up --do-bucket … again (docs/do-replication.md)"
+	}
+	err = doBucketCheck(bc)
+	if err == nil {
+		return "ok", bc.String() + " passes: conditional writes, one winner when writers race, listings", ""
+	}
+	var ce *cliErr
+	errors.As(doBucketCheckErr(err), &ce)
+	st := "fail"
+	if dobucket.IsCheckKind(err, dobucket.CheckUnreachable) {
+		st = "warn" // replicated workloads stop until it answers (bucket_unreachable)
+	}
+	return st, bc.String() + ": " + err.Error(), strings.Join(ce.Fix, "; ")
 }
 
 // diskFree is the space available to this user on dir's volume, and the

@@ -54,13 +54,13 @@ Store and custody (Postgres, setec):
 
 Replicated Durable Objects (your S3-compatible bucket):
   -do-bucket string
-    	replicate Durable Object storage to your S3-compatible bucket, s3://bucket[/prefix] (R2, S3, or a server with conditional writes; workerd's experimental cluster mode; docs/do-replication.md). Default: DO storage stays on this machine's disk
+    	replicate Durable Object storage to your bucket: s3://bucket[/prefix] (R2, S3, or a server with conditional writes) or gs://bucket[/prefix] (Google Cloud Storage, HMAC keys); workerd's experimental cluster mode; docs/do-replication.md. Default: DO storage stays on this machine's disk
   -do-bucket-credentials string
-    	--do-bucket: 0600 file of AWS_ACCESS_KEY_ID= and AWS_SECRET_ACCESS_KEY= lines (tw.json keeps only its path; workerd never sees it)
+    	--do-bucket: 0600 file of AWS_ACCESS_KEY_ID= and AWS_SECRET_ACCESS_KEY= lines (gs://: an HMAC key's access ID and secret; tw.json keeps only its path; workerd never sees it)
   -do-bucket-endpoint string
-    	--do-bucket: its S3 endpoint URL, e.g. https://<account>.r2.cloudflarestorage.com (default AWS S3 in --do-bucket-region)
+    	--do-bucket: its endpoint URL, e.g. https://<account>.r2.cloudflarestorage.com (default AWS S3 in --do-bucket-region; gs://: https://storage.googleapis.com)
   -do-bucket-region string
-    	--do-bucket: signing region (default us-east-1; R2: auto)
+    	--do-bucket: signing region (default us-east-1; R2 and gs://: auto)
 
 Retention:
   -audit-max-age duration

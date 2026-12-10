@@ -2129,7 +2129,9 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 	// runs on a context of its own: when a stalled store or custody spent
 	// this attempt's mintFinishTimeout, ctx is already done, a DeleteKey on
 	// it never reached the API, and the retry minted a second live key for
-	// the object (#776).
+	// the object (#776). A replica SIGKILLed before the commit never gets
+	// here: its key stays live, unreferenced and unreleased, until it
+	// expires at the API (KeyExpiry); e2e/multimgmt's I3 tolerates only that.
 	undo := func() {
 		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mintFinishTimeout)
 		defer cancel()

@@ -4,6 +4,7 @@ package multimgmt
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -273,6 +274,39 @@ func hostLoop(ctx context.Context, c *cluster, g *rng, s setup) {
 
 // ---- oracle ----
 
+// mmI3Referenced returns the key IDs ever committed to an object or
+// released as a credential: each object's key_id, and the keyID of every
+// mint and credential record in the audit chain or still in the outbox.
+func mmI3Referenced(db *sql.DB) map[string]bool {
+	ref := map[string]bool{}
+	add := func(q string, record bool) {
+		rows, err := db.Query(q)
+		if err != nil {
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var v string
+			rows.Scan(&v)
+			var r struct {
+				Kind   string
+				Detail struct{ KeyID string }
+			}
+			if !record {
+				ref[v] = true // objects.key_id
+				continue
+			}
+			if json.Unmarshal([]byte(v), &r) == nil && (r.Kind == "mint" || r.Kind == "credential") && r.Detail.KeyID != "" {
+				ref[r.Detail.KeyID] = true
+			}
+		}
+	}
+	add("SELECT key_id FROM objects WHERE key_id<>''", false)
+	add("SELECT raw FROM audit WHERE kind IN ('mint','credential')", true)
+	add("SELECT record FROM audit_outbox", true)
+	return ref
+}
+
 type invariant struct {
 	ID       string `json:"id"`
 	OK       bool   `json:"ok"`
@@ -323,13 +357,11 @@ func checkInvariants(t *testing.T, c *cluster, g *rng, s setup, h *history, r *r
 		os.WriteFile(filepath.Join(r.dir, "pending.txt"), []byte(sb.String()), 0o600)
 	}
 
-	// I3: at most one undeleted key per object; every minted object's credential is releasable.
-	liveDup := 0
-	for _, n := range c.ts.liveKeyCounts() {
-		if n > 1 {
-			liveDup++
-		}
-	}
+	// I3: at most one undeleted key per object; every minted object's
+	// credential is releasable. mmI3Check (i3oracle_test.go) tolerates only
+	// a SIGKILL orphan (#776).
+	dup, tolerated := mmI3Check(c.ts.liveObjectKeys(), mmI3Referenced(db), c.killTimes())
+	liveDup := len(dup)
 	rows, _ := db.Query("SELECT id FROM objects WHERE tenant_id=$1 AND status='minted'", s.tenantID)
 	var minted []string
 	for rows.Next() {
@@ -344,7 +376,8 @@ func checkInvariants(t *testing.T, c *cluster, g *rng, s setup, h *history, r *r
 			badCred++
 		}
 	}
-	add("I3", liveDup == 0 && badCred == 0, "objects with >1 undeleted key: %d; minted objects whose credential can't be released: %d/%d", liveDup, badCred, len(minted))
+	add("I3", liveDup == 0 && badCred == 0, "objects with >1 undeleted key: %d %v; minted objects whose credential can't be released: %d/%d; SIGKILL orphans tolerated: %d %v",
+		liveDup, first(dup, 5), badCred, len(minted), len(tolerated), first(tolerated, 5))
 
 	// I5: no root over maxLive.
 	var over int

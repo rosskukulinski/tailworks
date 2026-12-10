@@ -84,6 +84,8 @@ func (h *Host) ingressHandler(t *tenant) http.Handler {
 			writeAPIError(w, &apiError{Code: "upstream_unavailable", Detail: why})
 			return
 		}
+		// stallfenceconn.go (#572): the same gate on an upgraded connection.
+		w = h.stallFenceUpgrades(w, wl)
 		if h.serveApprovals(w, r, wl, o, blob) { // approvals.go: /_tw/approvals
 			return
 		}

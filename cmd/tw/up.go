@@ -1522,13 +1522,8 @@ func remoteStatus(f *flags, s *state) error {
 	if err != nil {
 		return err
 	}
-	hosts, _ := listAll[mgmt.Host](ctx, s.mgmt(), "/v1/hosts", 0)
-	tenants := []remoteTenant{}
-	for _, t := range s.tenants() {
-		tv := remoteTenant{TenantRef: t}
-		tv.Deployments, _ = listAll[mgmt.DeploymentView](ctx, s.mgmt(), "/v1/deployments?latest=true&tenant="+url.QueryEscape(t.TenantID), 0)
-		tenants = append(tenants, tv)
-	}
+	tenants, tenantsErr, hosts, hostsErr := remoteStatusLists(ctx, s) // status_remotelists.go
+	failed := remoteListFailure(tenantsErr, hostsErr, tenants)
 	live := 0
 	for _, h := range hosts {
 		if h.Live(time.Now()) {
@@ -1537,16 +1532,19 @@ func remoteStatus(f *flags, s *state) error {
 	}
 	capv, resv := containerState(ctx, s.mgmt(), "")
 	degraded := degradedStores(ctx, s.mgmt(), "")
-	res := map[string]any{"linked": s.Link, "stateDir": s.Dir, "whoami": w, "hosts": hosts, "tenants": tenants, "healthy": live > 0,
+	res := map[string]any{"linked": s.Link, "stateDir": s.Dir, "whoami": w, "hosts": hosts, "tenants": tenants, "healthy": live > 0 && failed == "",
 		"hostCapacity": capv, "containerReservations": resv}
 	if len(degraded) > 0 {
 		res["degradedStores"] = degraded
 	}
-	emit(f, res, func() { printRemoteStatus(s, w, hosts, tenants, live, degraded, capv, resv) }) // status_view.go
-	if live == 0 {
-		return fail("unhealthy", "no live host at "+s.Link.Endpoint).withFix("tw status on the host")
+	if hostsErr != "" {
+		res["hostsError"] = hostsErr
 	}
-	return nil
+	if tenantsErr != "" {
+		res["tenantsError"] = tenantsErr
+	}
+	emit(f, res, func() { printRemoteStatus(s, w, hosts, hostsErr, tenants, tenantsErr, live, degraded, capv, resv) }) // status_view.go
+	return remoteStatusErr(s, failed, live)
 }
 
 // tierLine describes the isolation tiers the running host offers.

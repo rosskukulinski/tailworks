@@ -896,7 +896,13 @@ func (a *v1api) ListDeployments(w http.ResponseWriter, r *http.Request, params v
 	ds = keepTenants(ds, mine, n, func(d Deployment) string { return d.TenantID })
 	views := make([]deploymentView, 0, len(ds))
 	for _, d := range ds {
-		if v, err := a.deploymentView(r, d.ID); err == nil {
+		v, err := a.deploymentView(r, d.ID)
+		switch {
+		case errors.Is(err, ErrNotFound): // deleted since the list
+		case err != nil:
+			writeErr(w, r, err) // a store error is not "no deployment" (#670)
+			return
+		default:
 			views = append(views, v)
 		}
 	}

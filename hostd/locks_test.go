@@ -229,14 +229,16 @@ func TestLockTemplate(t *testing.T) {
 	})
 
 	t.Run("RenewAndReleaseOnlyByHolder", func(t *testing.T) {
-		a := c1.lock(t, base, "job:renew", "acquire", map[string]any{"ttlMs": 2000})
+		// The lock's expiry runs on workerd's clock, which the test can't
+		// move, so the leases here are the template's cap (10 s), and the
+		// release comes right after the renew. With 2 s leases and the
+		// checks between renew and release, a loaded runner let the lease
+		// expire first, and release rightly said lock_lost (expired) (#709).
+		const ttl = 10000
+		st := time.Now()
+		a := c1.lock(t, base, "job:renew", "acquire", map[string]any{"ttlMs": ttl})
 		if a.Status != 200 {
 			t.Fatalf("acquire %+v", a)
-		}
-		time.Sleep(300 * time.Millisecond)
-		r := c1.lock(t, base, "job:renew", "renew", map[string]any{"token": a.Token, "ttlMs": 2000})
-		if r.Status != 200 || r.ExpiresAt <= a.ExpiresAt || r.Token != a.Token {
-			t.Fatalf("renew %+v (acquired %+v)", r, a)
 		}
 		// The right token from another node: not the holder.
 		if x := c2.lock(t, base, "job:renew", "renew", map[string]any{"token": a.Token}); x.Status != 403 || x.Error != "not_holder" {
@@ -248,10 +250,16 @@ func TestLockTemplate(t *testing.T) {
 		if x := c1.lock(t, base, "job:renew", "renew", map[string]any{"token": a.Token - 1}); x.Status != 409 || x.Error != "lock_lost" {
 			t.Fatalf("renew with a wrong token: %+v", x)
 		}
-		if x := c1.lock(t, base, "job:renew", "release", map[string]any{"token": a.Token}); x.Status != 200 || x.Held || x.Why != "released" {
-			t.Fatalf("release %+v", x)
+		time.Sleep(50 * time.Millisecond) // so the renewed deadline is later
+		r := c1.lock(t, base, "job:renew", "renew", map[string]any{"token": a.Token, "ttlMs": ttl})
+		if r.Status != 200 || r.ExpiresAt <= a.ExpiresAt || r.Token != a.Token {
+			t.Fatalf("renew %v after acquire: %+v (acquired %+v)", time.Since(st).Round(time.Millisecond), r, a)
 		}
-		b := c2.lock(t, base, "job:renew", "acquire", map[string]any{"ttlMs": 2000})
+		st = time.Now()
+		if x := c1.lock(t, base, "job:renew", "release", map[string]any{"token": a.Token}); x.Status != 200 || x.Held || x.Why != "released" {
+			t.Fatalf("release %v after renew: %+v", time.Since(st).Round(time.Millisecond), x)
+		}
+		b := c2.lock(t, base, "job:renew", "acquire", map[string]any{"ttlMs": ttl})
 		if b.Status != 200 || b.Token <= a.Token {
 			t.Fatalf("acquire after release: %+v (previous token %d)", b, a.Token)
 		}
@@ -259,11 +267,15 @@ func TestLockTemplate(t *testing.T) {
 	})
 
 	t.Run("ExpiresWithoutRenewal", func(t *testing.T) {
-		a := c1.lock(t, base, "job:expiry", "acquire", map[string]any{"ttlMs": 1000})
+		// This one waits for the expiry on workerd's clock. The lease is
+		// 3 s, not 1 s (#709): the contender below must get there before it
+		// runs out, and on a loaded runner one request has taken ~0.5 s.
+		const ttl = 3000
+		a := c1.lock(t, base, "job:expiry", "acquire", map[string]any{"ttlMs": ttl})
 		if a.Status != 200 {
 			t.Fatalf("acquire %+v", a)
 		}
-		if x := c2.lock(t, base, "job:expiry", "acquire", nil); x.Status != 409 || x.RetryAfter <= 0 || x.RetryAfter > 1000 {
+		if x := c2.lock(t, base, "job:expiry", "acquire", nil); x.Status != 409 || x.RetryAfter <= 0 || x.RetryAfter > ttl {
 			t.Fatalf("contender before expiry: %+v", x)
 		}
 		// The alarm frees it; nobody has to ask first: with no request to the
@@ -275,12 +287,12 @@ func TestLockTemplate(t *testing.T) {
 			if strings.Contains(string(b), "lock_expired") {
 				break
 			}
-			if time.Since(st) > 10*time.Second {
-				t.Fatalf("no lock_expired note 10 s after a 1 s lease (alarm didn't fire?)")
+			if time.Since(st) > 15*time.Second {
+				t.Fatalf("no lock_expired note 15 s after a 3 s lease (alarm didn't fire?)")
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
-		t.Logf("alarm freed the 1000 ms lease; audit note seen %v after acquire returned", time.Since(st).Round(time.Millisecond))
+		t.Logf("alarm freed the %d ms lease; audit note seen %v after acquire returned", ttl, time.Since(st).Round(time.Millisecond))
 		for {
 			x := c2.lock(t, base, "job:expiry", "status", nil)
 			if !x.Held {
@@ -289,8 +301,8 @@ func TestLockTemplate(t *testing.T) {
 				}
 				break
 			}
-			if time.Since(st) > 5*time.Second {
-				t.Fatalf("still held 5 s after a 1 s lease: %+v", x)
+			if time.Since(st) > 15*time.Second {
+				t.Fatalf("still held 15 s after a 3 s lease: %+v", x)
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
@@ -307,7 +319,8 @@ func TestLockTemplate(t *testing.T) {
 		var last int64
 		for i := range 8 {
 			c := clients[i%len(clients)]
-			a := c.lock(t, base, "job:seq", "acquire", map[string]any{"ttlMs": 5000})
+			// The template's cap, so the release can't race the expiry.
+			a := c.lock(t, base, "job:seq", "acquire", map[string]any{"ttlMs": 10000})
 			if a.Status != 200 || a.Token <= last {
 				t.Fatalf("round %d (%s): %+v after token %d", i, c.name, a, last)
 			}

@@ -4597,6 +4597,7 @@ Additions to a tailnet policy, in the policy file's own shape.
 | `srcTags` | array of string | no | The tags checked (workload + object tags from the bundle). |
 | `tagOwnerProblems` | array of string | no | For a tenant with its own `ownerTag`, the tags its owner tag doesn't own, or that another tenant's owner tag on the tailnet owns. Makes `ok` false. |
 | `tagOwnersSnippet` | string | no |  |
+| `unapprovedWorkflows` | array of string | no | The bundle's Workflows (wrangler `workflows`) that no `github.com/rosskukulinski/tailworks/cap/approve` grant covers yet: none whose `dst` reaches the workload node's tags or `tag:tw-mgmt` and whose values allow the workload and Workflow (docs/approvals.md). `tw deploy` warns. Never makes `ok` false. |
 | `unchecked` | array of string | no | `tailnet.connects` entries that are names, not tags. |
 | `undefinedConnects` | array of string | no | `tailnet.connects` tags in `tag:tw*` (another tailworks app's, not deployed yet) that have no `tagOwners` entry; the control plane rejects a grant to them. `tagOwnersSnippet` defines them too, so `tw policy --apply` writes them with the grants. Never set for a tenant with its own `ownerTag`. Makes `ok` false. |
 

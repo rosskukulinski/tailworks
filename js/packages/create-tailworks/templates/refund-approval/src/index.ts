@@ -93,13 +93,22 @@ export class RefundWorkflow extends AgentWorkflow<RefundAgent, RefundParams> {
 // The approvals page: same-origin fetches to tailworks' endpoint on this node
 // (tailworks answers them; app code never sees the decision request).
 const PAGE = `<!doctype html><meta charset="utf-8"><title>refund approvals</title>
-<style>body{font:15px system-ui;margin:2em}td,th{padding:.3em .8em;text-align:left}</style>
-<h1>refunds waiting for approval</h1><p id="who"></p><table id="t"></table>
+<style>body{font:15px system-ui;margin:2em}td,th{padding:.3em .8em;text-align:left}pre{white-space:pre-wrap;background:#f4f4f4;padding:.8em}</style>
+<h1>refunds waiting for approval</h1><p id="who"></p><div id="fix" hidden>
+<p>To decide here, add this grant to your tailnet policy (<a href="https://github.com/rosskukulinski/tailworks/blob/master/docs/approvals.md">docs/approvals.md</a>):</p>
+<pre id="snippet"></pre></div><table id="t"></table>
 <script>
+// showError shows a refusal, and the grant tailworks says to add (snippet).
+function showError(j) {
+  document.getElementById("who").textContent = j.code + ": " + j.message;
+  document.getElementById("fix").hidden = !j.snippet;
+  document.getElementById("snippet").textContent = j.snippet || "";
+}
 async function load() {
   const r = await fetch("/_tw/approvals");
   const j = await r.json();
-  if (!r.ok) { document.getElementById("who").textContent = j.code + ": " + j.message; return; }
+  if (!r.ok) { showError(j); return; }
+  document.getElementById("fix").hidden = true;
   document.getElementById("who").textContent = "you are " + (j.approver.user || j.approver.node);
   const t = document.getElementById("t");
   t.innerHTML = "<tr><th>refund</th><th>params</th><th>waiting since</th><th></th></tr>";
@@ -116,7 +125,8 @@ async function load() {
         const comment = prompt(decision + " " + a.instance + ": comment?") ?? "";
         const res = await fetch("/_tw/approvals/" + a.workflow + "/" + a.instance, {
           method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision, comment }) });
-        alert(res.ok ? decision + "d" : (await res.json()).message);
+        if (!res.ok) { showError(await res.json()); return; }
+        alert(decision + "d");
         load();
       };
       c.append(b, " ");

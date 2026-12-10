@@ -3246,6 +3246,11 @@ type PreflightRequest struct {
 	// Public: the workload declares public routes, so tag:tw-public needs
 	// the funnel nodeAttr (ADR-029 D6).
 	Public bool `json:"public,omitempty"`
+
+	// Workload and its Workflows, with WorkloadTags, check that someone
+	// may approve them (approverspreflight.go).
+	Workload  string   `json:"workload,omitempty"`
+	Workflows []string `json:"workflows,omitempty"`
 }
 
 // PreflightMissing is one missing grant.
@@ -3292,6 +3297,10 @@ type PreflightResult struct {
 	// not deployed yet) with no tagOwners entry; TagOwnersSnippet defines
 	// them too (connectstags.go).
 	UndefinedConnects []string `json:"undefinedConnects,omitempty"`
+
+	// UnapprovedWorkflows: the app's Workflows that no approve grant
+	// covers yet (approverspreflight.go). Never fail it.
+	UnapprovedWorkflows []string `json:"unapprovedWorkflows,omitempty"`
 
 	// Snippet: everything above that is missing as one typed policy
 	// snippet (preflightsnippet.go, #535); the string fields are rendered
@@ -3356,6 +3365,7 @@ func (m *Mgmt) Preflight(ctx context.Context, tenantID string, r PreflightReques
 	res.AccessWarnings = m.accessWarnings(ctx, t, pol) // tenantscope_lint.go
 	// svccaps_lint.go: caps on the workload tags that calls through its Service lose (#155).
 	res.AccessWarnings = append(res.AccessWarnings, serviceCapWarnings(pol, res.Service, r.WorkloadTags)...)
+	res.UnapprovedWorkflows = unapprovedWorkflows(pol, r) // approverspreflight.go (#712)
 	res.OK = len(res.Missing) == 0 && len(res.MissingTagOwners) == 0 && len(res.UndefinedConnects) == 0 && len(res.MissingNodeAttrs) == 0 && !res.ServiceUnapproved && len(res.TagOwnerProblems) == 0
 	return res, nil
 }

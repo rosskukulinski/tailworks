@@ -32,7 +32,10 @@ tw deploy --json | jq -r .endpoint.magicDNS
   reports the supervisor, mgmt, the host and its workloads; on a machine
   set up with `tw link` it has `linked`, `whoami`, `hosts` and each
   tenant's `deployments` instead. `stateDir` and `healthy` are always
-  there; check for `linked` to tell which set you got.
+  there; check for `linked` to tell which set you got. On a linked
+  machine, a list mgmt didn't answer has its error in `tenantsError`,
+  `hostsError` or a tenant's `deploymentsError`, and `healthy` is false:
+  an empty list there means unknown, not none.
 
 ## Errors
 

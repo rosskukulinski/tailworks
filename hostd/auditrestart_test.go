@@ -51,9 +51,9 @@ func testAuditChainAcrossRestart(t *testing.T, between func(*testing.T, *hostdte
 		onBackend(hostdtest.BackendReal, nil))
 	e := s.e
 	ctx := context.Background()
-	// create makes an object and kills it: the host chains a kill record
-	// (objects.go).
-	create := func(name string) {
+	// create deploys probe, makes an object and kills it: the host chains
+	// a kill record (objects.go). It returns the deployment.
+	create := func(name string) string {
 		t.Helper()
 		d := e.Deploy(hostdtest.Fixture("probe"), "probe", nil)
 		probe := e.WaitActive("probe", d, 60*time.Second)
@@ -65,6 +65,7 @@ func testAuditChainAcrossRestart(t *testing.T, between func(*testing.T, *hostdte
 		if err := e.Mgmt.Do(ctx, "DELETE", "/v1/objects/"+o.ID+"?reason=test", nil, nil); err != nil {
 			t.Fatalf("kill %s: %v", name, err)
 		}
+		return d
 	}
 	waitRecords := func(min int) mgmt.ChainStatus {
 		t.Helper()
@@ -80,7 +81,7 @@ func testAuditChainAcrossRestart(t *testing.T, between func(*testing.T, *hostdte
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	create("a")
+	dep := create("a")
 	if st := waitRecords(1); !st.OK {
 		t.Fatalf("host chain before the restart: %+v", st)
 	}
@@ -91,6 +92,11 @@ func testAuditChainAcrossRestart(t *testing.T, between func(*testing.T, *hostdte
 	} else {
 		e.Restart()
 	}
+	// The restarted host re-applies the deployment it ran, at its lease
+	// epoch (1). Wait for that before deploying again: the next deploy
+	// takes the lease at epoch 2, and a re-apply still in flight then gets
+	// lease_lost and marks the workload failed (#699).
+	e.WaitActive("probe", dep, 60*time.Second)
 	create("b")
 	st := waitRecords(before + 1)
 	switch {

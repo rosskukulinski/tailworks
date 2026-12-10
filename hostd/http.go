@@ -84,7 +84,7 @@ func (h *Host) ingressHandler(t *tenant) http.Handler {
 			writeAPIError(w, &apiError{Code: "upstream_unavailable", Detail: why})
 			return
 		}
-		if h.serveApprovals(w, r, wl, blob) { // approvals.go: /_tw/approvals
+		if h.serveApprovals(w, r, wl, o, blob) { // approvals.go: /_tw/approvals
 			return
 		}
 		route := map[string]any{"kind": "workload", "workload": o.Workload, "objectID": o.ID}

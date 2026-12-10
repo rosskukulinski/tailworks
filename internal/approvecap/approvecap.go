@@ -91,14 +91,6 @@ func MayDecide(grants []json.RawMessage, t Target) bool {
 	return a || r
 }
 
-// Snippet is the policy grant to add so src may decide t (dst: the
-// workload's tag for its own node, tag:tw-mgmt for tw approve / the UI).
-func Snippet(src string, t Target) string {
-	b, _ := json.Marshal(map[string]any{"src": []string{src}, "dst": []string{"<the workload's tag>", "tag:tw-mgmt"}, "app": map[string]any{
-		Cap: []map[string]any{{"workloads": []string{t.Workload}, "workflows": []string{t.Workflow}}}}})
-	return string(b)
-}
-
 // Denied is the cap_missing message.
 func Denied(src, decision string, t Target, nGrants int, why []string) string {
 	m := fmt.Sprintf("%s may not %s %s/%s step %q: no %s grant", src, decision, t.Workload, t.Workflow, t.Step, Cap)

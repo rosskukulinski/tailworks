@@ -41,6 +41,10 @@
           "type": "string",
           "description": "everything to add to the policy, in one block"
         },
+        "approverGrants": {
+          "type": "string",
+          "description": "for an app with Workflows: the optional grants that let people approve them (to the workload's tags and to tag:tw-mgmt), with src left to fill in (docs/approvals.md). Not checked, and --apply never writes them"
+        },
         "applied": {
           "type": "object",
           "description": "--apply: what mgmt wrote to the tailnet policy (changed, added, manual, oldETag, newETag, and the preflight after it)"
@@ -1047,6 +1051,10 @@
             "type": "object"
           }
         },
+        "hostsError": {
+          "type": "string",
+          "description": "linked machine: the hosts list failed with this error, so hosts says nothing and healthy is false; absent when it worked"
+        },
         "mode": {
           "type": "string"
         },
@@ -1100,9 +1108,17 @@
                 "items": {
                   "$ref": "#/$defs/deployment"
                 }
+              },
+              "deploymentsError": {
+                "type": "string",
+                "description": "linked machine: this tenant's deployments list failed with this error, so deployments says nothing and healthy is false; absent when it worked"
               }
             }
           }
+        },
+        "tenantsError": {
+          "type": "string",
+          "description": "linked machine: the tenants list failed with this error, so tenants may be incomplete and healthy is false; absent when it worked"
         },
         "unsafeFlags": {
           "type": "array",

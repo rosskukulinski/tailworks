@@ -490,6 +490,11 @@ func (c *cluster) call(i int, method, path string, body any) (int, []byte, error
 // callAs does one API request on replica i, as host (Tw-Host-ID) when host
 // is not empty, and returns status and body.
 func (c *cluster) callAs(i int, host, method, path string, body any) (int, []byte, error) {
+	return c.callWith(c.client(i), host, method, path, body)
+}
+
+// callWith is callAs on a given client (see stormClient).
+func (c *cluster) callWith(hc *http.Client, host, method, path string, body any) (int, []byte, error) {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -507,7 +512,7 @@ func (c *cluster) callAs(i int, host, method, path string, body any) (int, []byt
 		}
 		req.Header.Set("Content-Type", ct)
 	}
-	resp, err := c.client(i).Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return 0, nil, err
 	}

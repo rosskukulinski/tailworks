@@ -1051,6 +1051,10 @@
             "type": "object"
           }
         },
+        "hostsError": {
+          "type": "string",
+          "description": "linked machine: the hosts list failed with this error, so hosts says nothing and healthy is false; absent when it worked"
+        },
         "mode": {
           "type": "string"
         },
@@ -1104,9 +1108,17 @@
                 "items": {
                   "$ref": "#/$defs/deployment"
                 }
+              },
+              "deploymentsError": {
+                "type": "string",
+                "description": "linked machine: this tenant's deployments list failed with this error, so deployments says nothing and healthy is false; absent when it worked"
               }
             }
           }
+        },
+        "tenantsError": {
+          "type": "string",
+          "description": "linked machine: the tenants list failed with this error, so tenants may be incomplete and healthy is false; absent when it worked"
         },
         "unsafeFlags": {
           "type": "array",

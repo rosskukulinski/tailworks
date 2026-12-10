@@ -151,18 +151,34 @@ func printHostStatus(s *state, r statusResult, hv hostd.StatusView, hostOK bool)
 type remoteTenant struct {
 	TenantRef
 	Deployments []mgmt.DeploymentView `json:"deployments"`
+
+	// DeploymentsError: the deployments list failed, so Deployments says
+	// nothing (status_remotelists.go, #670).
+	DeploymentsError string `json:"deploymentsError,omitempty"`
 }
 
 // printRemoteStatus is `tw status` on a linked machine: the hosts, and per
 // tenant how many deployments (tw ls lists them) plus any that needs a
-// look (an error, or not active).
-func printRemoteStatus(s *state, w *mgmt.WhoAmI, hosts []mgmt.Host, tenants []remoteTenant, live int,
+// look (an error, or not active). A list that failed is unknown, with its
+// error.
+func printRemoteStatus(s *state, w *mgmt.WhoAmI, hosts []mgmt.Host, hostsErr string, tenants []remoteTenant, tenantsErr string, live int,
 	degraded []mgmt.StoreInfo, capv []hostCapacity, resv []mgmt.ContainerReservation) {
-	fmt.Printf("tw status · %s · linked to %s · tailnet %s · you are %s (admin by WhoIs)\n", statusVerdict(live > 0), s.Link.Endpoint, w.Mgmt.Tailnet, w.Actor)
+	healthy := live > 0 && remoteListFailure(tenantsErr, hostsErr, tenants) == ""
+	fmt.Printf("tw status · %s · linked to %s · tailnet %s · you are %s (admin by WhoIs)\n", statusVerdict(healthy), s.Link.Endpoint, w.Mgmt.Tailnet, w.Actor)
+	if hostsErr != "" {
+		fmt.Printf("✗ hosts       unknown: could not list them: %s\n", tsafe(hostsErr))
+	}
 	for _, h := range hosts {
 		fmt.Printf("%s host        %s · heartbeat %.1fs ago · %d live nodes · offers %s\n", statusMark(h.Live(time.Now())), h.ID, time.Since(time.UnixMilli(h.LastSeen)).Seconds(), h.LiveNodes, strings.Join(h.Tiers, ","))
 	}
+	if tenantsErr != "" {
+		fmt.Printf("✗ tenants     unknown: could not list them: %s\n", tsafe(tenantsErr))
+	}
 	for _, t := range tenants {
+		if t.DeploymentsError != "" {
+			fmt.Printf("✗ tenant      %s (%s, mint mode %s) · deployments unknown: could not list them: %s\n", t.Tailnet, t.TenantID, mintModeName(t.MintMode), tsafe(t.DeploymentsError))
+			continue
+		}
 		n := fmt.Sprintf("%d deployments", len(t.Deployments))
 		if len(t.Deployments) == 1 {
 			n = "1 deployment"

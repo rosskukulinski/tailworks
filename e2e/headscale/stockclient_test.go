@@ -26,7 +26,8 @@ import (
 // tailworks involved, get 100% loss; #738, #746). Tailscale's own control
 // plane doesn't have it. So the image moves together with tailscale.com: a
 // tailscale.com bump that crosses a minor without moving the image fails
-// here, and that is how a Headscale break across minors shows up. Image tags:
+// here, and that is how a Headscale break across minors shows up. Move
+// scripts/demo-headscale.sh's CLIENT_IMAGE with it. Image tags:
 // https://hub.docker.com/r/tailscale/tailscale/tags. TW_HS_CLIENT_IMAGES
 // (space separated) overrides the list.
 var StockClientImages = []string{

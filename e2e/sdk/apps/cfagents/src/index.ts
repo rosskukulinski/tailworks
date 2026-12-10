@@ -8,7 +8,7 @@ import { createMcpHandler } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getCaller, tailnet, isTailnetError } from "@tailworks/tailnet";
-import { withTailnet, caller, authorizeTool } from "@tailworks/mcp";
+import { withTailnet, caller, authorizeTool } from "@tailworks/tailnet/mcp";
 
 interface Env {
   StateAgent: any;

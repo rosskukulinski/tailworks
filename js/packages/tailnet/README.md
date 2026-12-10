@@ -21,6 +21,36 @@ export default {
   `audit`), or a typed `no_identity` error off tailworks.
 - `TailnetError`, `isTailnetError`, `fromResponse`: tailworks' typed errors
   and their catalog.
+- `@tailworks/tailnet/mcp`: stateless MCP servers authorized per caller
+  from the tailnet (no OAuth and no sessions: WireGuard and WhoIs
+  authenticate every request). Needs `nodejs_compat`.
+
+  ```ts
+  import { withTailnet, caller, authorizeTool, budget } from "@tailworks/tailnet/mcp";
+  export { TwBudget } from "@tailworks/tailnet/mcp/budget-do";
+  ```
+
+  - `withTailnet(handler)`: wraps an MCP handler (for example
+    `createMcpHandler` from `agents/mcp/server`) so `caller()` works inside
+    tools.
+  - `authorizeTool(caller, cap, facts)`: checks the caller's app capability
+    grant (tool name, limits such as `maxUsd`) and throws `cap_missing`.
+  - `budget(ns, caller, tool).reserve(n)`: a per-caller daily budget kept in
+    the `TwBudget` Durable Object.
+  - `mcpFetch(ctx)`: a `fetch` for MCP clients that leaves from this node's
+    tailnet identity.
+  - `withTailnet(handler, { publicOAuth: { resource, authorizationServers, verify } })`:
+    also serve public (Funnel) requests that carry an OAuth bearer token for
+    `resource`, for hosted assistants such as claude.ai and ChatGPT. It
+    serves the protected resource metadata and the `401` challenge; tools
+    see the caller through `requester()` (`kind: "public"`, the token's
+    `subject`), while `caller()` and `authorizeTool()` keep refusing public
+    requests. `introspectionVerifier({ endpoint })` checks tokens with
+    RFC 7662 (tsidp's `/introspect`). Recipe:
+    [docs/mcp-public.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/mcp-public.md).
+
+  `tw init my-mcp --template mcp` creates a working server. These used to
+  be the `@tailworks/mcp` package, which is now a deprecated re-export.
 - `@tailworks/tailnet/testing`: `withCaller` and a fake `ctx.tailnet` for
   unit tests; `@tailworks/tailnet/testing/dev`: black-box tests against
   `tw dev`. `testing/dev` only drives the `tw dev` process, so it works for

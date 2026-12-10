@@ -23,7 +23,7 @@ need it. The templates are in [`templates/`](templates/):
   `whoami` tool.
 - `ai-agent`: a Vercel AI SDK `ToolLoopAgent` in a Durable Object (one agent,
   one node per caller) whose tools are a tailworks MCP server's tools over the
-  tailnet (`@ai-sdk/mcp` + `@tailworks/mcp` `mcpFetch`); it streams a UI message
+  tailnet (`@ai-sdk/mcp` + `@tailworks/tailnet/mcp` `mcpFetch`); it streams a UI message
   response. It ships with a scripted mock model (`src/model.ts`, no keys);
   swap in a real provider. Its tools need a second app, the `mcp` template
   deployed as workload `mcp`, and a grant; its README walks through both.

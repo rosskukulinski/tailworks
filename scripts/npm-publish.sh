@@ -15,7 +15,7 @@
 #   - Checks every package and template is at <version> first
 #     (scripts/npm-versions.mjs), so a release never publishes a mix.
 #   - Builds each package (its prepack runs tsc for dist/ and the .d.ts).
-#   - Publishes in dependency order (@tailworks/mcp depends on @tailworks/tailnet), and
+#   - Publishes in dependency order (@tailworks/mcp, a deprecated re-export, depends on @tailworks/tailnet), and
 #     skips a package already on the registry at <version>, so a re-run after
 #     a partial failure finishes the job.
 #   - A prerelease (0.3.0-rc.1) goes to the "next" dist-tag, not "latest".

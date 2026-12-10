@@ -1,7 +1,7 @@
 {
   "name": "@tailworks/mcp",
   "version": "0.6.0",
-  "description": "withTailnet, caller(), authorizeTool and budget() for stateless MCP servers on tw",
+  "description": "Deprecated: re-exports @tailworks/tailnet/mcp; import from there instead",
   "keywords": [
     "tw",
     "tailscale",

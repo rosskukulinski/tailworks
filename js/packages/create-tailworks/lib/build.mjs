@@ -91,7 +91,7 @@ export async function buildApp(dir, { outfile = "dist/index.js", minify = false 
     external: ["cloudflare:*", "node:*"],
     minify,
     // Module fallbacks for apps outside the tailworks repo (tw deploy sets this
-    // to tailworks' own node_modules: @tailworks/tailnet, @tailworks/mcp, agents, …).
+    // to tailworks' own node_modules: @tailworks/tailnet, agents, …).
     nodePaths: (process.env.TW_NODE_PATH || "").split(":").filter(Boolean),
     legalComments: "none",
     logLevel: "warning",

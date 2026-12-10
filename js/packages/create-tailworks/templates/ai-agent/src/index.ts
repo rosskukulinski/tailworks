@@ -11,7 +11,7 @@ import { DurableObject } from "cloudflare:workers";
 import { ToolLoopAgent, stepCountIs } from "ai";
 import { createMCPClient } from "@ai-sdk/mcp";
 import { getCaller, principalKey, isTailnetError, type Caller } from "@tailworks/tailnet";
-import { mcpFetch } from "@tailworks/mcp";
+import { mcpFetch } from "@tailworks/tailnet/mcp";
 import { model } from "./model";
 
 // Env (MCP_URL and the AiAgent namespace) is the global interface `tw types`

@@ -21,4 +21,10 @@ Part 2 (template service binding) is branch `ai-agent-mcp-binding`, PR #727.
 
 ## Tests
 
-See the PR body for the commands and results.
+- `make lint`: pass. `make test` (mbp): pass.
+- New tests: `mgmt/workloadname_test.go`, `hostd/entryname_test.go`: pass.
+- `make e2e-upgrade`, `make e2e-headscale`, `make e2e-placement`: pass.
+- `make e2e-multimgmt`: pass (rerun alone after a run that collided with
+  another agent's on the shared `tw-mm-pg` container).
+- `make demo-test`: not validated; every attempt overlapped another
+  agent's run that shares `/tmp/tw-demo-hs` and its containers.

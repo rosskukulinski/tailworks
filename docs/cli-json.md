@@ -22,6 +22,9 @@ tw deploy --json | jq -r .endpoint.magicDNS
 - Empty lists are `[]`, never `null`.
 - `tenant ls`, `host ls` and `image public ls` print a JSON array; every
   other command prints an object.
+- `approve --json` has two shapes: with no instance it lists what waits
+  (`$defs/approve.list`; the hidden alias `tw approvals` prints the same),
+  and with `<workload> <instance>` it decides (`$defs/approve`).
 - `audit --json` has every record. The plumbing kinds the text view hides
   ([security-model.md](security-model.md#what-tw-audit-shows)) are
   included, and `-n` counts them.

@@ -66,9 +66,9 @@ move](locks.md). So when the workload moves (`tw deploy --replace
   host, and none acts on the old host after it is fenced
   (`e2e/dataplane:TestDataplaneWorkflows`, scenario `workflows-move`, W4).
   Create them again on the new copy if they must finish.
-- **Their approvals leave the list.** `tw approvals` lists a pending
+- **Their approvals leave the list.** `tw approve` lists a pending
   approval only from the host that holds its workload's lease now, so the
-  old host's waits no longer show (decided ones stay in `--all`).
+  old host's waits no longer show (decided ones stay in `--decided`).
 - **A move back starts empty too.** If the workload later returns to a
   host it ran on before, that host discards its old copy of the
   workload's Durable Object storage before the workload starts, and the
@@ -103,7 +103,7 @@ export class RefundWorkflow extends AgentWorkflow<RefundAgent, { order: string; 
 With plain `step.waitForEvent("ok?", { type: "approval" })`, the event's
 `payload` is `{ approved, approver, comment, reason?, metadata, decidedAt }`.
 
-When the wait starts, tailworks lists it (`tw approvals`, the admin UI,
+When the wait starts, tailworks lists it (`tw approve`, the admin UI,
 `GET /_tw/approvals`) and records `approval_requested` in the audit log.
 
 **Only tailworks delivers an approval.** App code cannot send an event of type
@@ -126,7 +126,7 @@ Three ways, all with the decider's own tailnet identity:
 | From | How | Identity and grant checked |
 |---|---|---|
 | your app's own page on the workload's (or an object's) node | `POST /_tw/approvals/<workflow>/<instance>`, JSON `{"decision": "approve" \| "reject", "comment": "…"}`; `GET /_tw/approvals` lists what you may decide | the request's WireGuard caller; its `github.com/rosskukulinski/tailworks/cap/approve` grants toward that node |
-| a terminal on a `tw link`ed machine | `tw approvals [workload]`, `tw approve <workload> <instance> [--reject] [--comment …]` | mgmt's WhoIs of your machine; your `github.com/rosskukulinski/tailworks/cap/approve` grants toward `tag:tw-mgmt` |
+| a terminal on a `tw link`ed machine | `tw approve [workload]` lists, `tw approve <workload> <instance> [--reject] [--comment …]` decides | mgmt's WhoIs of your machine; your `github.com/rosskukulinski/tailworks/cap/approve` grants toward `tag:tw-mgmt` |
 | the admin UI | **approvals** page, Approve / Reject | the same as `tw approve` |
 
 `/_tw/approvals` is answered by tailworks, never by your code. A `POST` must be
@@ -222,9 +222,11 @@ refusals are made and recorded by hostd itself.
 
 ## Noticing a waiting approval
 
-`tw approvals` lists what is waiting, oldest first, with its age and
-params; the admin UI's approvals page shows the same. Neither needs a
-tenant ID: both default to the tenants on your own tailnet, which
+`tw approve` (or `tw approve <workload>`) with no instance lists what is
+waiting, oldest first, with its age and params, and `--decided` adds the
+decided and timed-out ones the hosts still keep. (`tw approvals` still
+works as a hidden alias that only lists.) The admin UI's approvals page
+shows the same. Neither needs a tenant ID: both default to the tenants on your own tailnet, which
 `GET /v1/whoami` reports (`tenants`, with your `approveGrants`). Pass
 `--tenant` (or open `/ui/approvals?tenant=<tenant ID>`) only when your
 tailnet has several.

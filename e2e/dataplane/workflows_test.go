@@ -373,7 +373,7 @@ func TestDataplaneWorkflows(t *testing.T) {
 	}
 	w5.Summary = fmt.Sprintf("converged (or timed out) %.1fs after healing", time.Since(healed).Seconds())
 	auditErr := wh.fetchAudit(c)
-	// What `tw approvals` lists as still waiting, after everything finished.
+	// What `tw approve` lists as still waiting, after everything finished.
 	var al struct {
 		Approvals []wfListed `json:"approvals"`
 	}

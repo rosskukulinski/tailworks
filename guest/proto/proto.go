@@ -28,6 +28,11 @@ const (
 	GuestConfigFile = "guest.json"
 	// AppDir is where the generated workerd instance dir is extracted.
 	AppDir = "/run/tailworks/app"
+	// PySnapshotDir holds a Python app's Pyodide baseline snapshot
+	// (PySnapshotFile) inside AppDir, when the host sent one
+	// (GuestConfig.PySnapshotSHA256; ADR-python-snapshots).
+	PySnapshotDir  = "pysnap"
+	PySnapshotFile = "snapshot.bin"
 	// DODir is the guest's DO storage directory: the persistent volume
 	// (GuestConfig.Volume) mounted there, else guest tmpfs.
 	DODir = "/run/tailworks/do"
@@ -73,6 +78,11 @@ type GuestConfig struct {
 	HealthCF string `json:"healthCF"`
 	// Debug enables the probe op (connectivity tests).
 	Debug bool `json:"debug,omitempty"`
+	// PySnapshotSHA256, if set, is the SHA-256 (hex) of the Pyodide
+	// baseline snapshot at AppDir/PySnapshotDir/PySnapshotFile. guestd
+	// checks the file against it before starting workerd and only then
+	// adds the flags that load it; on a mismatch workerd starts without it.
+	PySnapshotSHA256 string `json:"pySnapshotSHA256,omitempty"`
 	// Volume is the block device holding DO storage (ext4, created and
 	// decrypted on the host), mounted at DODir. "" = tmpfs (not persistent).
 	Volume string `json:"volume,omitempty"`
@@ -126,6 +136,8 @@ type Load struct {
 	WorkerdArgs []string `json:"workerdArgs"`
 	HealthCF    string   `json:"healthCF"`
 	Debug       bool     `json:"debug,omitempty"`
+	// PySnapshotSHA256: as in GuestConfig (the snapshot is in the bundle).
+	PySnapshotSHA256 string `json:"pySnapshotSHA256,omitempty"`
 	// Volume is the DO volume's device ("" = tmpfs). The host has swapped
 	// the encrypted volume in behind it already; VolumeSectors is its size
 	// in 512-byte sectors, which guestd waits to see before mounting (the

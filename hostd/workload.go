@@ -720,6 +720,7 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 				proto.HostAPI:   h.hostAPI(inst),
 			},
 		}
+		inst.spec.PySnapshotSHA256 = h.guestPySnapshot(app, dir) // pysnapshot_vm.go
 	} else {
 		inst.ingress = netd.UnixUpstream(res.Sockets.Ingress)
 		inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: netd.UpstreamIdleTimeout, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

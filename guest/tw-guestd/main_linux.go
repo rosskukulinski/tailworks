@@ -359,6 +359,7 @@ func (g *guest) load(l *proto.Load) error {
 	}
 	g.mu.Lock()
 	g.cfg.WorkerdArgs, g.cfg.HealthCF, g.cfg.Debug, g.cfg.Volume = l.WorkerdArgs, l.HealthCF, l.Debug, l.Volume
+	g.cfg.PySnapshotSHA256 = l.PySnapshotSHA256
 	g.mu.Unlock()
 	stage("inject_done")
 	if l.Volume != "" {
@@ -1162,7 +1163,7 @@ func (g *guest) superviseWorkerd() {
 		g.mu.Lock()
 		g.sfx = sfx
 		g.mu.Unlock()
-		cmd := exec.Command(workerdBin, g.config().WorkerdArgs...)
+		cmd := exec.Command(workerdBin, g.workerdArgv()...) // pysnap_linux.go: + a checked Pyodide snapshot
 		cmd.Dir = proto.AppDir
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		cmd.Env = []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "TZ=UTC"}

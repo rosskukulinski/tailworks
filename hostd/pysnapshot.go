@@ -196,7 +196,11 @@ const (
 
 // checkPySnapshot checks that path is a whole baseline snapshot and returns
 // its SHA-256 (hex).
-func checkPySnapshot(path string) (string, error) {
+func checkPySnapshot(path string) (string, error) { return checkPySnapshotOf(path, "baseline") }
+
+// checkPySnapshotOf checks that path is a whole snapshot of type typ
+// ("baseline" or "dedicated") and returns its SHA-256 (hex).
+func checkPySnapshotOf(path, typ string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -230,9 +234,10 @@ func checkPySnapshot(path string) (string, error) {
 	if err := json.Unmarshal(meta, &m); err != nil {
 		return "", fmt.Errorf("pyodide snapshot %s: metadata: %w", path, err)
 	}
-	if m.Settings.SnapshotType != "baseline" {
-		// A dedicated snapshot holds an app's state: never one of these.
-		return "", fmt.Errorf("pyodide snapshot %s: type %q, want baseline", path, m.Settings.SnapshotType)
+	if m.Settings.SnapshotType != typ {
+		// A dedicated snapshot holds an app's state: never shared as a
+		// baseline (and a baseline isn't one app's dedicated snapshot).
+		return "", fmt.Errorf("pyodide snapshot %s: type %q, want %s", path, m.Settings.SnapshotType, typ)
 	}
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err

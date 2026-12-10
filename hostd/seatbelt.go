@@ -167,7 +167,7 @@ func (inst *instance) workerdCommand() (*exec.Cmd, error) {
 	args = append(args, inst.pyodideArgs()...)
 	var trees []string
 	if inst.pyodide != "" {
-		trees = []string{inst.pyodide} // pyodide.go: read-only
+		trees = inst.pyReadOnly() // pyodide.go: read-only
 	}
 	_, clockFiles := wallclock.Workerd() // a test build's skewed clock; nil otherwise
 	cmd, err := inst.sandboxed(inst.h.cfg.WorkerdBin, args,
@@ -234,7 +234,7 @@ func (inst *instance) sandboxed(bin string, args, own, readOnly, readOnlyTrees [
 		// No AF_UNIX socket(): workerd's listener is inherited and its
 		// services are loopback TCP; a Node app listens on TCP. Only a Node
 		// app in listen "unix" mode must create its own unix socket.
-		noUnix := inst.ingressLn != nil || inst.node != nil && inst.node.listen != "unix"
+		noUnix := inst.ingressLn != nil || inst.snapshotRun || inst.node != nil && inst.node.listen != "unix"
 		prof := &procsb.Profile{Launcher: launcher, Exec: readOnly, ReadOnly: readOnlyTrees, Own: own,
 			BindTCP: bindTCP, ConnectTCP: connectTCP, NoUnixSockets: noUnix, Deny: inst.h.sandboxDeny()}
 		prof.NoListen = inst.node != nil && inst.node.confined() // nodelisten.go

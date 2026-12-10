@@ -43,6 +43,25 @@ func (h *Host) guestPySnapshot(app *bundle.App, appDir string) string {
 	if !app.Python {
 		return ""
 	}
+	pyDir := h.guestPyodideHost(app)
+	if pyDir == "" {
+		return ""
+	}
+	dir := h.pythonSnapshotFor(app, pyDir) // pysnapshot.go: produced and verified
+	if dir == "" {
+		return ""
+	}
+	sum, err := os.ReadFile(filepath.Join(dir, pySnapshotSum))
+	if err != nil {
+		return ""
+	}
+	return h.shipPySnapshot(filepath.Join(dir, pySnapshotFile), strings.TrimSpace(string(sum)), appDir)
+}
+
+// guestPyodideHost returns the host's Pyodide bundle dir (fetching the
+// pins once) when a snapshot this host makes can run in its microVMs: the
+// guest image's workerd is this host's build. "" otherwise (logged).
+func (h *Host) guestPyodideHost(app *bundle.App) string {
 	gw, ok := h.cfg.VM.(guestWorkerder)
 	if !ok {
 		return ""
@@ -68,24 +87,22 @@ func (h *Host) guestPySnapshot(app *bundle.App, appDir string) string {
 		h.log.Warn("no Pyodide snapshot for this microVM: the host has no Pyodide bundles to make one", "err", err)
 		return ""
 	}
-	dir := h.pythonSnapshotFor(app, pyDir) // pysnapshot.go: produced and verified
-	if dir == "" {
-		return ""
-	}
-	sum, err := os.ReadFile(filepath.Join(dir, pySnapshotSum))
-	if err != nil {
-		return ""
-	}
+	return pyDir
+}
+
+// shipPySnapshot puts the snapshot file (whose SHA-256 is sum, checked by
+// the caller) into appDir for the guest and returns sum, or "".
+func (h *Host) shipPySnapshot(file, sum, appDir string) string {
 	dst := filepath.Join(appDir, proto.PySnapshotDir)
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return ""
 	}
-	if err := linkOrCopy(filepath.Join(dir, pySnapshotFile), filepath.Join(dst, proto.PySnapshotFile)); err != nil {
+	if err := linkOrCopy(file, filepath.Join(dst, proto.PySnapshotFile)); err != nil {
 		h.log.Warn("no Pyodide snapshot for this microVM", "err", err)
 		os.RemoveAll(dst)
 		return ""
 	}
-	return strings.TrimSpace(string(sum))
+	return sum
 }
 
 // guestWorkerdMismatch says why a snapshot the host's workerd made can't

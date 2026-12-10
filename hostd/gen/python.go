@@ -131,7 +131,7 @@ func pythonModuleKind(py *bundle.App, p string) string {
 
 // writePython writes tenant-py's modules (py/<name>) and returns its
 // worker definition.
-func writePython(py *bundle.App, workload string, write func(string, []byte) error) (string, error) {
+func writePython(py *bundle.App, workload string, dedicated bool, write func(string, []byte) error) (string, error) {
 	if !py.Python {
 		return "", nil
 	}
@@ -149,7 +149,7 @@ func writePython(py *bundle.App, workload string, write func(string, []byte) err
 	}
 	var c strings.Builder
 	fmt.Fprintf(&c, "const tenantPy :Workerd.Worker = (\n  compatibilityDate = %s,\n  compatibilityFlags = [", cq(py.CompatDate))
-	for i, f := range pythonWorkerFlags(py) { // pysnapshot.go, pydo.go
+	for i, f := range pythonWorkerFlagsFor(py, dedicated) { // pysnapshot.go, pydo.go
 		if i > 0 {
 			c.WriteString(", ")
 		}

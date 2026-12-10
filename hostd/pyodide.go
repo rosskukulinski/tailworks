@@ -3,6 +3,7 @@ package hostd
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
@@ -49,6 +50,17 @@ func guestPyodideArgs(app *bundle.App) []string {
 		return nil
 	}
 	return pyodide.WorkerdArgs(pyodide.GuestDir)
+}
+
+// pyReadOnly are the trees a Python instance's workerd reads: the Pyodide
+// dir (with the baseline snapshots) and, for a deployment with one, its
+// dedicated snapshot's dir in the workload's state (pysnapshot_dedicated.go).
+func (inst *instance) pyReadOnly() []string {
+	trees := []string{inst.pyodide}
+	if s := inst.pySnapshot; s != "" && !strings.HasPrefix(s, inst.pyodide+string(filepath.Separator)) {
+		trees = append(trees, s)
+	}
+	return trees
 }
 
 // pyodideArgs are workerd's flags for the instance's Pyodide directory

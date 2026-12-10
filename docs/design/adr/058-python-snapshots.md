@@ -4,9 +4,9 @@
 **Status:** Accepted 2026-12-10 (issue #426). Amends
 [ADR-055](055-python-workers.md), whose consequences said no memory
 snapshots are written. Decisions 1 to 5 are built. Decision 6 (dedicated
-snapshots) is
-[#768](https://github.com/rosskukulinski/tailworks/issues/768), a separate
-change.
+snapshots) is built by the amendment below (2026-12-10,
+[#768](https://github.com/rosskukulinski/tailworks/issues/768)), which
+replaces decision 3 for apps that select dedicated snapshots.
 
 ## Context
 
@@ -164,7 +164,7 @@ What the numbers say:
    serving workerd can read the snapshot but can't write in its directory.
    If anything goes wrong, the instance starts without a snapshot, as
    before.
-3. **tenant-py always runs with `disable_python_dedicated_snapshot`.**
+3. **tenant-py runs with `disable_python_dedicated_snapshot`** (amended: only when it has no dedicated snapshot; see the amendment).
    hostd drops `python_dedicated_snapshot` if the app sets it. Without
    this, every app dated 2025-10-16 or later would refuse the baseline, and
    that is most of them, including the examples. The flag only selects the
@@ -222,8 +222,8 @@ What the numbers say:
      The key includes the app's compatibility date, so most apps would miss.
    - **(c) A second, read-only drive of snapshots.** This is a new device on
      both backends, which ADR-055 decision 9 rejected for the bundles.
-6. **Dedicated snapshots: yes, in a follow-up**
-   ([#768](https://github.com/rosskukulinski/tailworks/issues/768)). They
+6. **Dedicated snapshots: yes** (built by the amendment below,
+   [#768](https://github.com/rosskukulinski/tailworks/issues/768)). They
    give the biggest gain: FastAPI starts in about 0.2 s instead of 1.5 s on
    the process tier, and in 0.8 s instead of 2.2 s on vz. But each one is
    the app's state:
@@ -259,10 +259,9 @@ What the numbers say:
    - **Failures:** an app whose top level needs the network would fail to
      produce a snapshot and fall back to the baseline.
 
-   **Until #768 lands**, decision 3 applies to every app: apps whose date
-   or flags select dedicated snapshots run with
-   `disable_python_dedicated_snapshot`. Their top-level code runs at every
-   cold start rather than once at deploy. docs/python.md says so.
+   Before #768, decision 3 applied to every app, so the top level of apps
+   that select dedicated snapshots ran at every cold start. Now it runs
+   once per deployment and host.
 
 ## Consequences
 
@@ -275,10 +274,9 @@ What the numbers say:
   (25 to 31 MB).
 - `<pyodide dir>/snapshots/` grows by one 25 to 31 MB directory per
   workerd build and compatibility date/flags combination in use.
-- tenant-py's compatibility flags always include
-  `disable_python_dedicated_snapshot`.
-- Until #768 lands, an app's top-level code runs at every cold start,
-  where Cloudflare runs it once at deploy.
+- tenant-py's compatibility flags include
+  `disable_python_dedicated_snapshot` only when it has no dedicated
+  snapshot (amendment below).
 
 ## Alternatives considered
 
@@ -292,3 +290,120 @@ What the numbers say:
   The bytes are deterministic, so this would work. But the key includes
   every compatibility date in use, so the pins can't be listed ahead.
   Possible later for the common dates.
+
+## Amendment (2026-12-10, #768): dedicated snapshots
+
+Decision 6 is built as designed. Decision 3 now applies only when a
+deployment has no dedicated snapshot.
+
+### Decisions
+
+1. **When an app gets one.** Dedicated snapshots are on when the app's date
+   or flags select them, as on Cloudflare: the `python_dedicated_snapshot`
+   flag, or a compatibility date from 2025-10-16 without
+   `disable_python_dedicated_snapshot` (`gen.PythonWantsDedicated`).
+   hostd also checks the type of the snapshot workerd wrote. For those
+   apps, tenant-py runs with the app's own flags (`gen.Options.PyDedicated`)
+   instead of the forced `disable_python_dedicated_snapshot`. An app that
+   opts out, or is dated earlier, keeps the baseline.
+2. **Made by hostd, at the deployment's first start on a host.** hostd
+   generates the deployment's own config for a run that serves nothing
+   (`gen.Options.SnapshotRun`: no listening socket, DO storage on a scratch
+   dir, no cluster) and runs `workerd test --python-save-snapshot` on it.
+   - **Sandbox:** the same as a serving workerd's. Only the run's work dir
+     (in hostd's run dir) is writable. It reads the Pyodide bundles and its
+     binary, has no network, and under Landlock has no unix sockets
+     (`instance.snapshotRun`).
+   - **Cost:** the deployment's first start waits for the run, about a
+     second.
+   - **Not at upload:** a deployment that moves to another host makes its
+     snapshot there. Every host makes its own, so no host trusts bytes from
+     another.
+3. **What the top level can reach at deploy.** The run has the app's real
+   bindings, vars and secrets. workerd refuses I/O in global scope ("Disallowed
+   operation called within global scope": no `fetch()`, `connect()`, timers
+   or binding calls). That is Cloudflare's rule for the same code, so the
+   top level can read `env` values and compute, and nothing else.
+   - **Verified on the pinned workerd:** a top-level `env.GREETING` read
+     works and its value is in the snapshot. A top-level `fetch()` through
+     `run_sync` is refused.
+   - **Failures:** a top level that fails, or keeps a JavaScript object in
+     a global ("Can't serialize top-level variable"), fails the run. The
+     deployment then starts in baseline mode and the reason is logged. The
+     same top level would have failed at a cold start anyway.
+4. **Stored per workload and deployment, bound, checked.** The snapshot
+   lives in `<tenant>/workloads/<name>/pysnap/<deployment>/`, with a
+   `meta.json` written by hostd. The meta records the tenant, workload,
+   deployment, `gen.Result.PyDigest`, the workerd binary's SHA-256 and the
+   snapshot's SHA-256.
+   - `PyDigest` hashes tenant-py's definition (flags, bindings, vars,
+     secrets) and its modules. It is the same for the serving config on
+     either tier and for the run's config (`hostd/gen:TestPythonDedicatedConfig`).
+     A rotated secret or changed code makes a new snapshot.
+   - All of it is checked before every start. One that doesn't match is
+     removed and made again, never loaded. If the serving config's
+     `PyDigest` differs from the snapshot's, the instance starts without
+     it.
+5. **Read-only to that workload only.** The serving workerd's sandbox gains
+   one read-only tree, its deployment's snapshot dir
+   (`instance.pyReadOnly`). No write rule is added. Another workload's
+   sandbox can't read it, because the data dir is denied.
+6. **Lifetime.** A new deployment's snapshot replaces the workload's older
+   ones, and `undeploy` removes them (it's a cache). An app that stops
+   selecting dedicated snapshots has them removed at its next start.
+7. **microVM tier.** The snapshot rides in the VM's bundle like the
+   baseline (decision 5), with its SHA-256 for guestd. It is made on the
+   host only when the guest image has the host's workerd build; otherwise
+   the VM starts without a snapshot.
+8. **`tw dev` uses the baseline**, like `wrangler dev`: every reload is a
+   new deployment and would pay for the run.
+
+### Tests
+
+`hostd:TestPythonDedicatedSnapshot` covers the following:
+
+- A Worker on 2025-11-02 restores its dedicated snapshot, with its
+  top-level global and an `env` value it read.
+- The snapshot is in its workload's dir. Its workerd can read it but not
+  write it; another workload's can't read it.
+- With workload A's snapshot and meta copied into workload B's place, B
+  runs B's code from a fresh snapshot (it can't load A's).
+- An altered snapshot is never loaded; it's made again.
+- A redeploy leaves only the new deployment's snapshot, and an undeploy
+  (a move to another host) removes it.
+- An app with a Python class that has a node (ADR-059: `_tw_kill` hooks,
+  `disable_ctx_exports`) restores its dedicated snapshot too.
+
+Other tests:
+
+- `hostd/gen:TestPythonDedicatedConfig` covers the flags, the run's
+  config and `PyDigest`.
+- `e2e/vm:TestE2EVMPython` covers the microVM tier: a dedicated snapshot
+  on Python 3.13 and 3.14, the baseline for an app that opts out, none for
+  a guest image of another build. `TestE2EVMPythonDONode` and
+  `TestE2EVMPythonWorkflows` pass with dedicated snapshots.
+
+### Measurements
+
+The app is the FastAPI example through hostd, sandboxed, reached from a
+tailnet client. Each figure is the median of 5. "Deploy" is from
+`tw deploy` to the first response, which includes making the snapshot.
+"Restart" is from a hostd restart to the first response: a new workerd
+(or VM) with the snapshot already made.
+
+| | Deploy | Restart |
+|---|---|---|
+| Process tier (macOS, Seatbelt, load average 10 to 15), dedicated | 2.14 s | 0.41 s |
+| Process tier (macOS, Seatbelt, load average 10 to 15), baseline (opted out) | 1.13 s | 1.09 s |
+| vz microVM (load average 12 to 21), dedicated | 3.35 s | 1.68 s |
+| vz microVM (load average 12 to 21), baseline (opted out) | 2.40 s | 2.25 s |
+
+- **Deploy is slower.** The deployment's first start pays about a second
+  for the run.
+- **Every later cold start is faster.** The process tier saves about
+  0.7 s over the baseline (and about 1.1 s over no snapshot, from the
+  tables above). A microVM saves about 0.6 s.
+- **Noise.** The host was shared and loaded; an earlier process-tier run
+  at load average 20 gave 3.29 s / 0.65 s (dedicated) and 2.15 s / 1.84 s
+  (baseline).
+

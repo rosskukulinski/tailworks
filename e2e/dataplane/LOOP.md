@@ -245,7 +245,10 @@ TW_DP_REPLAY=<results dir> go test -tags e2edataplane -run TestRoutingReplay ./e
   `rt-rec` is also the far end of `rt-tcp`'s tunnels: `rt-cli` asks the
   object for a tunnel with a streaming request that keeps it open, and the
   peer then sends a numbered line on it every 200 ms, which the object
-  answers, as the WebSocket clients do.
+  answers, as the WebSocket clients do. The object also writes a line of
+  its own every second, stamped with when it wrote it; N1 takes that as
+  the "sent" time, so bytes a fenced copy wrote into a tunnel while hostd
+  was stopped, and that went out on resume (#769), are stale answers.
 - **Faults:** the table above's host faults, run against the host of one
   of the scenario's workloads, plus `move` (of A, B or the DO workload),
   `paths` (redeploy A with `/gate/*` added to or removed from its public

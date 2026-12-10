@@ -8,7 +8,7 @@
   // MCP: the MCP server, the `mcp` template deployed as workload "mcp" in
   // the same tenant. A service binding names the workload, not its node.
   "services": [{ "binding": "MCP", "service": "mcp" }],
-  // MCP_URL (optional): an MCP server outside tailworks, by URL on the
-  // tailnet (tw deploy --var MCP_URL=http://<node>/mcp). Empty: use MCP.
+  // MCP_URL (optional): an MCP server by URL on the tailnet, e.g. the mcp
+  // workload's Service (tw deploy --var MCP_URL=http://mcp/mcp). Empty: use MCP.
   "vars": { "MCP_URL": "" }
 }

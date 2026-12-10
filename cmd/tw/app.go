@@ -139,9 +139,13 @@ func cmdInit(args []string) error {
 			}
 		}
 	}
+	noService := initHeadscaleService(*f.stateDir, dir) // initservice.go
 	res := map[string]string{"dir": dir, "template": *tmpl, "workload": wl}
 	emit(f, res, func() {
 		fmt.Printf("✓ created %s from template %s (workload %q)\n", dir, *tmpl, wl)
+		if noService {
+			fmt.Printf("  no Tailscale Service: Headscale has none, so the app is reached at its workload node's name\n")
+		}
 		if tags := initTags(dir); len(tags) > 0 {
 			fmt.Printf("  tags: %s (tw policy prints what to add to your tailnet policy for them)\n", strings.Join(tags, ", "))
 		}
@@ -508,7 +512,7 @@ func cmdDeploy(args []string) error {
 		}
 	}
 	if !pf.OK && !*allowMissing {
-		return preflightFailure(pf)
+		return serviceDefaultPreflightFix(a.Cfg, pf, preflightFailure(pf)) // servicedefault.go
 	}
 
 	if !*f.json {
@@ -591,6 +595,7 @@ func cmdDeploy(args []string) error {
 		if sv := v.Endpoint.Service; sv != nil {
 			fmt.Printf("✓ service    %s · http://%s/  (stable across redeploys and host moves; callers need a grant to %s)\n", sv.Name, sv.MagicDNS, sv.Name)
 		}
+		printServiceDefault(v.Endpoint.Service != nil, a.Cfg) // servicedefault.go
 		printPublic(v.Public)
 		printDeployNext(a.Name, wurl) // deploy_next.go
 	}

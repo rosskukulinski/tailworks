@@ -28,6 +28,14 @@ agent reaches it through a service binding to the workload `mcp`
 `tag:tw-wl-mcp`. Deploy both apps with the same tailworks login (one
 tenant): a service binding names a workload of its own tenant.
 
+The `mcp` template also gives the server a Tailscale Service, `svc:mcp`
+(`"service": true`), so other apps can call it at `http://mcp/`. That needs
+the `autoApprovers.services` entry `tw policy` prints (or writes with
+`--apply`) and an OAuth client with Services › Write. Without them the
+deploy fails and says so; to go without a Service, set
+`"tailnet": { "service": false }` in the server's `tailworks.jsonc`. On
+Headscale, which has no Services, `tw init` leaves the line out.
+
 ```sh
 tw init mcp --template mcp
 cd mcp
@@ -60,6 +68,11 @@ tailnet policy. It is also the comment at the bottom of your
 `tcp:80` grant to `tag:tw-wl-mcp`), but not this capability: tailworks
 doesn't know which tools you want the agent to have. Without it, `whoami`
 still works and both other tools fail with `cap_missing`.
+
+The grant names `tag:tw-wl-mcp`, not `svc:mcp`: the service binding dials
+the `mcp` workload's own node, and a capability reaches the server only on
+a grant to the address the caller dialed
+([services.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/services.md)).
 
 **4. Deploy and call it.**
 
@@ -122,11 +135,13 @@ with a deployment.
   (`tw secret put LLM_API_KEY`), not in `vars`.
 - `wrangler.jsonc` `services`: the MCP server's workload name, if it isn't
   `mcp`.
-- `wrangler.jsonc` `vars.MCP_URL`: set it to call an MCP server that isn't
-  a workload of your tenant, by URL (`http://<node>/mcp`; a bare name
-  matches the first label of a node in the agent's netmap). The call
-  still leaves from the agent's node. `tw deploy --var MCP_URL=…` sets it
-  for one deploy.
+- `wrangler.jsonc` `vars.MCP_URL`: set it to call an MCP server by URL,
+  for example through the `mcp` workload's Service, `http://mcp/mcp` (a bare
+  name matches the first label of a node or Service in the agent's
+  netmap), or one that isn't a workload of your tenant. The call still
+  leaves from the agent's node. Through the Service, the grant in step 3
+  must name `svc:mcp` instead of `tag:tw-wl-mcp`. `tw deploy --var
+  MCP_URL=…` sets it for one deploy.
 - `tailworks.jsonc` `tailnet.connects`: the MCP server's tag, so `tw deploy`
   checks the `tcp:80` grant. The capability in the grant (step 3) carries
   which tools the agent may call.

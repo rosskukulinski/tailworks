@@ -49,7 +49,7 @@ func cmdHostCordon(args []string, on bool) error {
 
 func cmdHostDrain(args []string) error {
 	f := newFlags("host drain")
-	loss := f.Bool("allow-local-state-loss", false, "also move workloads with Durable Objects (their storage stays on this host; they start empty elsewhere)")
+	loss := f.Bool("allow-local-state-loss", false, "also move workloads with Durable Objects on this host's disk (they start empty elsewhere); ones replicated to a DO bucket move without it")
 	dry := f.Bool("dry-run", false, "show what would move; change nothing")
 	pos, err := f.parse(args)
 	if err != nil {

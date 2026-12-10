@@ -146,11 +146,14 @@ func doctorLinuxHost(run func(string, func() (string, string, string)), s *state
 	// Firecracker + jailer: `tw host setup --microvm` installs root-owned
 	// copies in /usr/local/libexec/tailworks (what the helper runs); the linux
 	// release ships them in share/tailworks/vm.
-	share := filepath.Join(filepath.Dir(exeDir()), "share", "tailworks", "vm")
+	share := vmShareDir() // npm_vm.go
 	fc := findFirst("firecracker", "/usr/local/libexec/tailworks/firecracker", filepath.Join(share, "firecracker"), "/usr/local/bin/firecracker")
 	jl := findFirst("jailer", "/usr/local/libexec/tailworks/jailer", filepath.Join(share, "jailer"), "/usr/local/bin/jailer")
 	run("firecracker", func() (string, string, string) {
 		if fc == "" {
+			if why, fix, ok := npmGuestProblem(); !ok { // npm_vm.go
+				return "skip", "firecracker not found: " + why, fix
+			}
 			return "skip", "firecracker not found (PATH, ~/.tailworks/bin, /usr/local/libexec/tailworks, the release's share/tailworks/vm, /usr/local/bin); only needed for the microVM tier", "install a linux release built with the microVM assets (make vm-assets), then sudo tw host setup --microvm"
 		}
 		d := fc + " " + cmdVersion1(fc)

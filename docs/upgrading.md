@@ -147,13 +147,14 @@ If `tw` came from npm (`npm install -g tailworks`, or `npx tailworks`;
 [INSTALL.md](INSTALL.md#install-with-npm)), npm owns the binaries, so
 `tw upgrade` refuses with `npm_install`. `tw upgrade --plan`,
 `tw version --check` and `tw doctor` print the npm command
-(`tw backup && tw down && npm install -g tailworks@<version> && tw up`).
-Upgrade with npm instead:
+(`tw backup && tw down && npm install -g tailworks@<version> && tw up`;
+with the microVM guest package installed, it upgrades that too, since tw
+uses the guest only at its own version). Upgrade with npm instead:
 
 ```sh
 tw backup                                            # npm has no rollback: keep a way back
 tw down
-npm install -g tailworks@latest                      # or tailworks@0.5.0
+npm install -g tailworks@latest                      # or tailworks@0.5.0; with the guest: tailworks@<v> @tailworks/vm-<os>-<arch>@<v>
 tw up                                                # starts the new release (and the service, if it was one)
 ```
 

@@ -32,6 +32,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/r2"
 	"github.com/rosskukulinski/tailworks/hostd/sandbox"
 	"github.com/rosskukulinski/tailworks/hostd/vm/helperapi"
+	"github.com/rosskukulinski/tailworks/internal/npminstall"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
 	"github.com/rosskukulinski/tailworks/internal/tsnetlc"
 	"github.com/rosskukulinski/tailworks/netd"
@@ -324,6 +325,7 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 		o.WorkerInternet = "direct"
 	}
 	o.VM = o.VM.withDefaults(home)
+	logNPMGuest(log) // npmguest.go
 	wd, err := FindWorkerd(o.Workerd, home)
 	if err != nil {
 		return nil, err
@@ -593,10 +595,18 @@ func RegistrationSecret(joinFile, tsDir string) string {
 }
 
 // VMAsset finds a microVM asset: next to the installed release
-// (<prefix>/share/tailworks/vm, e.g. ~/.tailworks), else ~/.tailworks/vm.
+// (<prefix>/share/tailworks/vm, e.g. ~/.tailworks), else in the npm guest
+// package at this tw's version (@tailworks/vm-<os>-<arch>, issue #759;
+// internal/npminstall), else ~/.tailworks/vm.
 func VMAsset(home, name string) string {
 	if exe, err := os.Executable(); err == nil {
 		p := filepath.Join(filepath.Dir(filepath.Dir(exe)), "share", "tailworks", "vm", name)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if d := npminstall.SelfVMDir(); d != "" {
+		p := filepath.Join(d, name)
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}

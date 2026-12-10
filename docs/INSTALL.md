@@ -69,20 +69,44 @@ How it differs from a tarball install:
   because npm may clear npx's cache at any time. If you change Node.js
   versions with nvm or similar, the service keeps running the old
   version's copy until you `tw up` again from the new one.
-- **No microVM tier.** The npm packages leave out the microVM guest
-  (kernel and rootfs, about 200 MB). The process tier works as usual. For
-  the microVM tier, install the release tarball (`scripts/get.sh`).
-  `tw doctor` reports which kind of install it found.
+- **The microVM tier is opt-in.** The platform packages leave out the
+  microVM guest (the guest kernel and image, and on Linux Firecracker and
+  its jailer: about 265 MB), so the process tier is all you get by default.
+  For the microVM tier and containers (`ctx.container`, the Sandbox SDK),
+  add the guest package for your platform, at the same version as
+  `tailworks`:
+
+  ```sh
+  npm install -g tailworks@<version> @tailworks/vm-darwin-arm64@<version>   # or vm-linux-arm64, vm-linux-amd64
+  tw down && tw up                                                          # tw-hostd picks its tiers when it starts
+  ```
+
+  It is made from the same signed release tarball (its `vm/` directory is
+  the tarball's `share/tailworks/vm`). tw finds it next to the platform
+  package (a global install, or both in one project's `node_modules`) and
+  uses it only at its own version: a guest from another release is
+  ignored, and `tw doctor` says so with the command that fixes it. On
+  Linux, the one-time `sudo … tw host setup --microvm` then installs
+  Firecracker and the jailer from it, as from a tarball
+  ([Linux: the microVM tier](#linux-the-microvm-tier-firecracker-kvm)).
+  Run it with the platform package's own `bin/tw`, which `tw doctor`'s
+  `microvm_tier` row prints in full (sudo's PATH has neither npm's bin nor,
+  often, `node`). The
+  upgrade command upgrades both packages together. Without the guest,
+  `tw doctor`'s `install` row (and on Linux `microvm_tier`, and the
+  `containers` row) names the package to add.
 - **`--omit=optional`** (or `--no-optional`) skips the platform package,
   and `tw` then says so. Reinstall without it.
-- **Size:** about 120 MB to download and 400 MB on disk, mostly workerd.
+- **Size:** about 120 MB to download and 400 MB on disk, mostly workerd;
+  the guest package adds about 90 MB to download and 265 MB on disk.
 
 `npm create tailworks` runs `tw init` when `tw` is on your PATH. Without
 it, it copies the template and names the app's workload and tags after the
 directory the same way; only `--tags` and `--object-tags` need `tw`.
 
 To remove it: `tw uninstall`, then `npm uninstall -g tailworks` (which
-`tw uninstall` prints last). `tw uninstall` also deletes your state in
+`tw uninstall` prints last), and `npm uninstall -g @tailworks/vm-<os>-<arch>`
+if you added the guest. `tw uninstall` also deletes your state in
 `~/.tailworks` unless you pass `--keep-state` ([Uninstall](#uninstall)).
 
 ## macOS
@@ -894,6 +918,12 @@ its hashes), the read-only guest image (`rootfs.ext4`, reproducible;
 `guest/inputs.sh`; `make vm-assets GUEST_ARCH=amd64|arm64` builds either
 arch on either. A guest of the wrong arch is refused (`tw doctor`:
 `microvm_tier warn … is arm64, this host is amd64`).
+
+An npm install gets the same files from the opt-in guest package
+`@tailworks/vm-linux-arm64` or `@tailworks/vm-linux-amd64`
+([Install with npm](#install-with-npm)); run the setup below with the
+platform package's own `bin/tw` instead of `~/.tailworks/bin/tw` (`tw
+doctor`'s `microvm_tier` row prints the full command).
 
 > **Check your tarball.** The guest image can only be built on Linux.
 > `make release` includes it when it runs on Linux or when Lima `tw-dev`

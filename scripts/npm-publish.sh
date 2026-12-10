@@ -1,15 +1,17 @@
 #!/bin/sh
 # npm-publish.sh <version> [--dry-run] [--cli-dist <dir>]: publish tailworks'
 # npm packages (@tailworks/tailnet, @tailworks/node, @tailworks/mcp,
-# create-tailworks, and the tw CLI: @tailworks/cli-<os>-<arch> and
-# tailworks) at <version>, from a checkout of the release tag (ADR-041 §9;
+# create-tailworks, and the tw CLI: @tailworks/cli-<os>-<arch>, its opt-in
+# microVM guest @tailworks/vm-<os>-<arch>, and tailworks) at <version>, from a checkout of the release tag (ADR-041 §9;
 # docs/RELEASING.md "Publish npm").
 #
 #   - The CLI (issue #240) comes from the release tarballs in --cli-dist
 #     (tailworks-<version>-<target>.tar.gz + SHA256SUMS + SHA256SUMS.sig, as
 #     on the GitHub release): scripts/npm-cli-packages.sh checks the
 #     signature and makes one platform package per target, published before
-#     the tailworks package that lists them. A real publish needs
+#     the tailworks package that lists them, and one guest package per
+#     target (issue #759; nothing depends on it: users add it), published
+#     last. A real publish needs
 #     --cli-dist; a --dry-run without it checks only the tailworks package.
 #
 #   - Checks every package and template is at <version> first
@@ -87,4 +89,19 @@ if published tailworks; then
 else
 	echo "npm-publish: tailworks@$V (dist-tag $TAG)${DRY:+ (dry run)}"
 	npm publish ./js/cli/tailworks --access public --tag "$TAG" $DRY
+fi
+# The microVM guests (opt-in, issue #759). Nothing lists them, so they go
+# last: a guest package that fails to publish (e.g. no trusted publisher
+# yet) never holds back the CLI. Re-run to finish.
+if [ -n "$CLI_DIST" ]; then
+	for t in $CLI_TARGETS; do
+		name=@tailworks/vm-$t
+		[ -d "$CLI_OUT/vm-$t" ] || { echo "npm-publish: no $name (the $t tarball has no microVM guest)" >&2; [ -n "$DRY" ] || exit 1; continue; }
+		if published "$name"; then
+			echo "npm-publish: $name@$V is already published; skipping"
+			continue
+		fi
+		echo "npm-publish: $name@$V (dist-tag $TAG)${DRY:+ (dry run)}"
+		npm publish "$CLI_OUT/vm-$t" --access public --tag "$TAG" --loglevel=warn $DRY
+	done
 fi

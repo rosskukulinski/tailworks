@@ -51,17 +51,28 @@ func doctorContainers(s *state) (string, string, string) {
 	hv, ok := containersHostStatus(s)
 	if !ok {
 		// hostd isn't running: check what this machine can, never fail.
+		if why, fix, ok := npmGuestProblem(); !ok { // npm_vm.go
+			return "skip", "tw is not running here; containers need the microVM tier: " + why, fix
+		}
 		if _, err := exec.LookPath("mkfs.erofs"); err != nil {
 			return "skip", "tw is not running here; mkfs.erofs not found, which containers need (their images are converted to erofs)", containersErofsFix
 		}
 		return "skip", "tw is not running here (tw up, then tw doctor says whether this host runs containers)", ""
 	}
+	return doctorContainersFor(hv)
+}
+
+// doctorContainersFor is the containers row from the running hostd's status.
+func doctorContainersFor(hv hostd.StatusView) (string, string, string) {
 	switch {
 	case slices.Contains(hv.Tiers, mgmt.CapContainers):
 		return "ok", "offered: ctx.container runs here, one microVM per container", ""
 	case hv.ContainersOff == "":
 		return "skip", "not offered (this tw-hostd doesn't say why: tw logs --component hostd)", ""
 	case hv.ContainersOff == "needs the microVM tier":
+		if why, fix, ok := npmGuestProblem(); !ok { // npm_vm.go
+			return "skip", "needs the microVM tier, which is off here: " + why, fix
+		}
 		return "skip", "needs the microVM tier, which is off here", ""
 	}
 	return "skip", "not offered: " + hv.ContainersOff, containersFix(hv.ContainersOff)

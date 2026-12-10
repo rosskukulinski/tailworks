@@ -17,15 +17,14 @@ const SandboxSourceRepo = "ghcr.io/rosskukulinski/cloudflare-sandbox"
 // sandboxSourceDigests are the published digests of the arm64 rebuilds, by
 // sandbox version.
 //
-// PLACEHOLDER: empty until the maintainer runs the publish workflow. An
-// empty digest means "no Source": the alias target must be pushed by the
-// operator (`tw image push`), as before. Bump these in a normal PR with
-// the digests the workflow prints; `make test-images` then checks each
-// one resolves.
+// They come from .github/workflows/publish-sandbox-images.yml. An empty
+// digest means "no Source": the alias target must be pushed by the operator
+// (`tw image push`). Bump these in a normal PR with the digests the
+// workflow prints; `make test-images` then checks each one resolves.
 var sandboxSourceDigests = map[string]string{
-	"0.12.14": "", // PLACEHOLDER: sha256:… of ghcr.io/rosskukulinski/cloudflare-sandbox:0.12.14-arm64
-	"1.0.0":   "", // PLACEHOLDER: sha256:… of ghcr.io/rosskukulinski/cloudflare-sandbox:1.0.0-arm64
-	"1.0.1":   "", // PLACEHOLDER: sha256:… of ghcr.io/rosskukulinski/cloudflare-sandbox:1.0.1-arm64
+	"0.12.14": "sha256:b3e33e5f59edcf16e5af315273c2eea2840d74c4c5a14440e5d97c5365993c4a", // ghcr.io/rosskukulinski/cloudflare-sandbox:0.12.14-arm64
+	"1.0.0":   "sha256:7011ed12c7bb3a92872e79152a836b6507164d09aff5ef011ca0b17d9b2116af", // ghcr.io/rosskukulinski/cloudflare-sandbox:1.0.0-arm64
+	"1.0.1":   "sha256:2d8f02f532a25caaba8ee383ec102c61ebb0bb6c3220b77aee4badbe0de6870e", // ghcr.io/rosskukulinski/cloudflare-sandbox:1.0.1-arm64
 }
 
 // sandboxSource is the digest-pinned published rebuild of sandbox version

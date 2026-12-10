@@ -167,7 +167,7 @@ a per-container proxy on the host:
 
 | Host | Containers | Notes |
 |---|---|---|
-| Linux arm64, KVM (Firecracker) | ✅ verified (Lima, nested KVM) | the stock `cloudflare/sandbox` images are amd64 only, so tailworks swaps in its arm64 rebuilds through the alias map; app code is unchanged. **Prerequisite:** the rebuilds are not published yet, so the operator builds them once (`guest/images/build-sandbox-images.sh`, Docker) and pushes each with `tw image push` (see "Public bases" below); until then an arm64 deploy of `cloudflare/sandbox` fails with `image_unavailable`. Once an alias has a published `source`, mgmt fetches it on first use instead |
+| Linux arm64, KVM (Firecracker) | ✅ verified (Lima, nested KVM) | the stock `cloudflare/sandbox` images are amd64 only, so tailworks swaps in its arm64 rebuilds through the alias map; app code is unchanged. The rebuilds are published to `ghcr.io/rosskukulinski/cloudflare-sandbox` and pinned by digest, so mgmt fetches each one on first use; with `-no-mirror` the operator pushes them instead (see "Public bases" below) |
 | Linux amd64, KVM (Firecracker) | ⚠ built, not verified | stock images run as published (no alias). The amd64 microVM tier passed `make e2e-vm` on a nested KVM test host (2026-11-22), but `make e2e-container` has not run on amd64 yet |
 | macOS, Apple silicon (vz) | ✅ verified | no setup ([INSTALL.md: the macOS microVM tier](INSTALL.md#macos-the-microvm-tier-virtualizationframework)); needs `mkfs.erofs` (`brew install erofs-utils`). With `tw-hostd -vm-rosetta` (a host you add with `tw host add`; `tw up`'s own host doesn't set it) the stock amd64 images run under Rosetta; without it, the arm64 rebuilds |
 | no KVM / NAS / process-only hosts | ❌ | they don't offer `containers`; a container bundle is not placed there (`no_host`), and nothing runs it another way (no fallback) |
@@ -453,13 +453,13 @@ tw deploy                    /v2/  OCI registry                            no co
   target that isn't in `public/` yet, mgmt copies the `source` there through
   its own egress, verified against the digest, tagged as the target, once for
   every tenant; the pin's `from` still reads `alias <target>`, so `image_pin`
-  audits show the substitution. **Until the rebuilds are published, the default
-  aliases have no `source`** and the operator fills the targets by hand: build
-  them with `guest/images/build-sandbox-images.sh OUT_DIR` (Docker), then
+  audits show the substitution. The default aliases carry a `source` for each
+  sandbox version. With `-no-mirror` mgmt never fetches a `source`, so the
+  operator fills the targets by hand: build them with
+  `guest/images/build-sandbox-images.sh OUT_DIR` (Docker), then
   `tw image push OUT_DIR/cloudflare-sandbox-<v>-arm64.tar
-  tw.local/cloudflare-sandbox:<v>-arm64`. With `-no-mirror` mgmt never fetches
-  a `source`, so the push is always how the targets get there; the
-  `image_unavailable` message says so. `tw-mgmt -image-aliases <file>` replaces
+  tw.local/cloudflare-sandbox:<v>-arm64`; the `image_unavailable` message
+  says so. `tw-mgmt -image-aliases <file>` replaces
   the map (`[{from, to, arch, source}]`; a `source` must be pinned by digest).
 - **Host pull (`hostd/image`).** hostd starts a container only from the pin
   for its own arch, pulled as a host from tailworks' registry over the API's own

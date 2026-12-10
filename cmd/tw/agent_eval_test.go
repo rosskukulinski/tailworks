@@ -50,6 +50,7 @@ func TestAgentEval(t *testing.T) {
 	// are global): the tailnet MCP client below has it and nothing else.
 	ctl.Server.SetGlobalAppCaps(tailcfg.PeerCapMap{nettest.TestCap: []tailcfg.RawMessage{nettest.TestCapValue}, mgmt.MCPCap: []tailcfg.RawMessage{`{}`}})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	api := httptest.NewServer(fts)
 	defer api.Close()
 	bin := cliflow.BuildBinaries(t)

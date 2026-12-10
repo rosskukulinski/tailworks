@@ -4906,7 +4906,7 @@ type WhoAmI struct {
 	// Tenants The tenants the caller can act in without knowing their IDs:
 	// those whose `tailnet` is the caller's own tailnet. The local
 	// operator gets every tenant; hosts get none. The admin UI's
-	// approvals page and `tw approvals` / `tw approve` default to
+	// approvals page and `tw approve` default to
 	// these. A tailnet admin can still list every tenant
 	// (`GET /v1/tenants`).
 	Tenants *[]WhoAmITenant `json:"tenants,omitempty"`
@@ -5949,7 +5949,7 @@ type ServerInterface interface {
 	// UpdateTenant Update a tenant (JSON Merge Patch)
 	// (PATCH /v1/tenants/{id})
 	UpdateTenant(w http.ResponseWriter, r *http.Request, id TenantID, params UpdateTenantParams)
-	// ListApprovals The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI)
+	// ListApprovals The Workflow approvals waiting in a tenant (`tw approve`, the admin UI)
 	// (GET /v1/tenants/{id}/approvals)
 	ListApprovals(w http.ResponseWriter, r *http.Request, id TenantID, params ListApprovalsParams)
 	// DeleteTenantNotifications Stop the tenant's notifications (`tw notify rm`)
@@ -21991,7 +21991,7 @@ type StrictServerInterface interface {
 	// UpdateTenant Update a tenant (JSON Merge Patch)
 	// (PATCH /v1/tenants/{id})
 	UpdateTenant(ctx context.Context, request UpdateTenantRequestObject) (UpdateTenantResponseObject, error)
-	// ListApprovals The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI)
+	// ListApprovals The Workflow approvals waiting in a tenant (`tw approve`, the admin UI)
 	// (GET /v1/tenants/{id}/approvals)
 	ListApprovals(ctx context.Context, request ListApprovalsRequestObject) (ListApprovalsResponseObject, error)
 	// DeleteTenantNotifications Stop the tenant's notifications (`tw notify rm`)

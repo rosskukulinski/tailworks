@@ -624,7 +624,7 @@ func callerApprover(blob map[string]any) (Approver, []json.RawMessage, *apiError
 	return ap, c.CapMap[ApproveCap], nil
 }
 
-// ---- push API (mgmt → hostd): tw approvals / tw approve / admin UI ----
+// ---- push API (mgmt → hostd): tw approve / admin UI ----
 
 // approvalsListHandler is GET /v1/approvals?tenant=&all=1.
 func (h *Host) approvalsListHandler(w http.ResponseWriter, r *http.Request) {

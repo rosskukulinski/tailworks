@@ -13,7 +13,7 @@ import (
 // cannot list tenants, so it never learned the tenant ID the approvals
 // routes need. whoami now names the caller's own tailnet (from WhoIs) and
 // the tenants on it, plus the caller's github.com/rosskukulinski/tailworks/cap/approve grants, and the
-// admin UI and `tw approvals` default to those tenants.
+// admin UI and `tw approve` default to those tenants.
 
 // WhoAmITenant is a tenant the caller can act in.
 type WhoAmITenant struct {

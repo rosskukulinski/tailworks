@@ -1132,32 +1132,20 @@ flags:
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
 ```
 
-### tw approvals
-
-Workflow approvals waiting for a decision
-
-```text
-tw approvals: Workflow approvals waiting for a decision (with age and the instance's params)
-
-usage: tw approvals [workload] [--all]
-
-flags:
-  -all
-    	also show decided and timed-out approvals the hosts still keep
-
-global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
-```
-
 ### tw approve
 
-approve or reject a waiting Workflow
+Workflow approvals: list what waits, or decide one
 
 ```text
-tw approve: approve (or --reject) a waiting Workflow as your own tailnet identity (needs a github.com/rosskukulinski/tailworks/cap/approve grant; from a `tw link`ed machine)
+tw approve: with no instance, list the Workflow approvals waiting for a decision (with age and the instance's params; --decided adds decided and timed-out ones); with <workload> <instance>, approve (or --reject) that Workflow as your own tailnet identity (needs a github.com/rosskukulinski/tailworks/cap/approve grant; from a `tw link`ed machine)
 
-usage: tw approve <workload> <instance> [--reject] [--comment <text>] [--workflow <name>] [--step <name>]
+usage: tw approve [workload] [--decided] | approve <workload> <instance> [--reject] [--comment <text>] [--workflow <name>] [--step <name>]
 
 flags:
+  -decided
+    	with no instance: also list decided and timed-out approvals the hosts still keep
+
+Deciding (with <workload> <instance>):
   -comment string
     	shown to the Workflow and recorded in the audit log
   -reject

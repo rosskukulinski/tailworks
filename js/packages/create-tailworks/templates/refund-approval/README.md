@@ -13,7 +13,7 @@ asked for the refund can't approve it.
 tw deploy
 curl -X POST 'http://<workload node>/agents/refund-agent/alice/refund?order=o1&amount=42'
 #   {"id":"<instance>",…}
-tw approvals                                     # what's waiting
+tw approve                                       # what's waiting
 tw approve <app> <instance>                      # as someone with the grant; <app> is the workload name
 curl http://<workload node>/agents/refund-agent/alice/refunds
 ```

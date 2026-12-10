@@ -154,6 +154,9 @@ func run() error {
 	if err := hostdCheckDefaultTier(*defaultTier, log); err != nil {
 		return err
 	}
+	if err := checkDOBucket(dob, log); err != nil { // dobucket_check.go
+		return err
+	}
 	o := hostdrun.Options{MgmtAddr: *mgmtAddr, LocalDev: *localDev, MgmtTokenFile: *tokenFile,
 		TSNetDir: *tsDir, TSNetControlURL: *tsControl, TSNetKeyTagsOnly: *tsKeyTags, JoinTokenFile: *joinFile, PushPort: *pushPort, PortMapping: *portMap,
 		MetricsPort: *metricsPrt,

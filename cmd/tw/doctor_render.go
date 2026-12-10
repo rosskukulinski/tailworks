@@ -59,6 +59,7 @@ var doctorMetas = map[string]doctorMeta{
 	"cgroups_v2":                 {group: "Linux host", label: "cgroups v2"},
 	"containers":                 {group: "Isolation", label: "containers"},
 	"data_disk":                  {group: "Storage", label: "disk", fact: submatch(reDiskFree)},
+	"do_bucket":                  {group: "Storage", label: "DO bucket"}, // doctor_storage.go
 	"firecracker":                {group: "Linux host", label: "Firecracker"},
 	"glibc":                      {group: "Install", label: "glibc"},
 	"host_sockets":               {group: "Isolation", label: "host sockets"},

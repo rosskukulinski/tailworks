@@ -32,6 +32,87 @@ server-side encryption, as for R2 blobs on an `s3` backend
 Each workload uses its own prefix, `<prefix>/<tenant>/<workload>/`. Every
 host that may run the workload must use the same bucket and prefix.
 
+## Which buckets work
+
+Moving an object to a new host is safe only if the bucket lets exactly one
+of several racing conditional writes win. workerd checks conditional writes
+one at a time when it starts, which doesn't catch a server that lets two
+racing writes both succeed. So tailworks checks the bucket itself:
+
+- **`tw up --do-bucket`** checks a new or changed bucket before saving it,
+  and refuses one that fails (`do_bucket_unsupported`,
+  `do_bucket_denied`, `do_bucket_unreachable` in
+  [errors.md](errors.md#do_bucket_unsupported)).
+- **`tw doctor`** checks the saved bucket (`do_bucket`).
+- **`tw-hostd -do-bucket`** checks it at startup and won't start on a
+  bucket that fails or refuses its credentials. If the bucket doesn't
+  answer, it only warns, and replicated workloads wait for the bucket.
+
+The check takes a second or two. It writes a few small objects under
+`<prefix>/_tw-bucket-check/` and deletes them afterwards. It checks:
+
+- that `If-None-Match: *` creates a key once and `If-Match` replaces only
+  the version it names, with strong ETags;
+- that of 8 racing writers, at most one succeeds, in 3 rounds of each kind;
+- that `ListObjectsV2`, `GET` and `DELETE` work.
+
+| Bucket | Status |
+| --- | --- |
+| Cloudflare R2 | Works. workerd's cluster mode is written against it. |
+| AWS S3 | Works (conditional writes since 2024). |
+| RustFS | Passes. It's the fixture of `make e2e-do-cluster` (pinned version in `e2e/docluster`). |
+| Garage | **Doesn't work.** It accepts conditional headers and ignores them, and says it never will support them. It is fine as an R2 backend ([r2.md](r2.md)). |
+| Google Cloud Storage | **Doesn't work** through its S3 interoperability API, which ignores `If-Match` on a PUT. workerd's own `gs://` client isn't supported by tailworks yet. |
+| MinIO, SeaweedFS, Ceph RGW, others | Run the check. Some releases of each have let two racing conditional creates both succeed, or have ignored `If-None-Match: *`. |
+
+Whatever the server, the check passing is what counts. Run `tw doctor`
+again after you upgrade the server.
+
+### Cloudflare R2
+
+1. Create a bucket, and an R2 API token with **Object Read & Write**
+   permission on that bucket only.
+2. Put the token's access key ID and secret in the credentials file (below).
+3. Use `--do-bucket-endpoint https://<account-id>.r2.cloudflarestorage.com
+   --do-bucket-region auto`.
+
+### AWS S3
+
+1. Create a bucket in the region your hosts are closest to. Add a lifecycle
+   rule that aborts incomplete multipart uploads.
+2. Give the credentials only the workload prefix:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {"Effect": "Allow", "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::my-bucket",
+        "Condition": {"StringLike": {"s3:prefix": "tailworks/*"}}},
+       {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        "Resource": "arn:aws:s3:::my-bucket/tailworks/*"}
+     ]
+   }
+   ```
+
+3. Use `--do-bucket s3://my-bucket/tailworks --do-bucket-region <region>`
+   (the endpoint defaults to `https://s3.<region>.amazonaws.com`).
+
+tailworks doesn't read instance roles or SSO sessions. For short-lived
+credentials, have a timer write them to a new file and rename it over the
+credentials file. tailworks rereads the file when it changes. With AWS CLI
+v2, `aws configure export-credentials --format env-no-export` prints the
+lines the file needs.
+
+### A self-hosted server
+
+Run it on a **different machine** from the hosts. A bucket on the same disk
+is lost with that machine, and surviving that loss is the point of
+replication. Use an unversioned bucket, pin the server's version, and give
+tailworks a key that can reach only that bucket. Then run `tw up
+--do-bucket … --do-bucket-endpoint http(s)://<server>:<port>`. If the
+check fails, the error says which requirement the server missed.
+
 ## Turn it on
 
 Put the bucket's credentials in a file only you can read:

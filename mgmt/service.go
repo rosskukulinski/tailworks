@@ -948,6 +948,7 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		}
 		need.Containers = len(ctrs) > 0
 		need.Features = features.RequiredByBundle(r.Bundle)
+		need.Features = serviceHTTPSFeatures(need.Features, svcName, bcfg) // servicehttps.go
 	}
 	if ctrs, err = registry.ApplyBuilt(t.ID, ctrs, r.ContainerImages); err != nil {
 		return resp, errf(400, "bad_request", "%v", err)
@@ -973,7 +974,7 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 	if svcName != "" {
 		// Before the lease and the record: a deploy whose Service can't
 		// exist (name taken, no API scope) fails without side effects.
-		def, err := m.ensureService(ctx, t, r.replica.owner(r.Workload), svcName)
+		def, err := m.ensureService(ctx, t, r.replica.owner(r.Workload), svcName, bcfg != nil && bcfg.Tailnet.HTTPS)
 		if err != nil {
 			return resp, serviceDefaultFix(svcCfg, err) // servicedefault.go
 		}
@@ -3262,6 +3263,10 @@ type PreflightRequest struct {
 	// may approve them (approverspreflight.go).
 	Workload  string   `json:"workload,omitempty"`
 	Workflows []string `json:"workflows,omitempty"`
+
+	// serviceHTTPS: tailnet.https, so the Service is on tcp:443 too
+	// (servicehttps.go, #749). Set by PreflightBundle.
+	serviceHTTPS bool
 }
 
 // PreflightMissing is one missing grant.
@@ -3375,7 +3380,9 @@ func (m *Mgmt) Preflight(ctx context.Context, tenantID string, r PreflightReques
 	res.setSnippets(t)
 	res.AccessWarnings = m.accessWarnings(ctx, t, pol) // tenantscope_lint.go
 	// svccaps_lint.go: caps on the workload tags that calls through its Service lose (#155).
-	res.AccessWarnings = append(res.AccessWarnings, serviceCapWarnings(pol, res.Service, r.WorkloadTags)...)
+	res.AccessWarnings = append(res.AccessWarnings, serviceCapWarnings(pol, res.Service, r.WorkloadTags, r.serviceHTTPS)...)
+	// servicehttps.go: a caller granted the Service's :80 but not its :443 (#749).
+	res.AccessWarnings = append(res.AccessWarnings, serviceHTTPSWarnings(pol, res.Service, r.serviceHTTPS)...)
 	res.UnapprovedWorkflows = unapprovedWorkflows(pol, r) // approverspreflight.go (#712)
 	res.OK = len(res.Missing) == 0 && len(res.MissingTagOwners) == 0 && len(res.UndefinedConnects) == 0 && len(res.MissingNodeAttrs) == 0 && !res.ServiceUnapproved && len(res.TagOwnerProblems) == 0
 	return res, nil

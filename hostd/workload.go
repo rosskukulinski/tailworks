@@ -75,6 +75,9 @@ type workload struct {
 	// httpsOn: the workload node serves tailnet HTTPS (tailnethttps.go).
 	httpsOn atomic.Bool
 
+	// svcHTTPS: the Service advertisement includes :443 (service.go, #749).
+	svcHTTPS bool
+
 	// doRepl is its DO storage replication (docluster.go; nil: none).
 	doRepl *DOReplicationStatus
 }

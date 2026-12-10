@@ -126,7 +126,8 @@ func (h *Host) fallback(src, dst netip.AddrPort) (func(net.Conn), bool) {
 	return handle, true
 }
 
-// Advertise makes the node a host for name on ports. It is idempotent.
+// Advertise makes the node a host for name on ports. It is idempotent;
+// called again with other ports, it intercepts exactly the new set.
 func (h *Host) Advertise(ctx context.Context, name string, ports ...uint16) error {
 	if err := Validate(name); err != nil {
 		return err
@@ -157,6 +158,12 @@ func (h *Host) Advertise(ctx context.Context, name string, ports ...uint16) erro
 		for _, p := range ports {
 			if th, ok := cfg.TCP[p]; !ok || *th != (ipn.TCPPortHandler{}) {
 				cfg.TCP[p] = &ipn.TCPPortHandler{} // empty: in-process delivery
+				changed = true
+			}
+		}
+		for p := range cfg.TCP {
+			if !slices.Contains(ports, p) { // a port dropped since the last call
+				delete(cfg.TCP, p)
 				changed = true
 			}
 		}

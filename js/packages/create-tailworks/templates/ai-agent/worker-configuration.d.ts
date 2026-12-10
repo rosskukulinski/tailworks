@@ -6,4 +6,6 @@ interface Env {
   MCP_URL: string;
   // Durable Objects
   AiAgent: DurableObjectNamespace<import("./src/index").AiAgent>;
+  // Service bindings
+  MCP: Fetcher;
 }

@@ -16,13 +16,13 @@ before(async () => {
 });
 after(() => app?.stop());
 
-test("the agent's MCP calls leave from its own node, and a missing server is a typed error", async () => {
-  // tw dev runs one app, so no MCP server runs next to this one: MCP_URL
-  // (http://tw-mcp/mcp) is not in the agent node's netmap: tailworks refuses the call with a typed
-  // error, which the template returns as its catalog response.
+test("a missing MCP server is a typed error", async () => {
+  // tw dev runs one app, so no `mcp` workload runs next to this one: the
+  // MCP service binding has no target, tailworks refuses the call with a
+  // typed error, and the template returns it as its catalog response.
   const r = await app.as("alice").fetch("/?prompt=where%20is%20o1");
-  assert.equal(r.status, 403);
-  assert.equal(r.headers.get("tw-error"), "peer_not_visible");
+  assert.equal(r.status, 404);
+  assert.equal(r.headers.get("tw-error"), "service_not_found");
   const body = await r.json();
-  assert.equal(body.code, "peer_not_visible");
+  assert.equal(body.code, "service_not_found");
 });

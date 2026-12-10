@@ -41,6 +41,16 @@ Follows `status/do-cluster-hostd.md` (#698) and `status/do-bucket-probe.md`
   - The first run caught a bug (failover redeployed without the bundle:
     `Assignments` omits it); fixed and covered by the unit test.
 
+- After merging origin/master: `make lint` pass; `make test` pass (a first
+  run caught a race: the failover loop read the store clock in every unit
+  test's Mgmt; it now runs only when `Config.DOFailoverInterval` is set,
+  which internal/mgmtd always does).
+- Full `make e2e-do-cluster`: 18 of 19 pass; `TestRouting` (raw workerd, no
+  mgmt/hostd) failed once with a bucket lease renewal timeout at load ~13,
+  then passed `-count=3` alone.
+- Offloaded to mbp: `make e2e-placement`, `make e2e-locks`, `make test-pg`,
+  `make e2e-upgrade`: pass.
+
 ## Gaps and next steps
 
 - Stateless workloads on a lost host still aren't moved automatically.

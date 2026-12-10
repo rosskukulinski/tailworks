@@ -351,48 +351,81 @@ objects' own data than a JavaScript workload has.
 
 ### Cold starts
 
-A Python Worker starts from a Pyodide *baseline* memory snapshot:
-Pyodide's memory right after start-up, before any of the app's files are
-loaded. That saves about 0.6 s per cold start, on the process tier (macOS,
-Linux and `tw dev`) and in a microVM. With the FastAPI example, the first
-response comes after about 0.9 s instead of 1.5 s on the process tier.
+A Python Worker starts from a Pyodide memory snapshot. Which one follows
+its compatibility date and flags, as on Cloudflare:
 
-- **No tenant data.** The snapshot holds none of the app's code or data, so
-  one copy serves every Python Worker on the host with the same
-  compatibility date and flags.
-- **Produced once by hostd.** hostd produces it the first time it's needed,
-  in a one-off workerd run under the same sandbox that runs no tenant code,
-  may write only its own work directory and has no network. That takes
-  about a second, once per workerd version and compatibility date/flags.
-- **Checked before use.** hostd records the snapshot's SHA-256 and checks
-  it before every start. A snapshot that doesn't match is produced again,
-  never loaded.
-- **Stored with the bundles.** It lives in `<pyodide dir>/snapshots/`,
-  which workerd can read but not write.
-- **In a microVM**, hostd sends the snapshot in the VM's bundle with its
-  SHA-256, and guestd checks the file before the guest's workerd loads
-  it. A snapshot only fits the workerd build that made it, so hostd sends
-  one only when its own workerd is the guest image's (the image's
-  `manifest.json`). To make it, a microVM host also fetches the pinned
-  bundles once, like a process-tier host.
+- **Dedicated snapshot**: for an app whose `compatibility_date` is
+  2025-10-16 or later, or that sets `python_dedicated_snapshot`. It is
+  taken once per deployment after the app's top level (its imports and
+  globals) has run, so a cold start skips both Pyodide's start-up and the
+  app's imports. The top level runs once, at deploy, as on Cloudflare, not
+  at every cold start. With the FastAPI example, a cold start answers
+  after about 0.2 s instead of 1.5 s on the process tier.
+- **Baseline snapshot**: for any other app, including one that sets
+  `disable_python_dedicated_snapshot`. It is Pyodide's memory right after
+  start-up, before any of the app's files are loaded, so the app's top
+  level runs at every cold start. It saves about 0.6 s.
+
+**Making a dedicated snapshot.** hostd makes it at the deployment's first
+start on a host, by running the app's top level once:
+
+- **Sandbox.** The run is a one-off workerd under the same sandbox as the
+  serving one. It may write only its own work directory. It has no
+  network, and under Landlock no unix sockets.
+- **What the top level can reach.** It sees the app's real bindings,
+  vars and secrets. workerd allows no I/O at the top level (no `fetch()`,
+  no binding or storage calls, no timers), as on
+  Cloudflare. So the top level can read `env` values and compute, and
+  nothing else.
+- **What ends up in the snapshot.** Whatever the top level keeps in a
+  global, including an `env` value it read, is in the snapshot. A top
+  level that tries I/O, or keeps a JavaScript object in a global, fails
+  the run. The deployment then starts from the baseline and logs why.
+- **Cost.** The run takes about a second, once per deployment and host.
+  The deployment's first start waits for it; later starts don't.
+
+**Who can use a dedicated snapshot.** A dedicated snapshot holds the app's
+code and state, so it belongs to one workload and deployment:
+
+- **Storage.** It lives in the workload's own state directory on the host,
+  never in the shared Pyodide directory.
+- **Binding.** It is bound by SHA-256 to the tenant, the workload, the
+  deployment, the Python code, flags, vars and secrets, and the workerd
+  build. A changed secret makes a new one.
+- **Checking.** hostd checks it before every start. One that doesn't match
+  is removed and made again, never loaded.
+- **Access.** Only that workload's workerd can read it, and it can't write
+  it.
+- **Lifetime.** A redeploy replaces it, and undeploying the workload
+  removes it.
+
+**Making the baseline.** hostd makes it the first time it's needed, in a
+one-off workerd run under the same sandbox that runs no tenant code. That
+takes about a second, once per workerd version and compatibility
+date/flags.
+
+- **No tenant data.** One copy serves every app on the host with the same
+  date and flags.
+- **Storage.** It lives in `<pyodide dir>/snapshots/`, which workerd can
+  read but not write.
+- **Checking.** Its SHA-256 is checked before every start.
+
+**In a microVM**, hostd sends the snapshot (dedicated or baseline) in the
+VM's bundle with its SHA-256, and guestd checks the file before the
+guest's workerd loads it. A snapshot only fits the workerd build that made
+it, so hostd sends one only when its own workerd is the guest image's (the
+image's `manifest.json`). To make it, a microVM host also fetches the
+pinned bundles once, like a process-tier host.
+
+**`tw dev`** uses the baseline for every app, like `wrangler dev`, which
+doesn't snapshot either: a reload doesn't pay for a deploy-time run. So
+under `tw dev` the top level runs at every start.
 
 If no snapshot can be had (another workerd build in the guest image, no
-bundles on the host, a failed check), the Worker starts without one, as
-before.
-
-**Different from Cloudflare: the app's top level runs at every cold
-start.** Cloudflare restores a *dedicated* snapshot, taken once at deploy
-after the app's top level (its imports and globals) has run. That's what
-an app gets when its compatibility date is 2025-10-16 or later, or when
-it sets `python_dedicated_snapshot`. tailworks doesn't make dedicated
-snapshots yet: they hold the app's own state, so each needs per-deployment
-scoping ([#768](https://github.com/rosskukulinski/tailworks/issues/768)).
-Until then, hostd runs every Python worker with
-`disable_python_dedicated_snapshot`, so it accepts the baseline. For those
-apps, the top-level code runs at every cold start, not once at deploy.
-Code that counts on running only once, or that does slow work at import,
-behaves as it would on Cloudflare without a snapshot. The design and the
-measurements are in [ADR-058](design/adr/058-python-snapshots.md).
+bundles on the host, a failed run or check), the Worker starts without
+one. Its top level then runs at start, as it would on Cloudflare without
+a snapshot. The design and the measurements are in
+[ADR-058](design/adr/058-python-snapshots.md).
 
 ### Offline hosts
 
@@ -430,8 +463,7 @@ Python code can't call methods starting with `_tw` on such an object.
 
 Also different from Cloudflare:
 
-- Cold starts use a baseline memory snapshot, not a dedicated one, so the
-  app's top-level code runs at every cold start, not once at deploy
-  ([Cold starts](#cold-starts),
-  [#768](https://github.com/rosskukulinski/tailworks/issues/768)).
+- A dedicated snapshot is made at the deployment's first start on each
+  host, not at upload, and `tw dev` uses the baseline
+  ([Cold starts](#cold-starts)).
 - Packages come only from `python_modules/`, never downloaded at run time.

@@ -470,6 +470,7 @@ func (h *Host) undeploy(w *workload, reason string) {
 	if inst != nil {
 		inst.stop()
 	}
+	h.dropPyDedicated(w, "") // pysnapshot_dedicated.go: a cache, made again if it comes back
 	// The workload's containers stop with it: on a fence (ADR-028) the
 	// parent must not run here any more, and neither may its containers
 	// (two live copies under one identity). No grace: VMM SIGKILL.
@@ -491,9 +492,14 @@ type instance struct {
 	// pyodide is the host's Pyodide bundle dir, for a Python Worker
 	// (pyodide.go): workerd reads it, read-only.
 	pyodide string
-	// pySnapshot is the dir of the Pyodide baseline snapshot tenant-py
-	// loads (pysnapshot.go), under pyodide; "" for none.
+	// pySnapshot is the dir of the Pyodide snapshot tenant-py loads: the
+	// baseline (pysnapshot.go), under pyodide, or the deployment's
+	// dedicated one (pysnapshot_dedicated.go); "" for none.
 	pySnapshot string
+
+	// snapshotRun: a one-off workerd that produces a dedicated Pyodide
+	// snapshot (pysnapshot_dedicated.go): no unix sockets under Landlock.
+	snapshotRun bool
 
 	h       *Host
 	w       *workload
@@ -659,6 +665,8 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 		}
 		return nil, err
 	}
+	pd := h.pyDedicatedFor(w, depID, app, tier, pyDir, opts) // pysnapshot_dedicated.go
+	opts.PyDedicated = pd != nil
 	t0 := time.Now()
 	res, err := gen.Generate(app, opts)
 	if err != nil {
@@ -672,7 +680,9 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 		phases: map[string]int64{"generate": time.Since(t0).Milliseconds()}}
 	inst.doc = dc
 	inst.pyodide = pyDir
-	inst.pySnapshot = h.pythonSnapshotFor(app, pyDir) // pysnapshot.go
+	if !vmTier {
+		inst.pySnapshot = h.servingPySnapshot(pd, res, app, pyDir) // pysnapshot_dedicated.go
+	}
 	var vol *sandbox.Volume
 	if vmTier {
 		// The DO volume's key comes from mgmt custody, released only to the
@@ -723,7 +733,7 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 				proto.HostAPI:   h.hostAPI(inst),
 			},
 		}
-		inst.spec.PySnapshotSHA256 = h.guestPySnapshot(app, dir) // pysnapshot_vm.go
+		inst.spec.PySnapshotSHA256 = h.guestPySnapshotFor(pd, res, app, dir) // pysnapshot_dedicated.go
 	} else {
 		inst.ingress = netd.UnixUpstream(res.Sockets.Ingress)
 		inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: netd.UpstreamIdleTimeout, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

@@ -1,7 +1,11 @@
 package gen
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
@@ -20,10 +24,13 @@ import (
 // workerd restores a snapshot only into a worker whose snapshot type
 // matches: from compatibility date 2025-10-16 (and with the
 // python_dedicated_snapshot flag) a Python worker expects a dedicated
-// snapshot, one taken after the app's own imports, which is tenant data.
-// tailworks doesn't produce those, so tenant-py always runs with
-// disable_python_dedicated_snapshot. The flag only selects the snapshot
-// type: with no snapshot, a worker starts the same either way.
+// snapshot, one taken after the app's own top level has run, which is
+// tenant data. hostd produces those per workload and deployment
+// (Options.PyDedicated, hostd/pysnapshot_dedicated.go, ADR-058
+// amendment); when it has none, tenant-py runs with
+// disable_python_dedicated_snapshot and takes the baseline. The flag only
+// selects the snapshot type: with no snapshot, a worker starts the same
+// either way.
 
 const (
 	pyDedicatedFlag    = "python_dedicated_snapshot"
@@ -35,14 +42,64 @@ const (
 // dedicated snapshots off (see above) and, for an app with a node class,
 // ctx.exports off (pyDOFlags). The baseline config uses the same list, so
 // the snapshot is taken under exactly the flags the serving worker has.
-func pythonWorkerFlags(py *bundle.App) []string {
+func pythonWorkerFlags(py *bundle.App) []string { return pythonWorkerFlagsFor(py, false) }
+
+// pythonWorkerFlagsFor are tenant-py's flags in baseline mode
+// (pythonWorkerFlags) or, dedicated, the app's own flags (which select
+// dedicated snapshots: PythonWantsDedicated), with ctx.exports off as
+// above.
+func pythonWorkerFlagsFor(py *bundle.App, dedicated bool) []string {
 	out := make([]string, 0, len(py.CompatFlags)+1)
 	for _, f := range py.CompatFlags {
-		if f != pyDedicatedFlag && f != pyNoDedicatedFlag {
+		if dedicated || f != pyDedicatedFlag && f != pyNoDedicatedFlag {
 			out = append(out, f)
 		}
 	}
-	return pyDOFlags(py, append(out, pyNoDedicatedFlag))
+	if !dedicated {
+		out = append(out, pyNoDedicatedFlag)
+	}
+	return pyDOFlags(py, out)
+}
+
+// pyDedicatedDefaultDate is the compatibility date from which workerd's
+// python_dedicated_snapshot is on by default (with python_workers_20250116,
+// itself on from 2025-01-16).
+const pyDedicatedDefaultDate = "2025-10-16"
+
+// PythonWantsDedicated reports whether a Python app's compatibility date or
+// flags select dedicated snapshots, as on Cloudflare: the
+// python_dedicated_snapshot flag, or a date from 2025-10-16 without
+// disable_python_dedicated_snapshot. (hostd checks the type of the
+// snapshot workerd writes, too: a guess that's wrong only costs the
+// snapshot.)
+func PythonWantsDedicated(app *bundle.App) bool {
+	if !app.Python || slices.Contains(app.CompatFlags, pyNoDedicatedFlag) {
+		return false
+	}
+	return slices.Contains(app.CompatFlags, pyDedicatedFlag) || app.CompatDate >= pyDedicatedDefaultDate
+}
+
+// pyDigest is Result.PyDigest: tenant-py's definition and its modules
+// (the generated main module, then the app's, by name).
+func pyDigest(py *bundle.App, def string) string {
+	if !py.Python {
+		return ""
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%d:%s", len(def), def)
+	main, _ := pyMain(py)
+	fmt.Fprintf(h, "%d:", len(main))
+	h.Write(main)
+	names := make([]string, 0, len(py.Modules))
+	for p := range py.Modules {
+		names = append(names, p)
+	}
+	sort.Strings(names)
+	for _, p := range names {
+		fmt.Fprintf(h, "%d:%s%d:", len(p), p, len(py.Modules[p]))
+		h.Write(py.Modules[p])
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // PythonBaselineConfig is the workerd config hostd runs (`workerd test`

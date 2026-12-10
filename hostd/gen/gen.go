@@ -90,6 +90,15 @@ type Options struct {
 	// Cluster, if set, replicates DO storage to a bucket (cluster.go;
 	// process tier only).
 	Cluster *Cluster
+
+	// PyDedicated runs tenant-py in dedicated-snapshot mode (the app's own
+	// flags, not disable_python_dedicated_snapshot): hostd has a dedicated
+	// Pyodide snapshot for this deployment, or is producing one
+	// (pysnapshot.go, ADR-058 amendment).
+	PyDedicated bool
+	// SnapshotRun generates the config of the one-off `workerd test` run
+	// that produces a dedicated snapshot: no listening socket.
+	SnapshotRun bool
 }
 
 // LoopbackNet are hostd's per-instance loopback listeners (127.0.0.1:port).
@@ -112,6 +121,10 @@ type Result struct {
 	Config  string // path to config.capnp
 	Sockets Sockets
 	MACKey  string // hex; hostd verifies facet egress MACs with it
+	// PyDigest is the SHA-256 (hex) of tenant-py's worker definition
+	// (flags, bindings, vars, secrets) and modules, "" for a JavaScript
+	// app: what a dedicated Pyodide snapshot is bound to (pysnapshot.go).
+	PyDigest string
 }
 
 var flagRE = regexp.MustCompile(`^[a-z0-9_]+$`)
@@ -371,10 +384,11 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 	if err := writeAssets(app, write); err != nil { // assets.go
 		return nil, err
 	}
-	pyWorker, err := writePython(py, o.Workload, write) // python.go
+	pyWorker, err := writePython(py, o.Workload, o.PyDedicated, write) // python.go
 	if err != nil {
 		return nil, err
 	}
+	res.PyDigest = pyDigest(py, pyWorker) // pysnapshot.go
 
 	// config.capnp
 	var c strings.Builder
@@ -403,7 +417,11 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 	fmt.Fprintf(&c, "    (name = \"egress-wl\", external = (address = %s, http = (%s))),\n", cq(addrWL), sep("style = proxy"))
 	fmt.Fprintf(&c, "    (name = \"hostd\", external = (address = %s, http = (%s))),\n", cq(addrAPI), sep(""))
 	fmt.Fprintf(&c, "    (name = \"do-storage\", disk = (path = %s, writable = true)),\n  ],\n", cq(doPath))
-	fmt.Fprintf(&c, "  sockets = [ (name = \"ingress\", address = %s, service = \"platform\", http = (cfBlobHeader = \"x-tw-cf\")) ],\n%s%s%s);\n\n", cq(addrIngress), emailExtension(), v8Flags(o), clusterSection(o))
+	sockets := fmt.Sprintf("  sockets = [ (name = \"ingress\", address = %s, service = \"platform\", http = (cfBlobHeader = \"x-tw-cf\")) ],\n", cq(addrIngress))
+	if o.SnapshotRun {
+		sockets = "" // pysnapshot.go: a one-off run that serves nothing
+	}
+	fmt.Fprintf(&c, "%s%s%s%s);\n\n", sockets, emailExtension(), v8Flags(o), clusterSection(o))
 
 	uk := func(cls string) string { return cq("tw-" + o.Workload + "-" + cls) }
 

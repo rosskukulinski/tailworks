@@ -25,7 +25,7 @@ import (
 func pySnapBundle(marker string) map[string][]byte {
 	return map[string][]byte{
 		"wrangler.jsonc": []byte(`{"name": "pysnap", "main": "src/entry.py", "compatibility_date": "2025-11-02",
-  "compatibility_flags": ["python_workers", "python_dedicated_snapshot"]}`),
+  "compatibility_flags": ["python_workers", "disable_python_dedicated_snapshot"]}`),
 		"tailworks.jsonc": []byte(`{"tailnet": {"tags": ["tag:tw-wl-py"]}}`),
 		"tw-bundle.json":  []byte(`{"main": "src/entry.py"}`),
 		"src/entry.py": []byte(`from workers import WorkerEntrypoint, Response
@@ -44,8 +44,9 @@ class Default(WorkerEntrypoint):
 // TestPythonBaselineSnapshot (issue #426, ADR-058): on the
 // process tier, hostd produces a Pyodide baseline snapshot once (under the
 // sandbox) and tenant-py's workerd restores it: the Worker reports a
-// restored baseline, even with python_dedicated_snapshot set. The snapshot
-// holds none of the app's code; the serving workerd can read it but can't
+// restored baseline (the app opts out of dedicated snapshots with
+// disable_python_dedicated_snapshot, so the baseline is its path; ADR-058
+// amendment). The snapshot holds none of the app's code; the serving workerd can read it but can't
 // write its directory; and a snapshot altered on disk is never loaded:
 // hostd's digest check fails and it produces the same bytes again.
 func TestPythonBaselineSnapshot(t *testing.T) {

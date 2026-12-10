@@ -976,7 +976,7 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		// exist (name taken, no API scope) fails without side effects.
 		def, err := m.ensureService(ctx, t, r.replica.owner(r.Workload), svcName, bcfg != nil && bcfg.Tailnet.HTTPS)
 		if err != nil {
-			return resp, err
+			return resp, serviceDefaultFix(svcCfg, err) // servicedefault.go
 		}
 		svcDef = &ServiceEndpoint{Name: svcName, MagicDNS: tssvc.Label(svcName) + "." + t.Tailnet, Addrs: def.Addrs}
 	}

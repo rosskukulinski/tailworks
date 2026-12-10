@@ -12,7 +12,7 @@ the template closest to what the user asked for:
 |---|---|---|
 | `hello` | a plain Worker that returns its verified caller | `/` |
 | `agent` | a Cloudflare Agents SDK `Agent`: each instance is a Durable Object with its own SQLite storage and its own tailnet node | `/agents/support-agent/<name>` |
-| `mcp` | a stateless MCP server; each tool is allowed or denied by the caller's tailnet grant | `/mcp` |
+| `mcp` | a stateless MCP server; each tool is allowed or denied by the caller's tailnet grant; hosts the Tailscale Service `svc:<app>` (`"service": true`; needs Services › Write and the `autoApprovers.services` entry `tw policy --apply` writes; `false` turns it off) | `/mcp` |
 | `static-site` | wrangler `assets`: the files in `public/` served next to a Worker that answers `/api/*` and checks the caller before serving `/team/` | `/` |
 | `ai-agent` | a Vercel AI SDK agent (one per caller) that calls MCP tools over the tailnet; ships a scripted stand-in model, no LLM key; needs the `mcp` template deployed as workload `mcp` plus a cap grant (its README) | `/` |
 | `chat-agent` | Cloudflare's chat agent example: an `AIChatAgent` (one chat per caller) with a chat page, a server tool, a browser tool and an approval tool; a scripted model unless `vars.LLM_URL` points at an OpenAI-compatible gateway on the tailnet (its README) | `/` |

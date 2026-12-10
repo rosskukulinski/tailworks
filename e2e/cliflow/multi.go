@@ -218,6 +218,9 @@ func (m *MultiEnv) Run() {
 	// … and the MCP server, for check (d): per-spawn cap limits.
 	mcpDir := filepath.Join(m.WorkDir, "mcp")
 	m.MustJSON(nil, "init", mcpDir, "--template", "mcp")
+	if err := noServiceFile(filepath.Join(mcpDir, "tailworks.jsonc")); err != nil { // noservice.go
+		t.Fatal(err)
+	}
 	for _, tn := range m.tenants() {
 		var dr struct {
 			Endpoint struct {

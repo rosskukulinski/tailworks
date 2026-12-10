@@ -188,13 +188,39 @@ process to that object's Service ingress (RFC §4.8), after the same checks:
 the caller sees the Service in its netmap, and the host's packet filter
 accepts it.
 
+### When tailworks adds a Service by default
+
+Services are opt-in, with two defaults:
+
+- **A workload with `"replicas"` > 1** gets `svc:<workload>` when
+  `tailnet.service` is absent: a Service is how several replicas share one
+  name and address. `tw deploy` prints the Service line with
+  `(default for replicas > 1; \`tailnet.service: false\` turns it off)`.
+- **The `mcp` template** sets `"service": true`: other apps call an MCP
+  server, so it gets a stable name and address.
+
+A single-instance workload gets no Service unless it asks for one; its
+stable workload node name (`tw-<workload>`) already gives it a name that
+survives redeploys and moves.
+
+The default has the same requirements as an explicit `tailnet.service`:
+the `autoApprovers.services` entry (`tw policy --apply` writes it) and an
+OAuth client with Services › Write. A deploy that lacks either fails as
+above, and its fix adds the way out: `"tailnet": { "service": false }`
+deploys the replicas without a Service, each reached at its own workload
+node. An explicit `false` always opts out; `true` or a name works as
+before. On Headscale, which has no Services, the default doesn't apply
+(the replicas deploy without one, and no error), and `tw init --template
+mcp` leaves the template's `"service": true` out; only an explicit
+`tailnet.service` is refused with `profile_unsupported`.
+
 ### Replicas: one stateless workload on several hosts
 
 ```jsonc
 {
   "name": "web",
   "replicas": 3,                       // 1..16, default 1
-  "tailnet": { "tags": ["tag:tw-wl-web"], "service": true }
+  "tailnet": { "tags": ["tag:tw-wl-web"] }  // svc:web by default; "service": false for none
 }
 ```
 
@@ -217,7 +243,7 @@ the preflight and at the deploy.
   live hosts") before anything is written. `--host` can't be combined with
   replicas.
 - **Service:** all replicas host the same Service, which belongs to the
-  workload. Each host gates its own advertisement on its replica's health
+  workload: `svc:<workload>` by default ([above](#when-tailworks-adds-a-service-by-default)). Each host gates its own advertisement on its replica's health
   (above), so a stalled or failing replica drops out on its own. With
   `tailnet.https`, each host gets the Service certificate on its own
   ([above](#https-on-the-service-name)).

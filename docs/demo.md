@@ -36,7 +36,9 @@ grant. The agent template's `/tool` route and the MCP template's
 You need tailworks running on this machine (`tw up`), Go and this repo (the
 grant editor is built from `internal/demogrant`), and `curl` on a device of
 the tailnet. On Tailscale, the OAuth client `tw up` uses needs **Policy File
-› Write**, and **Devices › Core › Write** so that step 9 also deletes the
+› Write**, **Services › Write** for the MCP server's Tailscale Service (the
+`mcp` template has one, [services.md](services.md#when-tailworks-adds-a-service-by-default)),
+and **Devices › Core › Write** so that step 9 also deletes the
 device ([INSTALL.md](INSTALL.md#the-oauth-client)).
 
 ```sh

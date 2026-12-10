@@ -71,7 +71,11 @@ func answers(h *rhist) map[string][]answer {
 		if o.W != nil && o.W.Epoch > 0 {
 			out["rt-ws"] = append(out["rt-ws"], answer{o.Path, o.Via, o.Sent, o.Recv, *o.W})
 		}
+		if o.T != nil && o.T.Epoch > 0 {
+			out["rt-tcp"] = append(out["rt-tcp"], answer{o.Path, o.Via, o.Sent, o.Recv, *o.T})
+		}
 	}
+	out["rt-tcp"] = append(out["rt-tcp"], tcpAnswers(h)...)
 	sent := map[string]time.Time{}
 	for _, e := range h.ws {
 		switch e.Kind {
@@ -99,7 +103,7 @@ func checkN1(h *rhist) result {
 	stale, epochs := 0, 0
 	byPath := map[string]int{}
 	all := answers(h)
-	for _, wl := range []string{"rt-a", "rt-b", "rt-ws"} {
+	for _, wl := range []string{"rt-a", "rt-b", "rt-tcp", "rt-ws"} {
 		as := all[wl]
 		first := map[int64]time.Time{}
 		for _, a := range as {
@@ -352,9 +356,19 @@ func checkN4(h *rhist) result {
 // duplicates and none skipped (a message sent on a connection that later
 // answered a newer one was lost, hibernation included); a message that is
 // never answered has its connection closed within wsCloseBound, or within
-// wsResumeBound of its host's stall or cut ending.
+// wsResumeBound of its host's stall or cut ending. rt-tcp's tunnels
+// (routing_tcp_test.go) are held to the same.
 func checkN5(h *rhist) result {
 	r := result{ID: "N5", Pass: true}
+	ws := checkN5Conns(h, &r, h.ws)
+	tcp := checkN5Conns(h, &r, h.tcp)
+	r.Summary = "WebSockets: " + ws + "; TCP tunnels: " + tcp
+	return r
+}
+
+// checkN5Conns checks N5 on one kind of connection's events (WebSockets or
+// tunnels) and summarises them.
+func checkN5Conns(h *rhist, r *result, evs []wsEv) string {
 	type conn struct {
 		via   string
 		sends map[int]time.Time
@@ -370,7 +384,7 @@ func checkN5(h *rhist) result {
 		return conns[id]
 	}
 	var last time.Time
-	for _, e := range h.ws {
+	for _, e := range evs {
 		if e.At.After(last) {
 			last = e.At
 		}
@@ -478,9 +492,8 @@ func checkN5(h *rhist) result {
 		}
 	}
 	delete(boots, "")
-	r.Summary = fmt.Sprintf("%d connections, %d messages, %d answered, %d out of order or duplicated, %d lost, %d black-holed, %d left open across a host crash, %d object boots",
+	return fmt.Sprintf("%d connections, %d messages, %d answered, %d out of order or duplicated, %d lost, %d black-holed, %d left open across a host crash, %d object boots",
 		len(conns), msgs, answered, disorder, lost, holes, len(orphaned), len(boots))
-	return r
 }
 
 // checkN6 — availability per path, reported; gated (≥ 90%) only outside
@@ -514,15 +527,17 @@ func checkN6(h *rhist) result {
 			add(o.Path, o.Sent, o.OK)
 		}
 	}
-	got := map[string]bool{}
-	for _, e := range h.ws {
-		if e.Kind == "recv" {
-			got[fmt.Sprintf("%s/%d", e.Conn, e.S)] = true
+	for path, evs := range map[string][]wsEv{"tcp": h.tcp, "ws": h.ws} {
+		got := map[string]bool{}
+		for _, e := range evs {
+			if e.Kind == "recv" {
+				got[fmt.Sprintf("%s/%d", e.Conn, e.S)] = true
+			}
 		}
-	}
-	for _, e := range h.ws {
-		if e.Kind == "send" {
-			add("ws", e.At, got[fmt.Sprintf("%s/%d", e.Conn, e.S)])
+		for _, e := range evs {
+			if e.Kind == "send" {
+				add(path, e.At, got[fmt.Sprintf("%s/%d", e.Conn, e.S)])
+			}
 		}
 	}
 	pct := func(a, b int) float64 {
@@ -598,6 +613,10 @@ func TestRoutingReplay(t *testing.T) {
 			var o wsEv
 			dec(&o)
 			h.ws = append(h.ws, o)
+		case "tcp":
+			var o wsEv
+			dec(&o)
+			h.tcp = append(h.tcp, o)
 		case "gate":
 			var o gateHit
 			dec(&o)

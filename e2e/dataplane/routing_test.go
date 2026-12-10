@@ -8,7 +8,9 @@ package dataplane
 //
 //   - rt-a: Worker A, with public routes and a service binding to B;
 //   - rt-b: Worker B, the binding's target (fetch and RPC);
-//   - rt-ws: a Durable Object that echoes on hibernatable WebSockets.
+//   - rt-ws: a Durable Object that echoes on hibernatable WebSockets;
+//   - rt-tcp: a Durable Object that answers on outbound TCP tunnels
+//     (connect()) to a peer on rt-rec (routing_tcp_test.go).
 //
 // Clients: a public client that drives netd's public listener directly
 // (tw-hostd -test-public-listen-dir; Funnel itself is out of scope), a
@@ -50,7 +52,7 @@ type routingScenario struct {
 var routingScenarios = map[string]routingScenario{
 	"bindings":   {[]string{"cut-takeover", "kill-host", "move", "pause-hostd-takeover", "pause-takeover", "restart-mgmt", "revoke-binding"}, []string{"rt-a", "rt-b"}},
 	"public":     {[]string{"cut-short", "cut-takeover", "kill-host", "move", "paths", "pause-short", "pause-takeover", "restart-mgmt"}, []string{"rt-a"}},
-	"routing":    {[]string{"crash-hostd", "cut-short", "cut-takeover", "hibernate", "kill-host", "move", "paths", "pause-hostd-takeover", "pause-short", "pause-takeover", "restart-mgmt", "revoke-binding"}, []string{"rt-a", "rt-b", "rt-ws"}},
+	"routing":    {[]string{"crash-hostd", "cut-short", "cut-takeover", "hibernate", "kill-host", "move", "paths", "pause-hostd-takeover", "pause-short", "pause-takeover", "restart-mgmt", "revoke-binding"}, []string{"rt-a", "rt-b", "rt-tcp", "rt-ws"}},
 	"websockets": {[]string{"cut-takeover", "hibernate", "kill-host", "kill-workerd", "move", "pause-short", "pause-takeover", "restart-mgmt"}, []string{"rt-ws"}},
 }
 
@@ -79,7 +81,7 @@ type requester struct {
 // public-bind (/pub/bind), tailnet-a, tailnet-b, bind-fetch, bind-rpc,
 // gate (/gate/hit over the public listener), not-public (a tailnet-only
 // path over the public listener), and the probes probe-pub, probe-a,
-// probe-b, probe-ws (every endpoint ever seen).
+// probe-b, probe-tcp, probe-ws (every endpoint ever seen).
 type rtOp struct {
 	Path       string
 	ID         string `json:",omitempty"`
@@ -91,6 +93,7 @@ type rtOp struct {
 	A          *ident     `json:",omitempty"`
 	B          *ident     `json:",omitempty"`
 	W          *ident     `json:",omitempty"` // rt-ws
+	T          *ident     `json:",omitempty"` // rt-tcp
 	Req        *requester `json:",omitempty"`
 	Ms         int64      `json:",omitempty"` // how long A's binding call took
 	Err        string     `json:",omitempty"`
@@ -144,6 +147,7 @@ type rhist struct {
 	enc     *json.Encoder
 	ops     []rtOp
 	ws      []wsEv
+	tcp     []wsEv // rt-tcp's tunnels (routing_tcp_test.go)
 	gates   []gateHit
 	faults  []rtFault
 	deps    []rtDep
@@ -165,7 +169,11 @@ func (h *rhist) add(typ string, v any) {
 	case rtOp:
 		h.ops = append(h.ops, x)
 	case wsEv:
-		h.ws = append(h.ws, x)
+		if typ == "tcp" {
+			h.tcp = append(h.tcp, x)
+		} else {
+			h.ws = append(h.ws, x)
+		}
 	case gateHit:
 		h.gates = append(h.gates, x)
 	case rtFault:
@@ -425,6 +433,10 @@ func TestRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	recURL := "http://" + nodes["rt-rec"].IP4
+	tcpPeer, peerAddr, err := serveTCPPeer(nodes["rt-rec"])
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	keyFile := filepath.Join(work, "api.env")
 	cliflow.WriteFakeOAuthFile(t, keyFile)
@@ -462,11 +474,12 @@ func TestRouting(t *testing.T) {
 	fa["tailworks.jsonc"] = []byte(strings.Replace(tw, ", "+gateRoute, "", 1))
 	c.bundles["rt-a-nogate"] = base64.StdEncoding.EncodeToString(hostdtest.MustTar(fa))
 	c.bundles["rt-b"] = base64.StdEncoding.EncodeToString(hostdtest.MustTar(build("b", map[string]string{"VER": "b1"})))
+	c.bundles["rt-tcp"] = base64.StdEncoding.EncodeToString(hostdtest.MustTar(build("tcp", map[string]string{"VER": "t1", "PEER": peerAddr})))
 	c.bundles["rt-ws"] = base64.StdEncoding.EncodeToString(hostdtest.MustTar(build("ws", map[string]string{"VER": "w1"})))
 	c.aGate.Store(true)
 
 	// B first (A's binding names it), then A and the WebSocket object.
-	for _, p := range []struct{ w, host string }{{"rt-b", "h2"}, {"rt-a", "h1"}, {"rt-ws", "h3"}} {
+	for _, p := range []struct{ w, host string }{{"rt-b", "h2"}, {"rt-a", "h1"}, {"rt-ws", "h3"}, {"rt-tcp", "h1"}} {
 		c.tgs[p.w] = &target{seen: map[string]string{}}
 		d, st, b, err := c.deployW(p.w, c.bundleOf(p.w), p.host, false, false)
 		if err != nil || st != 202 {
@@ -482,7 +495,7 @@ func TestRouting(t *testing.T) {
 		t.Logf("%s on %s at epoch %d (%s)", p.w, d.Host, d.Epoch, d.Endpoint.MagicDNS)
 	}
 
-	w := &rworkload{c: c, h: h, cli: nodes[cliNode].HTTPClient(5 * time.Second), bindHC: nodes[cliNode].HTTPClient(bindTimeout), wsHC: nodes[cliNode].HTTPClient(0), stop: make(chan struct{}),
+	w := &rworkload{c: c, h: h, cli: nodes[cliNode].HTTPClient(5 * time.Second), bindHC: nodes[cliNode].HTTPClient(bindTimeout), wsHC: nodes[cliNode].HTTPClient(0), stop: make(chan struct{}), tcp: tcpPeer,
 		pub: &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}}
 	// Wait until every path answers before starting the clock.
 	ready := map[string]func() bool{
@@ -490,9 +503,10 @@ func TestRouting(t *testing.T) {
 		"bind-fetch": func() bool { return w.tailnetA("/bind/fetch", "bind-fetch").OK },
 		"bind-rpc":   func() bool { return w.tailnetA("/bind/rpc", "bind-rpc").OK },
 		"tailnet-b":  func() bool { return w.tailnetB().OK },
+		"tcp":        func() bool { d := c.tgs["rt-tcp"].get(); return w.probeTCP(d.Endpoint.MagicDNS, d.Host, "").OK },
 		"ws":         func() bool { return w.probeWS(c.tgs["rt-ws"].get().Endpoint.MagicDNS, "").OK },
 	}
-	for _, name := range []string{"public", "bind-fetch", "bind-rpc", "tailnet-b", "ws"} {
+	for _, name := range []string{"public", "bind-fetch", "bind-rpc", "tailnet-b", "tcp", "ws"} {
 		for i := 0; !ready[name](); i++ {
 			if i > 300 {
 				c.dumpLogs()
@@ -531,7 +545,7 @@ func TestRouting(t *testing.T) {
 
 	// N5-converge: every workload active and every path answering.
 	conv := result{ID: "N0", Pass: true}
-	for _, wl := range []string{"rt-a", "rt-b", "rt-ws"} {
+	for _, wl := range []string{"rt-a", "rt-b", "rt-tcp", "rt-ws"} {
 		if _, err := c.waitActive(c.tgs[wl].get().DeploymentID, 60*time.Second); err != nil {
 			conv.fail("%s not active after healing: %v", wl, err)
 		}
@@ -541,10 +555,11 @@ func TestRouting(t *testing.T) {
 		"bind-fetch": func() bool { return w.tailnetA("/bind/fetch", "final").OK },
 		"bind-rpc":   func() bool { return w.tailnetA("/bind/rpc", "final").OK },
 		"tailnet-b":  func() bool { return w.tailnetBPath("final").OK },
+		"tcp":        func() bool { d := c.tgs["rt-tcp"].get(); return w.probeTCP(d.Endpoint.MagicDNS, d.Host, "final").OK },
 		"ws":         func() bool { return w.probeWS(c.tgs["rt-ws"].get().Endpoint.MagicDNS, "final").OK },
 	}
 	by := time.Now().Add(60 * time.Second)
-	for _, name := range []string{"public", "bind-fetch", "bind-rpc", "tailnet-b", "ws"} {
+	for _, name := range []string{"public", "bind-fetch", "bind-rpc", "tailnet-b", "tcp", "ws"} {
 		for !checks[name]() {
 			if time.Now().After(by) {
 				conv.fail("%s not answering 60 s after healing", name)
@@ -603,6 +618,8 @@ type rworkload struct {
 	wg     sync.WaitGroup
 	seq    atomic.Int64
 
+	tcp *rtTCPPeer // rt-tcp's tunnels end here (routing_tcp_test.go)
+
 	wsMu    sync.Mutex
 	wsConns map[string]*websocket.Conn
 	quiet   atomic.Int64 // unix nanos until which WebSocket clients don't send (hibernate)
@@ -656,6 +673,11 @@ func (w *rworkload) do(hc *http.Client, u string, op *rtOp, record bool) {
 			if json.Unmarshal(b, &id) == nil && id.Host != "" {
 				op.W = &id
 			}
+		case "probe-tcp", "tcp-get":
+			var id ident
+			if json.Unmarshal(b, &id) == nil && id.Host != "" {
+				op.T = &id
+			}
 		default:
 			if json.Unmarshal(b, &m) == nil {
 				op.A, op.B, op.Req, op.Ms = m.A, m.B, m.Req, m.Ms
@@ -664,7 +686,7 @@ func (w *rworkload) do(hc *http.Client, u string, op *rtOp, record bool) {
 				}
 			}
 		}
-		op.OK = resp.StatusCode == 200 && (op.A != nil || op.B != nil || op.W != nil)
+		op.OK = resp.StatusCode == 200 && (op.A != nil || op.B != nil || op.T != nil || op.W != nil)
 		if !op.OK && len(b) > 0 && op.Err == "" {
 			op.Err = strings.TrimSpace(string(b[:min(len(b), 200)]))
 		}
@@ -762,6 +784,9 @@ func (w *rworkload) run() {
 				go w.probeWS(dns, "probe")
 			}
 		}
+		for dns, host := range w.c.tgs["rt-tcp"].endpoints() {
+			go w.probeTCP(dns, host, "probe")
+		}
 	})
 	// What mgmt answers for A's binding now (evidence: where binding calls
 	// are sent).
@@ -786,6 +811,7 @@ func (w *rworkload) run() {
 		w.wg.Add(1)
 		go w.wsClient(fmt.Sprintf("k%d", i))
 	}
+	w.runTCP()
 }
 
 // wsClient keeps one WebSocket open to the Echo object (reconnecting after

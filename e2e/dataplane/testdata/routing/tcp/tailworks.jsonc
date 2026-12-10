@@ -1,0 +1,10 @@
+{
+  // e2e/dataplane routing loop (#778): a Durable Object that holds
+  // long-lived outbound TCP tunnels (connect()) to an echo peer the
+  // harness runs on the tailnet.
+  "name": "rt-tcp",
+  "tailnet": {
+    "tags": ["tag:ttest"],
+    "objects": { "Tun": { "tags": ["tag:ttest"], "egress": "workload" } },
+  },
+}

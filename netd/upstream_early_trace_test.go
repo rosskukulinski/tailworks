@@ -12,11 +12,11 @@ import (
 )
 
 // Phase timelines for TestKeepEarlyAnswerNoAnswer (#429). That test once
-// saw a POST take 12 s in CI where it normally takes milliseconds, and the
-// cause isn't known yet. Each POST records when the client, the proxy
-// handler and the upstream reach each phase, and the test prints the
-// timeline when a POST is slow, so the next failure shows where the time
-// went. Everything here is test-side wrapping: production code is
+// saw a POST take 12 s where it normally takes milliseconds: a forked
+// workerd had inherited the upstream's socket (rawUpstreamConn). Each POST
+// records when the client, the proxy handler and the upstream reach each
+// phase, and the test prints the timeline when a POST is slow, so a new
+// cause shows where the time went. Everything here is test-side wrapping: production code is
 // unchanged.
 
 // earlyTraceHeader carries the POST's index from the client through the

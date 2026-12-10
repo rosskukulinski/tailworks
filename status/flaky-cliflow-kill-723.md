@@ -19,3 +19,5 @@ in the same check. They didn't flake in #723.
 
 - `go test -run TestCLIEndToEnd -count=5 -v ./cmd/tw/` (after `make deps`)
   with 18 `yes` CPU burners running: PASS 5/5, kill CLI 173 to 213 ms.
+- `make lint`: PASS (local, after merging `origin/master`).
+- `make test` (offloaded to mbp with `mbp-test.sh`): PASS.

@@ -37,11 +37,13 @@ type rtTCPTunnel struct {
 	hello rtTCPLine
 }
 
-// rtTCPLine is a line the object sends on a tunnel: the hello (S 0) or an
-// answer to S.
+// rtTCPLine is a line the object sends on a tunnel: the hello (S and P 0),
+// an answer to S, or its own push P, written at T (unix ms).
 type rtTCPLine struct {
 	C     string `json:"c"`
 	S     int    `json:"s"`
+	P     int    `json:"p"`
+	T     int64  `json:"t"`
 	Host  string `json:"host"`
 	Epoch int64  `json:"epoch"`
 	Boot  string `json:"boot"`
@@ -204,6 +206,10 @@ func (w *rworkload) tcpClient(k string) {
 				}
 				var m rtTCPLine
 				json.Unmarshal(l, &m)
+				if m.P > 0 {
+					w.h.add("tcp", wsEv{Conn: conn, Kind: "push", S: m.P, At: time.Now(), Via: via, Host: m.Host, Epoch: m.Epoch, Boot: m.Boot, Gen: m.T})
+					continue
+				}
 				w.h.add("tcp", wsEv{Conn: conn, Kind: "recv", S: m.S, At: time.Now(), Via: via, Host: m.Host, Epoch: m.Epoch, Boot: m.Boot})
 			}
 		}()
@@ -249,13 +255,19 @@ func (w *rworkload) tcpClient(k string) {
 	}
 }
 
-// tcpAnswers are the object's answers on its tunnels, as N1 judges them:
-// sent when the peer sent the line.
+// tcpAnswers are what the object wrote on its tunnels, as N1 judges them:
+// an answer as sent when the peer sent the line it answers, and a push as
+// sent when the object wrote it. A push the old copy wrote after a newer
+// copy answered (while hostd was stopped) must never reach the peer.
 func tcpAnswers(h *rhist) []answer {
 	var out []answer
 	sent := map[string]time.Time{}
 	for _, e := range h.tcp {
 		switch e.Kind {
+		case "push":
+			if e.Epoch > 0 && e.Gen > 0 {
+				out = append(out, answer{"tcp-push", e.Via, time.UnixMilli(e.Gen), e.At, ident{Host: e.Host, Epoch: e.Epoch}})
+			}
 		case "send":
 			sent[fmt.Sprintf("%s/%d", e.Conn, e.S)] = e.At
 		case "recv":

@@ -99,7 +99,8 @@ type rtOp struct {
 	Err        string     `json:",omitempty"`
 }
 
-// wsEv is one WebSocket event: open, dial-fail, send, recv, close, stop.
+// wsEv is one WebSocket event: open, dial-fail, send, recv, close, stop
+// (and, on rt-tcp's tunnels, push).
 type wsEv struct {
 	Conn  string
 	Kind  string
@@ -110,6 +111,7 @@ type wsEv struct {
 	Epoch int64  `json:",omitempty"`
 	Boot  string `json:",omitempty"`
 	Err   string `json:",omitempty"`
+	Gen   int64  `json:",omitempty"` // rt-tcp push: when the object wrote it (unix ms)
 }
 
 // gateHit is A's report that a /gate request reached its code.

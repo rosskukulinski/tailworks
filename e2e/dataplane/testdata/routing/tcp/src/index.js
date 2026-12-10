@@ -5,7 +5,9 @@
 // {c, host, epoch, ver, boot}, then answers each line {s} from the peer with
 // {c, s, host, epoch, ver, boot}: the object's host and lease epoch, so a
 // copy past its fence is caught answering on a tunnel that was already
-// open (#769). Without c: {host, epoch, ver, boot, tunnels}.
+// open (#769). It also writes {c, p, t, host, epoch, ...} on its own every
+// 200 ms (t: Date.now() when written). Without c: {host, epoch, ver, boot,
+// tunnels}.
 import { DurableObject } from "cloudflare:workers";
 import { connect } from "cloudflare:sockets";
 
@@ -42,12 +44,24 @@ export class Tun extends DurableObject {
     const line = (m) => enc.encode(JSON.stringify({ c, ...m, ...this.id, boot: this.boot }) + "\n");
     // The pump runs as long as the tunnel is open, and the response body
     // streams until then, which keeps the request (and the object) alive.
+    let open = true;
+    // The object also writes on its own: a line {p, t} every 200 ms (t: when
+    // it wrote it). Bytes written while hostd is stopped wait in the
+    // tunnel, and must not go out once the copy is past its fence (#769).
+    const push = async () => {
+      for (let p = 1; open; p++) {
+        await new Promise((r) => setTimeout(r, 200));
+        if (!open) break;
+        await w.write(line({ p, t: Date.now() }));
+      }
+    };
     const pump = async () => {
       this.tunnels++;
       try {
         await sock.opened;
         await w.write(line({}));
         await ow.write(enc.encode("open\n"));
+        push().catch(() => {});
         const dec = new TextDecoder();
         let buf = "";
         for await (const chunk of sock.readable) {
@@ -67,6 +81,7 @@ export class Tun extends DurableObject {
       } catch (e) {
         await ow.write(enc.encode("error " + String(e?.message ?? e) + "\n")).catch(() => {});
       } finally {
+        open = false;
         this.tunnels--;
         sock.close().catch(() => {});
         ow.close().catch(() => {});

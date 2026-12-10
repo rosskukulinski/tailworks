@@ -1,4 +1,4 @@
-# tailworks build. GOTOOLCHAIN=local: use the installed Go (1.27.4), never download one.
+# tailworks build. GOTOOLCHAIN=local: use the installed Go (1.27.5), never download one.
 export GOTOOLCHAIN := local
 GO        ?= go
 TS_CREDS  ?= $(HOME)/.config/tailnet-agents-design

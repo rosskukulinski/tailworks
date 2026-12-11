@@ -27,6 +27,9 @@ func TestUpgradePlanGolden(t *testing.T) {
 		t.Skip("this machine has the microVM helper installed: the plan warns about it")
 	}
 	work := t.TempDir()
+	// An empty home: tw agent skills installed in the real one (as on a
+	// machine that ran tw agent setup) add a refresh step to the plan.
+	t.Setenv("HOME", filepath.Join(work, "home"))
 	prefix := filepath.Join(work, "prefix")
 	for _, d := range []string{filepath.Join(prefix, "share", "tailworks"), filepath.Join(prefix, "bin")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {

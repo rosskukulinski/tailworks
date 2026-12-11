@@ -37,9 +37,12 @@ func resolveDevPort(flagPort int, flagSet bool, a *app, warn io.Writer) (int, er
 		return 0, checkDevPort(flagPort, warn)
 	}
 	p := ln.Addr().(*net.TCPAddr).Port
+	// The port isn't probed again: between this Close and a re-check
+	// another process can take it, failing a pick nobody chose (#802).
+	// If that happens, the dev server's own bind reports it.
 	ln.Close()
 	fmt.Fprintf(warn, "! port %d is in use on 127.0.0.1; tw dev uses %d instead (--port or wrangler dev.port picks one)\n", flagPort, p)
-	return p, checkDevPort(p, warn)
+	return p, nil
 }
 
 // devWranglerPort is the app's wrangler dev.port, 0 for none. dev is a

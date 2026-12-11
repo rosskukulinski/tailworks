@@ -140,10 +140,15 @@ Responses API calls with a scripted stream. That is listed as a change.
    an object, `env.X` had only `getByName`, so `getAgentByName`'s
    `env.X.get(env.X.idFromName(name))` passed a pending RPC result to
    `get()`. All 9 pass now.
-2. **Open ([#355](https://github.com/rosskukulinski/tailworks/issues/355)): agents reached through the imported env are not created.**
+2. **Fixed ([#355](https://github.com/rosskukulinski/tailworks/issues/355)): agents reached through the imported env were not created.**
    `cross-domain` and `mcp-elicitation` pass
-   `import { env } from "cloudflare:workers"` to the Agents SDK and get
-   `create_not_admitted`.
+   `import { env } from "cloudflare:workers"` to the Agents SDK and got
+   `create_not_admitted` for an Agent class with a node of its own. The
+   imported `env` now admits with the ticket of the request being handled
+   ([create admission](../../docs/create-admission.md#the-imported-env)).
+   (Since [#492](https://github.com/rosskukulinski/tailworks/issues/492)
+   the suite's classes, missing from `tailnet.objects`, have no node and
+   need no admission either way.)
 3. **Fixed ([#356](https://github.com/rosskukulinski/tailworks/issues/356)): the built-in bundler and CommonJS `require()` of a Node builtin.**
    A Worker with `dotenv` in it bundled and then couldn't start. With
    `nodejs_compat` the built-in bundler now turns such a `require()` into

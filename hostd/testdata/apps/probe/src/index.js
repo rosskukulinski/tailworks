@@ -1,7 +1,11 @@
 // Test fixture for tw-hostd: an ordinary Worker + DOs that expose what the
 // platform did (caller, attribution, headers) so the Go tests can check it.
-import { DurableObject, env as rawEnv } from "cloudflare:workers";
+import { DurableObject, env as importedEnv } from "cloudflare:workers";
 import { getCaller, tailnet, isTailnetError } from "@tailworks/tailnet";
+
+// The raw bindings: the imported env read at module init, outside any
+// request's ticket scope (#355).
+const rawEnv = { PROBE: importedEnv.PROBE, TICKER: importedEnv.TICKER };
 
 // A service binding's wire header (hostd.HeaderBindingWire), as tenant code
 // might forge it.

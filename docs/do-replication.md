@@ -180,6 +180,31 @@ rename, not in place.
 | `local` | The host has a bucket, but this workload stays on local disk. `detail` says why. |
 | `bucket_unreachable` | The bucket stopped answering, so the workload's workerd stopped. It restarts once the bucket answers. |
 
+## KV namespaces and D1 databases
+
+Without a bucket, every KV and D1 write goes to mgmt's journal before it is
+acknowledged, and a host rebuilds its copy from that journal
+([ADR-044](design/adr/044-platform-stores.md)). With a bucket, KV
+namespaces and D1 databases move off mgmt
+([ADR-060](design/adr/060-platform-stores-off-mgmt.md)):
+
+- **Each store hands over once.** The first time a store runs in a
+  replicated workload, it catches up with mgmt's journal, then retires it.
+  From then on a write is one transaction in the store's own Durable
+  Object, in the bucket before it is acknowledged. mgmt is off the write
+  and read path, and a D1 write runs once (no trial run first).
+- **A new store** is created in mgmt's journal by its first write, and
+  hands over on the next one.
+- **The journal stays retired.** mgmt refuses to read or append it
+  (`store_replicated`). A host without the bucket (after a
+  `--force-takeover`, or with `-do-bucket` turned off) refuses the store's
+  reads and writes rather than serve an old copy.
+- **Not handed over:** R2 bucket indexes (the R2 blob sweep reads them in
+  mgmt), stores of a workload with replicas (the replicas share them
+  through the journal), and stores in workloads that stay `local`. These
+  keep journaling. While an older tw-mgmt replica is running (during an
+  upgrade), stores keep journaling and try again a minute later.
+
 ## Encryption
 
 tailworks doesn't encrypt what it writes to the bucket. workerd uploads each
@@ -311,6 +336,12 @@ keep the guarded path. Two more things are decided, not gaps
 
 This first version is opt-in and experimental. Know these before you turn
 it on:
+
+- **`tw kv key get/list/put` don't work on a handed-over KV namespace**
+  yet: they read mgmt's journal, which is retired (`store_replicated`).
+  Read and write it through the workload. `tw d1` commands work: they go
+  to the workload's host. The journal size `tw d1 ls` and
+  `tw kv namespace ls` show stops at the hand-over.
 
 - **A bucket outage stops the whole workload, including its stateless
   Worker.** workerd stops serving about 11 seconds into a full bucket stall

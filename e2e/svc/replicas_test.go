@@ -31,6 +31,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -278,13 +279,40 @@ func TestE2EReplicas(t *testing.T) {
 		}
 		return "", fmt.Errorf("upstream caller %q is not a replica's workload node %v", node, nodeOf)
 	}
+	sockOf := map[string]string{
+		strings.TrimSuffix(prefix, "-"): filepath.Join(state, "run", "h", "hostd.sock"),
+		hostB:                           filepath.Join(hostBRun, "hostd.sock"),
+	}
 	until := func(what, want string, n int, d time.Duration) (string, time.Duration) {
 		t.Helper()
 		t0 := time.Now()
 		streak, last := 0, ""
 		var lastErr error
+		// seen records every answer (replica or error), run-length
+		// encoded, so a failure says what the client actually got.
+		var seen []string
+		prev, runs, since := "", 0, time.Duration(0)
+		note := func() {
+			if runs > 0 {
+				seen = append(seen, fmt.Sprintf("+%v %dx %s", since.Round(time.Second), runs, prev))
+			}
+		}
+		defer func() {
+			note()
+			t.Logf("%s: answers over %v: %s", what, time.Since(t0).Round(time.Second), strings.Join(seen, "; "))
+		}()
 		for time.Since(t0) < d {
+			at := time.Since(t0)
 			r, err := served()
+			got := r
+			if err != nil {
+				got = fmt.Sprintf("err %.160s", err)
+			}
+			if got != prev {
+				note()
+				prev, runs, since = got, 0, at
+			}
+			runs++
 			switch {
 			case err == nil && (want == "" || r == want) && (streak == 0 || r == last):
 				streak, last = streak+1, r
@@ -294,9 +322,22 @@ func TestE2EReplicas(t *testing.T) {
 				streak, lastErr = 0, err
 			}
 			if streak >= n {
+				t.Logf("%s: client's Service hosts: %s", what, repServiceHosts(ctx, client))
 				return last, time.Since(t0)
 			}
 			time.Sleep(500 * time.Millisecond)
+		}
+		t.Logf("%s: client's Service hosts: %s", what, repServiceHosts(ctx, client))
+		for host, sock := range sockOf {
+			t.Logf("%s: host %s workloads: %s", what, host, repHostServices(sock))
+		}
+		// Does it come back at all, and when? (#800: a late recovery is a
+		// slow control update; none is a lost advertisement.)
+		for t1 := time.Now(); time.Since(t1) < 3*time.Minute; time.Sleep(2 * time.Second) {
+			if r, err := served(); err == nil {
+				t.Logf("%s: first answer (%s) %v after the deadline; client's Service hosts: %s", what, r, time.Since(t1).Round(time.Second), repServiceHosts(ctx, client))
+				break
+			}
 		}
 		t.Fatalf("%s: not %d consecutive answers within %v (last err %v)", what, n, d, lastErr)
 		return "", 0
@@ -322,10 +363,6 @@ func TestE2EReplicas(t *testing.T) {
 	other := "rephello"
 	if first == "rephello" {
 		other = "rephello--r2"
-	}
-	sockOf := map[string]string{
-		strings.TrimSuffix(prefix, "-"): filepath.Join(state, "run", "h", "hostd.sock"),
-		hostB:                           filepath.Join(hostBRun, "hostd.sock"),
 	}
 	var firstHost string
 	for _, r := range dep.Replicas {
@@ -416,4 +453,51 @@ func hostWorkload(t *testing.T, sock, workload string) hostd.WorkloadStatus {
 	}
 	t.Fatalf("no workload %s on %s", workload, sock)
 	return hostd.WorkloadStatus{}
+}
+
+// repServiceHosts lists the client's peers that carry routes beyond their
+// own addresses (a Service VIP), as the client's netmap has them.
+func repServiceHosts(ctx context.Context, client *nettest.Node) string {
+	st, err := client.LC.Status(ctx)
+	if err != nil {
+		return err.Error()
+	}
+	var out []string
+	for _, p := range st.Peer {
+		if p.AllowedIPs == nil {
+			continue
+		}
+		var extra []string
+		for _, r := range p.AllowedIPs.All() {
+			if !slices.Contains(p.TailscaleIPs, r.Addr()) {
+				extra = append(extra, r.String())
+			}
+		}
+		if len(extra) > 0 {
+			out = append(out, fmt.Sprintf("%s online=%v routes=%v", strings.TrimSuffix(p.DNSName, "."), p.Online, extra))
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// repHostServices summarizes a host's workloads' Service status (for a
+// failure message; never fails the test itself).
+func repHostServices(sock string) string {
+	hc := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	}}}
+	resp, err := hc.Get("http://hostd/v1/status")
+	if err != nil {
+		return err.Error()
+	}
+	defer resp.Body.Close()
+	var st hostd.StatusView
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		return err.Error()
+	}
+	var out []string
+	for _, w := range st.Workloads {
+		out = append(out, fmt.Sprintf("%s %+v", w.Workload, w.Service))
+	}
+	return strings.Join(out, "; ")
 }

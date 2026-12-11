@@ -39,3 +39,8 @@ Part 1 (recover, retention, messages) is `status/store-recover-5.md`
   mgmt's journal), then forced to h3 without the bucket: it serves the
   same KV keys, R2 objects and D1 rows (identical, `random()` included)
   from mgmt's journal. Pass.
+- `make lint`: pass (after marking `RejournalStoreHost` `x-tw-audit: true`:
+  its commit is audited; `TestSpecConventions` caught it).
+- `make test`: pass except that spec check (fixed); then
+  `go test -race ./mgmt/... ./hostd/fakemgmt ./cmd/tw`: pass.
+- `make test-pg`: pass. `make e2e-upgrade`: pass.

@@ -20,3 +20,11 @@ Issue #807: agents 0.35.0's `addMcpServer` refuses tailnet IP literals.
 - Templates (`agent`, `chat-agent`, `mcp`, `pi-agent`, `refund-approval`)
   pin agents 0.34.0 and use no IP-literal MCP URLs; `ai-agent` uses
   `@ai-sdk/mcp` and a service binding / `http://mcp/mcp`. Unchanged.
+
+## Tests (at origin/master c2766171 + this branch)
+- `make lint`: pass
+- `make test`: pass (local; mbp unreachable)
+- `make test-sdk`: pass (TestCloudflareAgents incl. AgentAsMCPClient,
+  MCPClientRefusesTailnetIP, SameHostMCP)
+- `make templates-typecheck`: pass
+- `TW_COMPAT_ONLY='^ag-' make e2e-compat-dev`: pass (21 ag- projects)

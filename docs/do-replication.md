@@ -180,12 +180,12 @@ rename, not in place.
 | `local` | The host has a bucket, but this workload stays on local disk. `detail` says why. |
 | `bucket_unreachable` | The bucket stopped answering, so the workload's workerd stopped. It restarts once the bucket answers. |
 
-## KV namespaces and D1 databases
+## KV namespaces, D1 databases and R2 indexes
 
-Without a bucket, every KV and D1 write goes to mgmt's journal before it is
-acknowledged, and a host rebuilds its copy from that journal
+Without a bucket, every KV, D1 and R2 index write goes to mgmt's journal
+before it is acknowledged, and a host rebuilds its copy from that journal
 ([ADR-044](design/adr/044-platform-stores.md)). With a bucket, KV
-namespaces and D1 databases move off mgmt
+namespaces, D1 databases and R2 bucket indexes move off mgmt
 ([ADR-060](design/adr/060-platform-stores-off-mgmt.md)):
 
 - **Each store hands over once.** The first time a store runs in a
@@ -199,10 +199,14 @@ namespaces and D1 databases move off mgmt
   (`store_replicated`). A host without the bucket (after a
   `--force-takeover`, or with `-do-bucket` turned off) refuses the store's
   reads and writes rather than serve an old copy.
-- **Not handed over:** R2 bucket indexes (the R2 blob sweep reads them in
-  mgmt), stores of a workload with replicas (the replicas share them
-  through the journal), and stores in workloads that stay `local`. These
-  keep journaling. While an older tw-mgmt replica is running (during an
+- **R2 bucket indexes** hand over too. An R2 object's bytes are where they
+  always were (the `-r2-backend`: `fs` on the host, or `s3`, which you need
+  for objects to follow a moving workload, [r2.md](r2.md)). `tw r2 object
+  ls` and the `fs` backend's blob sweep ask the index on the workload's
+  host; if it can't answer, the sweep deletes nothing.
+- **Not handed over:** stores of a workload with replicas (the replicas
+  share them through the journal), and stores in workloads that stay
+  `local`. These keep journaling. While an older tw-mgmt replica is running (during an
   upgrade), stores keep journaling and try again a minute later.
 
 ## Encryption

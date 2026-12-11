@@ -2419,7 +2419,7 @@ type Error struct {
 	// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 	// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 	// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
-	// | `store_not_replicable` | 409 | a store retire for a kind other than KV or D1, or a replica group's store, which keep their journal (ADR-060) |
+	// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 	// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 	// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
 	// | `queue_limit` | 400 | a send exceeds a message, batch, delay or queue size limit |
@@ -2526,7 +2526,7 @@ type Error struct {
 // | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 // | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 // | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
-// | `store_not_replicable` | 409 | a store retire for a kind other than KV or D1, or a replica group's store, which keep their journal (ADR-060) |
+// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 // | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 // | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
 // | `queue_limit` | 400 | a send exceeds a message, batch, delay or queue size limit |
@@ -2767,7 +2767,7 @@ type HostDrainResult struct {
 		// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 		// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 		// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
-		// | `store_not_replicable` | 409 | a store retire for a kind other than KV or D1, or a replica group's store, which keep their journal (ADR-060) |
+		// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 		// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 		// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
 		// | `queue_limit` | 400 | a send exceeds a message, batch, delay or queue size limit |
@@ -4727,7 +4727,7 @@ type TombstoneError struct {
 	// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 	// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 	// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
-	// | `store_not_replicable` | 409 | a store retire for a kind other than KV or D1, or a replica group's store, which keep their journal (ADR-060) |
+	// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 	// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 	// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
 	// | `queue_limit` | 400 | a send exceeds a message, batch, delay or queue size limit |

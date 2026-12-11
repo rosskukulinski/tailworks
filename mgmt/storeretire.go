@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/internal/kvwire"
+	"github.com/rosskukulinski/tailworks/internal/r2wire"
 	"github.com/rosskukulinski/tailworks/internal/version"
 	v1 "github.com/rosskukulinski/tailworks/mgmt/api/v1"
 )
@@ -38,10 +39,11 @@ type StoreRetired struct {
 const storeKindD1 = "d1"
 
 // replicableStoreKinds keep their data in replicated DO storage once
-// retired. The R2 index stays journaled: the R2 blob sweep asks mgmt's copy
-// of it which blobs are referenced (r2refs.go, ADR-060 T.26).
+// retired. The R2 index joined in ADR-060 step 5a: `tw r2 object ls` and
+// the R2 blob sweep then ask the holder (r2holder.go).
 var replicableStoreKinds = map[string]bool{
 	kvwire.Kind: true,
+	r2wire.Kind: true,
 	storeKindD1: true,
 }
 
@@ -78,7 +80,7 @@ func (m *Mgmt) RetireStore(ctx context.Context, tenantID, workload, kind, name, 
 		return StoreInfo{}, err
 	}
 	if !replicableStoreKinds[kind] {
-		return StoreInfo{}, errf(409, "store_not_replicable", "%s stores keep their journal in mgmt (ADR-060): only KV and D1 move to replicated DO storage", kind)
+		return StoreInfo{}, errf(409, "store_not_replicable", "%s stores keep their journal in mgmt (ADR-060): only KV, D1 and R2 indexes move to replicated DO storage", kind)
 	}
 	if scope != workload {
 		return StoreInfo{}, errf(409, "store_not_replicable", "store %s belongs to replica group %s: replicas share it through mgmt's journal (ADR-060 I.16)", what, scope)

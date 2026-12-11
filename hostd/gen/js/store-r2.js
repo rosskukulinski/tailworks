@@ -558,6 +558,34 @@ registerStoreKind("r2", {
       return garbage;
     },
   },
+  // adminOps: mgmt's readers of the index once it was handed over to
+  // replicated DO storage (ADR-060 step 5a), whose journal mgmt no longer
+  // reads: `tw r2 object ls` (mgmt/r2.go) and the R2 blob sweep's
+  // "which of these blobs are referenced" (mgmt/r2refs.go).
+  adminOps: {
+    async objects(s, req) {
+      await fresh(s);
+      const limit = Math.min(Math.max(Number(req?.limit) || 1000, 1), 10001);
+      const prefix = String(req?.prefix ?? "");
+      return s.sql
+        .exec("SELECT key, version, size, etag, uploaded, http FROM r2_objects WHERE key > ? AND substr(key, 1, length(?)) = ? ORDER BY key LIMIT ?", String(req?.after ?? ""), prefix, prefix, limit)
+        .toArray()
+        .map((r) => {
+          const o = { key: r.key, version: r.version, size: r.size, etag: r.etag, uploaded: r.uploaded };
+          const ct = JSON.parse(r.http ?? "{}")?.contentType;
+          if (ct) o.contentType = ct;
+          return o;
+        });
+    },
+    async referenced(s, req) {
+      await fresh(s);
+      const want = new Set((req?.ids ?? []).map(String));
+      const seen = new Set();
+      for (const r of s.sql.exec("SELECT blobs FROM r2_objects")) for (const b of JSON.parse(r.blobs)) if (want.has(b.id)) seen.add(b.id);
+      for (const r of s.sql.exec("SELECT blob FROM r2_parts")) if (want.has(r.blob)) seen.add(r.blob);
+      return { ids: [...seen] };
+    },
+  },
 });
 
 // ---- the R2 protocol (workerd's r2Bucket binding → here) ----

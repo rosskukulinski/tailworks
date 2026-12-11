@@ -22,10 +22,13 @@ import (
 
 // ListR2Objects returns a bucket's live objects whose keys start with
 // prefix and sort after after, in key order.
-func (m *Mgmt) ListR2Objects(ctx context.Context, tenantID, workload, name, prefix, after string) ([]r2wire.Object, error) {
+func (m *Mgmt) ListR2Objects(ctx context.Context, tenantID, workload, name, prefix, after string, limit int) ([]r2wire.Object, error) {
 	st, err := m.GetStore(ctx, tenantID, workload, r2wire.Kind, name)
 	if err != nil {
 		return nil, err
+	}
+	if st.Retired != nil {
+		return m.listR2Holder(ctx, tenantID, workload, name, prefix, after, limit) // r2holder.go
 	}
 	f := &r2wire.Fold{Prefix: prefix, After: after}
 	var seq int64
@@ -66,7 +69,7 @@ func (a *v1api) ListR2Objects(w http.ResponseWriter, r *http.Request, id v1.Tena
 	if pg.After != nil {
 		after = pg.After.ID
 	}
-	objs, err := a.s.M.ListR2Objects(r.Context(), id, workload, name, str(params.Prefix), after)
+	objs, err := a.s.M.ListR2Objects(r.Context(), id, workload, name, str(params.Prefix), after, n+1)
 	if err != nil {
 		writeErr(w, r, err)
 		return

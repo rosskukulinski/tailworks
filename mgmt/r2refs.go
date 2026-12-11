@@ -39,6 +39,9 @@ func (m *Mgmt) R2ReferencedBlobs(ctx context.Context, tenantID, workload, name s
 	if err != nil {
 		return nil, err
 	}
+	if st.Retired != nil {
+		return m.r2ReferencedHolder(ctx, tenantID, workload, name, ids) // r2holder.go
+	}
 	f := &r2wire.Refs{Want: want}
 	var seq int64
 	for {

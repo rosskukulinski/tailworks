@@ -105,9 +105,9 @@ export const READ_WAIT_MS = 2000;
 export const STALE_RETRY_MS = 5000;
 
 // REPLICABLE_KINDS move to replicated DO storage when the workload's DO
-// storage is replicated to a bucket (ADR-060). The R2 index keeps its
-// journal: mgmt's R2 blob sweep reads it.
-const REPLICABLE_KINDS = new Set(["kv", "d1"]);
+// storage is replicated to a bucket (ADR-060). The R2 index joined in
+// step 5a, once mgmt's R2 readers could ask the holder.
+const REPLICABLE_KINDS = new Set(["kv", "d1", "r2"]);
 
 // HANDOVER_RETRY_MS: after a hand-over that couldn't happen (mgmt
 // unreachable, an older mgmt replica live, a replica group's store), how

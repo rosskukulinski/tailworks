@@ -104,6 +104,16 @@ export const READ_WAIT_MS = 2000;
 // to the journal first, and fail while it can't be reached.
 export const STALE_RETRY_MS = 5000;
 
+// REPLICABLE_KINDS move to replicated DO storage when the workload's DO
+// storage is replicated to a bucket (ADR-060). The R2 index keeps its
+// journal: mgmt's R2 blob sweep reads it.
+const REPLICABLE_KINDS = new Set(["kv", "d1"]);
+
+// HANDOVER_RETRY_MS: after a hand-over that couldn't happen (mgmt
+// unreachable, an older mgmt replica live, a replica group's store), how
+// long the object keeps journaling before it tries again.
+export const HANDOVER_RETRY_MS = 60_000;
+
 // unreachable: e means the journal could not be reached (mgmt, the path
 // to it, or hostd), not that it answered.
 function unreachable(e) {
@@ -138,6 +148,13 @@ export class Store extends DurableObject {
     // (0: closed), and when a read last started a background catch-up.
     this.staleSince = 0;
     this.retriedAt = 0;
+    // ADR-060: hostd sets TW_STORES_REPLICATED when this workload's DO
+    // storage is replicated to a bucket (hostd/gen/stores.go). Such an
+    // object hands its store over from mgmt's journal once (#handover),
+    // then commits only to its own storage, which the bucket holds before
+    // any answer leaves the object (workerd's output gate).
+    this.canReplicate = env?.TW_STORES_REPLICATED === "1" && REPLICABLE_KINDS.has(this.kindName);
+    this.handoverTriedAt = 0;
   }
 
   #meta(k, d) {
@@ -157,6 +174,14 @@ export class Store extends DurableObject {
   // fail rather than answer from an empty or stale copy.
   get everSynced() {
     return this.#meta("synced", 0) === 1;
+  }
+
+  // replicated: this store was handed over to replicated DO storage and
+  // runs in a workload whose storage is replicated. Both: the mark alone,
+  // in a copy on a host without the bucket, is stale, and that host goes
+  // to the journal, which refuses it (store_replicated).
+  get replicated() {
+    return this.canReplicate && this.#meta("mode", "") === "replicated";
   }
 
   // degraded: the journal entry this object could not apply, {seq, error,
@@ -257,6 +282,75 @@ export class Store extends DurableObject {
     return new StoreError("store_degraded", msg);
   }
 
+  // #handover moves a journaled store to replicated DO storage (ADR-060
+  // I.11): catch up with the journal, then retire it at that head. Only
+  // after mgmt has retired it does the object stop journaling, so a crash
+  // in between leaves it journaled, and its next try finds the journal
+  // retired (store_replicated) with this copy at the retired head. A store
+  // mgmt doesn't know yet (no incarnation) has nothing to hand over: its
+  // first write creates it in the journal, and the next call hands it
+  // over. When a hand-over can't happen now, the object keeps journaling
+  // and tries again after HANDOVER_RETRY_MS. Called in the chain.
+  async #handover() {
+    if (!this.canReplicate || this.replicated) return;
+    if (this.handoverTriedAt && Date.now() - this.handoverTriedAt < HANDOVER_RETRY_MS) return;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      try {
+        await this.#catchUp();
+      } catch (e) {
+        if (e?.code !== "store_replicated") {
+          this.handoverTriedAt = Date.now();
+          return; // the journaled path reports it
+        }
+        // Retired before this object switched (it crashed in between):
+        // this copy is the one the bucket holds, at the retired head, if
+        // it ever caught up here. One that never did has nothing to
+        // adopt: fail closed.
+        if (!this.everSynced) throw e;
+        this.#setMeta("mode", "replicated");
+        return;
+      }
+      if (this.incarnation === "") return; // not in mgmt yet: the first write creates it
+      try {
+        await this.#hostd("retire", { after: this.seq, incarnation: this.incarnation });
+      } catch (e) {
+        if (e?.code === "store_conflict") continue; // another writer: catch up again
+        if (e?.code === "store_replicated" && this.everSynced) {
+          this.#setMeta("mode", "replicated");
+          return;
+        }
+        this.handoverTriedAt = Date.now();
+        console.warn("tw store " + this.kindName + "/" + this.name + ": keeps journaling for now; hand-over to replicated DO storage failed: " + String(e?.message ?? e));
+        return;
+      }
+      this.#setMeta("mode", "replicated");
+      this.#setMeta("synced", 1);
+      console.log("tw store " + this.kindName + "/" + this.name + ": handed over to replicated DO storage at journal seq " + this.seq + " (ADR-060)");
+      return;
+    }
+    this.handoverTriedAt = Date.now();
+  }
+
+  // writeDirect runs fn in one transaction on this object's own storage
+  // when the store is replicated, and returns {done: true, value}; a
+  // journaled store returns {done: false} and the caller takes the
+  // journal path. An exception in fn rolls the transaction back and is
+  // thrown to the caller: there is no journal entry to be degraded at.
+  // D1 uses it to run a write once instead of a dry run plus an apply.
+  writeDirect(fn) {
+    this.#check();
+    return this.#locked(async () => {
+      await this.#handover();
+      if (!this.replicated) return { done: false };
+      let value;
+      this.ctx.storage.transactionSync(() => {
+        value = fn();
+        this.#setMeta("seq", this.seq + 1);
+      });
+      return { done: true, value };
+    });
+  }
+
   async #catchUp() {
     let after = this.seq;
     let mgmtDegraded = null;
@@ -316,6 +410,7 @@ export class Store extends DurableObject {
   // must see the journal (a D1 session bookmark, "first-primary").
   sync() {
     this.#check();
+    if (this.replicated) return Promise.resolve(); // the only copy (ADR-060)
     if (this.queued) return this.queued;
     const p = this.#locked(async () => {
       if (this.queued === p) this.queued = null;
@@ -351,6 +446,8 @@ export class Store extends DurableObject {
   // lease_lost is never served around.
   async fresh(maxAgeMs = DEFAULT_FRESH_MS) {
     this.#check();
+    if (this.canReplicate && !this.replicated) await this.#locked(() => this.#handover());
+    if (this.replicated) return; // the only copy: always current (ADR-060)
     const now = Date.now();
     if (this.syncedAt && now - this.syncedAt < maxAgeMs) return;
     // A degraded store tries its failing entry again at the same pace.
@@ -395,6 +492,20 @@ export class Store extends DurableObject {
   commit(entries) {
     this.#check();
     return this.#locked(async () => {
+      await this.#handover();
+      if (this.replicated) {
+        // ADR-060: one transaction on this object's own storage; the
+        // bucket has it before the answer leaves (output gate). A kind
+        // that throws rolls the whole write back.
+        const es = (typeof entries === "function" ? entries() : entries).map((e) => toBytes(e.data));
+        if (!es.length) return this.seq;
+        this.ctx.storage.transactionSync(() => {
+          let seq = this.seq;
+          for (const data of es) this.kind.apply(this, data, ++seq);
+          this.#setMeta("seq", seq);
+        });
+        return this.seq;
+      }
       // A degraded store tries its failing entry again first, and refuses
       // the write (store_degraded) if it still doesn't apply.
       let caughtUp = !this.syncedAt || this.degraded;

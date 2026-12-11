@@ -467,6 +467,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 		fmt.Fprintf(&c, "    (name = \"LOCAL_TOKEN\", text = %s),\n", cq(l.Token))
 	}
 	c.WriteString(storePlatformBindings(app))
+	c.WriteString(storesReplicatedBinding(app, o)) // storesreplicated.go
 	c.WriteString(queuePlatformBindings(app))
 	c.WriteString(servicePlatformBindings()) // services.go
 	for _, cl := range plains {

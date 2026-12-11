@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -85,6 +86,21 @@ func (e *twEnv) d1(sql string) {
 	})
 }
 
+// storeInfo is mgmt's record of one of the app's stores.
+type storeInfo struct {
+	Head    int64
+	Retired *struct{ Seq, At int64 }
+}
+
+func (e *twEnv) storeInfo(kind, name string) storeInfo {
+	e.t.Helper()
+	var st storeInfo
+	if code, b := e.do("GET", "/v1/tenants/"+e.tenant+"/workloads/kv/stores/"+kind+"/"+name, nil, &st); code != 200 {
+		e.t.Fatalf("store %s/%s: %d %s", kind, name, code, b)
+	}
+	return st
+}
+
 // d1Export is `tw d1 export` of the database.
 func (e *twEnv) d1Export() string {
 	e.t.Helper()
@@ -139,6 +155,19 @@ func TestStoresReplicated(t *testing.T) {
 		t.Fatalf("dump on h1: %+v %v", want, err)
 	}
 	wantSQL := e.d1Export()
+
+	// ADR-060 step 3: both stores handed over to replicated DO storage, and
+	// the writes after that never reached mgmt's journal.
+	retired := map[string]storeInfo{}
+	for _, st := range [][2]string{{"d1", "notes"}, {"kv", "cache"}} {
+		var si storeInfo
+		waitFor(t, e, 30*time.Second, st[0]+" store handed over", func() bool { si = e.storeInfo(st[0], st[1]); return si.Retired != nil })
+		if si.Head != si.Retired.Seq || si.Head > 2 {
+			t.Errorf("%s/%s: journal head %d, retired at %d: the writes after the first went to mgmt's journal", st[0], st[1], si.Head, si.Retired.Seq)
+		}
+		retired[st[0]] = si
+		t.Logf("%s/%s handed over at journal seq %d; head still %d after 20 writes", st[0], st[1], si.Retired.Seq, si.Head)
+	}
 	t.Logf("h1: %d D1 rows, %d KV keys; export %d bytes", len(want.Notes), len(want.KV), len(wantSQL))
 
 	check := func(where string, d twDeployment) {
@@ -175,5 +204,30 @@ func TestStoresReplicated(t *testing.T) {
 	<-p.done
 	d3 := deployTo("h1", false)
 	check("h1 after h2 was killed", d3)
+	for kind, was := range retired {
+		if now := e.storeInfo(kind, map[string]string{"d1": "notes", "kv": "cache"}[kind]); now.Head != was.Head {
+			t.Errorf("%s: journal head moved from %d to %d after hand-over", kind, was.Head, now.Head)
+		}
+	}
+
+	// A host without the bucket (forced there) must refuse the stores
+	// rather than serve an old or empty copy (ADR-060 I.12).
+	e.startHost("h3", true)
+	var d4 twDeployment
+	waitFor(t, e, 90*time.Second, "forced deploy to h3", func() bool {
+		st, _ := e.do("POST", "/v1/deployments", map[string]any{"tenantID": e.tenant, "workload": "kv", "bundle": bundle, "host": "h3", "replace": true, "forceTakeover": true}, &d4)
+		return st == 202
+	})
+	d4 = e.waitActive(d4.DeploymentID, 90*time.Second)
+	var refused error
+	waitFor(t, e, 60*time.Second, "h3 answers", func() bool {
+		var got storesDump
+		refused = e.storesGet(d4.Endpoint.MagicDNS, "/dump", &got)
+		return refused != nil || got.Error != ""
+	})
+	if refused == nil || !strings.Contains(refused.Error(), "store_replicated") {
+		t.Fatalf("h3 (no bucket) served the stores or failed otherwise: %v", refused)
+	}
+	t.Logf("h3 (no bucket, forced): refused: %.160s", refused)
 
 }

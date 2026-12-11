@@ -9,6 +9,10 @@
 // statements, the x-cf-d1-session-commit-token header) and calls the
 // store object, which runs the statements.
 //
+// In a workload whose DO storage is replicated to a bucket (ADR-060), the
+// object's own storage is the durable copy: a write runs once, in one
+// transaction (writeDirect), with no journal.
+//
 // Reads run on the object's local copy. Writes are journal-first like
 // every store: a request that writes is first run in a transaction that
 // is rolled back (a dry run: SQL errors, limits, "did it write at all"),
@@ -255,6 +259,16 @@ export function decodeEntry(data) {
 }
 
 async function write(s, stmts, format) {
+  // Replicated DO storage (ADR-060): run the write once, in one
+  // transaction, instead of a dry run plus a journaled apply. The bucket
+  // has it before the answer leaves the object.
+  try {
+    const d = await s.writeDirect(() => execAll(s, stmts, format));
+    if (d.done) return d.value;
+  } catch (e) {
+    if (e instanceof D1Fail) return { error: e.message, index: e.index };
+    throw e;
+  }
   const id = crypto.randomUUID();
   let last = null;
   s.d1Want.set(id, format);

@@ -1,18 +1,16 @@
-# Upstream changes tailworks needs
+# Upstream changes: reference material
 
-Drafts of changes to other projects that tailworks needs, and that are
-better made there than worked around here. Nothing in this directory has
-been posted upstream: the maintainer decides whether, when and how to
-submit each one.
+Reference material for gaps that a change in another project would close
+better than a workaround here. Each change has a markdown file that
+explains the gap, the change and its tests, written up as issue and pull
+request text, and a `.patch` against the tag tailworks pins
+(`git format-patch` output, so `git am` applies it). Nothing in this
+directory has been posted to the other project.
 
-Each change has a markdown file with the text of the upstream issue and
-pull request, and a `.patch` against the tag tailworks pins
-(`git format-patch` output, so `git am` applies it).
-
-| Change | For | Patch against | Status |
-| --- | --- | --- | --- |
-| [workerd: degrade instead of exit on lease loss](workerd-degrade-on-lease-loss.md) | [#696](https://github.com/rosskukulinski/tailworks/issues/696) | workerd v1.20261208.1 | Draft, not submitted |
-| [workerd: a stable cluster node id](workerd-stable-node-id.md) | [#697](https://github.com/rosskukulinski/tailworks/issues/697) | workerd v1.20261208.1, after the degrade patch | Draft, not submitted |
+| Change | For | Patch against |
+| --- | --- | --- |
+| [workerd: degrade instead of exit on lease loss](workerd-degrade-on-lease-loss.md) | [#696](https://github.com/rosskukulinski/tailworks/issues/696) | workerd v1.20261208.1 |
+| [workerd: a stable cluster node id](workerd-stable-node-id.md) | [#697](https://github.com/rosskukulinski/tailworks/issues/697) | workerd v1.20261208.1, after the degrade patch |
 
 ## Trying a patch locally
 
@@ -34,18 +32,9 @@ TW_DOC_UPSTREAM=degrade,node-id \
   go test -tags e2edocluster -count=1 -v -run TestUpstream ./e2e/docluster/
 ```
 
-## Submitting
+## If a workerd release gains an equivalent change
 
-workerd takes pull requests from forks of `cloudflare/workerd`. For each
-change:
-
-1. Rebase the patch onto workerd's `main`. `ClusterConfig` gains fields
-   there between releases, so give the new field the next free ordinal
-   (`@N`) at that point. The stable node id patch is written on top of the
-   degrade patch only for that ordinal: submitted alone, its field takes
-   the degrade field's number.
-2. Open the issue first with the issue text, then the pull request with the
-   pull request text, linking the issue.
-3. Once a workerd release carries it, bump the pin (an upgrade-relevant
-   change: `make e2e-do-cluster`), and do the tailworks side that each
-   draft lists.
+Bump the pin (an upgrade-relevant change: `make e2e-do-cluster`), and do
+the tailworks side that each file lists. The stable node id patch sits on
+top of the degrade patch only because both add a `ClusterConfig` field
+(`@8`, `@9`); on its own it would take `@8`.

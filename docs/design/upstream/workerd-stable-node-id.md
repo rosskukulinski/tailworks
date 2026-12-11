@@ -5,7 +5,7 @@ For [#697](https://github.com/rosskukulinski/tailworks/issues/697) (option
 on workerd's private bucket layout). Patch:
 [workerd-stable-node-id.patch](workerd-stable-node-id.patch), against
 workerd v1.20261208.1 with the degrade patch applied first (only for the
-`ClusterConfig` ordinal: see the README). Not submitted.
+`ClusterConfig` ordinal: see the README).
 
 ## Why tailworks needs it
 
@@ -68,7 +68,7 @@ writes can't be acknowledged.
 
 What was run is in `status/workerd-cluster-upstream-696.md`.
 
-## Upstream issue (draft)
+## Issue text (reference)
 
 > **Title:** Cluster mode: a restarted instance waits out its own previous
 > process's lease
@@ -93,14 +93,10 @@ What was run is in `status/workerd-cluster-upstream-696.md`.
 > dead node's record. It avoids reusing an id, but the supervisor would
 > have to learn each process's random id, and peers would still have to
 > adopt the alarms.
->
-> Happy to send a PR (draft below).
 
-## Pull request (draft)
+## Pull request text (reference)
 
 > **Title:** Let a cluster instance keep a stable node id across restarts
->
-> Fixes #NNNN.
 >
 > `cluster.nodeId`, or `WORKERD_CLUSTER_NODE_ID` over it, gives an instance
 > an identity that outlives its process. A process restarted under it after
@@ -141,7 +137,7 @@ What was run is in `status/workerd-cluster-upstream-696.md`.
 >   random id), and an alarm the crashed process had set ran on the new one
 >   without any request to its object.
 
-## The tailworks side, once a workerd release has it
+## The tailworks side, if a workerd release gains this
 
 1. Bump the workerd pin (`make e2e-do-cluster`).
 2. hostd: give each replicated workload instance a node id (random, 16

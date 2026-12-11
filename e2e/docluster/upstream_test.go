@@ -23,7 +23,7 @@ import (
 //	TW_WORKERD=/path/to/patched/workerd TW_DOC_UPSTREAM=degrade,node-id \
 //	  go test -tags e2edocluster -count=1 -v -run TestUpstream ./e2e/docluster/
 
-// upstreamChanges maps a TW_DOC_UPSTREAM name to its draft.
+// upstreamChanges maps a TW_DOC_UPSTREAM name to its write-up.
 var upstreamChanges = map[string]string{
 	"degrade": "docs/design/upstream/workerd-degrade-on-lease-loss.md",
 	"node-id": "docs/design/upstream/workerd-stable-node-id.md",

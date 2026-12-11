@@ -3,7 +3,7 @@
 For [#696](https://github.com/rosskukulinski/tailworks/issues/696) (the
 maintainer chose this option over splitting each workload into two workerd
 processes). Patch: [workerd-degrade-on-lease-loss.patch](workerd-degrade-on-lease-loss.patch),
-against workerd v1.20261208.1. Not submitted.
+against workerd v1.20261208.1.
 
 ## Why tailworks needs it
 
@@ -54,7 +54,7 @@ a follow-up.
 
 What was run is in `status/workerd-cluster-upstream-696.md`.
 
-## Upstream issue (draft)
+## Issue text (reference)
 
 > **Title:** Cluster mode: let an instance that loses its lease keep serving
 > stateless Workers instead of exiting
@@ -85,15 +85,11 @@ What was run is in `status/workerd-cluster-upstream-696.md`.
 > the instance exits as today, so the guarantee that no two nodes serve an
 > object is unchanged. The instance doesn't rejoin; its supervisor restarts
 > it once the bucket answers.
->
-> Happy to send a PR (draft below).
 
-## Pull request (draft)
+## Pull request text (reference)
 
 > **Title:** Keep serving without Durable Objects when a cluster node loses
 > its lease
->
-> Fixes #NNNN.
 >
 > With `cluster.degradeOnLeaseLoss`, an instance that can't keep its lease
 > stays up instead of exiting: its event loop stops every Durable Object it
@@ -135,7 +131,7 @@ What was run is in `status/workerd-cluster-upstream-696.md`.
 >   lease cannot be kept: renewal timed out"; after the bucket came back, a
 >   restarted instance on the same disk served every acknowledged write.
 
-## The tailworks side, once a workerd release has it
+## The tailworks side, if a workerd release gains this
 
 1. Bump the workerd pin (`make e2e-do-cluster`, an upgrade-relevant change).
 2. `hostd/gen/cluster.go`: add `degradeOnLeaseLoss = true` to the cluster

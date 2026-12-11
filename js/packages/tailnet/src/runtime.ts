@@ -17,6 +17,9 @@ import { sealedRequest } from "./seal.js";
 import { installFetchPropagation, runTraced, tracedStubFetch, type SpanRecord } from "./trace.js";
 import { rpcCall, tracedEntry, traceGate, type EntryInfo } from "./rpctrace.js";
 import { facetNamespaces } from "./facetns.js";
+import { currentScope, inTicketScope } from "./importedenv.js";
+
+export { setWithEnv } from "./importedenv.js";
 
 // Egress fetch() carries the running handler's trace context
 // (ADR-045).
@@ -738,6 +741,46 @@ export function guardTailnetEnv(env: any, bindings: BindingMap): any {
   return guardEnv(env, bindings, "tailnet", admitter(env?.__TW, { workflow: true }));
 }
 
+/**
+ * ticketScope runs fn in a ticket scope (importedenv.ts, #355): the
+ * imported env (cloudflare:workers) is guarded like the handler's env and
+ * admits with the ticket of the scope it is called from, until fn
+ * settles. rawEnv is the env before guardEnv. With no ticket fn runs as it
+ * is: the imported env stays the raw binding set.
+ */
+function ticketScope<T>(rawEnv: any, bindings: BindingMap, tw: TailnetApiStub | undefined, ticket: string | undefined, fn: () => T): T {
+  if (!ticket) return fn();
+  return inTicketScope(ticket, tw, () => importedEnvFor(rawEnv, bindings), fn);
+}
+
+// One guarded imported env per raw env: what a library caches from it
+// stays valid, as its admits read the calling scope.
+const importedEnvs = new WeakMap<object, any>();
+
+function importedEnvFor(rawEnv: any, bindings: BindingMap): any {
+  if (!rawEnv || typeof rawEnv !== "object") return rawEnv;
+  let e = importedEnvs.get(rawEnv);
+  if (!e) {
+    e = guardEnv(rawEnv, bindings, "tailnet", scopeAdmitter);
+    importedEnvs.set(rawEnv, e);
+  }
+  return e;
+}
+
+/**
+ * scopeAdmitter admits with the ticket of the live scope it is called
+ * from. Outside one it admits nothing itself: the call reaches the raw
+ * stub, and the Host object's own check (hostd ensure) lets it through
+ * only to an object that exists, as for a raw binding. (An admit without a
+ * ticket would apply the public rules instead, which is more than a raw
+ * binding gets.)
+ */
+const scopeAdmitter: Admitter = async (cls, name) => {
+  const s = currentScope();
+  if (!s) return { ok: true };
+  return admitter(s.tw, { ticket: s.ticket })(cls, name);
+};
+
 /** publicEnv returns env guarded for a public request (kept for callers of the old name). */
 export function publicEnv(env: any, bindings: BindingMap): any {
   return guardEnv(env, bindings, "public", admitter(env?.__TW, {}));
@@ -890,6 +933,7 @@ export function wrapHandler(H: any, bindings: BindingMap) {
         define(ctx, createTailnetContext(tw, e, bindings));
         super(ctx, e);
         (this as any).__tw = tw;
+        (this as any).__tw_raw = env; // for the imported env's ticket scope (ticketScope)
       }
     };
     if (typeof H.prototype?.fetch === "function") {
@@ -897,6 +941,7 @@ export function wrapHandler(H: any, bindings: BindingMap) {
       (C.prototype as any).fetch = async function (this: any, req: Request) {
         const tw: TailnetApiStub | undefined = this.__tw;
         req = await sealedRequest(tw, req); // seal.ts (#148)
+        let scopeTicket: string | undefined; // a public request gets no ticket scope
         if (isPublicReq(req)) {
           this.env = guardEnv(this.env, bindings, "public", admitter(tw, {}));
           if (tw) define(this.ctx, publicTailnet(createTailnetContext(tw, this.env, bindings)));
@@ -910,11 +955,12 @@ export function wrapHandler(H: any, bindings: BindingMap) {
             this.ctx = sc.ctx;
             const sf = typeof this.scheduled === "function" ? this.scheduled.bind(this) : undefined;
             // hostd opens the run's root span and sends it as traceparent.
-            return runTraced(req, () => runScheduled(sf, req, [], sc.drain), flush);
+            return ticketScope(this.__tw_raw, bindings, tw, ticket, () => runTraced(req, () => runScheduled(sf, req, [], sc.drain), flush));
           }
+          scopeTicket = ticket;
         }
         try {
-          return await runTraced(req, () => f.call(this, req), spanFlusher(tw, this.ctx));
+          return await ticketScope(this.__tw_raw, bindings, tw, scopeTicket, () => runTraced(req, () => f.call(this, req), spanFlusher(tw, this.ctx)));
         } catch (e) {
           const r = asResponse(e);
           if (r) return r;
@@ -929,7 +975,7 @@ export function wrapHandler(H: any, bindings: BindingMap) {
         const q = queueBatch(batch);
         this.env = guardEnv(this.env, bindings, "tailnet", admitter(tw, { ticket: q.ticket }));
         if (tw) define(this.ctx, createTailnetContext(tw, this.env, bindings, undefined, q.ticket));
-        return qf.call(this, q.batch);
+        return ticketScope(this.__tw_raw, bindings, tw, q.ticket, () => qf.call(this, q.batch));
       };
     }
     return { [H.name || "Default"]: C }[H.name || "Default"];
@@ -939,6 +985,8 @@ export function wrapHandler(H: any, bindings: BindingMap) {
     if (typeof H[k] !== "function") continue;
     const inner = function (this: unknown, a: unknown, env: any, ctx: any) {
       const tw: TailnetApiStub | undefined = env?.__TW;
+      const raw = env;
+      let scopeTicket: string | undefined; // a public request gets no ticket scope
       const pub = k === "fetch" && isPublicReq(a);
       if (pub) {
         env = guardEnv(env, bindings, "public", admitter(tw, {}));
@@ -955,12 +1003,15 @@ export function wrapHandler(H: any, bindings: BindingMap) {
         if (k === "fetch" && isScheduledReq(a)) {
           const sc = scheduledCtx(ctx);
           // hostd opens the run's root span and sends it as traceparent.
-          return runTraced(a, () => runScheduled(H.scheduled, a, [env, sc.ctx], sc.drain), spanFlusher(tw, ctx));
+          return ticketScope(raw, bindings, tw, ticket, () => runTraced(a, () => runScheduled(H.scheduled, a, [env, sc.ctx], sc.drain), spanFlusher(tw, ctx)));
         }
+        scopeTicket = ticket;
       }
       let r: unknown;
       try {
-        r = k === "fetch" ? runTraced(a, () => H[k].call(H, a, env, ctx), spanFlusher(tw, ctx)) : H[k].call(H, a, env, ctx);
+        r = ticketScope(raw, bindings, tw, scopeTicket, () =>
+          k === "fetch" ? runTraced(a, () => H[k].call(H, a, env, ctx), spanFlusher(tw, ctx)) : H[k].call(H, a, env, ctx),
+        );
       } catch (e) {
         const resp = k === "fetch" ? asResponse(e) : null;
         if (resp) return resp;
@@ -1084,7 +1135,7 @@ export function bindingDispatcher(T: Record<string, any>, bindings: BindingMap):
       if (typeof f !== "function" || HANDLER_METHODS.includes(method) || method === "constructor") {
         throw new TypeError(`The RPC receiver does not implement the method "${method}".`);
       }
-      return await f.apply(inst, args);
+      return await ticketScope(env, bindings, tw, ticket, () => f.apply(inst, args));
     },
   };
 }

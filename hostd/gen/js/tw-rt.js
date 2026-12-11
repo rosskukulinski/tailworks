@@ -1135,6 +1135,52 @@ function facetNamespaces(env, bindings) {
   return out;
 }
 
+// js/packages/tailnet/src/importedenv.ts
+import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
+var withEnvImpl;
+var als2 = null;
+try {
+  als2 = new AsyncLocalStorage2();
+} catch {
+  als2 = null;
+}
+function setWithEnv(f) {
+  withEnvImpl = typeof f === "function" ? f : void 0;
+}
+function currentScope() {
+  const s = als2?.getStore();
+  return s && s.live ? s : void 0;
+}
+function inTicketScope(ticket, tw, scopedEnv, fn) {
+  const w = withEnvImpl;
+  if (!w || !als2) return fn();
+  const scope = { ticket, tw, live: true };
+  const end = () => {
+    scope.live = false;
+  };
+  let r;
+  try {
+    r = als2.run(scope, () => w(scopedEnv(), fn));
+  } catch (e) {
+    end();
+    throw e;
+  }
+  if (r && typeof r.then === "function") {
+    return r.then(
+      (v) => {
+        end();
+        return v;
+      },
+      (e) => {
+        end();
+        throw e;
+      }
+    );
+  }
+  end();
+  return r;
+}
+
 // js/packages/tailnet/src/runtime.ts
 installFetchPropagation();
 function spanFlusher(tw, ctx, as) {
@@ -1623,6 +1669,25 @@ function guardEnv(env, bindings, mode, adm) {
 function guardTailnetEnv(env, bindings) {
   return guardEnv(env, bindings, "tailnet", admitter(env?.__TW, { workflow: true }));
 }
+function ticketScope(rawEnv, bindings, tw, ticket, fn) {
+  if (!ticket) return fn();
+  return inTicketScope(ticket, tw, () => importedEnvFor(rawEnv, bindings), fn);
+}
+var importedEnvs = /* @__PURE__ */ new WeakMap();
+function importedEnvFor(rawEnv, bindings) {
+  if (!rawEnv || typeof rawEnv !== "object") return rawEnv;
+  let e = importedEnvs.get(rawEnv);
+  if (!e) {
+    e = guardEnv(rawEnv, bindings, "tailnet", scopeAdmitter);
+    importedEnvs.set(rawEnv, e);
+  }
+  return e;
+}
+var scopeAdmitter = async (cls, name) => {
+  const s = currentScope();
+  if (!s) return { ok: true };
+  return admitter(s.tw, { ticket: s.ticket })(cls, name);
+};
 function publicEnv(env, bindings) {
   return guardEnv(env, bindings, "public", admitter(env?.__TW, {}));
 }
@@ -1728,6 +1793,7 @@ function wrapHandler(H, bindings) {
         define(ctx, createTailnetContext(tw, e, bindings));
         super(ctx, e);
         this.__tw = tw;
+        this.__tw_raw = env;
       }
     };
     if (typeof H.prototype?.fetch === "function") {
@@ -1735,6 +1801,7 @@ function wrapHandler(H, bindings) {
       C.prototype.fetch = async function(req) {
         const tw = this.__tw;
         req = await sealedRequest(tw, req);
+        let scopeTicket;
         if (isPublicReq(req)) {
           this.env = guardEnv(this.env, bindings, "public", admitter(tw, {}));
           if (tw) define(this.ctx, publicTailnet(createTailnetContext(tw, this.env, bindings)));
@@ -1747,11 +1814,12 @@ function wrapHandler(H, bindings) {
             const flush = spanFlusher(tw, this.ctx);
             this.ctx = sc.ctx;
             const sf = typeof this.scheduled === "function" ? this.scheduled.bind(this) : void 0;
-            return runTraced(req, () => runScheduled(sf, req, [], sc.drain), flush);
+            return ticketScope(this.__tw_raw, bindings, tw, ticket, () => runTraced(req, () => runScheduled(sf, req, [], sc.drain), flush));
           }
+          scopeTicket = ticket;
         }
         try {
-          return await runTraced(req, () => f.call(this, req), spanFlusher(tw, this.ctx));
+          return await ticketScope(this.__tw_raw, bindings, tw, scopeTicket, () => runTraced(req, () => f.call(this, req), spanFlusher(tw, this.ctx)));
         } catch (e) {
           const r = asResponse(e);
           if (r) return r;
@@ -1766,7 +1834,7 @@ function wrapHandler(H, bindings) {
         const q = queueBatch(batch);
         this.env = guardEnv(this.env, bindings, "tailnet", admitter(tw, { ticket: q.ticket }));
         if (tw) define(this.ctx, createTailnetContext(tw, this.env, bindings, void 0, q.ticket));
-        return qf.call(this, q.batch);
+        return ticketScope(this.__tw_raw, bindings, tw, q.ticket, () => qf.call(this, q.batch));
       };
     }
     return { [H.name || "Default"]: C }[H.name || "Default"];
@@ -1776,6 +1844,8 @@ function wrapHandler(H, bindings) {
     if (typeof H[k] !== "function") continue;
     const inner = function(a, env, ctx) {
       const tw = env?.__TW;
+      const raw = env;
+      let scopeTicket;
       const pub = k === "fetch" && isPublicReq(a);
       if (pub) {
         env = guardEnv(env, bindings, "public", admitter(tw, {}));
@@ -1788,12 +1858,19 @@ function wrapHandler(H, bindings) {
         if (ctx && tw) define(ctx, createTailnetContext(tw, env, bindings, void 0, ticket));
         if (k === "fetch" && isScheduledReq(a)) {
           const sc = scheduledCtx(ctx);
-          return runTraced(a, () => runScheduled(H.scheduled, a, [env, sc.ctx], sc.drain), spanFlusher(tw, ctx));
+          return ticketScope(raw, bindings, tw, ticket, () => runTraced(a, () => runScheduled(H.scheduled, a, [env, sc.ctx], sc.drain), spanFlusher(tw, ctx)));
         }
+        scopeTicket = ticket;
       }
       let r;
       try {
-        r = k === "fetch" ? runTraced(a, () => H[k].call(H, a, env, ctx), spanFlusher(tw, ctx)) : H[k].call(H, a, env, ctx);
+        r = ticketScope(
+          raw,
+          bindings,
+          tw,
+          scopeTicket,
+          () => k === "fetch" ? runTraced(a, () => H[k].call(H, a, env, ctx), spanFlusher(tw, ctx)) : H[k].call(H, a, env, ctx)
+        );
       } catch (e) {
         const resp = k === "fetch" ? asResponse(e) : null;
         if (resp) return resp;
@@ -1887,7 +1964,7 @@ function bindingDispatcher(T, bindings) {
       if (typeof f !== "function" || HANDLER_METHODS.includes(method) || method === "constructor") {
         throw new TypeError(`The RPC receiver does not implement the method "${method}".`);
       }
-      return await f.apply(inst, args);
+      return await ticketScope(env, bindings, tw, ticket, () => f.apply(inst, args));
     }
   };
 }
@@ -1897,6 +1974,7 @@ export {
   guardTailnetEnv,
   isApprovalType,
   publicEnv,
+  setWithEnv,
   socketAddress,
   wrapFacetClass,
   wrapHandler,

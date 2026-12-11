@@ -48,3 +48,11 @@ Nothing calls retire yet: the replicated path in `store.js` is step 3.
   the journal retired, KV get and put fail with `store_replicated`. With
   the old `store.js` it **fails**: the host served the old value.
 - `go test ./hostd/fakemgmt` (route drift): pass.
+- `make lint`: pass. `make test`: one failure on the first run,
+  `TestTenantRolesConsistent` (the new host-only route has to be listed in
+  `tenantOperatorRoutes`, as `…/status` is); fixed, then
+  `go test -race ./mgmt/...`: pass. Every other package passed in that run.
+- `make test-pg`: pass. `make e2e-upgrade`: pass. (mbp was asleep, so both
+  ran on mini, whose Docker is back.)
+- `make changes-check`: ok (`schema-expand`, `protocol`;
+  `changes/store-retire-step2.md`).

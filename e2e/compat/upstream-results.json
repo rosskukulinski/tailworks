@@ -312,14 +312,34 @@
     }
   },
   "deployed": {
-    "date": "2026-12-10",
-    "commit": "54d377d85b1c5c0ac885e4c345b0577189818959",
+    "date": "2026-12-11",
+    "commit": "f7696933aa8ad1a75fa87cae8e9df22e74b885e5",
     "platform": "darwin/arm64",
     "results": {
+      "ag-a2a": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/a2a@95dacf84dcdf",
+        "steps": 3
+      },
+      "ag-codemode-browser": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/codemode-browser@95dacf84dcdf",
+        "steps": 2
+      },
+      "ag-context-overflow": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/context-overflow-recovery@95dacf84dcdf",
+        "steps": 2
+      },
       "ag-cross-domain": {
         "outcome": "PASS",
         "source": "cloudflare/agents/examples/cross-domain@95dacf84dcdf",
         "steps": 3
+      },
+      "ag-dynamic-tools": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/dynamic-tools@95dacf84dcdf",
+        "steps": 2
       },
       "ag-github-webhook": {
         "outcome": "PASS",
@@ -340,6 +360,11 @@
         "outcome": "PASS",
         "source": "cloudflare/agents/examples/mcp-elicitation-mrtr@95dacf84dcdf",
         "steps": 5
+      },
+      "ag-mcp-rpc-transport": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/mcp-rpc-transport@95dacf84dcdf",
+        "steps": 6
       },
       "ag-mcp-worker": {
         "outcome": "PASS",
@@ -405,6 +430,40 @@
         "outcome": "PASS",
         "source": "cloudflare/agents/examples/push-notifications@95dacf84dcdf",
         "steps": 7
+      },
+      "ag-resumable-stream-chat": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/resumable-stream-chat@95dacf84dcdf",
+        "steps": 3
+      },
+      "ag-structured-input": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/structured-input@95dacf84dcdf",
+        "steps": 2
+      },
+      "ag-think-submissions": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/think-submissions@95dacf84dcdf",
+        "steps": 6
+      },
+      "ag-think-workflows": {
+        "outcome": "XFAIL",
+        "source": "cloudflare/agents/examples/think-workflows@95dacf84dcdf"
+      },
+      "ag-vue-chat": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/vue-chat@95dacf84dcdf",
+        "steps": 2
+      },
+      "ag-web-fetch-lab": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/web-fetch-lab@95dacf84dcdf",
+        "steps": 2
+      },
+      "ag-web-research": {
+        "outcome": "PASS",
+        "source": "cloudflare/agents/examples/web-research@95dacf84dcdf",
+        "steps": 2
       },
       "ag-webmcp": {
         "outcome": "PASS",

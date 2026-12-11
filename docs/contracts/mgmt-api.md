@@ -1889,6 +1889,10 @@ the namespace's journal (its own copy), so the answer includes
 every acknowledged write. `404 unknown_store` if the namespace
 does not exist.
 
+On a namespace handed over to replicated DO storage (ADR-060)
+this goes to the namespace's Store object on the workload's host,
+which must be running (`404 unknown_workload` otherwise).
+
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
@@ -1912,6 +1916,10 @@ does not exist.
 
 `tw kv key get`. `404 not_found` if the key does not exist or has
 expired, `404 unknown_store` if the namespace does not.
+
+On a namespace handed over to replicated DO storage (ADR-060)
+this goes to the namespace's Store object on the workload's host,
+which must be running (`404 unknown_workload` otherwise).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -1942,6 +1950,10 @@ unknown_store`; `tw kv namespace create`). Audited (`kind:
 kv_put`) with the namespace and who wrote, not the key: key names
 can be sensitive, and mgmt keeps them only sealed and HMACed.
 
+On a namespace handed over to replicated DO storage (ADR-060)
+this goes to the namespace's Store object on the workload's host,
+which must be running (`404 unknown_workload` otherwise).
+
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
@@ -1964,7 +1976,13 @@ can be sensitive, and mgmt keeps them only sealed and HMACed.
 
 `DeleteKVValue` · role **admin\|tenant:data** · audited: yes
 
-`tw kv key rm`. Deleting a key that does not exist succeeds and writes nothing. Audited (`kind: kv_delete`, the namespace only) when it deletes.
+`tw kv key rm`. Deleting a key that does not exist succeeds and
+writes nothing. Audited (`kind: kv_delete`, the namespace only)
+when it deletes.
+
+On a namespace handed over to replicated DO storage (ADR-060)
+this goes to the namespace's Store object on the workload's host,
+which must be running (`404 unknown_workload` otherwise).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

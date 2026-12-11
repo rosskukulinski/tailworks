@@ -111,11 +111,18 @@ func (m *Mgmt) hostCall(ctx context.Context, host, method, pathQuery string, bod
 // d1Admin runs a store admin action on the database and returns the
 // platform's JSON answer.
 func (m *Mgmt) d1Admin(ctx context.Context, tenantID, workload, name, action string, arg []byte) ([]byte, string, error) {
+	return m.storeAdmin(ctx, tenantID, workload, storeKindD1, name, action, arg)
+}
+
+// storeAdmin runs a store admin action on store (kind, name) in the
+// Store object of the workload's lease holder (hostd /v1/store-admin) and
+// returns the platform's JSON answer and the host.
+func (m *Mgmt) storeAdmin(ctx context.Context, tenantID, workload, kind, name, action string, arg []byte) ([]byte, string, error) {
 	host, err := m.d1Host(ctx, tenantID, workload, name)
 	if err != nil {
 		return nil, "", err
 	}
-	q := url.Values{"tenant": {tenantID}, "workload": {workload}, "kind": {"d1"}, "name": {name}, "action": {action}}
+	q := url.Values{"tenant": {tenantID}, "workload": {workload}, "kind": {kind}, "name": {name}, "action": {action}}
 	st, b, err := m.hostCall(ctx, host, "POST", "/v1/store-admin?"+q.Encode(), arg, d1RespLimit)
 	if err != nil {
 		return nil, host, err

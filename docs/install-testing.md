@@ -215,3 +215,17 @@ these rules, and new ones must too:
    output, logs or status files.
 4. **Clean up what you created:** delete your own devices and revoke your
    own keys by ID, even when the test fails.
+5. **Reuse the shared Let's Encrypt account.** A test node that asks for a
+   certificate shares one cached certs directory
+   (`~/.cache/tailworks-e2e/acme`, or `$TW_TEST_ACME_CACHE`) with every
+   other run: one ACME account key, and the certificates of names every
+   run uses (a suite's Service). Without it, each new node registers its
+   own account and each run issues a new certificate for the same Service
+   name, and Let's Encrypt allows only 10 registrations per IP per 3 hours
+   and 5 identical certificates per week. Once a limit is hit, the
+   certificate request waits out the limit without logging it, and the
+   test times out. `e2e/cliflow` turns this on for anything it starts
+   against Tailscale's control (its binaries are built with
+   `-tags twtestacme`); a test that starts its own tsnet node calls
+   `acmecache.LinkFrom(acmecache.TestCache(), dir)` before the node starts
+   (`internal/acmecache`). `TW_TEST_ACME_CACHE=` (empty) turns it off.

@@ -82,7 +82,7 @@ func BuildBinariesTags(t testing.TB, tags string) string {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	cmd := exec.Command("go", "build", "-tags="+tags, "-o", dir+"/", "./cmd/tw", "./cmd/tw-mgmt", "./cmd/tw-hostd")
+	cmd := exec.Command("go", "build", "-tags="+acmeTags(tags), "-o", dir+"/", "./cmd/tw", "./cmd/tw-mgmt", "./cmd/tw-hostd")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -192,6 +192,7 @@ func (r *Results) Pass(name, detail string) { r.pass(name, detail) }
 // Tailworks runs the CLI.
 func (e *Env) Tw(args ...string) (stdout, stderr string, dur time.Duration, err error) {
 	full := append([]string{"--state-dir", e.StateDir}, args...)
+	acmeCacheFor(full) // acme.go
 	if e.Exec != nil {
 		return e.Exec(full)
 	}

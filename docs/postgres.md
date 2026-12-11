@@ -127,9 +127,21 @@ rather than `tw up`. Each replica needs:
 - **A shared registry:** `-registry-dir` on storage every replica mounts,
   or `-registry-dir off` if you don't deploy container images.
 
+- **The control URL:** `-tsnet-control-url https://controlplane.tailscale.com`
+  for Tailscale, or your Headscale URL. mgmt doesn't assume one.
+
+```sh
+tw-mgmt -db-file pg.dsn -custody setec -setec-url https://secrets.<tailnet>.ts.net \
+  -registry-dir /mnt/shared/tw-registry \
+  -tsnet-hostname tw-mgmt-1 -tsnet-service svc:tw-mgmt \
+  -tsnet-control-url https://controlplane.tailscale.com \
+  -tsnet-authkey-file tw-mgmt-1.authkey.env   # the first start only
+```
+
 Hosts reach whichever replica is healthy:
-`tw-hostd -mgmt http://tw-mgmt.<tailnet> …`. Commands, the tailnet policy
-and the health gate are in [services.md](services.md#mgmt-replicas-svctw-mgmt).
+`tw-hostd -mgmt http://tw-mgmt.<tailnet> -join-token-file <id>.join.env`.
+The tailnet policy and the health gate are in
+[services.md](services.md#mgmt-replicas-svctw-mgmt).
 
 **Custody comes first.** Secrets and the keys that seal store data stay in
 the custody they were created in. On an existing install, `tw up` refuses

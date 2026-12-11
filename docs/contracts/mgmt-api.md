@@ -5,9 +5,10 @@
 _tw-mgmt ⇄ tw-hostd ⇄ tailworks CLI contract (/v1)_
 
 This document is the **single source of truth** for `/v1`. Go server
-interfaces and types (`mgmt/api/v1`), the hostd/CLI client
-(`hostd/mgmtapi/v1`) and `docs/contracts/mgmt-api.md` are generated from
-it (`make api`); none of them is hand-edited. `/v0` is gone: tailworks is
+interfaces and types (`mgmt/api/v1`), the client `hostd/mgmtapi` wraps
+(`hostd/mgmtapi/v1`, used by tw-hostd and, for `tw logs`, by the CLI)
+and `docs/contracts/mgmt-api.md` are generated from it (`make api`);
+none of them is hand-edited. `/v0` is gone: tailworks is
 pre-release and `/v1` is a breaking replacement with no compatibility shim.
 
 ## Transport and authentication (tsnet-only in normal operation)
@@ -148,7 +149,6 @@ What `tw`, the admin UI, tenant admins and agents call.
 | `GET` | `/v1/objects/{id}` | admin\|host\|tenant:read | no | `GetObject` | Read an object (lineage, children, kill record) |
 | `PATCH` | `/v1/objects/{id}` | admin\|host\|tenant:kill | yes | `UpdateObject` | Update an object (JSON Merge Patch) |
 | `DELETE` | `/v1/objects/{id}` | admin\|host\|tenant:kill | yes | `DeleteObject` | Kill an object |
-| `GET` | `/v1/objects/{id}/certificate` | admin\|host | no | `GetObjectCertificate` | **Deprecated.** Read the object's node certificate |
 | `GET` | `/v1/releases` | admin | no | `ListReleases` | The release catalog |
 | `POST` | `/v1/releases` | admin | yes | `ImportReleases` | Import catalog entries (from a release's share/tailworks/catalog.json) |
 | `GET` | `/v1/releases/{version}/artifacts/{name}` | admin\|host | no | `GetReleaseArtifact` | Download a release tarball (hosts upgrading themselves) |
@@ -160,7 +160,7 @@ What `tw`, the admin UI, tenant admins and agents call.
 | `GET` | `/v1/tenants/{id}` | admin\|host\|tenant:read | no | `GetTenant` | Read a tenant |
 | `PATCH` | `/v1/tenants/{id}` | admin | yes | `UpdateTenant` | Update a tenant (JSON Merge Patch) |
 | `DELETE` | `/v1/tenants/{id}` | admin | yes | `DeleteTenant` | Delete a tenant |
-| `GET` | `/v1/tenants/{id}/approvals` | admin\|approver | no | `ListApprovals` | The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI) |
+| `GET` | `/v1/tenants/{id}/approvals` | admin\|approver | no | `ListApprovals` | The Workflow approvals waiting in a tenant (`tw approve`, the admin UI) |
 | `GET` | `/v1/tenants/{id}/notifications` | admin\|tenant:read | no | `GetTenantNotifications` | Read the tenant's notification webhook (`tw notify`), without secrets |
 | `PUT` | `/v1/tenants/{id}/notifications` | admin\|tenant:deploy | yes | `PutTenantNotifications` | Set the tenant's notification webhook (`tw notify set`) |
 | `DELETE` | `/v1/tenants/{id}/notifications` | admin\|tenant:deploy | yes | `DeleteTenantNotifications` | Stop the tenant's notifications (`tw notify rm`) |
@@ -201,6 +201,7 @@ What `tw`, the admin UI, tenant admins and agents call.
 | `PUT` | `/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value` | admin\|tenant:data | yes | `PutKVValue` | Write one KV value |
 | `DELETE` | `/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value` | admin\|tenant:data | yes | `DeleteKVValue` | Delete one KV value |
 | `GET` | `/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects` | admin\|tenant:data | no | `ListR2Objects` | List an R2 bucket's objects |
+| `POST` | `/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced` | admin\|host | no | `R2ReferencedBlobs` | Which of these blobs an R2 bucket's index still names |
 | `GET` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:read | no | `GetWorkloadStore` | Get one store |
 | `PUT` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:data | yes | `PutWorkloadStore` | Create a store (idempotent) |
 | `DELETE` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}` | admin\|tenant:data | yes | `DeleteWorkloadStore` | Delete a store and its data |
@@ -366,7 +367,7 @@ is idempotent: if it fails part way, run it again to finish.
 | 412 | `Error` | `If-Match` did not match the current `ETag`. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
-### `GET /v1/tenants/{id}/approvals` — The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI)
+### `GET /v1/tenants/{id}/approvals` — The Workflow approvals waiting in a tenant (`tw approve`, the admin UI)
 
 `ListApprovals` · role **admin\|approver** · audited: no
 
@@ -1538,30 +1539,6 @@ A later `GET` is `410 Gone` with the kill record. Replaces
 | 412 | `Error` | `If-Match` did not match the current `ETag`. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
-### `GET /v1/objects/{id}/certificate` — Read the object's node certificate
-
-`GetObjectCertificate` · role **admin\|host** · audited: no
-
-**Deprecated:** use `GET /v1/certificates/{stableNodeID}?tenant=`
-with the object's `stableNodeID` and `tenantID` (both on `Object`).
-This route returns the same certificate, sends a `Deprecation` header
-and a `Link` to that route (`rel="successor-version"`), and will be
-removed no earlier than two releases later. `409 not_ready` when the
-object has no node yet; `410 killed` for tombstones.
-
-| Parameter | In | Type | Required | Description |
-|---|---|---|---|---|
-| `id` | path | string | yes | Object ID (`<class-slug>-<b32(hmac)[:10]>`, also the node hostname). |
-
-| Status | Body | Description |
-|---|---|---|
-| 200 | `NodeCertificate` | The certificate. |
-| 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
-| 404 | `Error` | No such resource (or none the caller may see). |
-| 409 | `Error` | The object has no node yet (`not_ready`). |
-| 410 | `TombstoneError` | The object was killed. The body is the typed error plus the kill record; it stays until purged. |
-| default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
-
 ### `POST /v1/objects/{id}/credentials` — Mint a single-use auth key for the object's node (host protocol)
 
 `CreateObjectCredential` · role **host** · audited: yes
@@ -1658,7 +1635,7 @@ or cannot be fetched makes netd withhold the caller's caps.
 
 To read an object's certificate, pass the object's `stableNodeID` and
 `tenantID` (the admin UI's object page does). Replaces
-`GET /v0/certs/{nodeID}` and the deprecated
+`GET /v0/certs/{nodeID}` and the removed
 `GET /v1/objects/{id}/certificate`.
 
 | Parameter | In | Type | Required | Description |
@@ -2030,6 +2007,43 @@ recreated during the read.
 | Status | Body | Description |
 |---|---|---|
 | 200 | `R2ObjectPage` | One page of objects. |
+| 400 | `Error` | Malformed request, body, filter or cursor. |
+| 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
+| 404 | `Error` | No such resource (or none the caller may see). |
+| 409 | `Error` | The request conflicts with the resource's current state. |
+| default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
+
+### `POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced` — Which of these blobs an R2 bucket's index still names
+
+`R2ReferencedBlobs` · role **admin\|host** · audited: no
+
+The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+asks, for the blobs of a bucket it holds on its own disk, which
+ones the bucket's index (its journal: live objects and the parts
+of unfinished multipart uploads) still names, and deletes the
+rest. That reclaims what the workload's garbage collector can't
+reach, such as the old blobs on a host the workload moved away
+from. The host gives the blob IDs it holds, and mgmt answers only
+which of those are referenced, so no lease is needed: the answer
+tells a host nothing about blobs it doesn't already have.
+
+A bucket mgmt has no store for (never written, or deleted) names
+nothing: `referenced` is empty. `409 version_skew` if the index
+has entries written by a newer tailworks; `409 store_conflict` if
+the bucket was deleted or recreated during the read. Either way
+the host deletes nothing.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
+| `workload` | path | string | yes | Workload name (a DNS label). |
+| `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
+
+**Request** `application/json`: `R2BlobRefsQuery`
+
+| Status | Body | Description |
+|---|---|---|
+| 200 | `R2BlobRefs` | The referenced subset of the IDs asked about. |
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
@@ -3383,10 +3397,12 @@ What a host must run; `bundleURL` is `GET /v1/deployments/{id}/bundle`.
 | `containers` | array of `ContainerClass` | no | The workload's container classes as mgmt resolved them at deploy (ADR-032 D3): the image refs `ctx.container` sees and their per-arch pins. hostd starts a container only from the pin for its own arch, pulled by digest from tailworks' registry. |
 | `controlURL` | string (uri) | no |  |
 | `createdAt` | integer (int64) | yes |  |
+| `cronLast` | integer (int64) | no | The last cron minute (Unix ms, UTC) any host reported for the workload (`DeploymentReport.cronLast`). The host doesn't run cron triggers for that minute or an earlier one, even if its clock is behind the old host's. Hosts ignore a value more than 15 minutes ahead of their clock. Absent when none was reported. |
 | `deploymentID` | string | yes |  |
 | `epoch` | integer (int64) | yes |  |
 | `fence` | boolean | no | Stop serving this workload when no heartbeat to mgmt has succeeded for the host's fence window (30 s): it has Durable Objects that must not run on two hosts (ADR-028 §3). Stateless workloads and `"fence": "never"` classes are false and keep serving. Hosts treat a missing field as true. |
 | `lease` | string | yes |  |
+| `leaseSince` | integer (int64) | no | The epoch at which the workload's lease came to this host from another host. Durable Object storage the host last wrote at an older epoch is from an earlier run and is discarded before the workload starts, so a move back to a host starts its objects empty. Absent or 0: not known (keep the local storage). |
 | `maxDepth` | integer | no |  |
 | `maxLive` | integer | no |  |
 | `namespaces` | array of `ClassConfig` | yes |  |
@@ -3397,6 +3413,7 @@ What a host must run; `bundleURL` is `GET /v1/deployments/{id}/bundle`.
 | `tenantID` | string | yes |  |
 | `tier` | `Tier` | no |  |
 | `workload` | string | yes |  |
+| `workloadHostname` | string | no | The name the workload entry node should have, without the host's hostname prefix: the workload name (with the tenant's name prefix), or its ID-derived name when the workload declares public routes or the name is reserved. A host that advertises the `workload-node-name` feature renames an existing entry node to it. Absent from an older mgmt. |
 | `workloadTags` | array of string | no |  |
 
 #### `AssignmentPage`
@@ -3703,6 +3720,15 @@ One statement's result, as D1's wire protocol has it.
 | `results` | object | no |  |
 | `success` | boolean | yes |  |
 
+#### `DOReplication`
+
+The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `detail` | string | no |  |
+| `state` | string: `bucket_unreachable` \| `local` \| `replicated` | yes | - `replicated`: every DO commit is in the bucket before its output is released. - `local`: the host has a bucket, but this workload's DO storage stays on its disk; `detail` says why. - `bucket_unreachable`: workerd stopped because the bucket stopped answering (the stateless Worker too); the host restarts it once the bucket answers. |
+
 #### `DegradedStores`
 
 | Field | Type | Required | Description |
@@ -3717,6 +3743,7 @@ One statement's result, as D1's wire protocol has it.
 | `createdAt` | integer (int64) | yes |  |
 | `deployedBy` | string | no | The actor who deployed (see Conventions). |
 | `deploymentID` | string | yes |  |
+| `doReplication` | `DOReplication` | no | The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects. |
 | `endpoint` | `Endpoint` | yes | The workload entry node (`_workload` object). |
 | `epoch` | integer (int64) | yes |  |
 | `error` | string | no |  |
@@ -3740,7 +3767,7 @@ One statement's result, as D1's wire protocol has it.
 |---|---|---|---|
 | `bundle` | string | yes | tar (optionally gzipped) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`. |
 | `containerImages` | `ContainerImages` | no | Images `tw deploy` built and pushed, by class: `{"<Class>": {"image": ref, "images": {name: ref}}}` with `tw.local/<tenantID>/<repo>@sha256:…` refs (an index when built for several arches). They replace the class's Dockerfile `image` / `images` entries; every ref is then pinned like any other. |
-| `forceTakeover` | boolean | no | Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there). |
+| `forceTakeover` | boolean | no | Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there). Not needed when the workload's DO storage is replicated to a bucket (`doReplication` `replicated`) and the new host uses the same bucket: such a move is audited with `doReplicated` (docs/do-replication.md). With it, placement may also pick a host without the bucket, where the objects start empty. |
 | `host` | string | no | Pin a host. |
 | `namespaces` | array of `ClassConfig` | no | Override the classes read from `tailworks.jsonc` (tests). |
 | `preview` | boolean | no | Deploy as a preview (`tw deploy --preview`, ADR-048): a workload of its own, `<workload>--preview-<alias>`, with the same tags, its own lease, Durable Object storage and stores, the workload's secrets, and no Tailscale Service, public routes or replicas. The workload itself is not touched. A bundle with queue bindings is `400 preview_unsupported`. |
@@ -3802,7 +3829,9 @@ One entry of a workload's deployment history (ADR-046).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `cronLast` | integer (int64) | no | The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet. |
 | `deploymentID` | string | yes |  |
+| `doReplication` | `DOReplication` | no | The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects. |
 | `error` | string | no |  |
 | `status` | `DeploymentStatus` | yes | - `assigned`: mgmt placed it; the host has not reported yet. - `starting`: the host is starting it. - `active`: serving. - `crashloop`: it served, then its workerd kept exiting; the host keeps restarting it with exponential backoff (200 ms doubling to 5 min) and reports `active` again once it answers. `error` holds the attempt count, the next delay and the last log lines. - `draining`: being replaced or undeployed. - `stopped`: stopped (undeployed, fenced or unassigned). - `failed`: the deploy failed (bad bundle or config, or it never became healthy); the host does not retry it. `error` says why. - `superseded`: a newer deployment of the workload replaced it. |
 
@@ -3852,7 +3881,7 @@ code's heading in the typed error catalog); `trace_id` correlates with audit.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `code` | `ErrorCode` | yes | The catalog. Status in parentheses. \| code \| status \| when \| \|---\|---\|---\| \| `bad_request` \| 400 \| malformed body, parameter or filter \| \| `bad_cursor` \| 400 \| `cursor` does not decode \| \| `bad_bundle` \| 400 \| bundle has no `tailworks.jsonc`, neither `tailnet.tags` nor `tailnet.objects`, or invalid `triggers.crons` \| \| `bad_object_name` \| 400 \| a new object name (`objectName`) contains a C0 control, DEL, a C1 control or a bidi control \| \| `reserved_tag` \| 400 \| a bundle or namespace asks for one of tailworks' own tags (`tag:tw`, `tag:tw-mgmt`, `tag:tw-host`) \| \| `immutable_field` \| 400 \| PATCH touches a field the caller may not change \| \| `mint_mode_removed` \| 400 \| a create or PATCH names the removed `apikey` or `wif` mint mode, or a tenant stored in one tries to mint (switch it to `oauth`) \| \| `too_many_secrets` \| 400 \| a workload already has 128 secrets \| \| `d1_error` \| 400 \| a D1 statement failed (SQLite's message, or a D1 limit); nothing of its batch was applied \| \| `no_identity` \| 401 \| WhoIs failed for the connection \| \| `host_token_required` \| 401 \| local-dev socket without `Tw-Host-Token` \| \| `host_token_invalid` \| 403 \| local-dev socket, wrong token \| \| `not_admin` \| 403 \| tailnet caller without `github.com/rosskukulinski/tailworks/cap/admin` (`snippet` given) \| \| `tag_not_owned` \| 400 \| a tenant with its own owner tag asks for a tag its owner tag doesn't own, or that another tenant's on the tailnet owns (`snippet` given) \| \| `shared_owner_tag` \| 409 \| a second tenant on a tailnet where either tenant uses `tag:tw`, or both the same owner tag \| \| `name_prefix_required` \| 409 \| a second tenant on a tailnet without a distinct `namePrefix` \| \| `tenant_forbidden` \| 403 \| a tenant admin's `github.com/rosskukulinski/tailworks/cap/tenant-admin` grants don't name the tenant with the action, or the route is admin-only (`snippet` given) \| \| `cap_missing` \| 403 \| an approval the caller's `github.com/rosskukulinski/tailworks/cap/approve` grants do not cover (`snippet` given) \| \| `forbidden` \| 403 \| role ok, but outside the caller's records / namespaces \| \| `experimental_flag` \| 403 \| the bundle's `compatibility_flags` list flags workerd marks experimental (`unsafe_module`, `rtti_api`, `precise_timers`, …) and no host allows them (`tw-hostd -allow-experimental-flags`); the deploy and its dry run \| \| `host_not_registered` \| 403 \| `tag:tw-host` node that never did `PUT /v1/hosts/{id}`, or a `PUT` for a host ID the admin never created \| \| `host_identity_mismatch` \| 403 \| host ID bound to another node; `registrationSecret` missing or wrong; `auditPubKey` differs from the pinned one \| \| `delegation_invalid` \| 403 \| child tag not owned by the parent's, parent unknown (404) or dead (410) \| \| `delegation_exceeds_parent` \| 403 \| spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) \| \| `policy_missing_tag_owners` \| 403 \| the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) \| \| `not_found` \| 404 \| — \| \| `unknown_tenant` \| 404 \| — \| \| `unknown_namespace` \| 404 \| `(workload, class)` not declared \| \| `no_logs` \| 404 \| the workload's host has no log file for it yet \| \| `unknown_secret` \| 404 \| the workload has no secret of that name \| \| `unknown_store` \| 404 \| the workload has no store of that kind and name \| \| `unknown_queue` \| 404 \| the tenant has no queue of that name \| \| `service_not_found` \| 404 \| a workload's service binding is not declared, or its target workload was never deployed in the tenant \| \| `exists` \| 409 \| create of an existing ID \| \| `lease_lost` \| 409 \| epoch/holder fence failed \| \| `lease_held` \| 409 \| another host holds the lease \| \| `store_conflict` \| 409 \| a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry \| \| `store_degraded` \| 409 \| the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) \| \| `store_not_degraded` \| 409 \| `…/repair` of a store mgmt does not record as degraded at that journal entry \| \| `store_limit` \| 400 \| a store append exceeds an entry, append or store size limit \| \| `queue_limit` \| 400 \| a send exceeds a message, batch, delay or queue size limit \| \| `store_unavailable` \| 503 \| the store is unreachable, restarting or contended (a row-lock or idle-transaction timeout); retry after `Retry-After` \| \| `tier_unavailable` \| 409 \| the chosen host (`--host`, or the workload's current host) does not offer the deployment's tier, or `containers` (for the image's `arch`) when the bundle declares containers \| \| `replica_conflict` \| 409 \| a deploy names a replica (`<workload>--r<n>`) instead of its workload, a replica name is taken by a separate workload, or a workload that is not a replica is given a name of that shape (n ≥ 2), which belongs to replicas \| \| `preview_conflict` \| 409 \| a preview's name (`<workload>--preview-<alias>`) is taken by a workload that is not a preview of this one \| \| `preview_failed` \| 409 \| promote of a preview its host reported `failed` \| \| `preview_unsupported` \| 400 \| `preview` for a bundle with queue bindings (queues are tenant-wide), or of a workload that is itself a preview or replica \| \| `unknown_preview` \| 404 \| promote of a preview that doesn't exist or is stopped \| \| `service_conflict` \| 409 \| `tailnet.service` names a Service that exists and isn't managed by tailworks for this tenant and workload \| \| `service_api_failed` \| 502 \| mgmt can't read or create the Service definition (an OAuth client needs Services › Write) \| \| `profile_unsupported` \| 400 \| the tenant's control-plane profile can't serve the request: on the Headscale profile (ADR-015), `tailnet.service` (no Tailscale Services), public routes or `publicIngress: allow` (no Funnel) \| \| `public_name_owned` \| 409 \| a deploy declares public routes under a workload name another tenant on the same tailnet owns as its public name (red-team H10) \| \| `public_name_in_use` \| 409 \| release of a public name the workload still serves: its latest deployment declares public routes, or its public node is live \| \| `move_unconfirmed` \| 409 \| `replace` would move a stateful workload off its live host, leaving its DO storage behind; confirm with `forceTakeover` \| \| `lease_changed` \| 409 \| the workload's lease changed while `replace` was moving it (a concurrent deploy); retry \| \| `takeover_unconfirmed` \| 409 \| the workload has Durable Objects and its host stopped heartbeating but is still registered: it may still be serving them. `tw host rm <host> --force`, or redeploy with `--force-takeover` \| \| `already_joined` \| 409 \| credential for an object that has a node \| \| `identity_conflict` \| 409 \| object ID collision across identities \| \| `namespace_ambiguous` \| 409 \| class declared by several workloads, `workload` missing \| \| `not_ready` \| 409 \| certificate requested before `ready` \| \| `superseded` \| 409 \| undeploy of a non-latest deployment \| \| `tenant_has_live_objects` \| 409 \| tenant delete without `force` \| \| `host_holds_leases` \| 409 \| host delete without `drain` \| \| `version_skew` \| 409 \| a host (or CLI, or mgmt replica) outside the version window: a host newer than mgmt, or more than one release line behind it; or a store a newer tw-mgmt contracted (ADR-041 §7) \| \| `upgrade_blocked` \| 409 \| an upgrade run can't start: its plan has blockers (`message` lists them; `POST /v1/upgrades` with `dryRun` shows the plan) \| \| `upgrade_state` \| 409 \| pause, resume or abort of a run that isn't running (pause), paused (resume), or active (abort) \| \| `feature_unavailable` \| 409 \| the deployment needs a host feature (`kv`, `r2`, `d1`, …) that no eligible host, or the workload's current host, advertises: upgrade the hosts \| \| `killed` \| 410 \| tombstone (`TombstoneError`) \| \| `precondition_failed` \| 412 \| `If-Match` mismatch \| \| `misdirected_request` \| 421 \| a tailnet request whose `Host` is not one of mgmt's own names or an IP literal (DNS-rebinding guard) \| \| `object_quota_exceeded` \| 429 \| tenant `maxObjects` \| \| `spawn_budget_exceeded` \| 429 \| `maxLive` / `maxDepth` \| \| `container_quota_exceeded` \| 429 \| tenant `maxContainers` / `maxContainerMemMiB` / `maxContainerVCPU`, or the class's `max_instances` (`missing: {quota, limit, used, requested}`) \| \| `storage_quota_exceeded` \| 429 \| a store append or queue send would take the tenant past `maxStoreBytes` / `maxQueueBytes`, or a new store past `maxStores` (`missing: {quota, limit, used, requested}`) \| \| `rate_limited` \| 429 \| a tailnet caller is over its API request rate, or mgmt is serving its maximum of concurrent requests from non-host callers (`Retry-After` given) \| \| `image_unavailable` \| 502 \| a container image could not be pinned at deploy (not in tailworks' registry, no image for any of the pool's arches, or the upstream mirror failed) \| \| `registry_unavailable` \| 409 \| this tw-mgmt serves no OCI registry (`-registry-dir off`) \| \| `mirror_disabled` \| 409 \| this tw-mgmt does not mirror external images (`-no-mirror`) \| \| `bootstrap_failed` \| 502 \| control plane refused the mint \| \| `host_unavailable` \| 502 \| the host holding the workload's lease did not answer mgmt (logs, approvals) \| \| `host_token_unconfigured` \| 503 \| local-dev mgmt without a token (fail closed) \| \| `identity_pending` \| 503 \| mint still queued (`Retry-After: 1`) \| \| `no_host` \| 503 \| no live host for the deployment (in the tenant's pool, offering its tier, and `containers` for the image's `arch` when it declares containers, with a free node and, for the microVM tier or containers, a free VM in its capacity vector) \| \| `policy_unavailable` \| 503 \| mgmt cannot read the tenant policy \| \| `policy_write_denied` \| 403 \| the tenant's credential may not write the tailnet policy (an OAuth client without Policy File write) \| \| `policy_conflict` \| 409 \| the tailnet policy changed during the write, and again on the retry (`If-Match`) \| \| `policy_apply_failed` \| 500 \| the control plane refused the merged policy, or tailworks refused the snippet (RT-06) \| \| `approval_not_pending` \| 409 \| no approval of that Workflow instance is waiting (decided, timed out, or never asked) \| \| `internal` \| 500 \| — \| |
+| `code` | `ErrorCode` | yes | The catalog. Status in parentheses. \| code \| status \| when \| \|---\|---\|---\| \| `bad_request` \| 400 \| malformed body, parameter or filter \| \| `bad_cursor` \| 400 \| `cursor` does not decode \| \| `bad_bundle` \| 400 \| bundle has no `tailworks.jsonc`, neither `tailnet.tags` nor `tailnet.objects`, or invalid `triggers.crons` \| \| `bad_object_name` \| 400 \| a new object name (`objectName`) contains a C0 control, DEL, a C1 control or a bidi control \| \| `reserved_tag` \| 400 \| a bundle or namespace asks for one of tailworks' own tags (`tag:tw`, `tag:tw-mgmt`, `tag:tw-host`) \| \| `immutable_field` \| 400 \| PATCH touches a field the caller may not change \| \| `mint_mode_removed` \| 400 \| a create or PATCH names the removed `apikey` or `wif` mint mode, or a tenant stored in one tries to mint (switch it to `oauth`) \| \| `too_many_secrets` \| 400 \| a workload already has 128 secrets \| \| `d1_error` \| 400 \| a D1 statement failed (SQLite's message, or a D1 limit); nothing of its batch was applied \| \| `no_identity` \| 401 \| WhoIs failed for the connection \| \| `host_token_required` \| 401 \| local-dev socket without `Tw-Host-Token` \| \| `host_token_invalid` \| 403 \| local-dev socket, wrong token \| \| `not_admin` \| 403 \| tailnet caller without `github.com/rosskukulinski/tailworks/cap/admin` (`snippet` given) \| \| `tag_not_owned` \| 400 \| a tenant with its own owner tag asks for a tag its owner tag doesn't own, or that another tenant's on the tailnet owns (`snippet` given) \| \| `shared_owner_tag` \| 409 \| a second tenant on a tailnet where either tenant uses `tag:tw`, or both the same owner tag \| \| `name_prefix_required` \| 409 \| a second tenant on a tailnet without a distinct `namePrefix` \| \| `tenant_forbidden` \| 403 \| a tenant admin's `github.com/rosskukulinski/tailworks/cap/tenant-admin` grants don't name the tenant with the action, or the route is admin-only (`snippet` given) \| \| `cap_missing` \| 403 \| an approval the caller's `github.com/rosskukulinski/tailworks/cap/approve` grants do not cover (`snippet` given) \| \| `forbidden` \| 403 \| role ok, but outside the caller's records / namespaces \| \| `experimental_flag` \| 403 \| the bundle's `compatibility_flags` list flags workerd marks experimental (`unsafe_module`, `rtti_api`, `precise_timers`, …) and no host allows them (`tw-hostd -allow-experimental-flags`); the deploy and its dry run \| \| `host_not_registered` \| 403 \| `tag:tw-host` node that never did `PUT /v1/hosts/{id}`, or a `PUT` for a host ID the admin never created \| \| `host_identity_mismatch` \| 403 \| host ID bound to another node; `registrationSecret` missing or wrong; `auditPubKey` differs from the pinned one \| \| `delegation_invalid` \| 403 \| child tag not owned by the parent's, parent unknown (404) or dead (410) \| \| `delegation_exceeds_parent` \| 403 \| spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) \| \| `policy_missing_tag_owners` \| 403 \| the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) \| \| `not_found` \| 404 \| — \| \| `unknown_tenant` \| 404 \| — \| \| `unknown_namespace` \| 404 \| `(workload, class)` not declared \| \| `no_logs` \| 404 \| the workload's host has no log file for it yet \| \| `unknown_secret` \| 404 \| the workload has no secret of that name \| \| `unknown_store` \| 404 \| the workload has no store of that kind and name \| \| `unknown_queue` \| 404 \| the tenant has no queue of that name \| \| `service_not_found` \| 404 \| a workload's service binding is not declared, or its target workload was never deployed in the tenant \| \| `exists` \| 409 \| create of an existing ID \| \| `lease_lost` \| 409 \| epoch/holder fence failed \| \| `lease_held` \| 409 \| another host holds the lease \| \| `store_conflict` \| 409 \| a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry \| \| `store_degraded` \| 409 \| the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) \| \| `store_not_degraded` \| 409 \| `…/repair` of a store mgmt does not record as degraded at that journal entry \| \| `store_limit` \| 400 \| a store append exceeds an entry, append or store size limit \| \| `queue_limit` \| 400 \| a send exceeds a message, batch, delay or queue size limit \| \| `store_unavailable` \| 503 \| the store is unreachable, restarting or contended (a row-lock or idle-transaction timeout); retry after `Retry-After` \| \| `tier_unavailable` \| 409 \| the chosen host (`--host`, or the workload's current host) does not offer the deployment's tier, or `containers` (for the image's `arch`) when the bundle declares containers \| \| `replica_conflict` \| 409 \| a deploy names a replica (`<workload>--r<n>`) instead of its workload, a replica name is taken by a separate workload, or a workload that is not a replica is given a name of that shape (n ≥ 2), which belongs to replicas \| \| `preview_conflict` \| 409 \| a preview's name (`<workload>--preview-<alias>`) is taken by a workload that is not a preview of this one \| \| `preview_failed` \| 409 \| promote of a preview its host reported `failed` \| \| `preview_unsupported` \| 400 \| `preview` for a bundle with queue bindings (queues are tenant-wide), or of a workload that is itself a preview or replica \| \| `unknown_preview` \| 404 \| promote of a preview that doesn't exist or is stopped \| \| `service_conflict` \| 409 \| `tailnet.service` names a Service that exists and isn't managed by tailworks for this tenant and workload \| \| `service_api_failed` \| 502 \| mgmt can't read or create the Service definition (an OAuth client needs Services › Write) \| \| `profile_unsupported` \| 400 \| the tenant's control-plane profile can't serve the request: on the Headscale profile (ADR-015), `tailnet.service` (no Tailscale Services), public routes or `publicIngress: allow` (no Funnel) \| \| `public_name_owned` \| 409 \| a deploy declares public routes under a workload name another tenant on the same tailnet owns as its public name (red-team H10) \| \| `public_name_in_use` \| 409 \| release of a public name the workload still serves: its latest deployment declares public routes, or its public node is live \| \| `move_unconfirmed` \| 409 \| `replace` would move a stateful workload off its live host, leaving its DO storage behind; confirm with `forceTakeover` \| \| `lease_changed` \| 409 \| the workload's lease changed while `replace` was moving it (a concurrent deploy); retry \| \| `takeover_unconfirmed` \| 409 \| the workload has Durable Objects and its host stopped heartbeating but is still registered: it may still be serving them. `tw host rm <host> --force`, or redeploy with `--force-takeover` \| \| `already_joined` \| 409 \| credential for an object that has a node \| \| `identity_conflict` \| 409 \| object ID collision across identities \| \| `namespace_ambiguous` \| 409 \| class declared by several workloads, `workload` missing \| \| `superseded` \| 409 \| undeploy of a non-latest deployment \| \| `tenant_has_live_objects` \| 409 \| tenant delete without `force` \| \| `host_holds_leases` \| 409 \| host delete without `drain` \| \| `version_skew` \| 409 \| a host (or CLI, or mgmt replica) outside the version window: a host newer than mgmt, or more than one release line behind it; or a store a newer tw-mgmt contracted (ADR-041 §7) \| \| `upgrade_blocked` \| 409 \| an upgrade run can't start: its plan has blockers (`message` lists them; `POST /v1/upgrades` with `dryRun` shows the plan) \| \| `upgrade_state` \| 409 \| pause, resume or abort of a run that isn't running (pause), paused (resume), or active (abort) \| \| `feature_unavailable` \| 409 \| the deployment needs a host feature (`kv`, `r2`, `d1`, …) that no eligible host, or the workload's current host, advertises: upgrade the hosts \| \| `killed` \| 410 \| tombstone (`TombstoneError`) \| \| `precondition_failed` \| 412 \| `If-Match` mismatch \| \| `misdirected_request` \| 421 \| a tailnet request whose `Host` is not one of mgmt's own names or an IP literal (DNS-rebinding guard) \| \| `object_quota_exceeded` \| 429 \| tenant `maxObjects` \| \| `spawn_budget_exceeded` \| 429 \| `maxLive` / `maxDepth` \| \| `container_quota_exceeded` \| 429 \| tenant `maxContainers` / `maxContainerMemMiB` / `maxContainerVCPU`, or the class's `max_instances` (`missing: {quota, limit, used, requested}`) \| \| `storage_quota_exceeded` \| 429 \| a store append or queue send would take the tenant past `maxStoreBytes` / `maxQueueBytes`, or a new store past `maxStores` (`missing: {quota, limit, used, requested}`) \| \| `rate_limited` \| 429 \| a tailnet caller is over its API request rate, or mgmt is serving its maximum of concurrent requests from non-host callers (`Retry-After` given) \| \| `image_unavailable` \| 502 \| a container image could not be pinned at deploy (not in tailworks' registry, no image for any of the pool's arches, or the upstream mirror failed) \| \| `registry_unavailable` \| 409 \| this tw-mgmt serves no OCI registry (`-registry-dir off`) \| \| `mirror_disabled` \| 409 \| this tw-mgmt does not mirror external images (`-no-mirror`) \| \| `bootstrap_failed` \| 502 \| control plane refused the mint \| \| `host_unavailable` \| 502 \| the host holding the workload's lease did not answer mgmt (logs, approvals) \| \| `host_token_unconfigured` \| 503 \| local-dev mgmt without a token (fail closed) \| \| `identity_pending` \| 503 \| mint still queued (`Retry-After: 1`) \| \| `no_host` \| 503 \| no live host for the deployment (in the tenant's pool, offering its tier, and `containers` for the image's `arch` when it declares containers, with a free node and, for the microVM tier or containers, a free VM in its capacity vector) \| \| `policy_unavailable` \| 503 \| mgmt cannot read the tenant policy \| \| `policy_write_denied` \| 403 \| the tenant's credential may not write the tailnet policy (an OAuth client without Policy File write) \| \| `policy_conflict` \| 409 \| the tailnet policy changed during the write, and again on the retry (`If-Match`) \| \| `policy_apply_failed` \| 500 \| the control plane refused the merged policy, or tailworks refused the snippet (RT-06) \| \| `approval_not_pending` \| 409 \| no approval of that Workflow instance is waiting (decided, timed out, or never asked) \| \| `internal` \| 500 \| — \| |
 | `doc_url` | string (uri) | yes |  |
 | `message` | string | yes |  |
 | `missing` | object | no | What is missing. Shape depends on `code` (e.g. `{src, dst, cap, field}` for `delegation_invalid`). |
@@ -3924,7 +3953,6 @@ The catalog. Status in parentheses.
 | `already_joined` | 409 | credential for an object that has a node |
 | `identity_conflict` | 409 | object ID collision across identities |
 | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-| `not_ready` | 409 | certificate requested before `ready` |
 | `superseded` | 409 | undeploy of a non-latest deployment |
 | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 | `host_holds_leases` | 409 | host delete without `drain` |
@@ -3955,7 +3983,7 @@ The catalog. Status in parentheses.
 | `approval_not_pending` | 409 | no approval of that Workflow instance is waiting (decided, timed out, or never asked) |
 | `internal` | 500 | — |
 
-Enum: `bad_request`, `bad_cursor`, `bad_bundle`, `bad_object_name`, `reserved_tag`, `immutable_field`, `mint_mode_removed`, `too_many_secrets`, `d1_error`, `no_identity`, `host_token_required`, `host_token_invalid`, `not_admin`, `tenant_forbidden`, `tag_not_owned`, `shared_owner_tag`, `name_prefix_required`, `cap_missing`, `forbidden`, `experimental_flag`, `host_not_registered`, `host_identity_mismatch`, `delegation_invalid`, `delegation_exceeds_parent`, `policy_missing_tag_owners`, `not_found`, `unknown_tenant`, `unknown_namespace`, `no_logs`, `unknown_secret`, `unknown_store`, `unknown_queue`, `service_not_found`, `exists`, `lease_lost`, `lease_held`, `approval_not_pending`, `store_conflict`, `store_degraded`, `store_not_degraded`, `store_limit`, `queue_limit`, `takeover_unconfirmed`, `service_conflict`, `service_api_failed`, `profile_unsupported`, `replica_conflict`, `preview_conflict`, `preview_failed`, `preview_unsupported`, `unknown_preview`, `tier_unavailable`, `move_unconfirmed`, `lease_changed`, `store_unavailable`, `already_joined`, `identity_conflict`, `namespace_ambiguous`, `not_ready`, `superseded`, `tenant_has_live_objects`, `host_holds_leases`, `version_skew`, `feature_unavailable`, `upgrade_blocked`, `upgrade_state`, `killed`, `precondition_failed`, `misdirected_request`, `object_quota_exceeded`, `spawn_budget_exceeded`, `container_quota_exceeded`, `storage_quota_exceeded`, `rate_limited`, `bootstrap_failed`, `host_unavailable`, `host_token_unconfigured`, `identity_pending`, `no_host`, `policy_unavailable`, `policy_write_denied`, `policy_conflict`, `policy_apply_failed`, `image_unavailable`, `registry_unavailable`, `mirror_disabled`, `public_ingress_not_allowed`, `public_name_owned`, `public_name_in_use`, `unknown_workload`, `audit_key_required`, `audit_object_foreign`, `bad_host_sig`, `internal`
+Enum: `bad_request`, `bad_cursor`, `bad_bundle`, `bad_object_name`, `reserved_tag`, `immutable_field`, `mint_mode_removed`, `too_many_secrets`, `d1_error`, `no_identity`, `host_token_required`, `host_token_invalid`, `not_admin`, `tenant_forbidden`, `tag_not_owned`, `shared_owner_tag`, `name_prefix_required`, `cap_missing`, `forbidden`, `experimental_flag`, `host_not_registered`, `host_identity_mismatch`, `delegation_invalid`, `delegation_exceeds_parent`, `policy_missing_tag_owners`, `not_found`, `unknown_tenant`, `unknown_namespace`, `no_logs`, `unknown_secret`, `unknown_store`, `unknown_queue`, `service_not_found`, `exists`, `lease_lost`, `lease_held`, `approval_not_pending`, `store_conflict`, `store_degraded`, `store_not_degraded`, `store_limit`, `queue_limit`, `takeover_unconfirmed`, `service_conflict`, `service_api_failed`, `profile_unsupported`, `replica_conflict`, `preview_conflict`, `preview_failed`, `preview_unsupported`, `unknown_preview`, `tier_unavailable`, `move_unconfirmed`, `lease_changed`, `store_unavailable`, `already_joined`, `identity_conflict`, `namespace_ambiguous`, `superseded`, `tenant_has_live_objects`, `host_holds_leases`, `version_skew`, `feature_unavailable`, `upgrade_blocked`, `upgrade_state`, `killed`, `precondition_failed`, `misdirected_request`, `object_quota_exceeded`, `spawn_budget_exceeded`, `container_quota_exceeded`, `storage_quota_exceeded`, `rate_limited`, `bootstrap_failed`, `host_unavailable`, `host_token_unconfigured`, `identity_pending`, `no_host`, `policy_unavailable`, `policy_write_denied`, `policy_conflict`, `policy_apply_failed`, `image_unavailable`, `registry_unavailable`, `mirror_disabled`, `public_ingress_not_allowed`, `public_name_owned`, `public_name_in_use`, `unknown_workload`, `audit_key_required`, `audit_object_foreign`, `bad_host_sig`, `internal`
 
 #### `Health`
 
@@ -4034,7 +4062,7 @@ reports 0 for every VM dimension.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `allowLocalStateLoss` | boolean | no | Move workloads with Durable Objects too; their storage stays behind on this host. |
+| `allowLocalStateLoss` | boolean | no | Move workloads with Durable Objects on this host's disk too; their storage stays behind. Workloads whose DO storage is replicated to a bucket move without it, to hosts on the same bucket. |
 | `dryRun` | boolean | no |  |
 
 #### `HostDrainResult`
@@ -4544,6 +4572,7 @@ Additions to a tailnet policy, in the policy file's own shape.
 | `srcTags` | array of string | no | The tags checked (workload + object tags from the bundle). |
 | `tagOwnerProblems` | array of string | no | For a tenant with its own `ownerTag`, the tags its owner tag doesn't own, or that another tenant's owner tag on the tailnet owns. Makes `ok` false. |
 | `tagOwnersSnippet` | string | no |  |
+| `unapprovedWorkflows` | array of string | no | The bundle's Workflows (wrangler `workflows`) that no `github.com/rosskukulinski/tailworks/cap/approve` grant covers yet: none whose `dst` reaches the workload node's tags or `tag:tw-mgmt` and whose values allow the workload and Workflow (docs/approvals.md). `tw deploy` warns. Never makes `ok` false. |
 | `unchecked` | array of string | no | `tailnet.connects` entries that are names, not tags. |
 | `undefinedConnects` | array of string | no | `tailnet.connects` tags in `tag:tw*` (another tailworks app's, not deployed yet) that have no `tagOwners` entry; the control plane rejects a grant to them. `tagOwnersSnippet` defines them too, so `tw policy --apply` writes them with the grants. Never set for a tenant with its own `ownerTag`. Makes `ok` false. |
 
@@ -4821,6 +4850,18 @@ Extends `Page`.
 | `bytes` | integer (int64) | yes |  |
 | `ids` | array of string | yes | The new messages' IDs, in order. |
 | `oldestAt` | integer (int64) | no |  |
+
+#### `R2BlobRefs`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `referenced` | array of string | yes | The IDs asked about that the bucket's index names, in the order asked. |
+
+#### `R2BlobRefsQuery`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ids` | array of string | yes | Blob IDs (32 lowercase hex characters) the host holds for the bucket. |
 
 #### `R2Object`
 
@@ -5490,7 +5531,7 @@ A tenant's notification webhook, without its secrets.
 | `tags` | array of string | no |  |
 | `tailnet` | string | no | The caller's own tailnet (the MagicDNS suffix of its node, from WhoIs). Absent for the local operator and hosts. |
 | `tenantGrants` | array of `TenantGrant` | no | The caller's valid `github.com/rosskukulinski/tailworks/cap/tenant-admin` values: the tenants it may act in, and how. Empty when it holds none. An admin's values are listed too but don't narrow it. |
-| `tenants` | array of `WhoAmITenant` | no | The tenants the caller can act in without knowing their IDs: those whose `tailnet` is the caller's own tailnet. The local operator gets every tenant; hosts get none. The admin UI's approvals page and `tw approvals` / `tw approve` default to these. A tailnet admin can still list every tenant (`GET /v1/tenants`). |
+| `tenants` | array of `WhoAmITenant` | no | The tenants the caller can act in without knowing their IDs: those whose `tailnet` is the caller's own tailnet. The local operator gets every tenant; hosts get none. The admin UI's approvals page and `tw approve` default to these. A tailnet admin can still list every tenant (`GET /v1/tenants`). |
 
 #### `WhoAmITenant`
 

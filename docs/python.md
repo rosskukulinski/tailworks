@@ -124,6 +124,70 @@ class Default(WorkerEntrypoint):
             m.ack()
 ```
 
+## Workflows
+
+A Python `WorkflowEntrypoint` runs on the same engine as a JavaScript
+[Workflow](COMPAT.md#workflows), declared the same way:
+
+```jsonc
+// wrangler.jsonc
+"workflows": [{ "name": "refund", "binding": "REFUND", "class_name": "Refund" }]
+```
+
+```python
+from js import Object
+from pyodide.ffi import to_js
+from workers import Response, WorkerEntrypoint, WorkflowEntrypoint
+
+
+class Refund(WorkflowEntrypoint):
+    async def run(self, event, step):
+        @step.do("look up")
+        async def look_up():
+            return {"amount": event["payload"]["amount"]}
+
+        @step.do("quote", depends=[look_up])
+        async def quote(order):
+            return order["amount"] * 100
+
+        cents = await quote()
+        await step.sleep("cool off", "10 seconds")
+        ev = (await step.wait_for_event("approve", "approval", timeout="24 hours")).to_py()
+        return to_js({"cents": cents, "approver": ev["payload"]["approver"]},
+                     dict_converter=Object.fromEntries)
+
+
+class Default(WorkerEntrypoint):
+    async def fetch(self, request):
+        i = await self.env.REFUND.create(to_js({"params": {"amount": 50}},
+                                               dict_converter=Object.fromEntries))
+        return Response(i.id)
+```
+
+`step.do` (with `depends`, `concurrent` and `config` retries), `step.sleep`,
+`step.sleep_until` and `step.wait_for_event` work as on Cloudflare, and the
+instances live in the workload's Durable Object storage, so they survive a
+hostd restart. The binding's `create`, `create_batch` and `get`, and an
+instance's `status`, `pause`, `resume`, `terminate`, `restart` and
+`send_event`, are the `workers` SDK's. As on Cloudflare, a `dict` that
+`run()` returns must be converted (`to_js(…,
+dict_converter=Object.fromEntries)`, as above); a step's return value is
+converted for you. With the SDK built in (before `compatibility_date`
+2026-04-21) an instance's methods return the binding's promise unawaited,
+so `await (await instance.status())`; the vendored `workers-runtime-sdk`
+awaits it.
+
+[Approvals](approvals.md) work as in JavaScript: a wait for an `approval`
+or `approval-*` event is listed (`tw approve`, the admin UI), and only a
+tailnet identity holding the approve grant can decide it. The Workflow sees
+the approver's verified identity in the event's `payload.approver`. App code
+can't send an approval: `send_event` with such a type fails with
+`approval_requires_identity`, and an `approver` in any other event's
+payload is removed. tailworks runs the class through a generated JavaScript
+Workflow class that forwards each run to it, so these rules are the same
+code as for a JavaScript Workflow
+([ADR-057](design/adr/057-python-workflows.md)).
+
 ## Durable Objects
 
 A Python `DurableObject` class works with its storage (`self.ctx.storage`,
@@ -146,13 +210,86 @@ class Default(WorkerEntrypoint):
         return Response(str(n))
 ```
 
-Python Durable Objects are **internal objects**: they run in plain-DO mode
-and have no tailnet node of their own, like a class with `"node": false` in
-[tailworks.jsonc](tailworks-jsonc.md). They are reached through the Worker's
-`env`, not over the tailnet, and their egress leaves as the workload. So
-`tailnet.objects.<Class>` can't give a Python class tags, `ttl` or
-`public`, and `ctx.tailnet` (spawn, kill) isn't available to Python code.
-[Egress modes](egress-modes.md) explains the difference.
+A Python class left out of `tailnet.objects` (or with `"node": false`) is
+an **internal object**: no tailnet node of its own, reached through the
+Worker's `env`, its egress leaving as the workload.
+
+### Objects with a node
+
+List the class in `tailnet.objects` with tags, and each of its objects gets
+a tailnet node of its own, as a JavaScript Durable Object does:
+
+```jsonc
+// tailworks.jsonc
+{ "tailnet": { "objects": { "Agent": { "tags": ["tag:tw-agent"] } } } }
+```
+
+- **Ingress:** the object answers on its own node (`<object>.<tailnet>.ts.net`),
+  with the verified caller in `request.cf` (`get_caller(request)`), and at
+  `/_tw/o/Agent/<name>/` on the workload's node.
+- **Egress:** the object's `fetch()` leaves as **the workload's node**, as in
+  JavaScript's plain-DO mode (`"egress": "workload"`). `"egress": "object"`
+  (per-object egress) is refused for a Python class.
+- **Storage** stays the class's own, so listing a class that was internal
+  keeps its objects' data.
+- `ttl` works; `public` is refused for a Python class.
+
+A platform Durable Object fronts each object
+([ADR-059](design/adr/059-python-do-node.md)). Before any Python code
+runs for a name, hostd must know the object or have admitted its creation
+([create admission](create-admission.md)), so `self.env.AGENT.getByName(name)`
+reaches an existing object but never creates one. Create objects
+explicitly with `tailnet()` from the template's `tailworks.py`, which calls
+the platform's tailnet API with the same rules as JavaScript's
+`ctx.tailnet`:
+
+```python
+from tailworks import tailnet
+
+
+class Default(WorkerEntrypoint):
+    async def fetch(self, request):
+        # The request's create ticket admits the name, as a JavaScript
+        # Worker's env does.
+        agent = await tailnet(self.env, request).get(self.env.AGENT, "Agent", "alice")
+        return await agent.fetch(request)
+
+
+class Agent(DurableObject):
+    async def fetch(self, request):
+        tn = tailnet(self.env, obj=self)  # this object acts as itself
+        child = await tn.spawn("Agent", "alice-helper")  # a child with its own node
+        await tn.ready("Agent", "alice-helper")
+        return Response(json.dumps(await tn.self()))
+```
+
+| `tailnet(env, request)` / `tailnet(env, obj=self)` | Like |
+|---|---|
+| `await tn.admit(cls, name)`, `await tn.get(ns, cls, name)` | the guarded `env` of a JavaScript Worker or object |
+| `await tn.spawn(cls, name, caps=, ttl=, principal=)`, `await tn.ready(cls, name)` | `ctx.tailnet.spawn()` and its `ready` |
+| `await tn.kill(reason=, cascade=, target=(cls, name))` | `ctx.tailnet.kill()` |
+| `await tn.self()`, `await tn.audit(records)` | `ctx.tailnet.self()`, `audit()` |
+
+A refusal raises `TailnetError` with the platform's code
+(`create_not_admitted`, `killed`; [errors](errors.md)). A cron run or a
+queue batch has no request, so it reaches existing objects but can't
+create one. `ctx.tailnet.connect()` and `ctx.tailnet.fetch()` have no Python
+form: use `fetch()` (it leaves as the workload).
+
+**Kill.** `tw kill` of a Python object stops it: every later call (its own
+node, `/_tw/o`, `env`) answers `killed`, its alarm is deleted (an alarm
+handler running at the kill deletes the alarm again as it returns), and
+its hibernatable WebSockets are closed. A WebSocket accepted with
+`ws.accept()` instead of `ctx.acceptWebSocket()` is not tracked by the
+runtime and isn't closed, as in a JavaScript plain-DO object.
+
+When an app has a class with a node, its Python side runs with
+`disable_ctx_exports`, so `self.ctx.exports` isn't available: it would reach
+the class's objects around the platform's checks. Such an app can't set
+`enable_ctx_exports` (`tw deploy` refuses it, `bad_bundle`). An app with
+no class with a node keeps `self.ctx.exports`.
+
+[Egress modes](egress-modes.md) compares this with JavaScript's modes.
 
 ## Modules and files
 
@@ -204,12 +341,91 @@ nothing else, and it never downloads anything itself.
 
 On the **microVM tier** the guest image carries the same pinned bundles, in
 `/usr/share/tailworks/pyodide` on its read-only root filesystem
-(`guest/build-image.sh`), so a microVM host fetches nothing and the guest,
-which has no network, has them at boot. A Python Worker takes more memory
+(`guest/build-image.sh`), so the guest, which has no network, has them at
+boot. (The host fetches them too, once, to make the snapshot it sends to
+the guest: [Cold starts](#cold-starts).) A Python Worker takes more memory
 than a JavaScript one: about 250 MiB for workerd with one Python Worker
 and one Durable Object, against about 30 MiB without Python. That fits the
 default 512 MiB guest (`tw-hostd -vm-mem-mib`), with less room left for the
 objects' own data than a JavaScript workload has.
+
+### Cold starts
+
+A Python Worker starts from a Pyodide memory snapshot. Which one follows
+its compatibility date and flags, as on Cloudflare:
+
+- **Dedicated snapshot**: for an app whose `compatibility_date` is
+  2025-10-16 or later, or that sets `python_dedicated_snapshot`. It is
+  taken once per deployment after the app's top level (its imports and
+  globals) has run, so a cold start skips both Pyodide's start-up and the
+  app's imports. The top level runs once, at deploy, as on Cloudflare, not
+  at every cold start. With the FastAPI example, a cold start answers
+  after about 0.2 s instead of 1.5 s on the process tier.
+- **Baseline snapshot**: for any other app, including one that sets
+  `disable_python_dedicated_snapshot`. It is Pyodide's memory right after
+  start-up, before any of the app's files are loaded, so the app's top
+  level runs at every cold start. It saves about 0.6 s.
+
+**Making a dedicated snapshot.** hostd makes it at the deployment's first
+start on a host, by running the app's top level once:
+
+- **Sandbox.** The run is a one-off workerd under the same sandbox as the
+  serving one. It may write only its own work directory. It has no
+  network, and under Landlock no unix sockets.
+- **What the top level can reach.** It sees the app's real bindings,
+  vars and secrets. workerd allows no I/O at the top level (no `fetch()`,
+  no binding or storage calls, no timers), as on
+  Cloudflare. So the top level can read `env` values and compute, and
+  nothing else.
+- **What ends up in the snapshot.** Whatever the top level keeps in a
+  global, including an `env` value it read, is in the snapshot. A top
+  level that tries I/O, or keeps a JavaScript object in a global, fails
+  the run. The deployment then starts from the baseline and logs why.
+- **Cost.** The run takes about a second, once per deployment and host.
+  The deployment's first start waits for it; later starts don't.
+
+**Who can use a dedicated snapshot.** A dedicated snapshot holds the app's
+code and state, so it belongs to one workload and deployment:
+
+- **Storage.** It lives in the workload's own state directory on the host,
+  never in the shared Pyodide directory.
+- **Binding.** It is bound by SHA-256 to the tenant, the workload, the
+  deployment, the Python code, flags, vars and secrets, and the workerd
+  build. A changed secret makes a new one.
+- **Checking.** hostd checks it before every start. One that doesn't match
+  is removed and made again, never loaded.
+- **Access.** Only that workload's workerd can read it, and it can't write
+  it.
+- **Lifetime.** A redeploy replaces it, and undeploying the workload
+  removes it.
+
+**Making the baseline.** hostd makes it the first time it's needed, in a
+one-off workerd run under the same sandbox that runs no tenant code. That
+takes about a second, once per workerd version and compatibility
+date/flags.
+
+- **No tenant data.** One copy serves every app on the host with the same
+  date and flags.
+- **Storage.** It lives in `<pyodide dir>/snapshots/`, which workerd can
+  read but not write.
+- **Checking.** Its SHA-256 is checked before every start.
+
+**In a microVM**, hostd sends the snapshot (dedicated or baseline) in the
+VM's bundle with its SHA-256, and guestd checks the file before the
+guest's workerd loads it. A snapshot only fits the workerd build that made
+it, so hostd sends one only when its own workerd is the guest image's (the
+image's `manifest.json`). To make it, a microVM host also fetches the
+pinned bundles once, like a process-tier host.
+
+**`tw dev`** uses the baseline for every app, like `wrangler dev`, which
+doesn't snapshot either: a reload doesn't pay for a deploy-time run. So
+under `tw dev` the top level runs at every start.
+
+If no snapshot can be had (another workerd build in the guest image, no
+bundles on the host, a failed run or check), the Worker starts without
+one. Its top level then runs at start, as it would on Cloudflare without
+a snapshot. The design and the measurements are in
+[ADR-058](design/adr/058-python-snapshots.md).
 
 ### Offline hosts
 
@@ -233,16 +449,21 @@ change and needs a new guest image.
 Not supported for Python Workers yet; `tw deploy` and `tw dev` refuse each
 one with a message naming it:
 
-- Workflows and containers ([#424](https://github.com/rosskukulinski/tailworks/issues/424));
+- containers;
 - `--wrangler` and `--from-wrangler-out`: they bundle JavaScript.
 
 A named entrypoint of a Python Worker (a binding with `entrypoint`) answers
 RPC calls but not `fetch()`, which gets `service_not_found`; bind the
 default entrypoint for `fetch()`. The generated main module is named
 `_tw_main.py`, so the app can't have a module of that name, and its main
-module can't define a `TailworksRpc`.
+module can't define a `TailworksRpc`. A Python Workflow class can't be
+named starting with `__TW`. A Durable Object class with a node gets a
+`_tw_kill` method from that module (the platform calls it on a kill), and
+Python code can't call methods starting with `_tw` on such an object.
 
-Also different from Cloudflare: no memory snapshots, so every cold start
-loads Pyodide (about a second on a laptop;
-[#426](https://github.com/rosskukulinski/tailworks/issues/426)); packages
-come only from `python_modules/`, never downloaded at run time.
+Also different from Cloudflare:
+
+- A dedicated snapshot is made at the deployment's first start on each
+  host, not at upload, and `tw dev` uses the baseline
+  ([Cold starts](#cold-starts)).
+- Packages come only from `python_modules/`, never downloaded at run time.

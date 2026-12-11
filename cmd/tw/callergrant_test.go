@@ -30,15 +30,19 @@ func TestCallerGrant(t *testing.T) {
 // grant to its svc: name, where callers' app caps must go.
 func TestServiceCallerGrant(t *testing.T) {
 	t.Parallel()
-	if got := serviceCallerGrant(""); got != "" {
+	if got := serviceCallerGrant("", false); got != "" {
 		t.Errorf("no Service: %q", got)
 	}
 	want := `{ "src": ["autogroup:member"], "dst": ["svc:support"], "ip": ["tcp:80"] }`
-	if got := serviceCallerGrant("svc:support"); got != want {
+	if got := serviceCallerGrant("svc:support", false); got != want {
 		t.Errorf("serviceCallerGrant\n got %s\nwant %s", got, want)
 	}
+	// tailnet.https (#749): the Service is on 443 too.
+	if got, want := serviceCallerGrant("svc:support", true), `{ "src": ["autogroup:member"], "dst": ["svc:support"], "ip": ["tcp:80", "tcp:443"] }`; got != want {
+		t.Errorf("serviceCallerGrant with https\n got %s\nwant %s", got, want)
+	}
 	pf := mgmt.PreflightResult{Service: "svc:support"}
-	if s := policySnippet(pf, callerGrantEntry([]string{"tag:tw-wl-support"}, false), serviceCallerGrantEntry("svc:support")); !strings.Contains(s, want+", // calls through svc:support") {
+	if s := policySnippet(pf, callerGrantEntry([]string{"tag:tw-wl-support"}, false), serviceCallerGrantEntry("svc:support", false)); !strings.Contains(s, want+", // calls through svc:support") {
 		t.Errorf("policy snippet lacks the Service grant:\n%s", s)
 	}
 }

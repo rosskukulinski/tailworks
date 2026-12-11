@@ -41,11 +41,7 @@ func (s *state) tenants() []TenantRef {
 		if s.remoteTenants == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			ts, _ := listAll[mgmt.Tenant](ctx, s.mgmt(), "/v1/tenants", 0)
-			s.remoteTenants = []TenantRef{}
-			for _, t := range ts {
-				s.remoteTenants = append(s.remoteTenants, TenantRef{Tailnet: t.Tailnet, TenantID: t.ID, MintMode: t.MintMode, ControlURL: t.ControlURL})
-			}
+			s.remoteTenants, _ = remoteTenantRefs(ctx, s)
 		}
 		return s.remoteTenants
 	}
@@ -55,6 +51,17 @@ func (s *state) tenants() []TenantRef {
 			OAuthClientFile: s.Cfg.OAuthClientFile})
 	}
 	return append(out, s.Cfg.Tenants...)
+}
+
+// remoteTenantRefs is a linked mgmt's tenant list ([] and the error when
+// the request fails).
+func remoteTenantRefs(ctx context.Context, s *state) ([]TenantRef, error) {
+	ts, err := listAll[mgmt.Tenant](ctx, s.mgmt(), "/v1/tenants", 0)
+	out := []TenantRef{}
+	for _, t := range ts {
+		out = append(out, TenantRef{Tailnet: t.Tailnet, TenantID: t.ID, MintMode: t.MintMode, ControlURL: t.ControlURL})
+	}
+	return out, err
 }
 
 // tenant resolves --tenant (a tailnet, a tenant ID or the tailnet's first

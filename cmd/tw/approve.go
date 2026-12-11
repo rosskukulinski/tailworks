@@ -14,10 +14,13 @@ import (
 
 // Workflow approvals (ADR-040, docs/approvals.md):
 //
-//	tw approvals [workload] [--all]                        what waits for a decision
+//	tw approve [workload] [--decided]                      what waits for a decision
 //	tw approve <workload> <instance> [--reject] [--comment text] [--workflow name] [--step name]
 //
-// Both go through mgmt (GET /v1/tenants/{id}/approvals, POST …/approvals/
+// One command (issue #533): no instance lists, <workload> <instance>
+// decides. `tw approvals [workload] [--all]` is a hidden alias that only
+// lists: it refuses a second positional, so a read-named command never
+// decides. Both go through mgmt (GET /v1/tenants/{id}/approvals, POST …/approvals/
 // {workflow}/{instance}). The decision is made by this machine's own
 // tailnet identity (`tw link`: mgmt's WhoIs), checked against its
 // github.com/rosskukulinski/tailworks/cap/approve grants by the host running the Workflow. On the tailworks
@@ -46,7 +49,7 @@ func approvalTenant(s *state, ref string) (string, error) {
 	tn, err := s.tenant(ref)
 	if err != nil {
 		if e, ok := err.(*cliErr); ok {
-			return "", e.withFix("tw approvals --tenant <tenant ID>   (approvers who are not tw admins: ask an admin for the tenant ID)")
+			return "", e.withFix("tw approve --tenant <tenant ID>   (approvers who are not tw admins: ask an admin for the tenant ID)")
 		}
 		return "", err
 	}
@@ -69,7 +72,7 @@ func pickWhoTenant(ts []mgmt.WhoAmITenant, ref string) (id string, ok bool, err 
 		for _, t := range ts {
 			names = append(names, t.Tailnet+" ("+t.TenantID+")")
 		}
-		return "", true, fail("bad_request", "your tailnet has several tenants: "+strings.Join(names, ", ")).withFix("tw approvals --tenant <tailnet or tenant ID>")
+		return "", true, fail("bad_request", "your tailnet has several tenants: "+strings.Join(names, ", ")).withFix("tw approve --tenant <tailnet or tenant ID>")
 	}
 	for _, t := range ts {
 		label, _, _ := strings.Cut(t.Tailnet, ".")
@@ -93,6 +96,8 @@ func listApprovals(ctx context.Context, s *state, tenantID, workload string, all
 	return out, err
 }
 
+// cmdApprovals is the hidden alias `tw approvals [workload] [--all]`: it
+// only lists. A second positional is refused, never taken as a decision.
 func cmdApprovals(args []string) error {
 	f := newFlags("approvals")
 	all := f.Bool("all", false, "also show decided and timed-out approvals the hosts still keep")
@@ -102,8 +107,13 @@ func cmdApprovals(args []string) error {
 		return err
 	}
 	if len(pos) > 1 {
-		return fail("bad_request", "tw approvals takes at most one workload", "usage: tw "+usageOf("approvals"))
+		return fail("bad_request", "tw approvals takes at most one workload; to decide, tw approve <workload> <instance>", "usage: tw "+usageOf("approvals"))
 	}
+	return approveList(f, *tenantF, pos, *all)
+}
+
+// approveList prints what waits for a decision (pos: at most a workload).
+func approveList(f *flags, tenantRef string, pos []string, all bool) error {
 	s, err := openState(*f.stateDir)
 	if err != nil {
 		return err
@@ -111,7 +121,7 @@ func cmdApprovals(args []string) error {
 	if err := s.requireUp(); err != nil {
 		return err
 	}
-	tenantID, err := approvalTenant(s, *tenantF)
+	tenantID, err := approvalTenant(s, tenantRef)
 	if err != nil {
 		return err
 	}
@@ -121,7 +131,7 @@ func cmdApprovals(args []string) error {
 	if len(pos) == 1 {
 		wl = pos[0]
 	}
-	out, err := listApprovals(ctx, s, tenantID, wl, *all)
+	out, err := listApprovals(ctx, s, tenantID, wl, all)
 	if err != nil {
 		return err
 	}
@@ -156,13 +166,25 @@ func cmdApprove(args []string) error {
 	comment := f.String("comment", "", "shown to the Workflow and recorded in the audit log")
 	workflow := f.String("workflow", "", "the Workflow's name (default: the one whose instance waits)")
 	step := f.String("step", "", "which wait, when the instance waits for several")
+	f.group("Deciding (with <workload> <instance>)", "reject", "comment", "workflow", "step") // helpflags.go
+	decided := f.Bool("decided", false, "with no instance: also list decided and timed-out approvals the hosts still keep")
 	tenantF := tenantFlag(f)
 	pos, err := f.parse(args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 2 {
-		return fail("bad_request", "tw approve needs a workload and an instance ID", "usage: tw "+usageOf("approve"))
+	switch {
+	case len(pos) > 2:
+		return fail("bad_request", "tw approve takes a workload and an instance ID (or neither, to list)", "usage: tw "+usageOf("approve"))
+	case len(pos) < 2:
+		for _, n := range []string{"reject", "comment", "workflow", "step"} {
+			if flagGiven(f.FlagSet, n) {
+				return fail("bad_request", "--"+n+": deciding needs <workload> <instance>", "usage: tw "+usageOf("approve"))
+			}
+		}
+		return approveList(f, *tenantF, pos, *decided)
+	case flagGiven(f.FlagSet, "decided"):
+		return fail("bad_request", "--decided lists approvals; it takes no instance", "usage: tw "+usageOf("approve"))
 	}
 	wl, inst := pos[0], pos[1]
 	s, err := openState(*f.stateDir)
@@ -193,7 +215,7 @@ func cmdApprove(args []string) error {
 		switch len(names) {
 		case 0:
 			return fail("approval_not_pending", fmt.Sprintf("no approval of instance %s of %s is waiting (or your grants do not cover it)", inst, wl)).
-				withFix("tw approvals " + wl)
+				withFix("tw approve " + wl)
 		case 1:
 			for n := range names {
 				wf = n

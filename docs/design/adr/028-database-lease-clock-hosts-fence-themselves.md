@@ -2,6 +2,10 @@
 
 **Date:** 2026-11-11
 **Status:** §1–2 Accepted and implemented (tailworks mm-loop F1/F2). **§3 re-decided by Ross (2026-11-11, second interview)** after a correction: hostd already self-fenced every workload after 9 s. Guarded moves (tailworks F4) are implemented.
+**Updated 2026-12-09 (issue #489):** the host heartbeat default is now 1 s
+(`hostd.DefaultHeartbeat`, the value `tw up` already used) for every host,
+not only `tw up`'s. The fence and the lease are unchanged, so the margin in
+§3–4 only grows.
 
 **Context.** The multi-replica mgmt test loop (tailworks `e2e/multimgmt`, H10)
 showed that lease expiry and host liveness use each mgmt replica's own wall
@@ -37,9 +41,9 @@ about the host side.
      mgmt and store outages. Their platform stores (KV, D1, R2) answer
      reads from the host's copy and refuse writes meanwhile (ADR-044 §8).
    - **Timings:** `FenceAfter` = 30 s, `NamespaceLeaseTTL` = 45 s,
-     heartbeat every 3 s. The fence must stay below the lease minus a
-     margin, so a host has stopped serving before its lease can be taken
-     over. The goal is to ride out typical database failovers and mgmt
+     heartbeat every 1 s (3 s until #489). The fence must stay below the
+     lease minus a margin, so a host has stopped serving before its lease
+     can be taken over. The goal is to ride out typical database failovers and mgmt
      restarts. Before this decision it was 9 s for every workload.
    - **Guarded moves:** mgmt refuses to move a stateful workload off a
      registered, unreachable host unless the host was removed or the

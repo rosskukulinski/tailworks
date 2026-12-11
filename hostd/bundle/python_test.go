@@ -45,11 +45,33 @@ func TestParsePython(t *testing.T) {
 		t.Errorf("module name %q", n)
 	}
 
+	// tailnet.objects with tags: a node per object, egress as the workload
+	// (ADR-059).
+	a, err = Parse(files(ok, `{"tailnet": {"objects": {"Counter": {"tags": ["tag:x"], "ttl": "1h"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := a.Classes["Counter"]; !c.Node || c.Facet() || c.TTL != "1h" {
+		t.Fatalf("a Python class with tags: %+v", c)
+	}
+	if a, err = Parse(files(ok, `{"tailnet": {"objects": {"Counter": {"tags": ["tag:x"], "egress": "workload"}}}}`)); err != nil || !a.Classes["Counter"].Node {
+		t.Fatalf("egress workload: %v", err)
+	}
+
+	// enable_ctx_exports is the app's to set while no class has a node.
+	if _, err := Parse(files(strings.Replace(ok, `"python_workers"`, `"python_workers", "enable_ctx_exports"`, 1), "")); err != nil {
+		t.Fatalf("enable_ctx_exports, no node class: %v", err)
+	}
+
 	for name, c := range map[string]struct{ wrangler, tw, want string }{
-		"no flag":    {strings.Replace(ok, `"python_workers"`, `"nodejs_compat"`, 1), "", `add "python_workers"`},
-		"containers": {strings.Replace(ok, `"compatibility_flags"`, `"containers": [{"class_name": "Counter", "image": "./Dockerfile"}], "compatibility_flags"`, 1), "", "containers: not supported for Python"},
-		"workflow":   {strings.Replace(ok, `"compatibility_flags"`, `"workflows": [{"name": "w", "binding": "W", "class_name": "Flow"}], "compatibility_flags"`, 1), "", "workflows: not supported for Python"},
-		"tags":       {ok, `{"tailnet": {"objects": {"Counter": {"tags": ["tag:x"]}}}}`, "no node of their own"},
+		"no flag":          {strings.Replace(ok, `"python_workers"`, `"nodejs_compat"`, 1), "", `add "python_workers"`},
+		"containers":       {strings.Replace(ok, `"compatibility_flags"`, `"containers": [{"class_name": "Counter", "image": "./Dockerfile"}], "compatibility_flags"`, 1), "", "containers: not supported for Python"},
+		"workflow":         {strings.Replace(ok, `"compatibility_flags"`, `"workflows": [{"name": "w", "binding": "W", "class_name": "__TW_Flow"}], "compatibility_flags"`, 1), "", "class names starting with __TW are reserved"},
+		"node false, tags": {ok, `{"tailnet": {"objects": {"Counter": {"node": false, "tags": ["tag:x"]}}}}`, "no node has no tags"},
+		"ttl, no node":     {ok, `{"tailnet": {"objects": {"Counter": {"ttl": "1h"}}}}`, "no node has no tags"},
+		"egress object":    {ok, `{"tailnet": {"objects": {"Counter": {"tags": ["tag:x"], "egress": "object"}}}}`, `"egress": "object" is not supported`},
+		"public":           {ok, `{"tailnet": {"objects": {"Counter": {"tags": ["tag:x"], "public": {"create": true, "maxObjects": 5}}}}}`, "public: not supported for Python"},
+		"ctx.exports":      {strings.Replace(ok, `"python_workers"`, `"python_workers", "enable_ctx_exports"`, 1), `{"tailnet": {"objects": {"Counter": {"tags": ["tag:x"]}}}}`, `"enable_ctx_exports" can't be used with a Python Durable Object class with a node`},
 	} {
 		if _, err := Parse(files(c.wrangler, c.tw)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)

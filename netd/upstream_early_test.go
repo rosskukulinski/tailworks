@@ -16,7 +16,8 @@ import (
 )
 
 // rawUpstream serves each conn on a unix socket with handle, after reading
-// the request headers.
+// the request headers. A Close of the conn shuts the socket down before it
+// closes the descriptor (rawUpstreamConn).
 func rawUpstream(t *testing.T, handle func(c net.Conn, req *http.Request)) string {
 	t.Helper()
 	sock := filepath.Join(newRundir(t), "up.sock")
@@ -31,6 +32,7 @@ func rawUpstream(t *testing.T, handle func(c net.Conn, req *http.Request)) strin
 			if err != nil {
 				return
 			}
+			c = rawUpstreamConn{c.(*net.UnixConn)}
 			go func() {
 				defer c.Close()
 				br := bufio.NewReader(c)
@@ -48,6 +50,26 @@ func rawUpstream(t *testing.T, handle func(c net.Conn, req *http.Request)) strin
 		}
 	}()
 	return sock
+}
+
+// rawUpstreamConn is an accepted upstream conn whose Close shuts the
+// socket down (both directions) before closing the descriptor, so the proxy
+// sees the close at once (#429).
+//
+// A plain Close only drops this process's descriptor. On macOS, Go's accept
+// sets close-on-exec in a second syscall without holding syscall.ForkLock
+// (internal/poll/sys_cloexec.go), so a child forked in between, such as the
+// workerd a parallel test starts, inherits the accepted socket. The socket
+// then stays open until that child exits: the proxy got no EOF or EPIPE and
+// answered when the other test's workerd stopped, 12 s later
+// (TestWorkerdKeepsIdleConnLongerThanUpstream runs 12 s). shutdown acts on
+// the socket itself, whoever else holds a descriptor for it.
+type rawUpstreamConn struct{ *net.UnixConn }
+
+func (c rawUpstreamConn) Close() error {
+	c.CloseRead()
+	c.CloseWrite()
+	return c.UnixConn.Close()
 }
 
 // TestKeepEarlyAnswerWithoutConnectionClose: an upstream that answers
@@ -91,29 +113,45 @@ func TestKeepEarlyAnswerWithoutConnectionClose(t *testing.T) {
 }
 
 // TestKeepEarlyAnswerNoAnswer: an upstream that closes mid-body without
-// answering still gives the caller a prompt 503.
+// answering still gives the caller a prompt 503. The 5 s bound is the
+// behaviour under test. A slow POST prints its phase timeline
+// (upstream_early_trace_test.go, #429).
 func TestKeepEarlyAnswerNoAnswer(t *testing.T) {
 	t.Parallel()
+	tr := newEarlyTracer()
 	sock := rawUpstream(t, func(c net.Conn, req *http.Request) {
-		io.CopyN(io.Discard, req.Body, 1000)
+		tl := tr.of(req.Header)
+		tl.mark("upstream", "got headers")
+		n, err := io.CopyN(io.Discard, req.Body, 1000)
+		tl.mark("upstream", "read %d body bytes (err %v)", n, err)
 		c.Close()
+		tl.mark("upstream", "closed")
 	})
-	front := httptest.NewServer(netd.UnixUpstream(sock))
+	front := httptest.NewServer(tr.proxy(netd.UnixUpstream(sock)))
 	t.Cleanup(front.Close)
 	body := bytes.Repeat([]byte("x"), 200<<10)
 	for i := 0; i < 20; i++ {
-		st := time.Now()
-		resp, err := http.Post(front.URL, "application/octet-stream", bytes.NewReader(body))
+		tl := tr.start(i)
+		req, err := tl.newRequest(front.URL, i, body)
 		if err != nil {
 			t.Fatal(err)
 		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("POST %d: %v; timeline:%s", i, err, tl)
+		}
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		tl.mark("client", "read response body (%d bytes)", len(b))
 		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(b), "upstream_unavailable") {
-			t.Fatalf("POST %d: %d %s", i, resp.StatusCode, b)
+			t.Fatalf("POST %d: %d %s; timeline:%s", i, resp.StatusCode, b, tl)
 		}
-		if d := time.Since(st); d > 5*time.Second {
-			t.Fatalf("POST %d took %v", i, d)
+		d := time.Since(tl.start)
+		if d > 5*time.Second {
+			t.Fatalf("POST %d took %v; timeline:%s", i, d, tl)
+		}
+		if d > time.Second {
+			t.Logf("POST %d took %v (under the 5 s bound); timeline:%s", i, d, tl)
 		}
 	}
 }

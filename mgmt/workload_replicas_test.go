@@ -20,8 +20,6 @@ func TestWorkloadReplicas(t *testing.T) {
 	for _, id := range []string{"h1", "h2", "h3"} {
 		hosts[id] = v1Host(t, e, id)
 	}
-	// The subtests run past HostLeaseTTL on a loaded runner (#541).
-	keepHostsLive(t, e, "h1", "h2", "h3")
 	c := e.c
 	bundle := func(jsonc string) string {
 		return base64.StdEncoding.EncodeToString(makeBundle(t, map[string]string{"tailworks.jsonc": jsonc, "dist/index.js": "export default {}"}))

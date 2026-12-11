@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rosskukulinski/tailworks/netd"
@@ -11,8 +12,12 @@ import (
 
 // holdEgress (issue #331): an object's egress goes only once mgmt has
 // accepted a ready report for the node it leaves from; otherwise it waits,
-// bounded, and is refused with a typed error, never let through.
-func TestHoldEgress(t *testing.T) {
+// bounded, and is refused with a typed error, never let through. It runs on
+// synctest's virtual clock, so the waits are exact and the held egress is
+// known to be waiting before the report arrives.
+func TestHoldEgress(t *testing.T) { synctest.Test(t, testHoldEgress) }
+
+func testHoldEgress(t *testing.T) {
 	o := &object{ID: "obj-1", NetdID: "n1", TenantID: "t1", Status: statusReady, NodeID: "NODE1"}
 	h := &Host{byNetd: map[string]*object{"n1": o}}
 	code := func(err error) string {
@@ -34,14 +39,19 @@ func TestHoldEgress(t *testing.T) {
 	st := time.Now()
 	err := h.holdEgress(ctx, "t1", "n1", "NODE1")
 	cancel()
-	if code(err) != netd.CodeIdentityPending || time.Since(st) < 90*time.Millisecond {
+	if code(err) != netd.CodeIdentityPending || time.Since(st) != 100*time.Millisecond {
 		t.Fatalf("unreported node: %v after %v", err, time.Since(st))
 	}
 
 	// A report while it waits lets it go.
 	done := make(chan error, 1)
 	go func() { done <- h.holdEgress(context.Background(), "t1", "n1", "NODE1") }()
-	time.Sleep(50 * time.Millisecond)
+	synctest.Wait() // it is waiting
+	select {
+	case err := <-done:
+		t.Fatalf("returned before the report: %v", err)
+	default:
+	}
 	h.noteReport(o, "NODE1", nil)
 	select {
 	case err := <-done:
@@ -65,7 +75,7 @@ func TestHoldEgress(t *testing.T) {
 	h.noteReport(o, "NODE2", errors.New("mgmt down"))
 	st = time.Now()
 	err = h.holdEgress(context.Background(), "t1", "n1", "NODE2")
-	if code(err) != netd.CodeIdentityPending || time.Since(st) > time.Second {
+	if code(err) != netd.CodeIdentityPending || time.Since(st) != 0 {
 		t.Fatalf("failed report: %v after %v", err, time.Since(st))
 	}
 	// A failed re-report of a node mgmt already has keeps it.

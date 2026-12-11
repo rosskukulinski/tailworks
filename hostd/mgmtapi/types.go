@@ -178,6 +178,22 @@ type DeploymentStatus struct {
 	DeploymentID string `json:"deploymentID"`
 	Status       string `json:"status"` // "starting" | "active" | "crashloop" | "draining" | "stopped" | "failed"
 	Error        string `json:"error,omitempty"`
+
+	// CronLast is the last minute whose cron triggers ran here (Unix ms,
+	// UTC; 0 = none): mgmt hands it to the workload's next host (#600).
+	CronLast int64 `json:"cronLast,omitempty"`
+
+	// DOReplication is the workload's DO storage replication to the
+	// operator's bucket (hostd/docluster.go); nil without one.
+	DOReplication *DOReplication `json:"doReplication,omitempty"`
+}
+
+// DOReplication is a workload's DO storage replication: State is
+// "replicated", "local" (a bucket is configured, but this workload stays
+// on local disk; Detail says why) or "bucket_unreachable".
+type DOReplication struct {
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
 }
 
 type HeartbeatRequest struct {
@@ -270,6 +286,11 @@ type Assignment struct {
 	Epoch        int64           `json:"epoch"`
 	// WorkloadTags (v0.1, optional) are the workload entry node's tags.
 	WorkloadTags []string `json:"workloadTags,omitempty"`
+
+	// WorkloadHostname (#714) is the name the entry node should have,
+	// without this host's prefix ("" = an older mgmt: keep the name).
+	WorkloadHostname string `json:"workloadHostname,omitempty"`
+
 	// Service is the Tailscale Service the workload node advertises while
 	// the deployment is active and healthy ("" = none).
 	Service    string `json:"service,omitempty"`
@@ -289,6 +310,15 @@ type Assignment struct {
 	// PlacementTargets (smart placement, ADR-033) are what this host should
 	// measure tailnet paths to, from this tenant's nodes.
 	PlacementTargets []string `json:"placementTargets,omitempty"`
+
+	// CronLast (#600) is the workload's last cron minute any host reported
+	// (Unix ms, UTC; 0 = none). This host runs no trigger for it or earlier.
+	CronLast int64 `json:"cronLast,omitempty"`
+
+	// LeaseSince is the epoch at which the lease came to this host from
+	// another one; 0 (an older mgmt) means not known. DO storage this host
+	// last wrote at an older epoch is stale (#565, hostd/dostorage.go).
+	LeaseSince int64 `json:"leaseSince,omitempty"`
 }
 
 // PublicAssignment is a workload's public ingress as mgmt assigns it

@@ -373,7 +373,7 @@ func TestDataplaneWorkflows(t *testing.T) {
 	}
 	w5.Summary = fmt.Sprintf("converged (or timed out) %.1fs after healing", time.Since(healed).Seconds())
 	auditErr := wh.fetchAudit(c)
-	// What `tw approvals` lists as still waiting, after everything finished.
+	// What `tw approve` lists as still waiting, after everything finished.
 	var al struct {
 		Approvals []wfListed `json:"approvals"`
 	}
@@ -385,7 +385,7 @@ func TestDataplaneWorkflows(t *testing.T) {
 	}
 
 	h.mu.Lock()
-	res := []result{checkW1(wh), checkW2(wh, h.faults, h.deps), checkW3(wh, h.faults, auditErr), checkW4(wh, h.deps, h.faults), checkW5(wh, w5)}
+	res := []result{checkW1(wh), checkW2(wh, h.faults, h.deps), checkW3(wh, h.faults, auditErr), checkW4(wh, h.deps, h.faults), checkW5(wh, h.deps, w5)}
 	writeJSON(rdir, "faults.json", h.faults)
 	h.mu.Unlock()
 	writeJSON(rdir, "report.json", map[string]any{"scenario": scenario, "seed": seed, "duration": dur.String(), "results": res})

@@ -161,8 +161,9 @@ func cmdUninstall(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	running := s.configured() && s.supervisorAlive()
-	healthy := running && s.mgmtHealthy(ctx)
-	if s.configured() && !healthy && !*force {
+	joined := s.Cfg.joined() // uninstall_joined.go: no local mgmt to wait for
+	healthy := running && !joined && s.mgmtHealthy(ctx)
+	if s.configured() && !joined && !healthy && !*force {
 		why := "tw is set up in " + s.Dir + " but not running"
 		if running {
 			why = "tw runs from " + s.Dir + " but tw-mgmt isn't healthy"
@@ -194,6 +195,8 @@ func cmdUninstall(args []string) error {
 		kill = "kills every object and deletes its device, and "
 	}
 	switch {
+	case joined:
+		what = uninstallJoinedWhat(s, *keep)
 	case s.configured() && *keep:
 		what = "tw uninstall " + kill + "removes the install (the state dir is kept)"
 	case s.configured():
@@ -202,7 +205,7 @@ func cmdUninstall(args []string) error {
 		what += ", backups/ included"
 	}
 	var fix []string
-	if !*keep && (s.configured() || dirExists(filepath.Join(s.Dir, "backups"))) {
+	if !*keep && !joined && (s.configured() || dirExists(filepath.Join(s.Dir, "backups"))) { // a joined host has no mgmt.db to back up
 		fix = append(fix, "tw backup --out <a directory outside "+s.Dir+">   (first, if you may want any of it back), or tw uninstall --keep-state")
 	}
 	cmdline := "tw uninstall"
@@ -295,6 +298,8 @@ func planUninstall(s *state, keep, healthy, running bool) *uninstallPlan {
 
 	// The tailworks this state dir runs.
 	switch {
+	case s.Cfg.joined():
+		uninstallJoinedPlan(s, p)
 	case s.configured():
 		if healthy && s.Cfg.TenantID != "" {
 			step("kill every object of every tenant and delete its device (tw down --purge)")
@@ -366,7 +371,7 @@ func planUninstall(s *state, keep, healthy, running bool) *uninstallPlan {
 			}
 		}
 	}
-	manual("skills set up per project (tw agent setup --scope project) stay: tw agent remove --scope project --dir <project>")
+	manual("skills set up per project (tw agent setup <dir>) stay: tw agent remove <project>")
 
 	// The install.
 	ch := uninstallChannel()
@@ -376,7 +381,7 @@ func planUninstall(s *state, keep, healthy, running bool) *uninstallPlan {
 	case ch.Channel == channelNPX:
 		manual("this tw runs from npx's cache (%s): nothing to uninstall there", ch.NPM.Dir)
 	case ch.Channel == channelNPM:
-		manual("npm uninstall -g tailworks   (npm owns %s)", ch.NPM.Dir)
+		manual("npm uninstall -g %s   (npm owns %s)", npmUninstallPackages(ch.NPM), ch.NPM.Dir) // npm_vm.go
 	case ch.Channel == channelSource:
 		manual("this tw is a source checkout (%s): delete the checkout yourself if you're done with it", ch.Root)
 	case prefix == "":

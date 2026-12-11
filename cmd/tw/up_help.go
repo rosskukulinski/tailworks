@@ -8,6 +8,7 @@ package main
 const (
 	upGroupControl   = "Control plane (Tailscale or Headscale)"
 	upGroupStore     = "Store and custody (Postgres, setec)"
+	upGroupDOBucket  = "Replicated Durable Objects (your S3-compatible bucket)"
 	upGroupRetention = "Retention"
 	upGroupLayout    = "Layout and identity"
 	upGroupIsolation = "Isolation and egress"
@@ -24,6 +25,7 @@ func upFlagGroups(f *flags) {
 		"tailnet",
 	)
 	f.group(upGroupStore)     // up_store.go
+	f.group(upGroupDOBucket)  // up_dobucket.go
 	f.group(upGroupRetention) // up_retention.go
 	f.group(upGroupLayout,
 		"host-id",

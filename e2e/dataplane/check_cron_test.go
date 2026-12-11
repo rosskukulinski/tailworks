@@ -129,15 +129,54 @@ func cronMoveSlack(faults []faultEv, t time.Time) time.Duration {
 	return time.Second
 }
 
+// clockOffset is how far a clock fault stepped the hosts' wall clock. A
+// history recorded before faultEv.Offset existed has it only in Detail
+// ("clock 1m59s for ...").
+func clockOffset(f faultEv) time.Duration {
+	if f.Offset != 0 || !strings.HasPrefix(f.Kind, "clock-") {
+		return f.Offset
+	}
+	w, _, _ := strings.Cut(strings.TrimPrefix(f.Detail, "clock "), " ")
+	d, _ := time.ParseDuration(w)
+	return d
+}
+
+// clockForwardEnd is the last scheduled minute a clock-forward fault let
+// a host decide early (End+offset), or zero for any other fault.
+func clockForwardEnd(f faultEv) time.Time {
+	if d := clockOffset(f); f.Kind == "clock-forward" && d > 0 {
+		return f.End.Add(d)
+	}
+	return time.Time{}
+}
+
+// dueAt is when, on the true clock, the hosts' clock read minute m: m,
+// unless a clock fault had it off then.
+func dueAt(faults []faultEv, m time.Time) time.Time {
+	for _, f := range faults {
+		d := clockOffset(f)
+		if t := m.Add(-d); d != 0 && !t.Before(f.Start) && !t.After(f.End) {
+			return t
+		}
+	}
+	return m
+}
+
 // faultCovering names a fault whose window, widened to [Start-2s, End+grace],
 // contains t (grace is 2 s for a reschedule, which has no outage), or "".
+// t is a scheduled minute, so a clock-forward fault's window ends at
+// End+offset: it decided the minutes up to there early (#665).
 func faultCovering(faults []faultEv, t time.Time) string {
 	for _, f := range faults {
 		g := faultGrace
 		if f.Kind == "reschedule" {
 			g = 2 * time.Second
 		}
-		if !t.Before(f.Start.Add(-2*time.Second)) && !t.After(f.End.Add(g)) {
+		end := f.End
+		if e := clockForwardEnd(f); e.After(end) {
+			end = e
+		}
+		if !t.Before(f.Start.Add(-2*time.Second)) && !t.After(end.Add(g)) {
 			return f.Kind + "@" + f.Host
 		}
 	}
@@ -210,41 +249,51 @@ func checkC1(ch *cronHist, runs []*cronRunInfo) result {
 		dups++
 		r.fail("%s", msg)
 	}
-	r.Summary = fmt.Sprintf("%d runs of %d (trigger, minute) pairs, %d run more than once, %d known (#600: a clock step with a move)",
+	r.Summary = fmt.Sprintf("%d runs of %d (trigger, minute) pairs, %d run more than once, %d known (a move before the first host reported the run, then a clock step)",
 		len(runs), len(by), dups, known)
 	return r
 }
 
-// knownRerun names the open issue a rerun of one minute falls under, or "":
-// a clock step between the runs on two hosts (#600: cronLast is per host,
-// so the host a workload moved to doesn't know what the old one ran). A
-// rerun on one host after a restart was #594, fixed: it fails.
+// cronReportGrace is how long after a run its host's heartbeat may take
+// to carry the run's minute to mgmt (every 3 s, plus slack).
+const cronReportGrace = 5 * time.Second
+
+// knownRerun explains a rerun of one minute that is not a bug, or "". mgmt
+// hands the last minute the old host reported to the host a workload moves
+// to (#600), so a rerun across hosts under a clock step fails, unless the
+// first host never got to report the run: a fault on it (a kill, a stop, a
+// cut, a move) began within cronReportGrace of the run, before its next
+// heartbeat. A rerun on one host after a restart was #594, fixed: it fails.
 func knownRerun(faults []faultEv, xs []*cronRunInfo) string {
-	first, last := xs[0].First, xs[0].First
+	first := xs[0]
 	oneHost := true
 	for _, x := range xs {
 		oneHost = oneHost && x.Host == xs[0].Host
-		if x.First.Before(first) {
-			first = x.First
+		if x.First.Before(first.First) {
+			first = x
 		}
+	}
+	last := first.First
+	for _, x := range xs {
 		if x.First.After(last) {
 			last = x.First
 		}
 	}
-	stepped := false
+	stepped, unreported := false, false
 	for _, f := range faults {
-		if f.End.Before(first) || f.Start.After(last) {
+		if f.End.Before(first.First) || f.Start.After(last) {
 			continue
 		}
 		if strings.HasPrefix(f.Kind, "clock-") {
 			stepped = true
+			continue
+		}
+		if (f.Host == first.Host || f.Host == "") && !f.Start.After(first.First.Add(cronReportGrace)) {
+			unreported = true
 		}
 	}
-	switch {
-	case !stepped:
-		return ""
-	case !oneHost:
-		return "#600"
+	if stepped && !oneHost && unreported {
+		return "unreported: the first host had no heartbeat to report the run before the workload moved"
 	}
 	return ""
 }
@@ -271,9 +320,10 @@ func checkC2(ch *cronHist, runs []*cronRunInfo) result {
 				msg := fmt.Sprintf("overlap: %s still reporting at %s, after %s started [fault %s]", a, a.Last.Format("15:04:05.000"), b, kind)
 				if a.WL == cronSL && a.Host != b.Host && strings.HasSuffix(kind, "-takeover") {
 					// A stateless workload's run on a cut-off or stalled host
-					// goes on after the takeover (#566, needs a decision).
+					// goes on after the takeover. Documented: no-overlap holds
+					// per host (docs/cron-triggers.md "Across a takeover", #566).
 					known++
-					r.note("known (#566): %s", msg)
+					r.note("documented (#566): %s", msg)
 					continue
 				}
 				overlaps++
@@ -281,7 +331,7 @@ func checkC2(ch *cronHist, runs []*cronRunInfo) result {
 			}
 		}
 	}
-	r.Summary = fmt.Sprintf("%d long runs (held past the next minute), %d overlaps, %d known (#566: a stateless run on a host taken over)", held, overlaps, known)
+	r.Summary = fmt.Sprintf("%d long runs (held past the next minute), %d overlaps, %d documented (#566: a stateless run on a host taken over)", held, overlaps, known)
 	return r
 }
 
@@ -322,9 +372,13 @@ func checkC3(ch *cronHist, runs []*cronRunInfo) result {
 	for _, x := range runs {
 		byMin[fmt.Sprintf("%s %s %d", x.WL, x.Cron, x.St.UnixMilli())] = true
 	}
+	// A run is in flight for minute m if it was still reporting when the
+	// host's clock reached m: scheduled times compared with scheduled
+	// times, receipt times with the true time m was due (#665).
 	inFlight := func(wl, c string, m time.Time) bool {
+		due := dueAt(faults, m)
 		for _, x := range runs {
-			if x.WL == wl && x.Cron == c && x.St.Before(m) && x.Last.After(m.Add(-tickEvery-time.Second)) {
+			if x.WL == wl && x.Cron == c && x.St.Before(m) && x.Last.After(due.Add(-tickEvery-time.Second)) {
 				return true
 			}
 		}

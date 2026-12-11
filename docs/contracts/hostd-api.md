@@ -27,7 +27,7 @@ hostd serves the routes on three surfaces:
 | Method | Path | Surfaces | Caller | Purpose |
 |---|---|---|---|---|
 | `GET` | `/metrics` | socket | the operator (a local scrape) | Prometheus metrics. The tailnet scrape is a separate listener (`-metrics-port`, 9464) |
-| `GET` | `/v1/approvals` | socket, tailnet, inproc | mgmt, for `tw approvals` and the admin UI | List pending approval requests on this host |
+| `GET` | `/v1/approvals` | socket, tailnet, inproc | mgmt, for `tw approve` and the admin UI | List pending approval requests on this host |
 | `POST` | `/v1/approvals/decide` | socket, tailnet, inproc | mgmt, for `tw approve` (and `--reject`) and the admin UI | Decide one approval request |
 | `GET` | `/v1/logs` | socket, tailnet, inproc | mgmt, for `tw logs` from a linked machine | One workload's app log (`?tenant=&workload=&n=&follow=1`), from the lease holder |
 | `POST` | `/v1/purge` | socket | `tw down --purge` | Forget killed objects (their tombstones), so a redeploy on this state dir starts clean |

@@ -44,6 +44,13 @@ type fakeTS struct {
 	oauthTokens          map[string]bool
 	oauthExchanges       int
 	bearers              map[string]int // bearer → requests (which credential minted)
+
+	// ctl, when set, is the testcontrol a device delete removes the node
+	// from, as the real API does (issue #722).
+	ctl *nettest.Control
+
+	// services: Service definitions by name (fakets_services_test.go).
+	services map[string]map[string]any
 }
 
 func newFakeTS(t *testing.T) *fakeTS {
@@ -93,6 +100,8 @@ func (f *fakeTS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && strings.HasSuffix(p, "/acl"):
 		f.setPolicy++
 		w.WriteHeader(500)
+	case strings.Contains(p, "/services/"):
+		f.serveService(w, r) // fakets_services_test.go
 	case r.Method == "POST" && strings.HasSuffix(p, "/keys"):
 		f.n++
 		id := fmt.Sprintf("k%d", f.n)
@@ -115,6 +124,9 @@ func (f *fakeTS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimPrefix(p, "/api/v2/device/")
 		if r.Method == "DELETE" {
 			f.devDel[id] = true
+			if f.ctl != nil {
+				f.ctl.DeleteNode(tailcfg.StableNodeID(id))
+			}
 			return
 		}
 		if f.devDel[id] {
@@ -147,6 +159,7 @@ func TestCLIEndToEnd(t *testing.T) {
 		cliflow.MCPCap:  []tailcfg.RawMessage{`{"tools":["lookup_order"]}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	api := httptest.NewServer(fts)
 	defer api.Close()
 
@@ -232,6 +245,7 @@ func TestCLILink(t *testing.T) {
 		mgmt.AdminCap:   []tailcfg.RawMessage{`{}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	api := httptest.NewServer(fts)
 	defer api.Close()
 	bin := cliflow.BuildBinaries(t)
@@ -322,8 +336,12 @@ func TestCLILink(t *testing.T) {
 		t.Fatalf("remote ls deployedBy: %+v (actor %q)", ls.Deployments, lk.Actor)
 	}
 	// Linked tw status: a count per tenant, and the same $defs/status (#455).
+	// A list mgmt didn't answer is unhealthy with its error, never "0
+	// deployments" (#670): checkStatus prints that error.
 	if st := checkStatus(t, dev, "1 deployment (tw ls)"); st["stateDir"] == "" || st["linked"] == nil {
 		t.Fatalf("linked status: stateDir %v linked %v", st["stateDir"], st["linked"])
+	} else if tn, _ := st["tenants"].([]any); len(tn) != 1 || tn[0].(map[string]any)["deploymentsError"] != nil || len(tn[0].(map[string]any)["deployments"].([]any)) != 1 {
+		t.Fatalf("linked status --json tenants: %v (hostsError %v, tenantsError %v)", st["tenants"], st["hostsError"], st["tenantsError"])
 	}
 	// The workload's log, read by mgmt from the host over the push channel.
 	if _, se, _, err := dev.Tw("logs", ls.Deployments[0].Workload, "-n", "5"); err != nil {
@@ -507,6 +525,7 @@ func TestDoctor(t *testing.T) {
 	want := map[string]string{"binaries": "ok", "workerd": "ok", "bundler": "ok", "tw_home_writable": "ok",
 		"state_dir_writable": "ok", "mint_mode": "skip", "transport": "skip", "api_key": "skip", "https_certs": "skip", "sandbox": "skip", "host_sockets": "skip", "worker_internet": "skip", "node_egress": "skip", "system_tailscaled_not_used": "ok",
 		"store_sizes": "skip",
+		"do_bucket":   "skip",
 		"containers":  "skip",
 		"node_budget": "skip",
 		"install":     "info", // a test build: not an install.sh prefix or npm package (npm_install_test.go covers those)
@@ -563,6 +582,14 @@ func TestDoctor(t *testing.T) {
 			t.Fatalf("doctor on linux: glibc must run before workerd and be ok: %+v", st)
 		}
 	}
+	if runtime.GOOS == "darwin" {
+		// macOS's microvm_tier (issue #760): present, a warn here (no guest
+		// next to this test build), never a failure.
+		if st := got["microvm_tier"]; st != "warn" {
+			t.Fatalf("doctor on macOS: microvm_tier = %q: %v", st, r.Checks)
+		}
+		delete(got, "microvm_tier")
+	}
 	if !r.OK || fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("doctor: ok=%v %v", r.OK, r.Checks)
 	}
@@ -604,6 +631,7 @@ func TestCLIOAuth(t *testing.T) {
 		cliflow.MCPCap:  []tailcfg.RawMessage{`{"tools":["lookup_order"]}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	fts.oauthID, fts.oauthSecret = "kTestOAuthCNTRL", "tskey-"+"client-kTestOAuthCNTRL-"+strings.Repeat("S", 24)
 	api := httptest.NewServer(fts)
 	defer api.Close()
@@ -747,6 +775,7 @@ func TestCLISingleProcess(t *testing.T) {
 		cliflow.MCPCap:  []tailcfg.RawMessage{`{"tools":["lookup_order"]}`},
 	})
 	fts := newFakeTS(t)
+	fts.ctl = ctl
 	// The policy an OAuth-mode tw up checks for: the fixture plus the
 	// grant that makes autogroup:admin tailworks admins over the tailnet.
 	withAdmin, err := policy.MergeWith(fts.policy, policy.Snippet{Grants: []map[string]any{policy.AdminGrant("autogroup:admin", mgmt.MgmtTag, mgmt.AdminCap)}},

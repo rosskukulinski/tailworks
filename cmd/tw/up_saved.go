@@ -42,6 +42,7 @@ func keepSavedUpFlags(fs *flag.FlagSet, c Config) {
 	keep("setec-url", c.SetecURL)
 	keepSavedRetention(keep, c) // up_retention.go
 	keep("worker-internet", c.WorkerInternet)
+	keepSavedDOBucket(keep, c) // up_dobucket.go
 	if c.WarmKeys != nil {
 		keep("warm-keys", strconv.Itoa(*c.WarmKeys))
 	}

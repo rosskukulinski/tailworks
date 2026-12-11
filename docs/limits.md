@@ -17,7 +17,7 @@ citation survives edits around it. `target` is one of:
   file; in JS or TS, `const NAME = value` or `NAME: value`.
 - `Name.Key`: a field or map key inside `Name`'s literal
   (`Defaults.RPS`, `D1_LIMITS.params`).
-- `-flag`: a flag definition, `x.Int("flag", default, …)`.
+- `-flag`: a flag definition, `x.Int("flag", default, …)` or `x.IntVar(&v, "flag", default, …)`.
 - `#slug`: a `// limits.md#slug` comment in the code, on the cited line or
   alone on the line above it. Use one when the value isn't a named
   constant.
@@ -117,7 +117,7 @@ See also [create-admission.md](create-admission.md).
 | Node join after a create | 3 min | no | `hostd/objects.go:#node-join-after-create` |
 | Retries of a failed node join | 5 (1, 2, 4, 8, 16 s) | no | `hostd/objects.go:maxTries` |
 | Storage per object (workerd tier) | none | — | |
-| Storage per object (microVM tier) | 1024 MiB volume (sparse) | `tw-hostd -vm-volume-mib` | `cmd/tw-hostd/main.go:-vm-volume-mib` |
+| Storage per object (microVM tier) | 1024 MiB volume (sparse) | `tw-hostd -vm-volume-mib` | `internal/hostdrun/flags.go:-vm-volume-mib` |
 
 ## Tailnet node budget
 
@@ -355,9 +355,9 @@ Details: [observability.md](observability.md#volume-bounds).
 | OTLP export interval: logs and spans / metrics | 2 s / 30 s | no | `hostd/telemetry.go:ExportEvery`, `hostd/telemetry.go:MetricsEvery` |
 | OTLP headers / header value / endpoint | 16 / 4 KiB / 2048 bytes | no | `mgmt/telemetry.go:TelemetryMaxHeaders`, `mgmt/telemetry.go:TelemetryMaxHeaderValue`, `mgmt/telemetry.go:TelemetryMaxEndpoint` |
 | `tw logs` lines | default 50, at most 10,000 | `tw logs -n` | `cmd/tw/ops.go:#logs-n`, `mgmt/logs.go:MaxLogLines` |
-| `tw audit` records (bare command: the newest) | default 50, fetched in pages of 500 | `tw audit -n` (an object, `--human`, `--trace` and `--all` are always complete) | `cmd/tw/ops.go:#audit-n` |
+| `tw audit` records (bare command: the newest) | default 50, fetched in pages of 500 | `tw audit -n` (counts the records shown, not the hidden plumbing kinds; an object, `--human`, `--trace` and `--all` are always complete) | `cmd/tw/ops.go:#audit-n` |
 | One `tw logs -f` stream | 1 h (the CLI reconnects) | no | `hostd/logs.go:maxLogFollow` |
-| Request record max age | none (0): only the rotation above | `tw up --request-log-max-age`, `tw-hostd -request-log-max-age` (e.g. `168h`) | `cmd/tw-hostd/main.go:-request-log-max-age`, `cmd/tw/up_retention.go:-request-log-max-age` |
+| Request record max age | none (0): only the rotation above | `tw up --request-log-max-age`, `tw-hostd -request-log-max-age` (e.g. `168h`) | `internal/hostdrun/flags.go:-request-log-max-age`, `cmd/tw/up_retention.go:-request-log-max-age` |
 | Request record max age applied every | 10 min (or the max age, if shorter) | no | `hostd/telemetry_retention.go:RecordPruneEvery` |
 | `tw up` daemon logs (`mgmt.log`, `hostd.log`) rotation | 32 MiB, one previous file kept | no | `cmd/tw/up_logs.go:daemonLogMax` |
 | Console log (`workerd.log`, `app.log`) retention | none beyond the rotation above | — | |
@@ -402,7 +402,7 @@ Details: [containers.md](containers.md#instance-types) and
 | Running containers per tenant | 10 | `tw tenant set --max-containers` | `mgmt/types.go:DefaultMaxContainers` |
 | Container memory per tenant | 16,384 MiB | `tw tenant set --max-container-mem-mib` | `mgmt/types.go:DefaultMaxContainerMemMiB` |
 | Container vCPU per tenant | 8 | `tw tenant set --max-container-vcpu` | `mgmt/types.go:DefaultMaxContainerVCPU` |
-| Containers, memory, vCPU per host | unlimited | `tw-hostd -container-max`, `-container-mem-mib`, `-container-vcpu` | `cmd/tw-hostd/main.go:-container-max`, `cmd/tw-hostd/main.go:-container-mem-mib`, `cmd/tw-hostd/main.go:-container-vcpu` |
+| Containers, memory, vCPU per host | unlimited | `tw-hostd -container-max`, `-container-mem-mib`, `-container-vcpu` | `internal/hostdrun/flags.go:-container-max`, `internal/hostdrun/flags.go:-container-mem-mib`, `internal/hostdrun/flags.go:-container-vcpu` |
 | Inactivity timeout | 10 min default, at most 6 h | `tw-hostd -container-idle`, `setInactivityTimeout` | `hostd/containers.go:DefaultContainerIdle`, `hostd/containers.go:MaxContainerIdle` |
 | Hard max lifetime | 24 h | `tw-hostd -container-max-lifetime` | `hostd/containers.go:DefaultContainerMaxLife` |
 | `destroy()` grace before SIGKILL | 10 s | `tw-hostd -container-stop-grace` | `hostd/containers.go:DefaultContainerGrace` |
@@ -410,32 +410,33 @@ Details: [containers.md](containers.md#instance-types) and
 | Outbound intercepts per container | 128 | no | `netd/sbxnet/sbxnet.go:MaxIntercepts` |
 | Image, uncompressed | 40 GiB | `tw-hostd -container-image-max-mib` | `hostd/image/limits.go:DefaultMaxImageBytes` |
 | Image layers / entries / path depth / path length | 128 / 1 Mi / 256 / 4096 bytes | no | `hostd/image/limits.go:MaxLayers`, `hostd/image/limits.go:MaxEntries`, `hostd/image/limits.go:MaxDepth`, `hostd/image/limits.go:MaxName` |
-| Converted image cache | 20 GiB (least recently used images not in use are removed past it; images in use stay, even past it) | `tw-hostd -container-image-cache-max-mib` (0 = no cap) | `internal/hostdrun/hostdrun.go:DefaultImageCacheMiB`, `cmd/tw-hostd/main.go:-container-image-cache-max-mib` |
+| Converted image cache | 20 GiB (least recently used images not in use are removed past it; images in use stay, even past it) | `tw-hostd -container-image-cache-max-mib` (0 = no cap) | `internal/hostdrun/hostdrun.go:DefaultImageCacheMiB`, `internal/hostdrun/flags.go:-container-image-cache-max-mib` |
 | `exec()` duration | none | — | |
 
 ## Hosts and the microVM tier
 
-Flags are `tw-hostd`'s; `tw up` uses its own defaults for some (1 s
-heartbeat, 12 s kill tombstone).
+Flags are `tw-hostd`'s, for hosts you add with `tw host add`; `tw up`'s own
+host runs with the defaults.
 
 | Limit | Value | Configurable? | Source |
 |---|---|---|---|
-| Guest memory (microVM DO) | 512 MiB | `-vm-mem-mib` | `cmd/tw-hostd/main.go:-vm-mem-mib` |
-| Guest vCPUs | 2 | `-vm-vcpus` | `cmd/tw-hostd/main.go:-vm-vcpus` |
+| Guest memory (microVM DO) | 512 MiB | `-vm-mem-mib` | `internal/hostdrun/flags.go:-vm-mem-mib` |
+| Guest vCPUs | 2 | `-vm-vcpus` | `internal/hostdrun/flags.go:-vm-vcpus` |
 | microVMs per host | 64 | no | `hostd/capacity.go:DefaultMaxVMs` |
 | Host RAM offered to guests | 75% | no | `hostd/capacity.go:defaultVMMemShare` |
 | Free disk offered as container scratch | 90% | no | `hostd/capacity.go:defaultScratchShare` |
-| Warm VM pool | auto (at most 2) | `-vm-pool` | `cmd/tw-hostd/main.go:-vm-pool` |
+| Warm VM pool | auto (at most 2) | `-vm-pool` | `internal/hostdrun/flags.go:-vm-pool` |
 | microVM boot | 60 s | no | `hostd/workload.go:#vm-boot` |
 | Tailnet nodes advertised per host | 25% of RAM at 8 MiB per node, at least 50 and at most 1000 (500 when RAM can't be read); see [Per-node memory](#per-node-memory-measured) | `-capacity-nodes` (0: derived) | `hostd/capacitynodes.go:nodeMemShare`, `hostd/capacitynodes.go:NodeMemMiB`, `hostd/capacitynodes.go:MinCapacityNodes`, `hostd/capacitynodes.go:MaxCapacityNodes`, `hostd/capacitynodes.go:FallbackCapacityNodes` |
 | Pre-joined nodes per hot class | 1 | `-pool-nodes` | `internal/hostdrun/hostdrun.go:DefaultPoolNodes` |
 | Concurrent node joins | 16 | no | `netd/registry.go:JoinParallel` |
 | One node join | 2 min | no | `netd/registry.go:JoinTimeout` |
-| Heartbeat | 3 s | `-heartbeat` | `cmd/tw-hostd/main.go:-heartbeat` |
+| Heartbeat | 1 s | `-heartbeat` | `hostd/timing_defaults.go:DefaultHeartbeat` |
 | Stop serving stateful workloads without a heartbeat | 30 s, at most 40 s | `-fence-after` | `hostd/host.go:DefaultFenceAfter`, `hostd/host.go:MaxFenceAfter` |
 | Namespace lease (a DO's host) | 45 s | no | `mgmt/types.go:NamespaceLeaseTTL` |
 | Host lease | 10 s | no | `mgmt/types.go:HostLeaseTTL` |
-| Killed node keeps refusing connections | 10 s | `-kill-tombstone` | `cmd/tw-hostd/main.go:-kill-tombstone` |
+| Killed node keeps refusing connections | 12 s | `-kill-tombstone` | `hostd/timing_defaults.go:DefaultKillTombstone` |
+| Killed object's device deleted after the kill | 8 s (keep it below the kill tombstone) | `tw-mgmt -device-delete-delay` | `mgmt/devicedelete_default.go:DefaultDeviceDeleteDelay` |
 | Node-runtime restart backoff | 250 ms doubling to 10 s, never gives up | no | `hostd/node.go:#node-restart-backoff` |
 | Node-runtime stop: SIGTERM to SIGKILL | 3 s | no | `hostd/node.go:#node-stop-grace` |
 | Warm keys per (tenant, tag set) | 5 | `tw-mgmt -warm-keys` | `internal/mgmtd/mgmtd.go:DefaultWarmKeys` |

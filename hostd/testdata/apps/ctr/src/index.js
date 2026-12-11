@@ -6,6 +6,25 @@ import { DurableObject } from "cloudflare:workers";
 const dec = new TextDecoder();
 const J = (v, status = 200) => Response.json(v, { status });
 
+function startOpts(q, arg) {
+  const opts = { env: { GREETING: "hi" } };
+  if (q.has("entrypoint")) opts.entrypoint = arg("entrypoint");
+  if (q.has("internet")) opts.enableInternet = q.get("internet") === "1";
+  if (q.has("instance")) opts.instance = arg("instance");
+  if (q.has("image")) opts.image = q.get("image");
+  return opts;
+}
+
+async function monitor(c) {
+  const t0 = Date.now();
+  try {
+    await c.monitor();
+    return J({ resolved: true, ms: Date.now() - t0, running: c.running });
+  } catch (e) {
+    return J({ rejected: String(e.message), exitCode: e.exitCode, ms: Date.now() - t0, running: c.running });
+  }
+}
+
 async function handle(self, req) {
   const u = new URL(req.url);
   const op = u.pathname.split("/").pop();
@@ -18,14 +37,16 @@ async function handle(self, req) {
     case "running":
       return J({ running: c.running });
     case "start": {
-      const opts = { env: { GREETING: "hi" } };
-      if (q.has("entrypoint")) opts.entrypoint = arg("entrypoint");
-      if (q.has("internet")) opts.enableInternet = q.get("internet") === "1";
-      if (q.has("instance")) opts.instance = arg("instance");
-      if (q.has("image")) opts.image = q.get("image");
-      c.start(opts);
+      c.start(startOpts(q, arg));
       // start() returns at once; running is true right away.
       return J({ running: c.running });
+    }
+    case "startMonitor": {
+      // start() then monitor() in one request, as the Container class does:
+      // a monitor() sent as a later request can arrive after a short-lived
+      // entrypoint has exited, and then rightly throws "not running".
+      c.start(startOpts(q, arg));
+      return monitor(c);
     }
     case "startTwice": {
       c.start();
@@ -54,19 +75,31 @@ async function handle(self, req) {
       return J({ exitCode: o.exitCode, stdout: dec.decode(o.stdout) });
     }
     case "stream": {
-      // The first line must arrive while the process still runs.
-      const p = await c.exec(["sh", "-c", "echo first; sleep 1; echo second; exit 7"]);
+      // The first line must arrive while the process still runs. The
+      // process prints it, then blocks on stdin; the Worker writes stdin
+      // only once it has read the first line (or after a 20 s fallback,
+      // so a buffered stdout fails the test instead of hanging it). No
+      // clocks: workerd's Date.now() is coarse, and exec() can resolve
+      // well after the process started on a loaded host (issue #770).
+      const p = await c.exec(["sh", "-c", "echo first; read x; echo second; exit 7"], { stdin: "pipe" });
       const rd = p.stdout.getReader();
-      const t0 = Date.now();
-      const first = await rd.read();
-      const tFirst = Date.now() - t0;
+      let timer;
+      const fallback = new Promise((res) => (timer = setTimeout(() => res(null), 20000)));
+      const firstP = rd.read();
+      const raced = await Promise.race([firstP, fallback]);
+      clearTimeout(timer);
+      const streamed = raced !== null;
+      const w = p.stdin.getWriter();
+      await w.write(new TextEncoder().encode("go\n"));
+      await w.close();
+      const first = await firstP;
       let rest = "";
       for (;;) {
         const { done, value } = await rd.read();
         if (done) break;
         rest += dec.decode(value);
       }
-      return J({ first: dec.decode(first.value), tFirst, rest, code: await p.exitCode, tTotal: Date.now() - t0 });
+      return J({ first: dec.decode(first.value), streamed, rest, code: await p.exitCode });
     }
     case "tail": {
       // An endless exec streamed straight to the caller.
@@ -85,15 +118,8 @@ async function handle(self, req) {
       ac.abort();
       return J({ code: await p.exitCode });
     }
-    case "monitor": {
-      const t0 = Date.now();
-      try {
-        await c.monitor();
-        return J({ resolved: true, ms: Date.now() - t0, running: c.running });
-      } catch (e) {
-        return J({ rejected: String(e.message), exitCode: e.exitCode, ms: Date.now() - t0, running: c.running });
-      }
-    }
+    case "monitor":
+      return monitor(c);
     case "signal":
       c.signal(Number(q.get("n") ?? 15));
       return J({ ok: true });

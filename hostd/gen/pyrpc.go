@@ -131,7 +131,7 @@ func pyMain(py *bundle.App) ([]byte, error) {
 	if _, ok := py.Modules[py.PythonBase()+pyMainModule]; ok {
 		return nil, fmt.Errorf("gen: %s is a reserved module name in a Python Worker", pyMainModule)
 	}
-	return []byte(fmt.Sprintf(pyMainSource, name)), nil
+	return []byte(fmt.Sprintf(pyMainSource, name) + pyKillHooks(py)), nil // pydo.go
 }
 
 // pythonFrontRPCBinding is the front's binding to tenant-py's TailworksRpc.

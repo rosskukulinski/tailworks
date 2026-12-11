@@ -188,6 +188,34 @@ func TestVercelAI(t *testing.T) {
 		}
 	})
 
+	t.Run("TemplateDefaults", func(t *testing.T) {
+		// The template as `tw init` writes it, deployed with no --var
+		// (issue #714): env.MCP is a service binding to the workload "mcp"
+		// of the same tenant (host B's), found by workload name, whatever
+		// its node is called. The calls still leave from the agent's node.
+		d := s.b.Deploy(hostdtest.Template("ai-agent"), "ai-agent", nil)
+		o := s.b.WaitActive("ai-agent", d, 60*time.Second)
+		s.waitPeer(o.IP)
+		st := s.agentStream(t, "http://"+o.IP+"/agents/dora?prompt="+url.QueryEscape("where is o1?"))
+		if !strings.Contains(st.outputs["lookup_order"], "shipped") {
+			t.Fatalf("lookup_order (allowed) output: %v / errors %v", st.outputs, st.errors)
+		}
+		if refund := st.outputs["refund"] + st.errors["refund"]; !strings.Contains(refund, "cap_missing") {
+			t.Fatalf("refund (denied) should carry cap_missing: %q", refund)
+		}
+		ag, err := s.b.WaitObjectErr("ai-agent", "AiAgent", "dora", 30*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(st.outputs["whoami"], ag.Hostname+".") {
+			t.Fatalf("MCP server saw %s, want the agent's own node %s", st.outputs["whoami"], ag.Hostname)
+		}
+		sw := s.agentStream(t, "http://"+o.IP+"/worker")
+		if !strings.Contains(sw.outputs["whoami"], o.Hostname+".") || !strings.Contains(sw.outputs["lookup_order"], "shipped") {
+			t.Fatalf("worker loop: %v %v", sw.outputs, sw.errors)
+		}
+	})
+
 	t.Run("EgressRefusalIsTyped", func(t *testing.T) {
 		// An MCP server URL that is not a visible peer: mcpFetch surfaces
 		// tailworks' typed error instead of an opaque HTTP failure.

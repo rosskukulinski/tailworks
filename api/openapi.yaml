@@ -5,9 +5,10 @@ info:
   summary: tw-mgmt ⇄ tw-hostd ⇄ tailworks CLI contract (/v1)
   description: |
     This document is the **single source of truth** for `/v1`. Go server
-    interfaces and types (`mgmt/api/v1`), the hostd/CLI client
-    (`hostd/mgmtapi/v1`) and `docs/contracts/mgmt-api.md` are generated from
-    it (`make api`); none of them is hand-edited. `/v0` is gone: tailworks is
+    interfaces and types (`mgmt/api/v1`), the client `hostd/mgmtapi` wraps
+    (`hostd/mgmtapi/v1`, used by tw-hostd and, for `tw logs`, by the CLI)
+    and `docs/contracts/mgmt-api.md` are generated from it (`make api`);
+    none of them is hand-edited. `/v0` is gone: tailworks is
     pre-release and `/v1` is a breaking replacement with no compatibility shim.
 
     ## Transport and authentication (tsnet-only in normal operation)
@@ -538,7 +539,7 @@ paths:
     get:
       tags: [tenants, approvals]
       operationId: ListApprovals
-      summary: The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI)
+      summary: The Workflow approvals waiting in a tenant (`tw approve`, the admin UI)
       description: |
         A Workflow instance that waits for an event of type `approval` or
         `approval-*` (the Agents SDK's `waitForApproval`) is listed here
@@ -1668,6 +1669,52 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/R2ObjectPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced:
+    parameters:
+      - $ref: "#/components/parameters/tenantID"
+      - $ref: "#/components/parameters/workloadName"
+      - $ref: "#/components/parameters/storeName"
+    post:
+      tags: [stores]
+      operationId: R2ReferencedBlobs
+      summary: Which of these blobs an R2 bucket's index still names
+      description: |
+        The R2 sweep (ADR-036, docs/r2.md): a host with the `fs` backend
+        asks, for the blobs of a bucket it holds on its own disk, which
+        ones the bucket's index (its journal: live objects and the parts
+        of unfinished multipart uploads) still names, and deletes the
+        rest. That reclaims what the workload's garbage collector can't
+        reach, such as the old blobs on a host the workload moved away
+        from. The host gives the blob IDs it holds, and mgmt answers only
+        which of those are referenced, so no lease is needed: the answer
+        tells a host nothing about blobs it doesn't already have.
+
+        A bucket mgmt has no store for (never written, or deleted) names
+        nothing: `referenced` is empty. `409 version_skew` if the index
+        has entries written by a newer tailworks; `409 store_conflict` if
+        the bucket was deleted or recreated during the read. Either way
+        the host deletes nothing.
+      x-tw-role: admin|host
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/R2BlobRefsQuery" }
+      responses:
+        "200":
+          description: The referenced subset of the IDs asked about.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/R2BlobRefs" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -3231,40 +3278,6 @@ paths:
                 trace_id: 7f3a…
         default: { $ref: "#/components/responses/Error" }
 
-  /v1/objects/{id}/certificate:
-    parameters:
-      - $ref: "#/components/parameters/objectID"
-    get:
-      tags: [objects, credentials]
-      operationId: GetObjectCertificate
-      summary: Read the object's node certificate
-      deprecated: true
-      description: |
-        **Deprecated:** use `GET /v1/certificates/{stableNodeID}?tenant=`
-        with the object's `stableNodeID` and `tenantID` (both on `Object`).
-        This route returns the same certificate, sends a `Deprecation` header
-        and a `Link` to that route (`rel="successor-version"`), and will be
-        removed no earlier than two releases later. `409 not_ready` when the
-        object has no node yet; `410 killed` for tombstones.
-      x-tw-role: admin|host
-      responses:
-        "200":
-          description: The certificate.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/NodeCertificate" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: The object has no node yet (`not_ready`).
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "410": { $ref: "#/components/responses/Gone" }
-        default: { $ref: "#/components/responses/Error" }
-
   /v1/certificates/{stableNodeID}:
     get:
       tags: [credentials]
@@ -3284,7 +3297,7 @@ paths:
 
         To read an object's certificate, pass the object's `stableNodeID` and
         `tenantID` (the admin UI's object page does). Replaces
-        `GET /v0/certs/{nodeID}` and the deprecated
+        `GET /v0/certs/{nodeID}` and the removed
         `GET /v1/objects/{id}/certificate`.
       x-tw-role: admin|host
       parameters:
@@ -4601,7 +4614,6 @@ components:
         | `already_joined` | 409 | credential for an object that has a node |
         | `identity_conflict` | 409 | object ID collision across identities |
         | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-        | `not_ready` | 409 | certificate requested before `ready` |
         | `superseded` | 409 | undeploy of a non-latest deployment |
         | `tenant_has_live_objects` | 409 | tenant delete without `force` |
         | `host_holds_leases` | 409 | host delete without `drain` |
@@ -4690,7 +4702,6 @@ components:
         - already_joined
         - identity_conflict
         - namespace_ambiguous
-        - not_ready
         - superseded
         - tenant_has_live_objects
         - host_holds_leases
@@ -5380,7 +5391,7 @@ components:
     HostDrainRequest:
       type: object
       properties:
-        allowLocalStateLoss: { type: boolean, description: "Move workloads with Durable Objects too; their storage stays behind on this host." }
+        allowLocalStateLoss: { type: boolean, description: "Move workloads with Durable Objects on this host's disk too; their storage stays behind. Workloads whose DO storage is replicated to a bucket move without it, to hosts on the same bucket." }
         dryRun: { type: boolean }
       additionalProperties: false
     HostDrainResult:
@@ -5601,6 +5612,34 @@ components:
         deploymentID: { type: string }
         status: { $ref: "#/components/schemas/DeploymentStatus" }
         error: { type: string }
+        cronLast:
+          type: integer
+          format: int64
+          description: >-
+            The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the
+            latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute
+            that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet.
+        doReplication: { $ref: "#/components/schemas/DOReplication" }
+    DOReplication:
+      type: object
+      description: >-
+        The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`,
+        ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable
+        Objects.
+      required: [state]
+      properties:
+        state:
+          type: string
+          description: |
+            - `replicated`: every DO commit is in the bucket before its output is released.
+            - `local`: the host has a bucket, but this workload's DO storage stays on its disk; `detail` says why.
+            - `bucket_unreachable`: workerd stopped because the bucket stopped answering (the stateless Worker
+              too); the host restarts it once the bucket answers.
+          enum:
+            - bucket_unreachable
+            - local
+            - replicated
+        detail: { type: string }
     HostStatus:
       type: object
       description: The heartbeat body.
@@ -5758,6 +5797,7 @@ components:
           description: "The bundle's container classes with the images pinned at deploy (ADR-032 D3): what hosts pull, by digest."
           items: { $ref: "#/components/schemas/ContainerClass" }
         placement: { $ref: "#/components/schemas/PlacementDecision" }
+        doReplication: { $ref: "#/components/schemas/DOReplication" }
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
     DeploymentCreate:
@@ -5774,7 +5814,10 @@ components:
             Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a
             stateful workload may move off it (ADR-028 §3). Without it such a move is refused with
             `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms
-            moving a stateful workload off a live host (its DO storage stays there).
+            moving a stateful workload off a live host (its DO storage stays there). Not needed when the
+            workload's DO storage is replicated to a bucket (`doReplication` `replicated`) and the new host
+            uses the same bucket: such a move is audited with `doReplicated` (docs/do-replication.md).
+            With it, placement may also pick a host without the bucket, where the objects start empty.
         replace:
           type: boolean
           description: >-
@@ -5890,6 +5933,13 @@ components:
         bundleURL: { type: string, format: uri-reference }
         namespaces: { type: array, items: { $ref: "#/components/schemas/ClassConfig" } }
         workloadTags: { type: array, items: { type: string } }
+        workloadHostname:
+          type: string
+          description: >-
+            The name the workload entry node should have, without the host's hostname prefix: the workload
+            name (with the tenant's name prefix), or its ID-derived name when the workload declares public
+            routes or the name is reserved. A host that advertises the `workload-node-name` feature renames
+            an existing entry node to it. Absent from an older mgmt.
         service:
           type: string
           description: >-
@@ -5911,10 +5961,24 @@ components:
           maxItems: 16
           description: Smart placement targets the host should measure paths to (`PUT /v1/hosts/{id}/paths`).
           items: { type: string }
+        leaseSince:
+          type: integer
+          format: int64
+          description: >-
+            The epoch at which the workload's lease came to this host from another host. Durable Object storage the
+            host last wrote at an older epoch is from an earlier run and is discarded before the workload starts, so
+            a move back to a host starts its objects empty. Absent or 0: not known (keep the local storage).
         maxLive: { type: integer }
         maxDepth: { type: integer }
         public: { $ref: "#/components/schemas/PublicAssignment" }
         createdAt: { type: integer, format: int64 }
+        cronLast:
+          type: integer
+          format: int64
+          description: >-
+            The last cron minute (Unix ms, UTC) any host reported for the workload (`DeploymentReport.cronLast`). The
+            host doesn't run cron triggers for that minute or an earlier one, even if its clock is behind the old
+            host's. Hosts ignore a value more than 15 minutes ahead of their clock. Absent when none was reported.
         containers:
           type: array
           description: |
@@ -5964,6 +6028,13 @@ components:
             `tailnet.connects` tags in `tag:tw*` (another tailworks app's, not deployed yet) that have no `tagOwners`
             entry; the control plane rejects a grant to them. `tagOwnersSnippet` defines them too, so
             `tw policy --apply` writes them with the grants. Never set for a tenant with its own `ownerTag`. Makes `ok` false.
+        unapprovedWorkflows:
+          type: array
+          items: { type: string }
+          description: >-
+            The bundle's Workflows (wrangler `workflows`) that no `github.com/rosskukulinski/tailworks/cap/approve` grant covers yet:
+            none whose `dst` reaches the workload node's tags or `tag:tw-mgmt` and whose values allow the workload and
+            Workflow (docs/approvals.md). `tw deploy` warns. Never makes `ok` false.
         snippet:
           $ref: "#/components/schemas/PolicySnippet"
           description: >-
@@ -6775,6 +6846,25 @@ components:
           properties:
             items: { type: array, items: { $ref: "#/components/schemas/R2Object" } }
 
+    R2BlobRefsQuery:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          maxItems: 10000
+          description: Blob IDs (32 lowercase hex characters) the host holds for the bucket.
+          items: { type: string, pattern: "^[0-9a-f]{32}$" }
+      additionalProperties: false
+    R2BlobRefs:
+      type: object
+      required: [referenced]
+      properties:
+        referenced:
+          type: array
+          description: The IDs asked about that the bucket's index names, in the order asked.
+          items: { type: string }
+
     D1Query:
       type: object
       required: [queries]
@@ -7173,7 +7263,7 @@ components:
             The tenants the caller can act in without knowing their IDs:
             those whose `tailnet` is the caller's own tailnet. The local
             operator gets every tenant; hosts get none. The admin UI's
-            approvals page and `tw approvals` / `tw approve` default to
+            approvals page and `tw approve` default to
             these. A tailnet admin can still list every tenant
             (`GET /v1/tenants`).
           items: { $ref: "#/components/schemas/WhoAmITenant" }

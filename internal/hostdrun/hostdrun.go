@@ -26,11 +26,13 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd"
+	"github.com/rosskukulinski/tailworks/hostd/dobucket"
 	"github.com/rosskukulinski/tailworks/hostd/image"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
 	"github.com/rosskukulinski/tailworks/hostd/r2"
 	"github.com/rosskukulinski/tailworks/hostd/sandbox"
 	"github.com/rosskukulinski/tailworks/hostd/vm/helperapi"
+	"github.com/rosskukulinski/tailworks/internal/npminstall"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
 	"github.com/rosskukulinski/tailworks/internal/tsnetlc"
 	"github.com/rosskukulinski/tailworks/netd"
@@ -57,7 +59,7 @@ const (
 // HostNodeName is the tsnet hostname of a host's own node (mgmt.HostNodeName).
 func HostNodeName(hostID string) string { return "tw-host-" + hostID }
 
-// Options mirrors tw-hostd's flags, one field per flag (see cmd/tw-hostd).
+// Options mirrors tw-hostd's flags, one field per flag (flags.go).
 type Options struct {
 	// MgmtAddr is tw-mgmt's address: http(s)://… over the host's node, or
 	// unix:///path with LocalDev. Ignored when Client is set.
@@ -169,6 +171,12 @@ type Options struct {
 	// R2 holds R2 bucket bytes (hostd.Config.R2; nil: files under
 	// <DataDir>/r2).
 	R2 r2.Backend
+
+	// R2GC is hostd.Config.R2GC (zero: the defaults).
+	R2GC r2.GCOptions
+
+	// DOBucket is hostd.Config.DOBucket (nil: DO storage on local disk).
+	DOBucket *dobucket.Config
 
 	// QueueVisibility is hostd.Config.QueueVisibility (0 = default).
 	QueueVisibility time.Duration
@@ -283,6 +291,9 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	if err := checkDOBucket(ctx, o.DOBucket, log); err != nil { // dobucket.go
+		return nil, err
+	}
 	home, _ := os.UserHomeDir()
 	joinSrc := "" // tsnet: where the host ID, mgmt and control URLs came from
 	if o.Client == nil && !o.LocalDev {
@@ -297,12 +308,12 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 		o.DataDir = filepath.Join(home, ".tailworks", "hostd")
 	}
 	if o.Heartbeat == 0 {
-		o.Heartbeat = 3 * time.Second
+		o.Heartbeat = hostd.DefaultHeartbeat
 	}
 	// CapacityNodes 0 stays 0: hostd derives it from RAM
 	// (hostd.DefaultCapacityNodes).
 	if o.KillTombstone == 0 {
-		o.KillTombstone = 10 * time.Second
+		o.KillTombstone = hostd.DefaultKillTombstone
 	}
 	if o.Sandbox == "" {
 		o.Sandbox = "auto"
@@ -317,6 +328,7 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 		o.WorkerInternet = "direct"
 	}
 	o.VM = o.VM.withDefaults(home)
+	logNPMGuest(log) // npmguest.go
 	wd, err := FindWorkerd(o.Workerd, home)
 	if err != nil {
 		return nil, err
@@ -392,6 +404,8 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 		Restart:       o.Restart,
 	}
 	hcfg.QueueVisibility = o.QueueVisibility
+	hcfg.R2GC = o.R2GC
+	hcfg.DOBucket = o.DOBucket // hostd/docluster.go
 	hcfg.Telemetry.RecordMaxAge = o.RequestLogMaxAge
 	hcfg.WorkerdHeapMiB = o.WorkerdHeapMiB
 	hcfg.NodeHeapMiB = o.NodeHeapMiB
@@ -584,10 +598,18 @@ func RegistrationSecret(joinFile, tsDir string) string {
 }
 
 // VMAsset finds a microVM asset: next to the installed release
-// (<prefix>/share/tailworks/vm, e.g. ~/.tailworks), else ~/.tailworks/vm.
+// (<prefix>/share/tailworks/vm, e.g. ~/.tailworks), else in the npm guest
+// package at this tw's version (@tailworks/vm-<os>-<arch>, issue #759;
+// internal/npminstall), else ~/.tailworks/vm.
 func VMAsset(home, name string) string {
 	if exe, err := os.Executable(); err == nil {
 		p := filepath.Join(filepath.Dir(filepath.Dir(exe)), "share", "tailworks", "vm", name)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if d := npminstall.SelfVMDir(); d != "" {
+		p := filepath.Join(d, name)
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}

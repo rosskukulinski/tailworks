@@ -132,8 +132,8 @@ directory are stamped with the version that wrote them. After a healthy
 upgrade, `tw upgrade` runs the new `tw` to rewrite them (only files and
 blocks that `tw` wrote; it creates nothing new), and `--plan` lists that
 step when there is something to refresh. Skills installed into a project
-(`--scope project`) keep the old version until you re-run
-`tw agent setup --scope project` there.
+(`tw agent setup <dir>`) keep the old version until you re-run
+`tw agent setup .` in that project.
 
 **The microVM tier's helper** is root-owned. `tw upgrade` doesn't touch it.
 When `tw doctor` reports its protocol out of range, run
@@ -147,13 +147,14 @@ If `tw` came from npm (`npm install -g tailworks`, or `npx tailworks`;
 [INSTALL.md](INSTALL.md#install-with-npm)), npm owns the binaries, so
 `tw upgrade` refuses with `npm_install`. `tw upgrade --plan`,
 `tw version --check` and `tw doctor` print the npm command
-(`tw backup && tw down && npm install -g tailworks@<version> && tw up`).
-Upgrade with npm instead:
+(`tw backup && tw down && npm install -g tailworks@<version> && tw up`;
+with the microVM guest package installed, it upgrades that too, since tw
+uses the guest only at its own version). Upgrade with npm instead:
 
 ```sh
 tw backup                                            # npm has no rollback: keep a way back
 tw down
-npm install -g tailworks@latest                      # or tailworks@0.5.0
+npm install -g tailworks@latest                      # or tailworks@0.5.0; with the guest: tailworks@<v> @tailworks/vm-<os>-<arch>@<v>
 tw up                                                # starts the new release (and the service, if it was one)
 ```
 
@@ -168,7 +169,10 @@ From `npx`, `npx tailworks@latest …` always runs the newest release.
 `tw down` first, so the daemons of the old one aren't left running.
 
 `tw-hostd -self-upgrade` refuses on an npm install for the same reason.
-A remote host that should upgrade itself needs the release tarball.
+A remote host that should upgrade itself needs the release tarball. A
+host joined with `tw up --join` from npm runs its host agent without
+`-self-upgrade`: a fleet upgrade run shows it as an operator step and
+waits until you upgrade it with the commands above.
 
 ## A fleet (tw-mgmt replicas and remote hosts)
 
@@ -223,9 +227,13 @@ tw upgrade fleet status | pause | resume | abort
 
      A host started with `tw-hostd -self-upgrade` installs the pushed
      release itself and restarts. Run it under a service manager that
-     restarts it: it exits with status 75. Any other host shows an operator
-     step ("install tailworks X on host h and restart tw-hostd"), and the run
-     continues once it re-registers.
+     restarts it: it exits with status 75. A host joined with `tw up
+     --join` from a release tarball does this on its own: its supervisor
+     passes `-self-upgrade` and, on status 75, restarts itself and the
+     host agent from the new release ([hosts.md](hosts.md)). Any other
+     host (an npm install, a hand-run `tw-hostd` without the flag) shows
+     an operator step ("install tw X on host h and restart it"), and the
+     run continues once it re-registers at X.
 - **When a gate fails,** for example a host that doesn't come back within
   `--settle` or a canary that fails its soak, the run **pauses** with the
   reason. Fix the cause, then run `tw upgrade fleet resume`. `abort` ends the run
@@ -248,6 +256,8 @@ tw host uncordon h1
   a minute until its objects rejoin).
 - **`--allow-local-state-loss`** moves them anyway, and their objects start
   empty on the new host.
+- **With DO storage replicated to a bucket** ([do-replication.md](do-replication.md)),
+  a drain moves them with their objects, to hosts on the same bucket.
 - **Data that survives a move:** platform stores (KV, D1, the R2 index),
   secrets, and R2 bytes on the `s3` backend live outside the host.
 

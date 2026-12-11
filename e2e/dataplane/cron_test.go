@@ -342,6 +342,7 @@ func clockStep(n *nemesis, h string, d time.Duration) string {
 	d = d.Round(time.Second)
 	hold := n.between(70*time.Second, 100*time.Second)
 	restart := n.rnd.Intn(2) == 0
+	n.offset = d
 	r.setClock(d)
 	detail := fmt.Sprintf("clock %v for %v", d, hold)
 	if restart {
@@ -551,8 +552,19 @@ func runCron(t *testing.T, wd, scenario string, names []string, seed int64, dur 
 			conv.fail("%s not active after healing: %v", w.name, err)
 		}
 	}
-	t.Logf("healed; watching two more minutes")
-	time.Sleep(time.Until(time.Now().Truncate(time.Minute).Add(2*time.Minute + 20*time.Second)))
+	// A clock-forward fault ran the minutes up to its End+offset early, so
+	// nothing is due again until after that: watch two minute boundaries
+	// past the later of it and healing (#665).
+	quiet := healed
+	h.mu.Lock()
+	for _, f := range h.faults {
+		if e := clockForwardEnd(f); e.After(quiet) {
+			quiet = e
+		}
+	}
+	h.mu.Unlock()
+	t.Logf("healed; watching two minute boundaries past %s", quiet.Format("15:04:05"))
+	time.Sleep(time.Until(quiet.Truncate(time.Minute).Add(2*time.Minute + 20*time.Second)))
 	close(stop)
 	wg.Wait()
 	ch.add("window", cronWindow{Start: start, Healed: healed, End: time.Now()})

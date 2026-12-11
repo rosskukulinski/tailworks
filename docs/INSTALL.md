@@ -30,6 +30,7 @@ the ports and devices it adds and the files it writes, on one page:
 | Build tailworks from source | Go ≥ 1.27 and Node.js ≥ 20. |
 | Run a Node.js app (`"runtime": "node"`, the `node-workflow` template) | Node.js ≥ 24 on each host that runs it, and `npm install` on the deploying machine ([node-tier.md](node-tier.md)). |
 | Use the Linux microVM tier | `/dev/kvm`, cgroups v2, systemd and a one-time sudo setup ([details](#linux-the-microvm-tier-firecracker-kvm)). |
+| Use the macOS microVM tier or containers | Apple silicon, the release's microVM guest (npm: the `@tailworks/vm-darwin-arm64` package), and for containers `brew install erofs-utils`; no setup ([details](#macos-the-microvm-tier-virtualizationframework)). |
 
 Windows isn't supported, not even as a CLI client.
 
@@ -69,20 +70,44 @@ How it differs from a tarball install:
   because npm may clear npx's cache at any time. If you change Node.js
   versions with nvm or similar, the service keeps running the old
   version's copy until you `tw up` again from the new one.
-- **No microVM tier.** The npm packages leave out the microVM guest
-  (kernel and rootfs, about 200 MB). The process tier works as usual. For
-  the microVM tier, install the release tarball (`scripts/get.sh`).
-  `tw doctor` reports which kind of install it found.
+- **The microVM tier is opt-in.** The platform packages leave out the
+  microVM guest (the guest kernel and image, and on Linux Firecracker and
+  its jailer: about 265 MB), so the process tier is all you get by default.
+  For the microVM tier and containers (`ctx.container`, the Sandbox SDK),
+  add the guest package for your platform, at the same version as
+  `tailworks`:
+
+  ```sh
+  npm install -g tailworks@<version> @tailworks/vm-darwin-arm64@<version>   # or vm-linux-arm64, vm-linux-amd64
+  tw down && tw up                                                          # tw-hostd picks its tiers when it starts
+  ```
+
+  It is made from the same signed release tarball (its `vm/` directory is
+  the tarball's `share/tailworks/vm`). tw finds it next to the platform
+  package (a global install, or both in one project's `node_modules`) and
+  uses it only at its own version: a guest from another release is
+  ignored, and `tw doctor` says so with the command that fixes it. On
+  Linux, the one-time `sudo … tw host setup --microvm` then installs
+  Firecracker and the jailer from it, as from a tarball
+  ([Linux: the microVM tier](#linux-the-microvm-tier-firecracker-kvm)).
+  Run it with the platform package's own `bin/tw`, which `tw doctor`'s
+  `microvm_tier` row prints in full (sudo's PATH has neither npm's bin nor,
+  often, `node`). The
+  upgrade command upgrades both packages together. Without the guest,
+  `tw doctor`'s `install` row (and on Linux `microvm_tier`, and the
+  `containers` row) names the package to add.
 - **`--omit=optional`** (or `--no-optional`) skips the platform package,
   and `tw` then says so. Reinstall without it.
-- **Size:** about 120 MB to download and 400 MB on disk, mostly workerd.
+- **Size:** about 120 MB to download and 400 MB on disk, mostly workerd;
+  the guest package adds about 90 MB to download and 265 MB on disk.
 
 `npm create tailworks` runs `tw init` when `tw` is on your PATH. Without
 it, it copies the template and names the app's workload and tags after the
 directory the same way; only `--tags` and `--object-tags` need `tw`.
 
 To remove it: `tw uninstall`, then `npm uninstall -g tailworks` (which
-`tw uninstall` prints last). `tw uninstall` also deletes your state in
+`tw uninstall` prints last), and `npm uninstall -g @tailworks/vm-<os>-<arch>`
+if you added the guest. `tw uninstall` also deletes your state in
 `~/.tailworks` unless you pass `--keep-state` ([Uninstall](#uninstall)).
 
 ## macOS
@@ -225,11 +250,23 @@ Funnel, no HTTPS requirement.**
    `"tag:tw": ["autogroup:admin"]` line in `tagOwners` has to be pasted by
    hand (the tag must exist before the console lets you tag a client with
    it): with **Policy File › Write** on the client (step 2), `tw up`
-   (step 3) offers to write the rest. The whole snippet, to paste
-   yourself instead, is in step 2 of the
-   [README quick start](../README.md#quick-start) (offline: `tw docs show
-   ../README.md#quick-start`); `tw up` prints the lines that are missing. To let your Prometheus
-   scrape `/metrics`, add the grant in
+   (step 3) offers to write the rest; `tw up` prints the lines that are
+   missing. The whole snippet, to paste yourself instead:
+
+   ```jsonc
+   "tagOwners": {
+     "tag:tw":      ["autogroup:admin"],
+     "tag:tw-mgmt": ["autogroup:admin", "tag:tw"],
+     "tag:tw-host": ["autogroup:admin", "tag:tw"],
+   },
+   "grants": [
+     {"src": ["tag:tw-host"], "dst": ["tag:tw-mgmt"], "ip": ["tcp:443", "tcp:80"]},
+     {"src": ["tag:tw-mgmt"], "dst": ["tag:tw-host"], "ip": ["tcp:7474"]},
+     {"src": ["autogroup:admin"], "dst": ["tag:tw-mgmt"], "ip": ["tcp:443", "tcp:80"], "app": {"github.com/rosskukulinski/tailworks/cap/admin": [{}]}},
+   ],
+   ```
+
+   To let your Prometheus scrape `/metrics`, add the grant in
    [observability.md](observability.md).
 2. **Generate the client** (admin console › Settings › Trust credentials ›
    **Credential** › **OAuth**). When a scope asks for a tag, pick **`tag:tw`**.
@@ -339,9 +376,7 @@ on `tag:tw-mgmt`). Install tailworks there too (steps 1–2), then:
 
 ```sh
 tw link tw-mgmt.<tailnet>.ts.net       # https first, then http on :80; or just `tw link`: finds tw-mgmt through MagicDNS
-tw init support --template agent        # or hello, mcp, static-site; tw init --list for every template
-cd support && tw dev                    # optional: run it locally against an embedded control plane
-tw deploy                               # bundles here (built-in esbuild), uploads to mgmt over the tailnet, waits until the node is ready
+tw init hello && cd hello && tw deploy  # bundles here (built-in esbuild), uploads to mgmt over the tailnet, waits until the node is ready
 tw ls · tw audit <object> · tw kill <object>
 ```
 
@@ -382,8 +417,11 @@ host ⇄ mgmt grants (`tag:tw-host → tag:tw-mgmt tcp:80,443`,
 
 `tw up` runs **one process** by default: the supervisor hosts tw-mgmt and
 the host agent together, so `tw-mgmt` is the only infrastructure device
-tailworks adds to your tailnet. To add hosts (`tw host add`), see how mgmt
-places a workload on them, or size them: [hosts.md](hosts.md).
+tailworks adds to your tailnet. To add a host, run `tw host add <host-id>`
+on this machine, install tw on the new one, copy the join file there and
+run `tw up --join <host-id>.join.env`: that machine runs only the host
+agent, with no OAuth client. How mgmt places a workload on hosts, and how
+to size them: [hosts.md](hosts.md).
 
 `tw up --local-dev` keeps the old unix socket + per-host token for
 `tw dev` and hermetic tests only; `tw doctor` flags it.
@@ -409,13 +447,13 @@ sandbox lets every workload read: `tw up` refuses `--state-dir
 `sandbox_layout_unsafe`; `/var/lib/tailworks` is fine). `tw deploy` preflights
 the grants your app declares (`tailnet.connects`), bundles it, and waits
 until the workload node is on your tailnet, then prints its address:
-`http://tw-support-<id>.<tailnet>.ts.net/`. To call it, a grant must let
+`http://tw-hello.<tailnet>.ts.net/`. To call it, a grant must let
 you reach the workload's tag on port 80 (`tw deploy` offers to write
 one for a new app; the
 [quick start](../README.md#quick-start)
 shows it, and `tw deploy` prints it with the tagOwners for new tags). If
 the first deploy doesn't answer, see [troubleshooting.md](troubleshooting.md).
-Day 2: `tw ls`, `tw logs support`, `tw kill <object>`,
+Day 2: `tw ls`, `tw logs hello`, `tw kill <object>`,
 `tw audit <object>`, `tw status`.
 
 #### A second tenant (another tailnet) on the same Mac
@@ -655,6 +693,17 @@ while one replica is down; one mgmt on Postgres doesn't. `tw-mgmt migrate
 runs on it. HA runs `tw-mgmt` directly on each replica machine. Both are in
 [postgres.md](postgres.md).
 
+### Replicate Durable Objects to your bucket (experimental)
+
+Durable Objects (and D1, KV and Workflows, which are built on them) live on
+the host's disk, so `tw backup` is what protects them. With a bucket you
+bring (R2, S3, Google Cloud Storage as `gs://`, or a server with
+conditional writes), `tw up --do-bucket s3://bucket/prefix
+--do-bucket-credentials <file>` replicates every commit to it before it is acknowledged, and
+objects follow a workload to another host. tailworks never runs the bucket
+for you. Read the limits first: a bucket outage stops the whole workload,
+stateless Worker included. See [do-replication.md](do-replication.md).
+
 ## Uninstall
 
 ```sh
@@ -781,6 +830,7 @@ Ubuntu would make bash skip `~/.profile`.
 | `cgroups_v2` | unified hierarchy (and what's delegated to your user manager) | warn |
 | `systemd` | your systemd user manager answers; reports linger and `tw.service` | warn: no systemd / no user session |
 | `microvm_tier` | KVM + firecracker + cgroups v2 + guest image + privileges | skip: "microVM tier unavailable: …", with every reason |
+| `microvm_tier` (macOS) | the guest kernel + image, a `tw-vz` that can configure a VM, and a running tw-hostd that offers the tier ([macOS: the microVM tier](#macos-the-microvm-tier-virtualizationframework)) | warn, with the first reason and its fix |
 | `side_channels` | every `/sys/devices/system/cpu/vulnerabilities/*` entry is mitigated or not affected, SMT off, KSM off, no `mitigations=off` | warn, naming each problem and when it matters (a shared host, a Node-runtime workload, the microVM tier; [security-model.md](security-model.md#side-channels)); on macOS: skip, the posture can't be read |
 | `system_tailscaled_not_used` | no tailworks process holds tailscaled's socket or state | **fail** |
 
@@ -801,7 +851,7 @@ enables and starts it. Logs go to the same `<state>/logs/` (`mgmt.log` and
 **One process by default; scale out with `tw host add`.** As on macOS,
 `tw up` adds one device to your tailnet (mgmt's node) and runs the host
 agent inside the same process; only when you add machines (`tw host add
-<id>`, then `tw-hostd -join-token-file <id>.join.env` there) do hosts get their own
+<id>`, then `tw up --join <id>.join.env` there) do hosts get their own
 `tag:tw-host` nodes, which is also what the printed `tag:tw-host` policy
 lines are for. `systemctl --user restart tw` brings tailworks back
 in a few seconds, and deployed workloads rejoin with the same tailnet nodes
@@ -871,6 +921,12 @@ its hashes), the read-only guest image (`rootfs.ext4`, reproducible;
 arch on either. A guest of the wrong arch is refused (`tw doctor`:
 `microvm_tier warn … is arm64, this host is amd64`).
 
+An npm install gets the same files from the opt-in guest package
+`@tailworks/vm-linux-arm64` or `@tailworks/vm-linux-amd64`
+([Install with npm](#install-with-npm)); run the setup below with the
+platform package's own `bin/tw` instead of `~/.tailworks/bin/tw` (`tw
+doctor`'s `microvm_tier` row prints the full command).
+
 > **Check your tarball.** The guest image can only be built on Linux.
 > `make release` includes it when it runs on Linux or when Lima `tw-dev`
 > is running on the Mac (`scripts/vm-assets-lima.sh` builds it there and
@@ -890,9 +946,10 @@ arch on either. A guest of the wrong arch is refused (`tw doctor`:
   Ubuntu 24.04 arm64. On amd64, `make e2e-vm` passes on a nested KVM test
   host (2026-11-22); containers on amd64 are not verified yet
   ([details](install-testing.md#the-microvm-tier)).
-- For `cloudflare/sandbox` containers on arm64: tailworks' arm64 rebuilds in
-  mgmt's registry. They aren't published yet, so build them once with Docker
-  and `tw image push` them ([containers.md](containers.md#platforms)).
+- For `cloudflare/sandbox` containers on arm64: nothing to do. mgmt fetches
+  tailworks' published arm64 rebuilds (pinned by digest) on first use; with
+  `tw-mgmt -no-mirror`, build them with Docker and `tw image push` them
+  ([containers.md](containers.md#platforms)).
 - `cryptsetup`, `losetup`, `mkfs.ext4`, `ip` (Ubuntu/Debian cloud images
   have them; else `apt-get install cryptsetup-bin util-linux e2fsprogs iproute2`).
 - For tenants that don't trust each other, a host set up as Firecracker's
@@ -959,10 +1016,10 @@ Add `"tier": "microvm"` to the app's `tailworks.jsonc`, then `tw deploy`.
   (`volume_fenced`).
 
 **Fast starts.** tailworks keeps a small **warm pool** of pre-booted VMs that hold
-no tenant code (`tw-hostd -vm-pool`; auto: 2 within the huge-page
-reservation; `-1` turns it off). A deploy or restart claims one and loads the
-workload into it, and the VM is never reused for another workload. When the
-pool is empty, a VM is **restored from a base snapshot** of a warm VM that
+no tenant code (auto: 2 within the huge-page reservation; on a host you add
+with `tw host add`, `tw-hostd -vm-pool -1` turns it off). A deploy or
+restart claims one and loads the workload into it, and the VM is never
+reused for another workload. When the pool is empty, a VM is **restored from a base snapshot** of a warm VM that
 holds no tenant code and no keys (`-vm-snapshot`, on by default) instead of
 booting one. Use `-vm-snapshot-refill` to refill the pool by restoring too:
 refills are faster, but claims are slower. Each restored VM gets private
@@ -985,3 +1042,97 @@ This stops the service (and every microVM), and removes the unit,
 `/usr/local/libexec/tailworks`, `/etc/tailworks`, `/var/lib/tailworks-vm`, the sysctl file
 (huge pages back to their old value) and the `kvm` membership it added. Your
 DO volumes stay in `~/.tailworks` until `tw uninstall`.
+
+## macOS: the microVM tier (Virtualization.framework)
+
+On an Apple-silicon Mac, tailworks can run each workload in its own
+**microVM on Apple's Virtualization.framework** instead of a host process,
+and run containers (`ctx.container`, the Sandbox SDK;
+[containers.md](containers.md)). Unlike Linux there is **no setup and no
+sudo**: each VM is one `tw-vz` process that runs as you. tw-hostd turns the
+tier on by itself when it starts and finds everything it needs.
+
+### What you need
+
+- macOS 14 or later on Apple silicon.
+- **The microVM guest**, the guest kernel and image (below). The release
+  tarball has it. An npm install doesn't, until you add the guest package
+  for your version: `npm install -g @tailworks/vm-darwin-arm64@<version>`
+  ([Install with npm](#install-with-npm)).
+- **`bin/tw-vz`**, the VMM that runs each guest. It is in the release
+  tarball and in the npm platform package, signed with Apple's
+  virtualization entitlement (`com.apple.security.virtualization`). macOS
+  refuses to start a VM from a binary without it. Check it with
+  `codesign -d --entitlements - ~/.tailworks/bin/tw-vz`.
+- **For containers:** `mkfs.erofs` (`brew install erofs-utils`); tw-hostd
+  converts each image to erofs with it. tw-hostd finds it on its PATH or in
+  `/opt/homebrew/bin`, so it works under `tw up --service` too (the
+  LaunchAgent's PATH is tw's bin, `/usr/local/bin`, `/usr/bin` and `/bin`).
+
+### The guest
+
+`share/tailworks/vm/` in the release (`~/.tailworks/share/tailworks/vm/`)
+holds the guest kernel (`vmlinux`, Linux 6.1 LTS with virtiofs and
+erofs/overlayfs; `kernel-manifest.json` has its hashes), the read-only guest
+image (`rootfs.ext4`, the same image the Linux tier boots; `manifest.json`
+has its hashes and arch), and the source offers (`KERNEL-SOURCE.md`,
+`ROOTFS-SOURCE.md`). tw-hostd looks for the guest next to the release
+first, then in the npm guest package `@tailworks/vm-darwin-arm64` (only at
+tw's own version), then in `~/.tailworks/vm/`. A guest of another arch is
+refused.
+
+### Turn it on and check it
+
+tw-hostd picks its tiers **when it starts**. After you install the guest,
+`tw-vz` or erofs-utils, restart it:
+
+```sh
+tw down && tw up
+```
+
+Then check, in this order:
+
+- `tw up`'s host line: `tiers: process [Seatbelt, …], microvm
+  [Virtualization.framework, …], containers` when both are on;
+  `…; containers off: see tw doctor` when the microVM tier is on but
+  containers aren't; `tier: process [Seatbelt, …; microVM tier off: see
+  tw doctor]` when the tier is off.
+- `tw host ls --json`: the host's `tiers` lists `microvm` and `containers`.
+- `tw doctor`: `microvm_tier` says what is missing and the one fix: an npm
+  install without the guest package (or with another version of it), no
+  guest in `share/tailworks/vm`, no `tw-vz`, a `tw-vz` that can't configure
+  a VM (unsigned, or without the entitlement), or a tw-hostd that started
+  without the tier (`tw down && tw up`). `containers` says `ok`, or why
+  not (the same microVM reason, or `mkfs.erofs` missing).
+
+Then deploy with `"tier": "microvm"` in the app's `tailworks.jsonc`, or an
+app with a `containers` entry. Without the tier, mgmt doesn't place such an
+app on this host (`503 no_host` if no host offers it), and a host never runs
+it in the process tier instead (`tier_unavailable`).
+
+### Rosetta
+
+The `cloudflare/sandbox` images are linux/amd64. `tw-hostd -vm-rosetta`
+shares Rosetta for Linux into each guest, so a host started with it runs
+amd64 images from its local image directory (`-container-image-dir`) as
+they are ([containers.md](containers.md#platforms)). `tw up` has no way to
+pass the flag to its own host: it is for a host you add with `tw host add`
+and run with `tw-hostd -vm-rosetta`. Images that mgmt pins at deploy follow
+the host's registered arch (arm64) either way, so through mgmt's registry
+a Mac runs tailworks' arm64 rebuilds. Rosetta for Linux must be installed
+(`softwareupdate --install-rosetta`); `tw doctor`'s `microvm_tier` row says
+whether it is.
+
+### Limits
+
+- **No guest RAM scan.** `tw host vmcheck <workload> --keyscan` scans the
+  guest's disks and files for keys, but not its memory:
+  Virtualization.framework won't save a running guest's state here.
+- **Development grade for tenants that don't trust each other.** macOS
+  doesn't expose the CPU's side-channel posture (kernel mitigations, SMT),
+  so `tw doctor`'s `side_channels` row can't check it. Run tenants that
+  don't trust each other on a Linux host with its mitigations on
+  ([Linux: the microVM tier](#linux-the-microvm-tier-firecracker-kvm),
+  [security-model.md](security-model.md#side-channels)).
+- The warm pool and base snapshots (`-vm-pool`, `-vm-snapshot`) are
+  Firecracker only: every vz guest cold-boots.

@@ -22,6 +22,12 @@ tw deploy --json | jq -r .endpoint.magicDNS
 - Empty lists are `[]`, never `null`.
 - `tenant ls`, `host ls` and `image public ls` print a JSON array; every
   other command prints an object.
+- `approve --json` has two shapes: with no instance it lists what waits
+  (`$defs/approve.list`; the hidden alias `tw approvals` prints the same),
+  and with `<workload> <instance>` it decides (`$defs/approve`).
+- `audit --json` has every record. The plumbing kinds the text view hides
+  ([security-model.md](security-model.md#what-tw-audit-shows)) are
+  included, and `-n` counts them.
 - A few outputs pass through Go structs without JSON names and so use Go
   field names: `status`'s `workloads[]`, `image push`, and `host vmcheck
   --container`. The schema documents them as they are.
@@ -29,7 +35,10 @@ tw deploy --json | jq -r .endpoint.magicDNS
   reports the supervisor, mgmt, the host and its workloads; on a machine
   set up with `tw link` it has `linked`, `whoami`, `hosts` and each
   tenant's `deployments` instead. `stateDir` and `healthy` are always
-  there; check for `linked` to tell which set you got.
+  there; check for `linked` to tell which set you got. On a linked
+  machine, a list mgmt didn't answer has its error in `tenantsError`,
+  `hostsError` or a tenant's `deploymentsError`, and `healthy` is false:
+  an empty list there means unknown, not none.
 
 ## Errors
 

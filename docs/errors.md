@@ -6,7 +6,7 @@ surfaces:
 - **From `fetch()` on the tailnet** (netd ingress, egress, hostd): an HTTP
   status, a `tw-error: <code>` header and a JSON body
   `{code, message|detail, missing?, snippet?, doc_url, trace_id?}`.
-- **From the SDK** (`@tailworks/tailnet`, `@tailworks/mcp`, `@tailworks/node`): a thrown
+- **From the SDK** (`@tailworks/tailnet`, its `/mcp` subpath, `@tailworks/node`): a thrown
   `TailnetError` with `.code`, `.status`, `.missing`, `.snippet`, `.docUrl`.
 - **From the mgmt REST API** (`/v1`, `docs/contracts/mgmt-api.md`): the same
   body; `trace_id` correlates with `tw audit --trace <id>`.
@@ -47,7 +47,7 @@ printed anywhere.
 400 · cli. **When:** `--tenant` named a tailnet that has more than one tenant (several teams on one tailnet, [teams.md](teams.md)). **Fix:** name the tenant by its ID; the error lists them (`tw tenant ls`).
 
 ### approval_not_pending
-409 · hostd, mgmt, cli. **When:** a decision (`tw approve`, the admin UI, `POST /_tw/approvals/<workflow>/<instance>`) names a Workflow instance that is not waiting for an approval: already approved or rejected, being decided by another request right now, timed out, or it never asked. **Fix:** `tw approvals [workload] --all` shows what is waiting and what was decided ([approvals](approvals.md)).
+409 · hostd, mgmt, cli. **When:** a decision (`tw approve`, the admin UI, `POST /_tw/approvals/<workflow>/<instance>`) names a Workflow instance that is not waiting for an approval: already approved or rejected, being decided by another request right now, timed out, or it never asked. **Fix:** `tw approve [workload] --decided` shows what is waiting and what was decided ([approvals](approvals.md)).
 
 ### approval_requires_identity
 Thrown in the Worker · platform. **When:** app code sent an event of type `approval` or `approval-*` to a Workflow instance (for example the Agents SDK's `approveWorkflow()`). On tailworks an approval is a decision by a tailnet identity, so only tailworks delivers it. **Fix:** approve with `tw approve <workload> <instance>`, the admin UI, or a same-origin `POST /_tw/approvals/<workflow>/<instance>` from the app's page on the workload's node ([approvals](approvals.md)).
@@ -89,10 +89,10 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 0 · cli. **When:** you answered no at a `tw up --apply-policy`, `tw tenant add --apply-policy`, `tw deploy --apply-policy`, `tw policy --apply`, `tw agent setup` or `tw agent remove` confirmation prompt (no at the policy question plain `tw up` and `tw deploy` ask on a terminal isn't an error: they go on printing the lines), or typed something other than the name at a delete's prompt. **Fix:** nothing was started, written or deleted; re-run (with the policy in place for `tw up`), or add `--yes` to skip the prompt.
 
 ### cap_limit_exceeded
-403 · netd (SDK `@tailworks/mcp`). **When:** the caller holds the tool but a numeric limit or budget in its grant is exceeded (e.g. `maxUsd`, `perDayUsd`). **Fix:** raise the limit in the `app` capability of the grant, or wait for the daily budget to reset.
+403 · netd (SDK `@tailworks/tailnet/mcp`). **When:** the caller holds the tool but a numeric limit or budget in its grant is exceeded (e.g. `maxUsd`, `perDayUsd`). **Fix:** raise the limit in the `app` capability of the grant, or wait for the daily budget to reset.
 
 ### cap_missing
-403 · netd (SDK `@tailworks/mcp`), mgmt (`/mcp`, approvals), hostd, cli. **When:** the caller's app capability lacks the tool (or the capability itself) the MCP server requires. From tailworks' own MCP server: a `deploy`, `kill` or `undeploy` call without a `github.com/rosskukulinski/tailworks/cap/mcp` grant naming the tool, or, on the tailworks host, a `tw mcp` bridge started without `--allow <tool>`. **Fix:** add the `app` capability with the tool to the grant from the caller's tag to the server's tag (the error's `snippet` has it); for tailworks' MCP server, ask the tailnet admin, don't work around it. For approvals: the approver's `github.com/rosskukulinski/tailworks/cap/approve` grants do not cover the workload, Workflow, step, decision or a param limit (`missing` says which); grant it to the approver on the workload's tag (the app's page, `/_tw/approvals`) and on `tag:tw-mgmt` (`tw approve`, the admin UI) ([approvals](approvals.md)).
+403 · netd (SDK `@tailworks/tailnet/mcp`), mgmt (`/mcp`, approvals), hostd, cli. **When:** the caller's app capability lacks the tool (or the capability itself) the MCP server requires. From tailworks' own MCP server: a `deploy`, `kill` or `undeploy` call without a `github.com/rosskukulinski/tailworks/cap/mcp` grant naming the tool, or, on the tailworks host, a `tw mcp` bridge started without `--allow <tool>`. **Fix:** add the `app` capability with the tool to the grant from the caller's tag to the server's tag (the error's `snippet` has it); for tailworks' MCP server, ask the tailnet admin, don't work around it. For approvals: the approver's `github.com/rosskukulinski/tailworks/cap/approve` grants do not cover the workload, Workflow, step, decision or a param limit (`missing` says which); grant it to the approver on the workload's tag (the app's page, `/_tw/approvals`) and on `tag:tw-mgmt` (`tw approve`, the admin UI) ([approvals](approvals.md)).
 
 ### confirmation_required
 1 · cli. **When:** a command that asks first had no terminal to ask on (a coding agent, a script, or `--json`), so it did nothing. These commands ask first: `tw agent setup` and `tw agent remove` (they would write or delete files), `tw upgrade`, `tw upgrade fleet` and `tw upgrade rollback`, `--apply-policy` on `tw up`, `tw tenant add` and `tw deploy`, `tw policy --apply`, and every command that deletes data or a tenant's resources: `tw d1 rm`, `tw kv namespace rm`, `tw queues rm`, `tw queues purge`, `tw r2 bucket rm`, `tw tenant rm`, `tw host rm`, `tw restore`, `tw upgrade rollback` when it restores the store, and `tw uninstall`. **Fix:** run it in a terminal and answer the prompt (a delete asks you to type the name), or add `--yes`. An agent should tell the user what will be lost (and show `--dry-run` where there is one) and add `--yes` only after the user agreed to that action. A bare `--yes` never writes the tailnet policy: that takes `--apply-policy --yes`.
@@ -116,7 +116,7 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 403 · mgmt, hostd, netd. **When:** a spawn names a child tag not owned by the parent's tags, the parent is unknown (404) or dead (410), or an object tried to kill something that is not itself or a descendant. **Fix:** fix the `tagOwners` so the parent's tag owns the child's; kill through an ancestor or the CLI.
 
 ### deploy_crashloop
-500 · cli. **When:** `tw deploy` was waiting for the deployment and its workerd, after it had answered its health check once, kept exiting: the deployment is `crashloop`. The host keeps restarting it with exponential backoff (200 ms doubling to 5 min) and never gives up; it reports `active` again once a restart answers. The detail lines are the attempt count and workerd's last log lines. **Fix:** `tw logs <workload>`; fix the Worker and deploy again. See [observability.md](observability.md#crash-loops).
+500 · cli. **When:** `tw deploy`, `tw promote` or `tw rollback` was waiting for the deployment and its workerd, after it had answered its health check once, kept exiting: the deployment is `crashloop`. The host keeps restarting it with exponential backoff (200 ms doubling to 5 min) and never gives up; it reports `active` again once a restart answers. The detail lines are the attempt count and workerd's last log lines. **Fix:** `tw logs <workload>`; fix the Worker and deploy again. See [observability.md](observability.md#crash-loops).
 
 ### deploy_failed
 500 · cli. **When:** the host could not start the workload (bad bundle or config, or workerd or node exited before it ever answered its health check); the host does not retry it. `tw dev` prints workerd's output. **Fix:** read the detail lines; `tw logs <workload>` on the host.
@@ -129,6 +129,15 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### dial_failed
 502 · netd, hostd. **When:** the tailnet dial to a visible peer failed (connection refused, timeout), or the TLS handshake of `ctx.tailnet.connect(addr, { tls: "netd" })` failed. **Fix:** is the destination up and listening on that port, with a certificate for that name? Try again; check `tw logs`.
+
+### do_bucket_denied
+403 · cli. **When:** `tw up --do-bucket` checked a new or changed bucket, and the bucket refused the credentials or a request (401 or 403), or has no bucket of that name. The host (`tw-hostd -do-bucket`, or the one inside a single-process `tw up`) stops at startup for the same reason. **Fix:** check the bucket name, `--do-bucket-endpoint`, `--do-bucket-region` and the keys in `--do-bucket-credentials`. The keys must be able to read, write, list and delete under the bucket's prefix ([do-replication.md](do-replication.md#which-buckets-work)).
+
+### do_bucket_unreachable
+503 · cli. **When:** `tw up --do-bucket` checked a new or changed bucket and got no answer: a connection error, a timeout, a 5xx or a 429. Nothing was saved. (`tw-hostd` starts anyway in this case, and replicated workloads wait for the bucket; `tw doctor` warns.) **Fix:** check that this machine reaches `--do-bucket-endpoint`, then run `tw up` again.
+
+### do_bucket_unsupported
+400 · cli. **When:** `tw up --do-bucket` (or `tw doctor`, or `tw-hostd -do-bucket` at startup) checked the bucket, and it doesn't do what replicated Durable Object storage needs. For example, it ignores `If-None-Match` or `If-Match`, lets two racing conditional writes both succeed, or answers with weak ETags. The message names the requirement it missed. Replicating to it could let two hosts both own one Durable Object. **Fix:** use a bucket that passes: Cloudflare R2, AWS S3, Google Cloud Storage as `gs://` (not `s3://`), or a self-hosted server whose conditional writes are atomic. Garage doesn't pass ([do-replication.md](do-replication.md#which-buckets-work)).
 
 ### doctor_failed
 1 · cli. **When:** `tw doctor` had at least one failing check. **Fix:** each failing line prints its own `fix:`.
@@ -211,11 +220,14 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### internet_port_refused
 403 · netd. **When:** a Worker, Durable Object, Node app or container opened an internet flow to **TCP port 25** (`connect("smtp.example.com:25")`, `node:net`, a `fetch()` to `http://host:25/`), and the workload's `tailnet.egress.internet` doesn't name that destination with the port. Internet flows leave from the host's own address, so mail relayed from a workload would come from the operator; port 25 is refused by default, before DNS and before any dial, and the refusal is audited as `deny` with this code. Authenticated submission (465, 587) and every other port are not affected ([security-model.md](security-model.md#egress)). **Fix:** for a relay you run or trust, list it with the port in `tailnet.egress.internet` (`["smtp.example.com:25"]`; an entry that names a port covers that port only, so keep a separate entry for the host's other ports) and redeploy, or send mail through a provider's API or submission port, or through a gateway on your tailnet ([recipes.md](recipes.md#call-an-internet-api)). Hosts older than this policy need the `internet-ports` feature for the entry ([upgrading.md](upgrading.md)).
 
+### joined_host
+409 · cli. **When:** a command that needs mgmt ran on a host added with `tw up --join`: mgmt runs on another machine, so this state dir has no mgmt to ask. **Fix:** run it where mgmt is, or on a machine linked to it (`tw link <mgmt>`, with another `--state-dir` on this host). On the joined host itself, `tw status`, `tw doctor`, `tw logs --component hostd`, `tw down` and `tw upgrade` work ([hosts.md](hosts.md#one-process-by-default-scale-out-with-tw-host-add)).
+
 ### keys_in_guest
 1 · cli. **When:** `tw host vmcheck --keyscan` found key material inside a microVM guest. **Fix:** this must never happen (keys stay in hostd); report it with the output.
 
 ### killed
-410 · netd, mgmt, cli. **When:** the object was killed: in-flight flows were RST, the node closed, and its tombstone answers new requests for the tombstone window; `tw kill` of an object that is already killed. **Fix:** a killed name stays killed while its workload is deployed (redeploys and rollbacks keep the kill). To use the name again, `tw undeploy <workload>` and deploy it again: that releases every name the workload had (the release is audited as `purge`). `tw down --purge` releases every killed name of the tenant on this machine.
+410 · netd, mgmt, cli. **When:** the object was killed: in-flight flows were RST, the node closed, and its tombstone answers new requests for the tombstone window; `tw kill` of an object that is already killed. **Fix:** a killed name stays killed while its workload is deployed (redeploys and rollbacks keep the kill). To use the name again, `tw undeploy <workload>` and deploy it again: that releases every name the workload had (the release is audited as `purge`), and on the host that ran it the objects come back with their Durable Object storage. `tw down --purge` releases every killed name of the tenant on this machine.
 
 ### lease_held
 409 · mgmt. **When:** another host holds the namespace lease a host tried to take. **Fix:** nothing; placement picks the lease holder. To move a workload off a live holder, redeploy with `--replace` (or `tw host drain <id>` to move everything off that host). If the holder is gone for good, `tw host rm <id> --force`.
@@ -304,9 +316,6 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### not_installed
 1 · cli. **When:** workerd, or create-tailworks (bundler and templates), is not where tailworks expects it. **Fix:** install from a release tarball (`install.sh`); in a checkout `make deps`, or `--workerd <path>` / `$TW_WORKERD`, `$TW_CREATE_TAILWORKS`.
-
-### not_ready
-409 · mgmt. **When:** a node certificate was requested through the deprecated `GET /v1/objects/{id}/certificate` before the object is `ready`. **Fix:** wait for the object to reach `ready`; better, switch to `GET /v1/certificates/{stableNodeID}?tenant=` with the object's `stableNodeID` and `tenantID`.
 
 ### not_running
 409 · cli. **When:** tailworks is set up in this state dir but its supervisor is not running. **Fix:** `tw up` (or `systemctl --user start tw`).
@@ -454,7 +463,7 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 429 · mgmt, netd (SDK). **When:** too many live descendants (`maxLive`) or too deep a chain (`maxDepth`) under `tailnet.spawn` in `tailworks.jsonc`. **Fix:** kill finished sub-agents (`ttl` helps). The budget's ceiling is 64 live / depth 3 and cannot be raised; if `tailworks.jsonc` lowered it, raise it back toward that.
 
 ### state_conflict
-409 · cli. **When:** the state dir is bound to another mint mode, tailnet, `--local-dev` setting or mgmt hostname than this command asks for; the API key file already serves another tenant; mgmt already has this host ID bound to another node; `tw link` on a machine that runs tailworks itself; `tw custody migrate` on an install already on setec, or into a setec that holds another value under one of the install's names. **Fix:** the detail names the binding; use another `--state-dir`, or `tw down --purge` and start over.
+409 · cli. **When:** the state dir is bound to another mint mode, tailnet, `--local-dev` setting or mgmt hostname than this command asks for; `tw up --join` on a state dir that holds a control plane, or already runs a joined host; the API key file already serves another tenant; mgmt already has this host ID bound to another node; `tw link` on a machine that runs tailworks itself; `tw custody migrate` on an install already on setec, or into a setec that holds another value under one of the install's names. **Fix:** the detail names the binding; use another `--state-dir`, or `tw down --purge` and start over.
 
 ### stop_timeout
 500 · cli. **When:** `tw down` waited 3 min for the supervisor to stop and killed it. **Fix:** `tw status`; `tw logs --component supervisor`.

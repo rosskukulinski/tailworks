@@ -311,7 +311,7 @@ func (m *Mgmt) PlanUpgrade(ctx context.Context, req UpgradeRequest) (UpgradePlan
 			}
 			st.Detail = "the host installs " + st.Artifact + " and restarts"
 		} else {
-			st.NeedsOperator = fmt.Sprintf("install tw %s on host %s and restart tw-hostd (it can't upgrade itself: run tw-hostd with -self-upgrade under a service manager)", p.To, h.ID)
+			st.NeedsOperator = fmt.Sprintf("install tw %s on host %s and restart it: it doesn't upgrade itself (an npm install: npm install -g tailworks@%s, then tw up there; a hand-run tw-hostd needs -self-upgrade under a service manager)", p.To, h.ID, p.To)
 		}
 		if !h.Live(now) {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("host %s is not live: its step will wait for it", h.ID))

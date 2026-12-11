@@ -1,4 +1,4 @@
-# tailworks build. GOTOOLCHAIN=local: use the installed Go (1.27.4), never download one.
+# tailworks build. GOTOOLCHAIN=local: use the installed Go (1.27.5), never download one.
 export GOTOOLCHAIN := local
 GO        ?= go
 TS_CREDS  ?= $(HOME)/.config/tailnet-agents-design
@@ -92,7 +92,8 @@ test-images:
 	TW_TEST_DOCKER=1 TW_TEST_IMAGE_SOURCES=1 TW_CRANE="$(CRANE)" $(GO) test -count=1 -v -run 'TestBuildAndPush|TestCraneConformance|TestCLIImages|TestDefaultAliasSourcesResolve' ./internal/imagebuild/ ./internal/registry/ ./cmd/tw/
 
 ## e2e-placement: smart placement (ADR-033) and D1 across a restart and a move (ADR-038), hermetic: real tw-mgmt + two tw-hostd processes on
-## testcontrol + local DERP, a tag:db peer, one host forced onto DERP; placement, stickiness, --replace.
+## testcontrol + local DERP, a tag:db peer, one host forced onto DERP; placement, stickiness, --replace. Also tw up --join
+## (#744): a second state dir joins a tw up's mgmt as a host only, takes a deploy pinned to it, and comes back after tw down.
 .PHONY: e2e-placement
 e2e-placement: deps
 	$(GO) test -tags e2eplacement -count=1 -v -timeout 10m ./e2e/placement/...
@@ -140,6 +141,17 @@ e2e-dataplane-r2: deps
 .PHONY: e2e-dataplane-routing
 e2e-dataplane-routing: deps
 	$(GO) test -tags e2edataplane -count=1 -v -timeout 25m -run 'TestRouting$$' ./e2e/dataplane/...
+
+## e2e-do-cluster: workerd's experimental cluster mode (DO storage replicated to an S3-compatible bucket,
+## issue #680, ADR-056) run directly with a hand-written cluster config against RustFS in Docker,
+## a test-only fixture (tailworks never ships S3 storage). Bucket conditional writes, ack durability across
+## kill -9, failed commits, a partition through a fault proxy, alarms and facets across a takeover, routing,
+## commit latency, bucket outage; then real tw-mgmt + tw-hostd -do-bucket (hostd/docluster.go): ADR-028 fence vs the
+## bucket, outage in tw status, redeploy, crash, pre-cluster data. Skips without Docker; RUSTFS_IMAGE, TW_DOC_DIVISOR,
+## TW_DOC_S3_ENDPOINT.
+.PHONY: e2e-do-cluster
+e2e-do-cluster: deps
+	$(GO) test -tags e2edocluster -count=1 -v -timeout 15m ./e2e/docluster/...
 
 ## e2e-locks: locks and leader election on DO leases (docs/locks.md), hermetic: real tw-mgmt + two
 ## tw-hostd processes, default timings; one host cut off from mgmt while still on the tailnet.
@@ -201,7 +213,8 @@ e2e-upgrade: deps
 ## prefix running `tw up` on testcontrol, an app with KV and D1 data, releases signed with a run key
 ## (TW_RELEASE_SIGNERS). Unsigned, unpinned-key and tampered releases are refused before they run;
 ## a release that doesn't start and one that fails the health gate are rolled back with the data;
-## a good one upgrades (backup, restart, health gate) with the data.
+## a good one upgrades (backup, restart, health gate) with the data. Also a host joined with tw up --join
+## (#751) takes a fleet upgrade run: it installs the pushed release and its supervisor restarts into it.
 .PHONY: e2e-tw-upgrade
 e2e-tw-upgrade: deps
 	$(GO) test -tags e2etwupgrade -count=1 -v -timeout 20m ./e2e/twupgrade/...
@@ -315,7 +328,7 @@ e2e-container: deps guest-image $(VM_KERNEL_DEP)
 	@[ -f "$(CTR_APPS)/unmodified.txt" ] || scripts/e2e-container-prep.sh $(CTR_APPS)
 	$(GO) test -c -o bin/vmsmoke.test ./hostd/vm
 	$(GO) test -c -tags e2econtainer -o bin/e2econtainer.test ./e2e/container
-	sudo env $(CTR_ENV) bin/vmsmoke.test -test.v -test.count=1 -test.run TestContainerSmoke
+	sudo env $(CTR_ENV) bin/vmsmoke.test -test.v -test.count=1 -test.run 'TestContainerSmoke|TestContainerScratchFresh'
 	cd e2e/container && sudo env $(CTR_ENV) ../../bin/e2econtainer.test -test.v -test.count=1 -test.timeout 20m
 
 ## e2e-container-build (developer machine, docker buildx) then e2e-container-registry (Lima):
@@ -443,9 +456,9 @@ e2e-svc: deps
 	@if [ ! -f "$(TS_CREDS)/tailnet1_api.env" ]; then \
 		echo "e2e-svc: SKIPPED ($(TS_CREDS)/tailnet1_api.env not found)"; exit 0; fi; \
 	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
-		$(GO) test -tags e2ereal -count=1 -v -run 'TestRealService$$' ./internal/tssvc/ && \
+		$(GO) test -tags e2ereal -count=1 -v -timeout 20m -run 'TestRealService(HTTPS)?$$' ./internal/tssvc/ && \
 	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
-		$(GO) test -tags e2esvc -count=1 -v -timeout 20m ./e2e/svc/...
+		$(GO) test -tags e2esvc -count=1 -v -timeout 40m ./e2e/svc/...
 
 ## e2e-svc-caps: H22 on tailnet 2: which app caps a Service host sees through the VIP vs the node's
 ## own address (svc: grant vs tag grant). Needs the policy entries in internal/tssvc/real_caps_test.go;
@@ -726,6 +739,8 @@ lint: api-check compat-check changes-check
 	$(GO) vet -tags sdk ./e2e/sdk/...
 	$(GO) vet -tags nodetier ./e2e/node/...
 	$(GO) vet -tags e2eplacement ./e2e/placement/...
+	$(GO) vet -tags e2edocluster ./e2e/docluster/...
+	GOOS=linux $(GO) vet -tags e2edocluster ./e2e/docluster/...
 	$(GO) vet -tags e2elocks ./e2e/locks/...
 	$(GO) vet -tags e2edataplane ./e2e/dataplane/...
 	$(GO) vet -tags 'e2edataplane e2edataplanevm' ./e2e/dataplane/...

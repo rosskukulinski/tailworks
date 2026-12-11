@@ -29,6 +29,11 @@ conflict in any of them:
 2. Run `make api`. It rewrites all three files whole, conflict markers and all.
 3. `git add` them. `make lint` (api-check) fails if they are stale.
 
+The Go client is generated only for the operations listed in
+`include-operation-ids` in `api/oapi-codegen.client.yaml`, so a new client
+call from `hostd/mgmtapi` or `hostd/upgrade.go` needs its operationId added
+there (`TestClientOperationsDrift` checks the list).
+
 Never hand-merge the generated files. The spec is embedded as plain YAML by
 `api/spec.go`, not as oapi-codegen's base64 blob, so a spec change no longer
 rewrites hundreds of lines of `api.gen.go`.
@@ -86,6 +91,26 @@ position. `TestADRIndex` accepts a draft whose first line starts
 - Never use bare `git stash` / `git stash pop`. The stash stack is shared with
   every other worktree. Use a WIP commit instead.
 
+## Tests and time
+
+Most flaky tests here missed a wall-clock bound on a loaded runner. When you
+write one that waits:
+
+- **In-memory logic** (timers, contexts, channels, no sockets or child
+  processes): run it in `testing/synctest` (`synctest.Test`). Time is
+  virtual there, so check exact durations, and use `synctest.Wait()`
+  instead of a sleep to know a goroutine is blocked. Examples:
+  `TestDBClockExtrapolates`, `TestHoldEgress`. synctest can't advance time
+  while a goroutine waits on a real socket, so it doesn't fit `httptest`,
+  the mgmt `testEnv` or anything that starts workerd.
+- **Decisions on mgmt's clock** (leases, liveness, expiry): move the store
+  clock with `SetClock` rather than sleeping. mgmt's `testEnv` keeps its
+  fake hosts live (`keepStoreHostsLive`), so don't add your own heartbeats
+  for that.
+- **Real processes**: poll for the condition with a generous deadline.
+  Keep tight bounds only where the bound is the behaviour under test, and
+  say so in the test.
+
 ## Issue labels: who acts next
 
 Two labels say whether an issue is waiting on the maintainer or ready for an
@@ -136,6 +161,7 @@ goes red, fixing it comes before landing anything else.
    | `mgmt` store or `mgmt/migrations/` | `make test-pg` |
    | anything in `mgmt` every replica runs (leases, mints, reaper, throttles, kills, audit) | `make e2e-multimgmt` (needs Docker) |
    | placement, leases, D1 across moves | `make e2e-placement` |
+   | the workerd pin, or anything that uses workerd's cluster mode (DO replication to a bucket) | `make e2e-do-cluster` (needs Docker) |
    | locks / leader election | `make e2e-locks` |
    | Queues | `make e2e-queues` |
    | logs, metrics, traces | `make e2e-observability` |

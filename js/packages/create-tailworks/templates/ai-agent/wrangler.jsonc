@@ -5,8 +5,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": { "bindings": [{ "name": "AiAgent", "class_name": "AiAgent" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AiAgent"] }],
-  // MCP_URL: a tailworks MCP server on the tailnet. The default is the `mcp`
-  // template deployed as workload "mcp": its node is tw-mcp (tw up's
-  // --hostname-prefix, default "tw-", plus the workload name).
-  "vars": { "MCP_URL": "http://tw-mcp/mcp" }
+  // MCP: the MCP server, the `mcp` template deployed as workload "mcp" in
+  // the same tenant. A service binding names the workload, not its node.
+  "services": [{ "binding": "MCP", "service": "mcp" }],
+  // MCP_URL (optional): an MCP server by URL on the tailnet, e.g. the mcp
+  // workload's Service (tw deploy --var MCP_URL=http://mcp/mcp). Empty: use MCP.
+  "vars": { "MCP_URL": "" }
 }

@@ -413,6 +413,27 @@ func (e ContainerImagePinArch) Valid() bool {
 	}
 }
 
+// Defines values for DOReplicationState.
+const (
+	DOReplicationStateBucketUnreachable DOReplicationState = "bucket_unreachable"
+	DOReplicationStateLocal             DOReplicationState = "local"
+	DOReplicationStateReplicated        DOReplicationState = "replicated"
+)
+
+// Valid indicates whether the value is a known member of the DOReplicationState enum.
+func (e DOReplicationState) Valid() bool {
+	switch e {
+	case DOReplicationStateBucketUnreachable:
+		return true
+	case DOReplicationStateLocal:
+		return true
+	case DOReplicationStateReplicated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeploymentStatus.
 const (
 	DeploymentStatusActive     DeploymentStatus = "active"
@@ -497,7 +518,6 @@ const (
 	ErrorCodeNoLogs                  ErrorCode = "no_logs"
 	ErrorCodeNotAdmin                ErrorCode = "not_admin"
 	ErrorCodeNotFound                ErrorCode = "not_found"
-	ErrorCodeNotReady                ErrorCode = "not_ready"
 	ErrorCodeObjectQuotaExceeded     ErrorCode = "object_quota_exceeded"
 	ErrorCodePolicyApplyFailed       ErrorCode = "policy_apply_failed"
 	ErrorCodePolicyConflict          ErrorCode = "policy_conflict"
@@ -641,8 +661,6 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeNotAdmin:
 		return true
 	case ErrorCodeNotFound:
-		return true
-	case ErrorCodeNotReady:
 		return true
 	case ErrorCodeObjectQuotaExceeded:
 		return true
@@ -1593,15 +1611,21 @@ type Assignment struct {
 	// Containers The workload's container classes as mgmt resolved them at deploy (ADR-032 D3): the image
 	// refs `ctx.container` sees and their per-arch pins. hostd starts a container only from the
 	// pin for its own arch, pulled by digest from tailworks' registry.
-	Containers   *[]ContainerClass `json:"containers,omitempty"`
-	ControlURL   *string           `json:"controlURL,omitempty"`
-	CreatedAt    int64             `json:"createdAt"`
-	DeploymentID string            `json:"deploymentID"`
-	Epoch        int64             `json:"epoch"`
+	Containers *[]ContainerClass `json:"containers,omitempty"`
+	ControlURL *string           `json:"controlURL,omitempty"`
+	CreatedAt  int64             `json:"createdAt"`
+
+	// CronLast The last cron minute (Unix ms, UTC) any host reported for the workload (`DeploymentReport.cronLast`). The host doesn't run cron triggers for that minute or an earlier one, even if its clock is behind the old host's. Hosts ignore a value more than 15 minutes ahead of their clock. Absent when none was reported.
+	CronLast     *int64 `json:"cronLast,omitempty"`
+	DeploymentID string `json:"deploymentID"`
+	Epoch        int64  `json:"epoch"`
 
 	// Fence Stop serving this workload when no heartbeat to mgmt has succeeded for the host's fence window (30 s): it has Durable Objects that must not run on two hosts (ADR-028 §3). Stateless workloads and `"fence": "never"` classes are false and keep serving. Hosts treat a missing field as true.
-	Fence      *bool         `json:"fence,omitempty"`
-	Lease      string        `json:"lease"`
+	Fence *bool  `json:"fence,omitempty"`
+	Lease string `json:"lease"`
+
+	// LeaseSince The epoch at which the workload's lease came to this host from another host. Durable Object storage the host last wrote at an older epoch is from an earlier run and is discarded before the workload starts, so a move back to a host starts its objects empty. Absent or 0: not known (keep the local storage).
+	LeaseSince *int64        `json:"leaseSince,omitempty"`
 	MaxDepth   *int          `json:"maxDepth,omitempty"`
 	MaxLive    *int          `json:"maxLive,omitempty"`
 	Namespaces []ClassConfig `json:"namespaces"`
@@ -1616,12 +1640,15 @@ type Assignment struct {
 	Public *PublicAssignment `json:"public,omitempty"`
 
 	// Service The Tailscale Service the workload entry node advertises while the deployment is active and healthy; the host withdraws it on drain, undeploy, fencing, kill, or failed health checks.
-	Service      *string   `json:"service,omitempty"`
-	Tailnet      string    `json:"tailnet"`
-	TenantID     string    `json:"tenantID"`
-	Tier         *Tier     `json:"tier,omitempty"`
-	Workload     string    `json:"workload"`
-	WorkloadTags *[]string `json:"workloadTags,omitempty"`
+	Service  *string `json:"service,omitempty"`
+	Tailnet  string  `json:"tailnet"`
+	TenantID string  `json:"tenantID"`
+	Tier     *Tier   `json:"tier,omitempty"`
+	Workload string  `json:"workload"`
+
+	// WorkloadHostname The name the workload entry node should have, without the host's hostname prefix: the workload name (with the tenant's name prefix), or its ID-derived name when the workload declares public routes or the name is reserved. A host that advertises the `workload-node-name` feature renames an existing entry node to it. Absent from an older mgmt.
+	WorkloadHostname *string   `json:"workloadHostname,omitempty"`
+	WorkloadTags     *[]string `json:"workloadTags,omitempty"`
 }
 
 // AssignmentPage defines model for AssignmentPage.
@@ -2080,6 +2107,23 @@ type D1Result struct {
 	Success bool `json:"success"`
 }
 
+// DOReplication The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects.
+type DOReplication struct {
+	Detail *string `json:"detail,omitempty"`
+
+	// State - `replicated`: every DO commit is in the bucket before its output is released.
+	// - `local`: the host has a bucket, but this workload's DO storage stays on its disk; `detail` says why.
+	// - `bucket_unreachable`: workerd stopped because the bucket stopped answering (the stateless Worker
+	//   too); the host restarts it once the bucket answers.
+	State DOReplicationState `json:"state"`
+}
+
+// DOReplicationState - `replicated`: every DO commit is in the bucket before its output is released.
+//   - `local`: the host has a bucket, but this workload's DO storage stays on its disk; `detail` says why.
+//   - `bucket_unreachable`: workerd stopped because the bucket stopped answering (the stateless Worker
+//     too); the host restarts it once the bucket answers.
+type DOReplicationState string
+
 // DegradedStores defines model for DegradedStores.
 type DegradedStores struct {
 	Items []Store `json:"items"`
@@ -2096,6 +2140,9 @@ type Deployment struct {
 
 	// DeploymentID Examples: dp_3f9a1c2b7d8e4f50
 	DeploymentID string `json:"deploymentID"`
+
+	// DoReplication The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects.
+	DoReplication *DOReplication `json:"doReplication,omitempty"`
 
 	// Endpoint The workload entry node (`_workload` object).
 	Endpoint   Endpoint      `json:"endpoint"`
@@ -2145,7 +2192,7 @@ type DeploymentCreate struct {
 	// replace the class's Dockerfile `image` / `images` entries; every ref is then pinned like any other.
 	ContainerImages *ContainerImages `json:"containerImages,omitempty"`
 
-	// ForceTakeover Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there).
+	// ForceTakeover Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there). Not needed when the workload's DO storage is replicated to a bucket (`doReplication` `replicated`) and the new host uses the same bucket: such a move is audited with `doReplicated` (docs/do-replication.md). With it, placement may also pick a host without the bucket, where the objects start empty.
 	ForceTakeover *bool `json:"forceTakeover,omitempty"`
 
 	// Host Pin a host.
@@ -2247,8 +2294,13 @@ type DeploymentRecord struct {
 
 // DeploymentReport defines model for DeploymentReport.
 type DeploymentReport struct {
-	DeploymentID string  `json:"deploymentID"`
-	Error        *string `json:"error,omitempty"`
+	// CronLast The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet.
+	CronLast     *int64 `json:"cronLast,omitempty"`
+	DeploymentID string `json:"deploymentID"`
+
+	// DoReplication The workload's Durable Object storage replication to the operator's bucket (tw-hostd `-do-bucket`, ADR-056, docs/do-replication.md). Omitted when the host has no bucket or the workload has no Durable Objects.
+	DoReplication *DOReplication `json:"doReplication,omitempty"`
+	Error         *string        `json:"error,omitempty"`
 
 	// Status - `assigned`: mgmt placed it; the host has not reported yet.
 	// - `starting`: the host is starting it.
@@ -2373,7 +2425,6 @@ type Error struct {
 	// | `already_joined` | 409 | credential for an object that has a node |
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-	// | `not_ready` | 409 | certificate requested before `ready` |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
@@ -2478,7 +2529,6 @@ type Error struct {
 // | `already_joined` | 409 | credential for an object that has a node |
 // | `identity_conflict` | 409 | object ID collision across identities |
 // | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-// | `not_ready` | 409 | certificate requested before `ready` |
 // | `superseded` | 409 | undeploy of a non-latest deployment |
 // | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 // | `host_holds_leases` | 409 | host delete without `drain` |
@@ -2629,7 +2679,7 @@ type HostDeleteResult struct {
 
 // HostDrainRequest defines model for HostDrainRequest.
 type HostDrainRequest struct {
-	// AllowLocalStateLoss Move workloads with Durable Objects too; their storage stays behind on this host.
+	// AllowLocalStateLoss Move workloads with Durable Objects on this host's disk too; their storage stays behind. Workloads whose DO storage is replicated to a bucket move without it, to hosts on the same bucket.
 	AllowLocalStateLoss *bool `json:"allowLocalStateLoss,omitempty"`
 	DryRun              *bool `json:"dryRun,omitempty"`
 }
@@ -2711,7 +2761,6 @@ type HostDrainResult struct {
 		// | `already_joined` | 409 | credential for an object that has a node |
 		// | `identity_conflict` | 409 | object ID collision across identities |
 		// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-		// | `not_ready` | 409 | certificate requested before `ready` |
 		// | `superseded` | 409 | undeploy of a non-latest deployment |
 		// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 		// | `host_holds_leases` | 409 | host delete without `drain` |
@@ -3418,6 +3467,9 @@ type PreflightResult struct {
 	TagOwnerProblems *[]string `json:"tagOwnerProblems,omitempty"`
 	TagOwnersSnippet *string   `json:"tagOwnersSnippet,omitempty"`
 
+	// UnapprovedWorkflows The bundle's Workflows (wrangler `workflows`) that no `github.com/rosskukulinski/tailworks/cap/approve` grant covers yet: none whose `dst` reaches the workload node's tags or `tag:tw-mgmt` and whose values allow the workload and Workflow (docs/approvals.md). `tw deploy` warns. Never makes `ok` false.
+	UnapprovedWorkflows *[]string `json:"unapprovedWorkflows,omitempty"`
+
 	// Unchecked `tailnet.connects` entries that are names, not tags.
 	Unchecked *[]string `json:"unchecked,omitempty"`
 
@@ -3777,6 +3829,18 @@ type QueueSendResult struct {
 	// Ids The new messages' IDs, in order.
 	Ids      []string `json:"ids"`
 	OldestAt *int64   `json:"oldestAt,omitempty"`
+}
+
+// R2BlobRefs defines model for R2BlobRefs.
+type R2BlobRefs struct {
+	// Referenced The IDs asked about that the bucket's index names, in the order asked.
+	Referenced []string `json:"referenced"`
+}
+
+// R2BlobRefsQuery defines model for R2BlobRefsQuery.
+type R2BlobRefsQuery struct {
+	// Ids Blob IDs (32 lowercase hex characters) the host holds for the bucket.
+	Ids []string `json:"ids"`
 }
 
 // R2Object One live object of an R2 bucket, as its index describes it.
@@ -4632,7 +4696,6 @@ type TombstoneError struct {
 	// | `already_joined` | 409 | credential for an object that has a node |
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-	// | `not_ready` | 409 | certificate requested before `ready` |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
@@ -4839,7 +4902,7 @@ type WhoAmI struct {
 	// Tenants The tenants the caller can act in without knowing their IDs:
 	// those whose `tailnet` is the caller's own tailnet. The local
 	// operator gets every tenant; hosts get none. The admin UI's
-	// approvals page and `tw approvals` / `tw approve` default to
+	// approvals page and `tw approve` default to
 	// these. A tailnet admin can still list every tenant
 	// (`GET /v1/tenants`).
 	Tenants *[]WhoAmITenant `json:"tenants,omitempty"`
@@ -5592,6 +5655,9 @@ type PutWorkloadSecretJSONRequestBody = SecretPut
 // PutKVValueJSONRequestBody defines body for PutKVValue for application/json ContentType.
 type PutKVValueJSONRequestBody = KVPut
 
+// R2ReferencedBlobsJSONRequestBody defines body for R2ReferencedBlobs for application/json ContentType.
+type R2ReferencedBlobsJSONRequestBody = R2BlobRefsQuery
+
 // AppendStoreJournalJSONRequestBody defines body for AppendStoreJournal for application/json ContentType.
 type AppendStoreJournalJSONRequestBody = StoreAppend
 
@@ -5838,11 +5904,6 @@ type ServerInterface interface {
 	// UpdateObject Update an object (JSON Merge Patch)
 	// (PATCH /v1/objects/{id})
 	UpdateObject(w http.ResponseWriter, r *http.Request, id ObjectID, params UpdateObjectParams)
-	// GetObjectCertificate Read the object's node certificate
-	// (GET /v1/objects/{id}/certificate)
-	//
-	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	GetObjectCertificate(w http.ResponseWriter, r *http.Request, id ObjectID)
 	// CreateObjectCredential Mint a single-use auth key for the object's node
 	// (POST /v1/objects/{id}/credentials)
 	CreateObjectCredential(w http.ResponseWriter, r *http.Request, id ObjectID, params CreateObjectCredentialParams)
@@ -5879,7 +5940,7 @@ type ServerInterface interface {
 	// UpdateTenant Update a tenant (JSON Merge Patch)
 	// (PATCH /v1/tenants/{id})
 	UpdateTenant(w http.ResponseWriter, r *http.Request, id TenantID, params UpdateTenantParams)
-	// ListApprovals The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI)
+	// ListApprovals The Workflow approvals waiting in a tenant (`tw approve`, the admin UI)
 	// (GET /v1/tenants/{id}/approvals)
 	ListApprovals(w http.ResponseWriter, r *http.Request, id TenantID, params ListApprovalsParams)
 	// DeleteTenantNotifications Stop the tenant's notifications (`tw notify rm`)
@@ -6008,6 +6069,9 @@ type ServerInterface interface {
 	// ListR2Objects List an R2 bucket's objects
 	// (GET /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects)
 	ListR2Objects(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, name StoreName, params ListR2ObjectsParams)
+	// R2ReferencedBlobs Which of these blobs an R2 bucket's index still names
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced)
+	R2ReferencedBlobs(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, name StoreName)
 	// DeleteWorkloadStore Delete a store and its data
 	// (DELETE /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name})
 	DeleteWorkloadStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName)
@@ -7571,32 +7635,6 @@ func (siw *ServerInterfaceWrapper) UpdateObject(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateObject(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetObjectCertificate operation middleware
-func (siw *ServerInterfaceWrapper) GetObjectCertificate(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ObjectID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetObjectCertificate(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10251,6 +10289,50 @@ func (siw *ServerInterfaceWrapper) ListR2Objects(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// R2ReferencedBlobs operation middleware
+func (siw *ServerInterfaceWrapper) R2ReferencedBlobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TenantID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workload" -------------
+	var workload WorkloadName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workload", r.PathValue("workload"), &workload, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workload", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name StoreName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.R2ReferencedBlobs(w, r, id, workload, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteWorkloadStore operation middleware
 func (siw *ServerInterfaceWrapper) DeleteWorkloadStore(w http.ResponseWriter, r *http.Request) {
 
@@ -11044,6 +11126,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value", wrapper.GetKVValue)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/value", wrapper.PutKVValue)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects", wrapper.ListR2Objects)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced", wrapper.R2ReferencedBlobs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/d1/{name}/query", wrapper.QueryD1)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/d1/{name}/export", wrapper.ExportD1)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/queues", wrapper.ListQueues)
@@ -11083,7 +11166,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/objects/{id}", wrapper.GetObject)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/objects/{id}", wrapper.UpdateObject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/objects/{id}/credentials", wrapper.CreateObjectCredential)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/objects/{id}/certificate", wrapper.GetObjectCertificate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/certificates/{stableNodeID}", wrapper.GetCertificate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/audit", wrapper.ListAudit)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/audit", wrapper.AppendAudit)
@@ -14585,124 +14667,6 @@ type UpdateObjectdefaultJSONResponse struct {
 }
 
 func (response UpdateObjectdefaultJSONResponse) VisitUpdateObjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.TwError != nil {
-		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
-	}
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificateRequestObject struct {
-	ID ObjectID `json:"id"`
-}
-
-type GetObjectCertificateResponseObject interface {
-	VisitGetObjectCertificateResponse(w http.ResponseWriter) error
-}
-
-type GetObjectCertificate200ResponseHeaders struct {
-	ETag *string
-}
-
-type GetObjectCertificate200JSONResponse struct {
-	Body    NodeCertificate
-	Headers GetObjectCertificate200ResponseHeaders
-}
-
-func (response GetObjectCertificate200JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.ETag != nil {
-		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
-	}
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificate403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response GetObjectCertificate403JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.TwError != nil {
-		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
-	}
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificate404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response GetObjectCertificate404JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.TwError != nil {
-		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
-	}
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificate409JSONResponse Error
-
-func (response GetObjectCertificate409JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificate410JSONResponse struct{ GoneJSONResponse }
-
-func (response GetObjectCertificate410JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.TwError != nil {
-		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
-	}
-	w.WriteHeader(410)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificatedefaultJSONResponse struct {
-	Body       Error
-	Headers    ErrorResponseHeaders
-	StatusCode int
-}
-
-func (response GetObjectCertificatedefaultJSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -20225,6 +20189,130 @@ func (response ListR2ObjectsdefaultJSONResponse) VisitListR2ObjectsResponse(w ht
 	return err
 }
 
+type R2ReferencedBlobsRequestObject struct {
+	ID       TenantID     `json:"id"`
+	Workload WorkloadName `json:"workload"`
+	Name     StoreName    `json:"name"`
+	Body     *R2ReferencedBlobsJSONRequestBody
+}
+
+type R2ReferencedBlobsResponseObject interface {
+	VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error
+}
+
+type R2ReferencedBlobs200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type R2ReferencedBlobs200JSONResponse struct {
+	Body    R2BlobRefs
+	Headers R2ReferencedBlobs200ResponseHeaders
+}
+
+func (response R2ReferencedBlobs200JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		w.Header().Set("Cache-Control", fmt.Sprint(*response.Headers.CacheControl))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobs400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response R2ReferencedBlobs400JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobs403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response R2ReferencedBlobs403JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobs404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response R2ReferencedBlobs404JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobs409JSONResponse struct{ ConflictJSONResponse }
+
+func (response R2ReferencedBlobs409JSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type R2ReferencedBlobsdefaultJSONResponse struct {
+	Body       Error
+	Headers    ErrorResponseHeaders
+	StatusCode int
+}
+
+func (response R2ReferencedBlobsdefaultJSONResponse) VisitR2ReferencedBlobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteWorkloadStoreRequestObject struct {
 	ID       TenantID     `json:"id"`
 	Workload WorkloadName `json:"workload"`
@@ -21708,11 +21796,6 @@ type StrictServerInterface interface {
 	// UpdateObject Update an object (JSON Merge Patch)
 	// (PATCH /v1/objects/{id})
 	UpdateObject(ctx context.Context, request UpdateObjectRequestObject) (UpdateObjectResponseObject, error)
-	// GetObjectCertificate Read the object's node certificate
-	// (GET /v1/objects/{id}/certificate)
-	//
-	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	GetObjectCertificate(ctx context.Context, request GetObjectCertificateRequestObject) (GetObjectCertificateResponseObject, error)
 	// CreateObjectCredential Mint a single-use auth key for the object's node
 	// (POST /v1/objects/{id}/credentials)
 	CreateObjectCredential(ctx context.Context, request CreateObjectCredentialRequestObject) (CreateObjectCredentialResponseObject, error)
@@ -21749,7 +21832,7 @@ type StrictServerInterface interface {
 	// UpdateTenant Update a tenant (JSON Merge Patch)
 	// (PATCH /v1/tenants/{id})
 	UpdateTenant(ctx context.Context, request UpdateTenantRequestObject) (UpdateTenantResponseObject, error)
-	// ListApprovals The Workflow approvals waiting in a tenant (`tw approvals`, the admin UI)
+	// ListApprovals The Workflow approvals waiting in a tenant (`tw approve`, the admin UI)
 	// (GET /v1/tenants/{id}/approvals)
 	ListApprovals(ctx context.Context, request ListApprovalsRequestObject) (ListApprovalsResponseObject, error)
 	// DeleteTenantNotifications Stop the tenant's notifications (`tw notify rm`)
@@ -21878,6 +21961,9 @@ type StrictServerInterface interface {
 	// ListR2Objects List an R2 bucket's objects
 	// (GET /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/objects)
 	ListR2Objects(ctx context.Context, request ListR2ObjectsRequestObject) (ListR2ObjectsResponseObject, error)
+	// R2ReferencedBlobs Which of these blobs an R2 bucket's index still names
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced)
+	R2ReferencedBlobs(ctx context.Context, request R2ReferencedBlobsRequestObject) (R2ReferencedBlobsResponseObject, error)
 	// DeleteWorkloadStore Delete a store and its data
 	// (DELETE /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name})
 	DeleteWorkloadStore(ctx context.Context, request DeleteWorkloadStoreRequestObject) (DeleteWorkloadStoreResponseObject, error)
@@ -22948,32 +23034,6 @@ func (sh *strictHandler) UpdateObject(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateObjectResponseObject); ok {
 		if err := validResponse.VisitUpdateObjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetObjectCertificate operation middleware
-func (sh *strictHandler) GetObjectCertificate(w http.ResponseWriter, r *http.Request, id ObjectID) {
-	var request GetObjectCertificateRequestObject
-
-	request.ID = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetObjectCertificate(ctx, request.(GetObjectCertificateRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetObjectCertificate")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetObjectCertificateResponseObject); ok {
-		if err := validResponse.VisitGetObjectCertificateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -24612,6 +24672,41 @@ func (sh *strictHandler) ListR2Objects(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListR2ObjectsResponseObject); ok {
 		if err := validResponse.VisitListR2ObjectsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// R2ReferencedBlobs operation middleware
+func (sh *strictHandler) R2ReferencedBlobs(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, name StoreName) {
+	var request R2ReferencedBlobsRequestObject
+
+	request.ID = id
+	request.Workload = workload
+	request.Name = name
+
+	var body R2ReferencedBlobsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.R2ReferencedBlobs(ctx, request.(R2ReferencedBlobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "R2ReferencedBlobs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(R2ReferencedBlobsResponseObject); ok {
+		if err := validResponse.VisitR2ReferencedBlobsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

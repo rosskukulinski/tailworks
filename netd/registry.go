@@ -20,6 +20,7 @@ import (
 	"tailscale.com/envknob"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/tsnetlc"
 	"github.com/rosskukulinski/tailworks/internal/tssvc"
 	"tailscale.com/client/local"
@@ -302,6 +303,9 @@ type Object struct {
 
 	// https is the tailnet HTTPS listener on :443 (tailnethttps.go).
 	https httpsState
+
+	// svcTLS serves Service flows on :443 (servicehttps.go).
+	svcTLS svcTLSState
 }
 
 // ObjectInfo is a snapshot of an object, safe to serialize.
@@ -611,6 +615,8 @@ func (o *Object) start(ctx context.Context) error {
 	o.svcHTTP = &http.Server{Handler: hs.Handler, ReadHeaderTimeout: hs.ReadHeaderTimeout, ErrorLog: hs.ErrorLog}
 	o.svcHTTP.SetKeepAlivesEnabled(false) // until a Service is advertised
 	svcHS := o.svcHTTP
+	// Service flows on :443 (servicehttps.go).
+	o.startServiceTLSLocked(hs)
 	hopHS, hopLn := o.startHopLocked(hs) // samehost.go
 	o.state = StateReady
 	// Control can still reject the node now that it is ready (#200,
@@ -693,6 +699,9 @@ func (o *Object) up(ctx context.Context, key string, rejoin bool) (*local.Client
 	upCtx, upCancel := context.WithCancel(ctx)
 	defer upCancel()
 	rejected := make(chan struct{})
+	if err := acmecache.Link(o.dir); err != nil { // test builds only (#790)
+		r.log.Warn("test hook: shared ACME certs dir failed", "object", o.id, "err", err)
+	}
 	// Start explicitly (tsnet.Up would) so the backend start is its own span
 	// and the IPN bus can be watched from the first transition.
 	if err := srv.Start(); err != nil {
@@ -816,6 +825,8 @@ func (o *Object) teardown() {
 	o.stopPublicFlusher()
 	o.stopCertPrefetch()
 	o.stopHTTPS() // tailnethttps.go
+	// Service flows on :443 (servicehttps.go).
+	o.closeServiceTLS()
 	o.mu.Lock()
 	srv, hs, tr, ts, shs := o.srv, o.httpSrv, o.tr, o.tombSrv, o.svcHTTP
 	hop := o.hopHTTP

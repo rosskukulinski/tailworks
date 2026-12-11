@@ -190,6 +190,7 @@ func (h *Host) serveConnect(w http.ResponseWriter, r *http.Request, inst *instan
 		refuse(&apiError{Code: e.Code, Detail: e.Detail})
 		return
 	}
+	up = h.stallFenceTunnel(up, inst.w) // stallfenceconn.go (#769)
 	if !inst.flows.setUp(f, up) {
 		inst.flows.remove(f)
 		up.Close()

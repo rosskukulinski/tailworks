@@ -25,7 +25,8 @@ runs start in a second or two.
 - `tailworks.jsonc` `tailnet.tags`: the workload node's tag, named after your
   app by `tw init`.
 
-The Durable Object has no tailnet node of its own (Python objects are
-internal). Cron triggers, Queues and static assets work as in a JavaScript
+The Durable Object has no tailnet node of its own: it isn't listed in
+`tailnet.objects`. List a class there with tags and each object gets a
+node; create its objects with `tailnet()` from `src/tailworks.py`. Cron triggers, Queues and static assets work as in a JavaScript
 Worker; Workflows aren't supported for Python yet. More:
 [docs/python.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/python.md).

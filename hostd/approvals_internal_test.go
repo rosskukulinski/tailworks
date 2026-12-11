@@ -103,7 +103,7 @@ func TestAuthorizeApproval(t *testing.T) {
 		{g(`{"limits":{"usd":1000}}`), "approve", false},                                // no such param: fail closed
 		{g(`not json`, `{}`), "approve", true},
 	} {
-		e := authorizeApproval(tc.grants, a, tc.decision, "bob@example.com")
+		e := authorizeApproval(tc.grants, a, tc.decision, Approver{User: "bob@example.com", Via: "tailnet"}, approvalNode{tags: []string{"tag:tw-wl-refunds"}})
 		if (e == nil) != tc.ok {
 			t.Errorf("%s %s: %v, want ok=%v", tc.grants, tc.decision, e, tc.ok)
 		}
@@ -129,7 +129,7 @@ func TestServeApprovalsRefusals(t *testing.T) {
 			r.Header.Set("Content-Type", ct)
 		}
 		w := httptest.NewRecorder()
-		ok := h.serveApprovals(w, r, wl, blob)
+		ok := h.serveApprovals(w, r, wl, &object{Tags: []string{"tag:tw-wl-refunds"}}, blob)
 		var out map[string]any
 		json.Unmarshal(w.Body.Bytes(), &out)
 		return ok, w.Code, out

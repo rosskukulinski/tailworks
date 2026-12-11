@@ -158,6 +158,7 @@ func fakeTailscaleAPI(t testing.TB) *httptest.Server {
 	const token = "fake-api-token"
 	var mu sync.Mutex
 	n := 0
+	services := map[string]map[string]any{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v2/oauth/token" {
 			json.NewEncoder(w).Encode(map[string]any{"access_token": token, "token_type": "Bearer", "expires_in": 3600})
@@ -184,6 +185,8 @@ func fakeTailscaleAPI(t testing.TB) *httptest.Server {
 				"grants": [{"src": ["tag:ttest"], "dst": ["tag:ttest"], "app": {"example.com/cap/mcp": [{"tools": ["lookup_order"]}]}}]}`))
 		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/devices"):
 			json.NewEncoder(w).Encode(map[string]any{"devices": []any{}})
+		case strings.Contains(r.URL.Path, "/services/"):
+			fakeServicesAPI(&mu, services, w, r) // realmgmt_services.go
 		default:
 			w.WriteHeader(404)
 		}

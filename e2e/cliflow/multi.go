@@ -218,6 +218,9 @@ func (m *MultiEnv) Run() {
 	// … and the MCP server, for check (d): per-spawn cap limits.
 	mcpDir := filepath.Join(m.WorkDir, "mcp")
 	m.MustJSON(nil, "init", mcpDir, "--template", "mcp")
+	if err := noServiceFile(filepath.Join(mcpDir, "tailworks.jsonc")); err != nil { // noservice.go
+		t.Fatal(err)
+	}
 	for _, tn := range m.tenants() {
 		var dr struct {
 			Endpoint struct {
@@ -280,8 +283,10 @@ func (m *MultiEnv) Run() {
 		t.Fatalf("(b) not the same names: %s/%s vs %s/%s", a.Namespace, a.Name, bb.Namespace, bb.Name)
 	}
 	sameNode := m.GlobalNodeIDs && (a.NodeID == bb.NodeID || m.A.wlObj.NodeID == m.B.wlObj.NodeID)
+	// The workload nodes have the same name, the workload's (#714): the
+	// tenants are on different tailnets. Their objects and IDs differ.
 	if a.ID == bb.ID || a.Hostname == bb.Hostname || sameNode || a.MagicDNS == bb.MagicDNS ||
-		m.A.wlObj.ID == m.B.wlObj.ID || m.A.wlObj.Hostname == m.B.wlObj.Hostname || a.NodeID == "" || bb.NodeID == "" {
+		m.A.wlObj.ID == m.B.wlObj.ID || a.NodeID == "" || bb.NodeID == "" {
 		t.Fatalf("(b) identities collide: A %+v / B %+v; workloads %+v / %+v", a, bb, m.A.wlObj, m.B.wlObj)
 	}
 	// Distinct workerd processes and state dirs, from the host's view.
@@ -343,6 +348,13 @@ func (m *MultiEnv) Run() {
 				m.Res.Notes = append(m.Res.Notes, fmt.Sprintf("(c) %s→%s %s %s skipped: the IP is also a node of tenant %s", src.Key, dst.Key, tg.kind, tg.ip, src.Key))
 				continue
 			}
+			if tg.kind == "workload FQDN" && strings.EqualFold(dst.wlMagic, src.wlMagic) {
+				// Workload nodes are named after the workload (#714), and two
+				// tailnets can share a MagicDNS domain (always on testcontrol):
+				// the name is then also tenant src's own workload node.
+				m.Res.Notes = append(m.Res.Notes, fmt.Sprintf("(c) %s→%s %s %s skipped: the name is also tenant %s's workload node", src.Key, dst.Key, tg.kind, tg.url, src.Key))
+				continue
+			}
 			r := do(hc, "GET", "http://"+src.agentIP+"/?upstream="+url.QueryEscape(tg.url), nil)
 			code := fmt.Sprint(get(r.Body, "upstream", "error"))
 			if r.Code != 200 || (code != "peer_not_visible" && code != "forbidden_destination") {
@@ -350,7 +362,7 @@ func (m *MultiEnv) Run() {
 			}
 			lines = append(lines, fmt.Sprintf("%s %s in %.0f ms", tg.kind, code, msOf(r.Dur)))
 		}
-		if len(lines) < 5 {
+		if len(lines) < 4 { // the names (echo, agent: short and FQDN) at least
 			t.Fatalf("(c) %s→%s: only %d targets checked", src.Key, dst.Key, len(lines))
 		}
 		res.pass("c_isolation_"+src.Key+"_to_"+dst.Key, strings.Join(lines, "; "))

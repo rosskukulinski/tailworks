@@ -9,6 +9,12 @@ otherwise (first shipped in tailworks 0.2.0); results in
 status|pause|resume|abort`, `tw upgrade import` and `tw upgrade releases`
 (were `release import|ls`), and the new `tw upgrade rollback`. The old
 spellings stay hidden for one release.
+**Updated 2026-12-09 (issue #489):** daemon flags are removed the same way:
+tw-hostd's `-install-prefix`, `-vm-kernel` and the other unused path flags,
+and tw-mgmt's `-version`, stay accepted for one release, hidden and ignored
+with a warning, because `-self-upgrade` hosts restart with their service
+unit's argv. `-self-upgrade` upgrades the install.sh prefix tw-hostd runs
+from.
 
 ## Context
 
@@ -435,9 +441,31 @@ per contract:
     tw-hostd check the release signature (`SHA256SUMS.sig`) instead.
   - npm `@tailworks/*` packages are published at the same version from the same
     tag, after the GitHub release is published.
+  - **npm: the microVM guest (2026-12-10, issue #759).** The npm platform
+    packages (`@tailworks/cli-<os>-<arch>`) leave out the tarball's
+    `share/tailworks/vm` (about 265 MB unpacked). It ships as a separate,
+    opt-in package per target, `@tailworks/vm-<os>-<arch>`, made by
+    `scripts/npm-cli-packages.sh` from the same signed tarball and
+    published at the same version. tw finds it next to the platform package
+    the way Node resolves a package (`internal/npminstall`), and `VMAsset`,
+    `tw doctor` and `tw host setup --microvm` use it only at the CLI's own
+    version; another version is ignored, with the `npm install -g` command
+    that fixes it. Rejected: putting the guest in every platform package
+    (every install about 90 MB bigger to download, for a tier most npm
+    users don't use), and a `tw` command that downloads the guest from
+    the GitHub release (not npm delivery; only needed if npm's size limit
+    ruled the packages out). npm doesn't document a tarball size limit; the
+    platform packages (about 120 MB packed) already publish, and a guest
+    package is smaller (about 90 MB packed; measured on 0.6.0-based builds, 2026-12-10), so the limit doesn't rule
+    this out.
 - **Deprecation.** A surface deprecated in N warns (a CLI warning, plus a
   `Deprecation` header on REST) and is removed in N+2 at the earliest, with a
   **Breaking** note.
+  - 2026-12-10: one exception, by maintainer decision on #520.
+    `GET /v1/objects/{id}/certificate`, deprecated in 0.6.0 (#639), was
+    removed in the next release instead of waiting for N+2. tailworks itself
+    no longer called it; its replacement is
+    `GET /v1/certificates/{stableNodeID}?tenant=`.
 
 ## Merged features and work still in flight
 

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Triage Desk</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M8 1l7 7-7 7-7-7z%22 fill=%22%233b5bdb%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◆</span>
+      <h1>Triage Desk</h1>
+      <span class="tag" id="model" title="The model the agent uses">…</span>
+    </div>
+    <div class="me" id="me">…</div>
+  </header>
+
+  <main class="layout">
+    <section class="inbox" aria-label="Tickets">
+      <div class="inbox-head">
+        <h2>Inbox</h2>
+        <div class="row">
+          <button class="btn" id="generate" title="Have the LLM write 3 realistic tickets">✨ Generate</button>
+          <button class="btn" id="new-ticket">New ticket</button>
+        </div>
+      </div>
+      <p class="gen-note muted small" id="gen-note" hidden></p>
+      <ul id="tickets" class="tickets"></ul>
+      <details class="done-group" id="done-group" hidden>
+        <summary>Done <span class="count" id="done-count"></span></summary>
+        <ul id="done-tickets" class="tickets"></ul>
+      </details>
+    </section>
+
+    <section class="detail" id="detail" aria-live="polite">
+      <div class="empty">
+        <p><strong>Pick a ticket.</strong></p>
+        <p>The agent reads the ticket, looks up the customer and the help center, and <em>proposes</em> replies,
+          refunds and escalations. Nothing reaches a customer until a person on the tailnet approves it.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="new-dialog">
+    <form method="dialog" id="new-form">
+      <h2>New ticket</h2>
+      <label>Customer <select name="customer_id" id="customer-select" required></select></label>
+      <label>Subject <input name="subject" required maxlength="200"></label>
+      <label>Message <textarea name="body" rows="6" required maxlength="5000"></textarea></label>
+      <div class="row end">
+        <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="create">File ticket</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

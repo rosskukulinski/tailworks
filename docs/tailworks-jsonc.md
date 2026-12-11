@@ -56,7 +56,7 @@ schema. `tw init` writes this line for you:
 | `main` | string | | `runtime: "node"` only: the entry file, e.g. `"src/server.ts"` |
 | `node` | object | | `runtime: "node"` only: `env` (string map), `listen`, `health`, `args` ([node-tier.md](node-tier.md)) |
 | `tier` | `"process"` \| `"microvm"` | the tenant's tier | `"microvm"` runs the workload in a Firecracker VM, on a Linux host with KVM ([INSTALL.md](INSTALL.md#linux-the-microvm-tier-firecracker-kvm)) |
-| `replicas` | integer ≥ 1 | 1 | run a stateless workload on this many hosts ([services.md](services.md)) |
+| `replicas` | integer ≥ 1 | 1 | run a stateless workload on this many hosts; more than 1 gets the Service `svc:<workload>` by default ([services.md](services.md#when-tailworks-adds-a-service-by-default)) |
 | `placement` | object | | which host runs the workload; [below](#placement) |
 | `public` | object | | paths reachable from the public internet over Funnel; [below](#public) |
 | `containers` | array or object | | container classes ([containers.md](containers.md)): wrangler's array form, or per-class image refs you pin; mgmt records the digests it resolves in the deployment |
@@ -68,7 +68,7 @@ schema. `tw init` writes this line for you:
 |---|---|---|
 | `tags` | `["tag:…"]` | Tags of the workload's own node. Default (filled in by `tw deploy` and `tw dev`): `["tag:tw-wl-<workload>"]`, so a minimal `tailworks.jsonc` is `{}`. An empty `[]` is an error. Your policy must let `tag:tw` own them; `tw policy` (and `tw deploy`'s preflight) prints the snippet if it doesn't, and `tw policy --apply` writes it ([below](#tags-and-tw-init)) |
 | `connects` | `["tag:…" or name]` | what the workload calls. `tw deploy` preflights these grants, and smart placement measures paths to them. Add the TCP port a socket dials (`"tag:db:5432"`) and the preflight checks the grant for that port instead of `tcp:80` |
-| `service` | `true` or `"svc:<name>"` | a Tailscale Service: a stable name and VIP in front of the workload ([services.md](services.md)) |
+| `service` | `true`, `false` or `"svc:<name>"` | a Tailscale Service: a stable name and VIP in front of the workload ([services.md](services.md)). Default: `svc:<workload>` when `replicas` > 1 (not on Headscale), none otherwise; `false` opts out ([services.md](services.md#when-tailworks-adds-a-service-by-default)) |
 | `https` | boolean | also serve the workload on `https://<name>.<tailnet>.ts.net` with its ts.net certificate, so `request.url` is `https://` for requests that arrive that way; [below](#tailnethttps) |
 | `egress.internet` | `true`, `false` or `[host, "*.suffix", IP, CIDR]`, each with an optional `:port` | internet egress for Worker code and containers; [below](#tailnetegressinternet) |
 | `egress.via` | `"exit-node"` | require a host whose internet egress leaves through a tailnet exit node; [below](#tailnetegressvia) |
@@ -206,8 +206,11 @@ with an `https://` `request.url` (as on Cloudflare) and
 - A new name's first certificate takes 30 to 100 seconds to issue. The host
   requests it as soon as the listener opens, but the first `https://` call
   right after the first deploy can wait for it.
-- Only the workload node: an object's own node (`tailnet.objects`) and a
-  Tailscale Service name (`tailnet.service`) stay `http://`. Public routes
+- With [`tailnet.service`](services.md#workloads) the Service name is served on
+  `https://<service>.<tailnet>.ts.net` too, with the Service's own
+  certificate; callers need `tcp:443` in their grant to the `svc:` name as
+  well ([services.md](services.md#https-on-the-service-name)).
+- An object's own node (`tailnet.objects`) stays `http://`. Public routes
   are HTTPS already (Funnel).
 - `tw dev` serves the app on its local `http://` URL only and prints a note.
 - It needs hosts that offer the `tailnet-https` feature

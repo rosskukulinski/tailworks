@@ -84,7 +84,9 @@ func (h *Host) ingressHandler(t *tenant) http.Handler {
 			writeAPIError(w, &apiError{Code: "upstream_unavailable", Detail: why})
 			return
 		}
-		if h.serveApprovals(w, r, wl, blob) { // approvals.go: /_tw/approvals
+		// stallfenceconn.go (#572): the same gate on an upgraded connection.
+		w = h.stallFenceUpgrades(w, wl)
+		if h.serveApprovals(w, r, wl, o, blob) { // approvals.go: /_tw/approvals
 			return
 		}
 		route := map[string]any{"kind": "workload", "workload": o.Workload, "objectID": o.ID}
@@ -717,6 +719,10 @@ type WorkloadStatus struct {
 	// Restarts counts the workerd's exits in a row (restart.go; reset after
 	// it ran 30 s). Status is "crashloop" from the second.
 	Restarts int `json:",omitempty"`
+
+	// DOReplication is its DO storage replication to the bucket
+	// (docluster.go; nil without -do-bucket or Durable Objects).
+	DOReplication *DOReplicationStatus `json:",omitempty"`
 }
 
 // PublicStatus is a workload's public node as this host runs it.
@@ -806,6 +812,10 @@ func (h *Host) Status() StatusView {
 		ws := WorkloadStatus{TenantID: w.tenantID, Workload: w.name, DeploymentID: w.activeDep, Status: w.status, Error: w.err, Epoch: w.epoch,
 			Public: pubs[w.tenantID+"/"+w.name]}
 		ws.Service = w.serviceStatus()
+		if w.doRepl != nil { // docluster.go
+			c := *w.doRepl
+			ws.DOReplication = &c
+		}
 		if w.active != nil {
 			ws.Requests = w.active.reqs.Load()
 			ws.InstanceDir = w.active.dir

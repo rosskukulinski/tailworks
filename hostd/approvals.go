@@ -73,6 +73,15 @@ type Approver struct {
 	Via    string   `json:"via"` // "tailnet" (the node itself) | "mgmt" (tw approve, admin UI)
 }
 
+// grantSrc is a's src in a suggested grant: its tag when tagged, else its
+// login (else its node).
+func (a Approver) grantSrc() string {
+	if len(a.Tags) > 0 {
+		return a.Tags[0]
+	}
+	return a.principal()
+}
+
 func (a Approver) principal() string {
 	if a.User != "" {
 		return a.User
@@ -291,14 +300,32 @@ func (a *Approval) target() approvecap.Target {
 // authorizeApproval checks grants (ApproveCap values) for deciding a with
 // decision ("approve" | "reject"). It returns a cap_missing error naming
 // what is missing, with the grant to add.
-func authorizeApproval(grants []json.RawMessage, a *Approval, decision string, src string) *apiError {
+func authorizeApproval(grants []json.RawMessage, a *Approval, decision string, ap Approver, node approvalNode) *apiError {
 	ok, why := approvecap.Check(grants, a.target(), decision)
 	if ok {
 		return nil
 	}
-	return &apiError{Code: "cap_missing", Detail: approvecap.Denied(src, decision, a.target(), len(grants), why), Extra: map[string]any{
+	g := approveGrant(ap, node, approvecap.Scope{Workloads: []string{a.Workload}, Workflows: []string{a.Workflow}})
+	return &apiError{Code: "cap_missing", Detail: approvecap.Denied(ap.grantSrc(), decision, a.target(), len(grants), why), Extra: map[string]any{
 		"missing": map[string]any{"cap": ApproveCap, "workload": a.Workload, "workflow": a.Workflow, "step": a.Step, "decision": decision},
-		"snippet": approvecap.Snippet(src, a.target())}}
+		"snippet": approvecap.Snippet(g)}}
+}
+
+// approvalNode is the node a tailnet approver asked on (/_tw/approvals):
+// the dst of the grant they need.
+type approvalNode struct {
+	tags  []string
+	https bool // tailnet.https: the node serves :443 too
+}
+
+// approveGrant is the grant ap needs to decide the approvals in s where
+// they asked: through mgmt (tw approve, the admin UI) or on node. On the
+// node, s's workloads don't narrow (the node is the workload's).
+func approveGrant(ap Approver, node approvalNode, s approvecap.Scope) map[string]any {
+	if ap.Via == "mgmt" {
+		return approvecap.MgmtGrant(ap.grantSrc(), s)
+	}
+	return approvecap.NodeGrant(ap.grantSrc(), node.tags, node.https, approvecap.Scope{Workflows: s.Workflows})
 }
 
 // approvalDecision is one decision, from either surface.
@@ -313,6 +340,9 @@ type approvalDecision struct {
 	Metadata map[string]any    `json:"metadata,omitempty"`
 	Approver Approver          `json:"approver"`
 	Grants   []json.RawMessage `json:"grants"`
+
+	// node is where a tailnet approver asked (serveApprovals).
+	node approvalNode
 }
 
 const maxApprovalComment = 1024
@@ -403,11 +433,7 @@ func (h *Host) decideApproval(d approvalDecision) (*Approval, *apiError) {
 		h.audit.add(mgmtapi.AuditRecord{Kind: kind, ObjectID: objID, TenantID: d.TenantID, TraceID: newTraceID(), ActingFor: ap.principal(),
 			Detail: approvalDetail(&view, extra)})
 	}
-	src := d.Approver.principal()
-	if len(d.Approver.Tags) > 0 {
-		src = d.Approver.Tags[0]
-	}
-	if e := authorizeApproval(d.Grants, &view, decision, src); e != nil {
+	if e := authorizeApproval(d.Grants, &view, decision, d.Approver, d.node); e != nil {
 		audit(kindApprovalDenied, map[string]any{"decision": decision, "code": e.Code})
 		return nil, e
 	}
@@ -480,8 +506,8 @@ func (h *Host) decideApproval(d approvalDecision) (*Approval, *apiError) {
 const approvalsPath = "/_tw/approvals"
 
 // serveApprovals handles /_tw/approvals[/<workflow>/<instance>] for a
-// request netd delivered (blob: its cf, with the verified caller). It
-// reports whether it handled the request.
+// request netd delivered to node o (blob: its cf, with the verified
+// caller). It reports whether it handled the request.
 //
 //	GET  /_tw/approvals                         the pending approvals of this workload the caller may decide
 //	GET  /_tw/approvals/<workflow>/<instance>   one instance's approvals (any status)
@@ -490,7 +516,7 @@ const approvalsPath = "/_tw/approvals"
 // A POST must be Content-Type application/json: a cross-site page cannot
 // send one without a CORS preflight, which this endpoint never grants, so
 // a browser on the tailnet cannot be made to approve from another site.
-func (h *Host) serveApprovals(w http.ResponseWriter, r *http.Request, wl *workload, blob map[string]any) bool {
+func (h *Host) serveApprovals(w http.ResponseWriter, r *http.Request, wl *workload, o *object, blob map[string]any) bool {
 	p := r.URL.Path
 	if p != approvalsPath && !strings.HasPrefix(p, approvalsPath+"/") {
 		return false
@@ -504,6 +530,7 @@ func (h *Host) serveApprovals(w http.ResponseWriter, r *http.Request, wl *worklo
 		writeAPIError(w, err)
 		return true
 	}
+	node := approvalNode{tags: o.Tags, https: o.Class == "" && wl.httpsOn.Load()}
 	rest := strings.Trim(strings.TrimPrefix(p, approvalsPath), "/")
 	parts := []string{}
 	if rest != "" {
@@ -518,7 +545,8 @@ func (h *Host) serveApprovals(w http.ResponseWriter, r *http.Request, wl *worklo
 			}
 		}
 		if len(mine) == 0 && len(grants) == 0 {
-			writeAPIError(w, &apiError{Code: "cap_missing", Detail: "no " + ApproveCap + " grant toward this node", Extra: map[string]any{"missing": map[string]any{"cap": ApproveCap}}})
+			writeAPIError(w, &apiError{Code: "cap_missing", Detail: "no " + ApproveCap + " grant toward this node", Extra: map[string]any{"missing": map[string]any{"cap": ApproveCap},
+				"snippet": approvecap.Snippet(approveGrant(ap, node, approvecap.Scope{}))}})
 			return true
 		}
 		writeJSON(w, 200, map[string]any{"approvals": mine, "approver": ap})
@@ -534,7 +562,7 @@ func (h *Host) serveApprovals(w http.ResponseWriter, r *http.Request, wl *worklo
 			return true
 		}
 		if !mayDecide(grants, &out[0]) {
-			writeAPIError(w, authorizeApproval(grants, &out[0], "approve", ap.principal()))
+			writeAPIError(w, authorizeApproval(grants, &out[0], "approve", ap, node))
 			return true
 		}
 		writeJSON(w, 200, map[string]any{"approvals": out})
@@ -558,7 +586,7 @@ func (h *Host) serveApprovals(w http.ResponseWriter, r *http.Request, wl *worklo
 			return true
 		}
 		a, e := h.decideApproval(approvalDecision{TenantID: wl.tenantID, Workload: wl.name, Workflow: parts[0], Instance: parts[1], Step: body.Step,
-			Approve: body.Decision == "approve", Comment: body.Comment, Metadata: body.Metadata, Approver: ap, Grants: grants})
+			Approve: body.Decision == "approve", Comment: body.Comment, Metadata: body.Metadata, Approver: ap, Grants: grants, node: node})
 		if e != nil {
 			writeAPIError(w, e)
 			return true
@@ -596,7 +624,7 @@ func callerApprover(blob map[string]any) (Approver, []json.RawMessage, *apiError
 	return ap, c.CapMap[ApproveCap], nil
 }
 
-// ---- push API (mgmt → hostd): tw approvals / tw approve / admin UI ----
+// ---- push API (mgmt → hostd): tw approve / admin UI ----
 
 // approvalsListHandler is GET /v1/approvals?tenant=&all=1.
 func (h *Host) approvalsListHandler(w http.ResponseWriter, r *http.Request) {

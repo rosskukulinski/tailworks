@@ -58,10 +58,13 @@ each with its own `tag:tw-host` node.
 
 ### Workload
 One deployed app: the `name` in `tailworks.jsonc`. Cloudflare calls it a
-**Worker**. A workload has its own node, tagged with `tailnet.tags`, whose
-address `tw deploy` prints (`http://tw-<name>-<id>.<tailnet>.ts.net/`).
-Deploying a new version replaces it in place; deploying under another name
-makes a second workload.
+**Worker**. A workload has its own node, tagged with `tailnet.tags` and named after
+the workload, `tw-<name>` (`http://tw-<name>.<tailnet>.ts.net/`, which
+`tw deploy` prints), so other apps on the tailnet can call it by that name.
+Deploying a new version replaces it in place and keeps the name;
+deploying under another name makes a second workload. A workload with
+[public routes](public-ingress.md) is the exception: its public node has
+the name, and its workload node is `tw-<name>-<id>`.
 
 ### Object
 One Durable Object instance (Cloudflare: a Durable Object). Each object of

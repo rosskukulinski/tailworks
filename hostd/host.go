@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/rosskukulinski/tailworks/hostd/vm/helperapi"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/internal/version"
 	"log/slog"
 	"net"
@@ -35,6 +36,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/hostd/dobucket"
 	"github.com/rosskukulinski/tailworks/hostd/image"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
 	"github.com/rosskukulinski/tailworks/hostd/r2"
@@ -57,7 +59,7 @@ type Config struct {
 	// (macOS limits socket paths to 104 bytes). Default: a new /tmp dir.
 	RunDir     string
 	WorkerdBin string
-	// HeartbeatEvery is the heartbeat (and assignment poll) period (3 s).
+	// HeartbeatEvery is the heartbeat (and assignment poll) period (default DefaultHeartbeat).
 	HeartbeatEvery time.Duration
 	// FenceAfter: with no successful heartbeat for this long (monotonic
 	// clock), the host stops serving its *stateful* workloads (assignment
@@ -87,7 +89,7 @@ type Config struct {
 	// DrainTimeout bounds the blue/green drain of the old workerd (10 s).
 	DrainTimeout time.Duration
 	// KillTombstone keeps a killed node up (RST-ing new connections) this
-	// long before closing it (default 10 s; negative disables).
+	// long before closing it (default DefaultKillTombstone; negative disables).
 	KillTombstone time.Duration
 	// ControlURL overrides every tenant's control URL (tests: testcontrol).
 	ControlURL string
@@ -270,6 +272,14 @@ type Config struct {
 	// <DataDir>/r2). Only hostd talks to it.
 	R2 r2.Backend
 
+	// R2GC tunes R2's garbage collector (r2gc.go; zero: the defaults).
+	R2GC r2.GCOptions
+
+	// DOBucket, if set, replicates the DO storage of process-tier
+	// workloads to this bucket (docluster.go; tw-hostd -do-bucket). nil:
+	// DO storage stays on this host's disk.
+	DOBucket *dobucket.Config
+
 	// Upgrades (ADR-041, upgrade.go): Version overrides
 	// the reported version (tests; "" = internal/version's). SelfUpgrade
 	// lets mgmt's upgrade runs install a release on this host and restart
@@ -321,6 +331,9 @@ type Host struct {
 	mgmt   *mgmtapi.Client
 	ctx    context.Context
 	cancel context.CancelFunc
+
+	// r2gc deletes superseded R2 blobs after a grace (r2gc.go).
+	r2gc *r2.Deferred
 
 	mu        sync.Mutex
 	tenants   map[string]*tenant
@@ -402,6 +415,7 @@ func New(cfg Config) (*Host, error) {
 	if cfg.HostID == "" || cfg.Mgmt == nil || cfg.DataDir == "" || cfg.WorkerdBin == "" {
 		return nil, errors.New("hostd: HostID, Mgmt, DataDir and WorkerdBin are required")
 	}
+	inheritNofileLimit() // nofile_unix.go
 	if cfg.Mgmt.HostID != cfg.HostID {
 		cfg.Mgmt = cfg.Mgmt.WithHostID(cfg.HostID) // never write the caller's client: it may be in use (#135)
 	}
@@ -412,7 +426,7 @@ func New(cfg Config) (*Host, error) {
 		return nil, errors.New("hostd: PushInProcess excludes a tailnet push listener")
 	}
 	if cfg.HeartbeatEvery == 0 {
-		cfg.HeartbeatEvery = 3 * time.Second
+		cfg.HeartbeatEvery = DefaultHeartbeat
 	}
 	if cfg.FenceAfter == 0 {
 		cfg.FenceAfter = DefaultFenceAfter
@@ -430,7 +444,7 @@ func New(cfg Config) (*Host, error) {
 		cfg.DrainTimeout = 10 * time.Second
 	}
 	if cfg.KillTombstone == 0 {
-		cfg.KillTombstone = 10 * time.Second
+		cfg.KillTombstone = DefaultKillTombstone
 	}
 	if cfg.R2 == nil {
 		cfg.R2 = &r2.FS{Root: filepath.Join(cfg.DataDir, "r2")}
@@ -495,6 +509,7 @@ func New(cfg Config) (*Host, error) {
 	h.pubCreates = newPublicCreates(h.publicCreatesPath())
 	h.admits = map[string]time.Time{}
 	os.Chmod(cfg.DataDir, 0o700)
+	h.r2gc = newR2GC(h) // r2gc.go
 	if h.cfg.RunDir == "" {
 		d, err := os.MkdirTemp("/tmp", "tw-h-")
 		if err != nil {
@@ -549,7 +564,7 @@ func (h *Host) Start(ctx context.Context) error {
 	os.Chmod(h.pushSock, 0o600)
 	// No sandboxed workload may use the push API (Linux: Landlock < ABI 9
 	// can't refuse the connect itself).
-	ln = procsb.Guard(ln, nil)
+	ln = shutconn.Listener(procsb.Guard(ln, nil)) // #784
 	h.pushSrv = &http.Server{Handler: h.pushAPI(), ReadHeaderTimeout: 10 * time.Second}
 	go h.pushSrv.Serve(ln)
 	if h.cfg.PushListener != nil {
@@ -587,6 +602,7 @@ func (h *Host) Start(ctx context.Context) error {
 	go h.cronLoop()
 	h.wg.Add(1)
 	go h.queueLoop() // queue consumers (queues.go)
+	h.startR2GC()    // r2gc.go
 	return nil
 }
 
@@ -880,6 +896,8 @@ func (h *Host) syncAssignments(ctx context.Context) error {
 		h.mu.Unlock()
 		w.mu.Lock()
 		w.placementTargets = a.PlacementTargets
+		w.entryHostname = a.WorkloadHostname
+		h.cronSeed(w, a.CronLast) // cronseed.go: the minute the old host ran (#600)
 		w.mu.Unlock()
 		if w.wantDeploy(a) {
 			go h.deploy(w, a)

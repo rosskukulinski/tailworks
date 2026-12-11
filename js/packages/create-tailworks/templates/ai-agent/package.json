@@ -8,8 +8,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@tailworks/tailnet": "^0.5.0",
-    "@tailworks/mcp": "^0.5.0",
+    "@tailworks/tailnet": "^0.6.0",
     "ai": "7.0.177",
     "@ai-sdk/mcp": "2.0.101",
     "@ai-sdk/provider": "4.0.39",

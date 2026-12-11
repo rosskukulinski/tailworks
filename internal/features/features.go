@@ -46,6 +46,12 @@ const (
 	// ServiceBindings is wrangler "services" (ADR-053). An
 	// older hostd leaves env.<binding> undefined.
 	ServiceBindings = "service-bindings"
+	// ServiceHTTPS is tailnet.https on a workload with a Tailscale
+	// Service: the host serves the Service on :443 too, with the
+	// Service's certificate (issue #749). mgmt requires it (the bundle
+	// alone can't tell whether the workload has a Service); an older hostd
+	// would leave :443 on the Service unanswered.
+	ServiceHTTPS = "service-https"
 	// TailnetHTTPS is tailworks.jsonc tailnet.https: the workload node
 	// also serves :443 with its ts.net certificate (issue
 	// #360). An older hostd ignores the key and serves http:// only.
@@ -59,6 +65,12 @@ const (
 	// Workflows is wrangler "workflows" on workerd's engine, with approvals
 	// by tailnet identity (ADR-040).
 	Workflows = "workflows"
+	// WorkloadNodeName is a hostd that renames a workload's entry node to
+	// the name mgmt assigns (Assignment.WorkloadHostname, issue #714). mgmt
+	// gives the stable name tw-<workload> only to an entry node on such a
+	// host; an older host keeps the ID-derived name. Placement doesn't
+	// gate on it.
+	WorkloadNodeName = "workload-node-name"
 )
 
 // Host is what this build's hostd offers: every registered platform store
@@ -69,10 +81,12 @@ func Host() []string {
 		InternetPorts,
 		Queues,
 		ServiceBindings,
+		ServiceHTTPS,
 		TailnetHTTPS,
 		Telemetry,
 		WorkerInternet,
 		Workflows,
+		WorkloadNodeName,
 	}
 	out = append(out, bundle.StoreKindNames()...)
 	slices.Sort(out)

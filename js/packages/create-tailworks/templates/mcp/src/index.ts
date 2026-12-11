@@ -4,8 +4,8 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { withTailnet, caller, authorizeTool, budget } from "@tailworks/mcp";
-export { TwBudget } from "@tailworks/mcp/budget-do";
+import { withTailnet, caller, authorizeTool, budget } from "@tailworks/tailnet/mcp";
+export { TwBudget } from "@tailworks/tailnet/mcp/budget-do";
 
 // Env (MCP_CAP and the BUDGET namespace) is the global interface `tw types`
 // writes to worker-configuration.d.ts. Run `tw types` again after changing

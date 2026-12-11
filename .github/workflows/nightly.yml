@@ -3,8 +3,9 @@
 #
 #   suite    one matrix job per Makefile target, so they run in parallel and
 #            report separately. Each needs only `make deps` (npm ci, workerd,
-#            the JS builds), Go and Node; e2e-headscale,
-#            e2e-multimgmt and e2e-dataplane-r2 also use the runner's Docker. (e2e-local, templates-typecheck and
+#            the JS builds), Go and Node; demo-test, e2e-do-cluster,
+#            e2e-headscale, e2e-multimgmt and e2e-dataplane-r2 also use the
+#            runner's Docker. (e2e-local, templates-typecheck and
 #            test-vitest moved to ci.yml, so every PR runs them: #163.)
 #   test-pg  `make test-pg` against a Postgres 17 service container
 #            (scripts/test-pg.sh uses TW_TEST_POSTGRES_DSN instead of
@@ -62,6 +63,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The launch demo (scripts/demo.sh) against a Headscale tailnet in
+          # Docker, called from a stock Tailscale client container (#738).
+          - target: demo-test
+            timeout: 30
+            allow_failure: ""
           - target: e2e-coldid
             timeout: 30
             allow_failure: ""
@@ -90,6 +96,10 @@ jobs:
             allow_failure: ""
           # Public ingress, service bindings and WebSockets across moves (#422).
           - target: e2e-dataplane-routing
+            timeout: 30
+            allow_failure: ""
+          # workerd cluster mode against RustFS in the runner's Docker (#680), and under hostd, about 6 min.
+          - target: e2e-do-cluster
             timeout: 30
             allow_failure: ""
           - target: e2e-headscale
@@ -128,13 +138,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node || '22' }}
           cache: npm
       # e2e-compat-dev's Python examples vendor their packages with
       # `uv run pywrangler sync` (e2e/compat/python.go).
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: matrix.target == 'e2e-compat-dev'
       - name: make deps
         run: make deps
@@ -227,7 +237,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm

@@ -4,7 +4,7 @@
 //   (the tenant service's exports). Its run() reports every approval wait
 //   (step.waitForEvent with type "approval" or "approval-*", which is what
 //   the Agents SDK's waitForApproval() does) to tailworks, so the wait is listed
-//   (`tw approvals`) and audited, and tailworks can deliver the decision. The
+//   (`tw approve`) and audited, and tailworks can deliver the decision. The
 //   reports are durable steps: a run() that runs again (after a restart, a
 //   long wait or an event) does not report twice.
 // - workflowClient is env.<binding> inside a facet-mode object: the Workflow

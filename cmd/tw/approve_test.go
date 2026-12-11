@@ -19,7 +19,7 @@ import (
 	"github.com/rosskukulinski/tailworks/mgmt"
 )
 
-// `tw approvals` and `tw approve` on a linked machine: the CLI asks the
+// `tw approve` (and its hidden list-only alias `tw approvals`) on a linked machine: the CLI asks the
 // linked mgmt (a real tw-mgmt behind its WhoIs gate; this machine holds
 // github.com/rosskukulinski/tailworks/cap/approve), which reads and forwards to the lease holder's
 // hostd (a fake push listener that records the decision).
@@ -125,11 +125,49 @@ func TestApproveCLI(t *testing.T) {
 		return plain(cmd, append([]string{"--tenant", "tn_a"}, args...)...)
 	}
 
-	out, err := run(cmdApprovals)
-	if err != nil || !strings.Contains(out, "refunds") || !strings.Contains(out, "wf_1") || !strings.Contains(out, "amount=42") || !strings.Contains(out, "1h") {
-		t.Fatalf("approvals: %q %v", out, err)
+	// No instance lists: tw approve, tw approve <workload>, --decided, and
+	// the hidden alias.
+	for _, c := range []struct {
+		cmd  func([]string) error
+		args []string
+	}{
+		{cmdApprove, nil},
+		{cmdApprove, []string{"refunds"}},
+		{cmdApprove, []string{"refunds", "--decided"}},
+		{cmdApprovals, nil},
+		{cmdApprovals, []string{"refunds", "--all"}},
+	} {
+		out, err := run(c.cmd, c.args...)
+		if err != nil || !strings.Contains(out, "refunds") || !strings.Contains(out, "wf_1") || !strings.Contains(out, "amount=42") || !strings.Contains(out, "1h") {
+			t.Fatalf("list %v: %q %v", c.args, out, err)
+		}
 	}
-	out, err = run(cmdApprove, "refunds", "wf_1", "--comment", "looks right")
+	// Nothing that lists can decide: the alias refuses a second
+	// positional, decide flags need <workload> <instance>, and --decided
+	// takes no instance. None of these reaches the host.
+	for _, c := range []struct {
+		cmd  func([]string) error
+		args []string
+	}{
+		{cmdApprovals, []string{"refunds", "wf_1"}},
+		{cmdApprove, []string{"--reject"}},
+		{cmdApprove, []string{"refunds", "--reject"}},
+		{cmdApprove, []string{"refunds", "--comment", "ok"}},
+		{cmdApprove, []string{"refunds", "--workflow", "refund"}},
+		{cmdApprove, []string{"--step", "wait-for-approval"}},
+		{cmdApprove, []string{"refunds", "wf_1", "--decided"}},
+		{cmdApprove, []string{"refunds", "wf_1", "extra"}},
+	} {
+		if _, err := run(c.cmd, c.args...); cliCode(err) != "bad_request" {
+			t.Fatalf("%v: want bad_request, got %v", c.args, err)
+		}
+	}
+	mu.Lock()
+	if len(decided) != 0 {
+		t.Fatalf("a refused form decided: %v", decided)
+	}
+	mu.Unlock()
+	out, err := run(cmdApprove, "refunds", "wf_1", "--comment", "looks right")
 	if err != nil || !strings.Contains(out, "✓ approved refunds/refund/wf_1") || !strings.Contains(out, "bob@example.com") {
 		t.Fatalf("approve: %q %v", out, err)
 	}
@@ -145,8 +183,5 @@ func TestApproveCLI(t *testing.T) {
 	mu.Unlock()
 	if _, err := run(cmdApprove, "refunds", "wf_nope"); cliCode(err) != "approval_not_pending" {
 		t.Fatalf("unknown instance: %v", err)
-	}
-	if _, err := run(cmdApprove, "refunds"); cliCode(err) != "bad_request" {
-		t.Fatalf("missing instance: %v", err)
 	}
 }

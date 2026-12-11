@@ -27,6 +27,10 @@ type r2Input struct {
 	replicas bool
 	blobs    int // blobs in the backend at the end
 	blobErr  error
+
+	// unswept: fs blobs older than the sweep's bound that no index names
+	// (#580; r2Rig.unswept).
+	unswept []string
 }
 
 // never is the effective end of a write whose outcome is unknown.
@@ -65,7 +69,7 @@ const (
 	// its next background catch-up (STALE_RETRY_MS 5 s, hostd/gen/js/store.js).
 	staleAfter = 8 * time.Second
 	// fenceBound: a fenced workload stops 30 s (FenceAfter) after its last
-	// heartbeat (every 3 s); 7 s more for the stop itself and load.
+	// heartbeat (every 1 s; 3 s before #489); 7 s more for the stop itself and load.
 	fenceBound = 40 * time.Second
 )
 
@@ -499,6 +503,9 @@ func checkR2All(in r2Input) []result {
 		r5.note("blob count: %v", in.blobErr)
 	} else {
 		r5.note("the backend holds %d blobs; the index at the end references %d; the rest (%d) are orphans or parts of unfinished uploads", in.blobs, referenced, in.blobs-referenced)
+	}
+	if len(in.unswept) > 0 {
+		r5.fail("fs: %d blobs no index names outlived the sweep (#580), e.g. %v", len(in.unswept), in.unswept[:min(5, len(in.unswept))])
 	}
 	r5.Summary = fmt.Sprintf("%d endpoints listed at quiescence; %d blobs in the backend, %d referenced", len(lists), in.blobs, referenced)
 	r2.Summary = fmt.Sprintf("%d object reads, %d bytes checked; backend %s", nGets, nBytes, in.backend)

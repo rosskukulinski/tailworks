@@ -139,7 +139,8 @@ var numExprRE = regexp.MustCompile(`(?:^|[^\w.])((?:\d[\d_]*(?:\.\d+)?|time\.[A-
 //     composite literal, or a def(&x.Name, value) call. It must be unique.
 //   - Name.Key... descends into Name's composite literal by field name or
 //     map key.
-//   - -flag is a flag definition: any call x.Kind("flag", default, ...).
+//   - -flag is a flag definition: any call x.Kind("flag", default, ...)
+//     or x.KindVar(&v, "flag", default, ...).
 func resolveGoSymbol(file string, src []byte, target string) ([]float64, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
@@ -164,8 +165,12 @@ func resolveGoSymbol(file string, src []byte, target string) ([]float64, error) 
 		ast.Inspect(f, func(n ast.Node) bool {
 			if c, ok := n.(*ast.CallExpr); ok && len(c.Args) >= 2 {
 				if _, sel := c.Fun.(*ast.SelectorExpr); sel {
-					if lit, ok := c.Args[0].(*ast.BasicLit); ok && lit.Value == quoted {
-						decls = append(decls, c.Args[1])
+					// x.Kind("flag", default, …) or x.KindVar(&v, "flag", default, …)
+					for i := 0; i < 2 && i+1 < len(c.Args); i++ {
+						if lit, ok := c.Args[i].(*ast.BasicLit); ok && lit.Value == quoted {
+							decls = append(decls, c.Args[i+1])
+							break
+						}
 					}
 				}
 			}

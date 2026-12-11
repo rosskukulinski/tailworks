@@ -82,7 +82,7 @@ func BuildBinariesTags(t testing.TB, tags string) string {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	cmd := exec.Command("go", "build", "-tags="+tags, "-o", dir+"/", "./cmd/tw", "./cmd/tw-mgmt", "./cmd/tw-hostd")
+	cmd := exec.Command("go", "build", "-tags="+acmeTags(tags), "-o", dir+"/", "./cmd/tw", "./cmd/tw-mgmt", "./cmd/tw-hostd")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -192,6 +192,7 @@ func (r *Results) Pass(name, detail string) { r.pass(name, detail) }
 // Tailworks runs the CLI.
 func (e *Env) Tw(args ...string) (stdout, stderr string, dur time.Duration, err error) {
 	full := append([]string{"--state-dir", e.StateDir}, args...)
+	acmeCacheFor(full) // acme.go
 	if e.Exec != nil {
 		return e.Exec(full)
 	}
@@ -420,7 +421,7 @@ func (e *Env) RedeployAfterPurge() {
 	e.TrackObjectNodes()
 	res.Numbers["redeploy_after_purge_ready_ms"] = dep.Timings["ready"]
 	res.pass("redeploy_after_purge", fmt.Sprintf("agent %s ready again on the same state dir in %v", dep.Endpoint.MagicDNS, d.Round(time.Millisecond)))
-	e.redeployAfterUndeploy() // redeploy.go (#364)
+	e.redeployAfterUndeploy(dep.Endpoint.MagicDNS) // redeploy.go (#364, #577)
 	var dr struct {
 		Killed []string `json:"killed"`
 		Purged int      `json:"objectsPurged"`
@@ -543,6 +544,7 @@ func (e *Env) Run() {
 		}
 	}
 	patch(tj, addConnects)
+	patch(filepath.Join(mcpDir, "tailworks.jsonc"), NoService) // noservice.go
 	// hello declares a dependency nothing grants (the template's connects is empty).
 	patch(filepath.Join(helloDir, "tailworks.jsonc"), func(b []byte) []byte {
 		return bytes.Replace(b, []byte(`"connects": []`), []byte(`"connects": ["tag:db"]`), 1)
@@ -766,7 +768,10 @@ func (e *Env) Run() {
 		}
 	}
 
-	// (e) kill --cascade: the CLI returns in < 1 s; later calls fail fast.
+	// (e) kill --cascade: the CLI returns promptly; later calls fail fast.
+	// The kill latency is reported (kill_cli_ms, kill_api_ms, kill_push_ms),
+	// not asserted: the 10 s bound only catches a hung kill, because the push
+	// to hostd alone has taken 1.4 s on a loaded runner (#723).
 	var kr struct {
 		Result struct {
 			Killed          []string `json:"killed"`
@@ -783,7 +788,7 @@ func (e *Env) Run() {
 	res.Numbers["kill_push_ms"] = kr.Result.PushMS
 	// The cascade covers the agent, its LookupAgent child and the narrowed
 	// SupportAgent child from check (d).
-	if d > e.tmo(time.Second) || len(kr.Result.Killed) != 3 || len(kr.Result.Pushed) != 3 {
+	if d > e.tmo(10*time.Second) || len(kr.Result.Killed) != 3 || len(kr.Result.Pushed) != 3 {
 		t.Fatalf("(e) kill: %v %+v", d, kr)
 	}
 	var worst time.Duration

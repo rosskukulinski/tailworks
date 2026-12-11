@@ -20,14 +20,14 @@ import (
 // not, it's a warning, not a failure: microvm deployments are refused (not
 // run in the process tier).
 func doctorMicroVM(s *state) (string, string, string) {
-	const setup = "sudo ~/.tailworks/bin/tw host setup --microvm   (one time; then tailworks runs as you)"
+	setup := hostSetupMicroVMCommand() + "   (one time; then tailworks runs as you)" // npm_vm.go
 	if _, err := os.Stat("/dev/kvm"); err != nil {
 		return "warn", "no /dev/kvm: microvm deployments are refused here (tier_unavailable)", "run on a host with KVM (bare metal, or a VM with nested virtualization)"
 	}
-	if in, npm := npmSelf(); npm { // npm_install.go
-		return "warn", "the npm package (" + in.Package + ") has no microVM guest: microvm deployments are refused here (tier_unavailable)", "install the release tarball for the microVM tier: scripts/get.sh (docs/INSTALL.md)"
+	if why, fix, ok := npmGuestProblem(); !ok { // npm_vm.go
+		return "warn", why + ": microvm deployments are refused here (tier_unavailable)", fix
 	}
-	share := filepath.Join(filepath.Dir(exeDir()), "share", "tailworks", "vm")
+	share := vmShareDir()
 	for _, a := range []string{"vmlinux", "rootfs.ext4"} {
 		if !isFile(filepath.Join(share, a)) {
 			return "warn", "this release has no microVM guest (" + filepath.Join(share, a) + " missing): process tier only", "install a linux release built with the microVM assets"

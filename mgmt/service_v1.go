@@ -648,7 +648,9 @@ func (m *Mgmt) PreflightBundle(ctx context.Context, r DeployRequest) (PreflightR
 			return res, err
 		}
 	}
-	res, err = m.Preflight(ctx, r.TenantID, PreflightRequest{SrcTags: src, Connects: connects, Public: pub != nil, Service: svcName, WorkloadTags: wlTags})
+	res, err = m.Preflight(ctx, r.TenantID, PreflightRequest{SrcTags: src, Connects: connects, Public: pub != nil, Service: svcName, WorkloadTags: wlTags,
+		Workload: r.Workload, Workflows: BundleWorkflows(r.Bundle),
+		serviceHTTPS: svcCfg != nil && svcCfg.Tailnet.HTTPS})
 	if err != nil {
 		return res, err
 	}

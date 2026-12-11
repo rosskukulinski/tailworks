@@ -152,6 +152,26 @@
    use (it sees a new incarnation) and deletes the blobs its old index
    pointed to. It doesn't delete the bucket's whole prefix: a replica
    might already be writing blobs for the new incarnation there.
+   (Amended 2026-11-29, #666 and #580: "deleted right after" became
+   "deleted a grace later". hostd queues each delete and does it
+   `-r2-gc-grace` (10 min) after the writer asks, because a get reads the
+   index and then opens the blob: an overwrite in between, on a replica
+   against a slow S3 backend, deleted the blob under the get, twice in a
+   row past its one retry. The grace is far longer than any get takes
+   from its index read to opening its blobs, so a get always finds the
+   blob it read. The queue is also a file in the host's data directory,
+   so a restart doesn't turn the queued blobs into orphans. With the `fs` backend each host also sweeps its own
+   disk (`-r2-sweep-every`, hourly): for each bucket directory it asks
+   mgmt which of its blobs older than `-r2-sweep-min-age` (1 h; a put
+   writes its blob before the row naming it) the index still names
+   (`POST …/stores/r2/{bucket}/referenced`, `admin|host`, no lease: the
+   host gives the IDs and learns only which of them are live, nothing it
+   doesn't already hold), and queues the rest behind the same grace.
+   That reclaims what the writer's deletes can't reach: blobs left on a
+   host the workload moved away from, the blobs of a deleted bucket on
+   every host, orphans from crashes. Referenced blobs stay, so a
+   workload that moves back still reads them. `s3` isn't swept: there
+   every delete reaches the shared backend.)
 
 8. **Operator surface.** A bucket is a store of kind `r2`, so the stores
    API (ADR-044) already covers it: `tw r2 bucket list|create|
@@ -191,9 +211,9 @@
 **Open.**
 
 - Per-tenant backends with credentials in mgmt custody.
-- An orphan-blob sweep; deleting a workload's blobs when it is deleted
-  (today they go when the bucket's store is deleted and next used, and
-  only from a host whose store object had them indexed).
+- An orphan-blob sweep for the `s3` backend (`fs` has one, §7); deleting
+  a workload's blobs on `s3` when it is deleted (today they go when the
+  bucket's store is deleted and next used).
 - `tw r2 object get|put` through mgmt to the lease holder.
 - Sharing a bucket between workloads (needs the stores' grant model).
 - Bucket mounts for containers (ADR-032): a FUSE or virtio-fs view of a

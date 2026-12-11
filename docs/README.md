@@ -49,8 +49,12 @@ design records (`design/`) don't; read them here on GitHub.
   demos and patterns go with their guides: `refund-approval`
   ([approvals](approvals.md)), `lock` ([locks](locks.md)), `node-workflow`
   ([the Node.js tier](node-tier.md)), `python` ([Python Workers](python.md)),
-  and `ai-agent` (an AI SDK agent whose tools need the `mcp` template deployed
-  as workload `mcp`; [its README](../js/packages/create-tailworks/templates/ai-agent/README.md)).
+  `ai-agent` (an AI SDK agent whose tools need the `mcp` template deployed
+  as workload `mcp`; [its README](../js/packages/create-tailworks/templates/ai-agent/README.md)),
+  `chat-agent` (Cloudflare's `AIChatAgent` chat example, with a chat page)
+  `pi-agent` (Cloudflare's Pi harness example) and `triage-desk` (a support
+  inbox in D1 where an LLM agent proposes and a person approves); they use
+  an LLM gateway on your tailnet, such as Aperture, when you point them at it.
   Each has a README.md: what it shows, how to run it, what to change.
 - [The launch demo](demo.md): `scripts/demo.sh` deploys an MCP server and an
   agent, shows a tool call allowed, then denied by one grant, then the agent
@@ -82,6 +86,7 @@ design records (`design/`) don't; read them here on GitHub.
 - Upgrade tailworks: [upgrading.md](upgrading.md)
 - Add hosts, place workloads, size a host: [hosts.md](hosts.md)
 - Move mgmt to Postgres, run mgmt replicas: [postgres.md](postgres.md)
+- Replicate Durable Objects to your own bucket (experimental): [do-replication.md](do-replication.md)
 - Run on Headscale: [headscale.md](headscale.md)
 
 ## Look up: reference

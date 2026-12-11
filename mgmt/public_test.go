@@ -69,7 +69,6 @@ func publicHost(t *testing.T, e *testEnv) *pushRecorder {
 	if _, _, err := e.m.RegisterHost(context.Background(), RegisterRequest{HostID: "h1", CapacityNodes: 100, Tiers: []string{"process"}, PushURL: "unix://" + sock}, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	keepHostsLive(t, e, "h1") // hostlive_test.go
 	return rec
 }
 

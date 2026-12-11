@@ -41,7 +41,7 @@ Status: **Built** as designed · **Differs**: built, but not as this RFC says ·
 | §4.6 | Node certificates with `lim`; spawn budgets (64 live, depth 3); `--cascade` | Built | ADR-025 |
 | §4.6, §6 | Per-request on-behalf-of assertions (`Tailnet-Assertion`, `actingFor`); `forward()` re-signs the act chain | Not built | A receiver sees the calling node, not the human it acts for. The SDK has no `actingFor`, `chain` or `forward()`: to call on, re-send the request from the calling node with `ctx.tailnet.fetch(new Request(url, request))` ([COMPAT.md](../COMPAT.md#identity)) |
 | §4.8, §6.1 | Stock `connect()` and `ctx.tailnet.connect()` | Built, differs | Raw TCP egress through the platform's egress entrypoints and netd's `DialEgress` (ADR-052). `ctx.tailnet.connect()` throws `not_supported` in plain-DO mode (no per-object identity before WD-3); stock `secureTransport` TLS doesn't work through workerd's `connect()` handlers, so TLS is `tls: "netd"` (hostd originates it) or off on the tailnet |
-| §6.2, §6.3 | Go and Python verifiers | Not built | The packages are `@tailworks/tailnet`, `@tailworks/mcp`, `@tailworks/node` and `create-tailworks` |
+| §6.2, §6.3 | Go and Python verifiers | Not built | The packages are `@tailworks/tailnet` (with `@tailworks/tailnet/mcp`), `@tailworks/node` and `create-tailworks` |
 | §4.11, §5.5 | Kill tiers 1 and 2 | Built | Tier 1 resets flows and closes the node; tier 2 deletes the device after a tombstone window |
 | §4.11, §5.5 | Kill tier 3 (posture flip on `custom:tw-live`) | Not built | `tw kill` reports it as unavailable |
 | §4.10 | Hash-chained, host-signed audit; `tw audit`; trace IDs | Built | Request logs, metrics and traces are ADR-045 (`tw logs`, `tw telemetry`) |
@@ -273,7 +273,7 @@ This holds until Tailscale can carry per-node cap values (TS-2).
 
 **Object→object calls inside a tenant.** DO bindings and JS RPC stay in-process; they don't take a network hop. But the platform wrapper asks netd's local policy evaluator (an internal call of about 0.1 ms) whenever caller and callee tags differ. A narrowed sub-agent therefore can't use its parent's broader authority through a binding. `tw init` writes the Worker→DO grant for generated code.
 
-**MCP.** Inside the tailnet, WireGuard plus WhoIs is the authentication. There's no OAuth dance, which matches MCP's model of environment-provided credentials for local transports. `@tailworks/mcp` checks `who.caps("<domain>/cap/mcp")` per tool. Stateful limits such as a daily budget use a **budget DO** per (root principal, tool), which serialises spend. Out-of-tailnet MCP clients are out of MVP scope; the v1 path is RFC 9728 metadata pointing at tsidp.
+**MCP.** Inside the tailnet, WireGuard plus WhoIs is the authentication. There's no OAuth dance, which matches MCP's model of environment-provided credentials for local transports. `@tailworks/tailnet/mcp` checks `who.caps("<domain>/cap/mcp")` per tool. Stateful limits such as a daily budget use a **budget DO** per (root principal, tool), which serialises spend. Out-of-tailnet MCP clients are out of MVP scope; the v1 path is RFC 9728 metadata pointing at tsidp.
 
 ### 4.6 On-behalf-of assertions and delegation
 
@@ -694,7 +694,7 @@ export class SupportAgent extends DurableObject<Env> {
 import { createMcpHandler } from "agents/mcp/server";   // stateless; McpAgent is deprecated upstream
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { withTailnet, caller, authorizeTool, budget } from "@tailworks/mcp";
+import { withTailnet, caller, authorizeTool, budget } from "@tailworks/tailnet/mcp";
 
 const server = (env: Env) => {
   const s = new McpServer({ name: "payments", version: "1.0.0" });

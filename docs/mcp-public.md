@@ -151,7 +151,7 @@ So register the client by hand:
 ## 4. The MCP server
 
 Start from the `mcp` template (`tw init mcp --template mcp`) and change three
-files. Public OAuth needs `@tailworks/mcp` with `publicOAuth` and
+files. Public OAuth needs `@tailworks/tailnet/mcp` with `publicOAuth` and
 `requester()` (the first release after 0.5.0).
 
 ```jsonc
@@ -195,8 +195,8 @@ files. Public OAuth needs `@tailworks/mcp` with `publicOAuth` and
 import { createMcpHandler } from "agents/mcp/server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { withTailnet, requester, authorizeTool, introspectionVerifier, mcpError } from "@tailworks/mcp";
-export { TwBudget } from "@tailworks/mcp/budget-do";
+import { withTailnet, requester, authorizeTool, introspectionVerifier, mcpError } from "@tailworks/tailnet/mcp";
+export { TwBudget } from "@tailworks/tailnet/mcp/budget-do";
 
 let ENV: Env;
 

@@ -13,7 +13,7 @@ cgroup pids and vsock but not erofs, so tailworks builds its own:
 - **Output:** `vmlinux` (x86_64: the ELF vmlinux; arm64: the uncompressed
   `Image`), `kernel.config`, `kernel.json` (input and output hashes,
   `erofs`/`overlayfs`). One kernel serves the DO tier and container guests;
-  `tw-hostd -vm-container-kernel` can name another, and hostd offers
+  `TW_VM_CONTAINER_KERNEL` in tw-hostd's environment can name another, and hostd offers
   containers only when the container kernel has erofs.
 
 The macOS (Virtualization.framework) guest kernel is separate for now:

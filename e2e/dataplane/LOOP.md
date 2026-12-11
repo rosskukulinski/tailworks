@@ -111,7 +111,7 @@ with a fenced-store write after each grant and renew.
 |---|---|
 | D1 | One live serving copy: once a copy at a newer epoch has answered, no older epoch answers a request sent after that. No older epoch's Pulse egress arrives more than 1 s after the newer copy's first |
 | D1-reg | The DO counter, per epoch: increments are unique and increase in real-time order, and a read sees every increment acknowledged before it was sent. Writes survive a restart on the same host. Across a move the copy starts empty (documented) |
-| D2 | Fencing: two lock holders never overlap within an epoch, or across a takeover of a stalled or cut-off host. Tokens only go up. The store never accepts a token lower than one it has accepted. An overlap within an epoch right after a forward clock step on the lock's host is a note, not a failure, until #569 is decided |
+| D2 | Fencing: two lock holders never overlap within an epoch, or across a takeover of a stalled or cut-off host. Tokens only go up. The store never accepts a token lower than one it has accepted. An overlap within an epoch right after a forward clock step on the lock's host is a note, not a failure: documented behaviour (#569, docs/locks.md "Failure modes") |
 | D3 | Queues: every acknowledged send is delivered. No two deliveries of a message carry the same `attempts`. Outside a fault window, no attempt is counted for a delivery that never reached `queue()`. Retried messages come back. Poison stops at `max_retries + 1` and reaches the dead-letter queue |
 | D4 | Every acknowledged D1 insert is there at the end |
 | KV | Only what docs/kv.md documents: a read sees the workload's own last acknowledged write (or a later one) and nothing never written, across restarts, moves and takeovers, and after healing. A key put with `expirationTtl` 60 s is there until it expires and gone after, in real time shifted by the writer's and reader's clock offsets |
@@ -150,8 +150,8 @@ mgmt waits out the old host's lease. Four extra faults:
 
 | ID | Invariant |
 |---|---|
-| C1 | At most one run per (workload, trigger, scheduled minute), across all hosts. Note, not failure: a rerun on the host a workload moved to, with a clock step between (#600). A rerun after hostd restarted under a clock step fails (#594, fixed) |
-| C2 | No two runs of one trigger overlap: no run reports anything more than 1 s after a later run of the trigger started |
+| C1 | At most one run per (workload, trigger, scheduled minute), across all hosts. A rerun on the host a workload moved to, with a clock step between, fails (#600, fixed: mgmt hands the new host the last minute the old one reported). Note, not failure: such a rerun when a fault hit the first host within 5 s of its run, before a heartbeat could report it. A rerun after hostd restarted under a clock step fails (#594, fixed) |
+| C2 | No two runs of one trigger overlap: no run reports anything more than 1 s after a later run of the trigger started. Note, not failure: a stateless workload's run on a host that was taken over, beside the new host's run (documented, #566: no-overlap holds per host) |
 | C3 | No run starts on a host cut off from mgmt for more than `FenceAfter` (by `scheduledTime`), or on a host after the workload was seen active elsewhere (5 s for a live move). Every due minute runs, unless the trigger's previous run is in flight or the minute is in a fault window (+30 s) |
 | C4 | After a schedule change is active, a trigger only the old schedule has never fires, and a new one fires at its first matching minute |
 | A1 | No alarm fires on a host after the workload was seen active elsewhere, and no alarm (chain, seq) fires on two hosts. A set alarm fires unless the object moved or was re-armed before it was due (extended over fault windows). `scheduleEvery` has no gap over 10 s outside fault windows |
@@ -163,7 +163,8 @@ mgmt waits out the old host's lease. Four extra faults:
 
 Not yet: hosts whose clocks *differ* (each host its own offset). The
 harness gives every process the same environment, so the clock faults step
-every host together. #600 already shows the cross-host rerun.
+every host together. A move under a clock step already exercises the
+cross-host case (#600).
 
 ## Deploys (issue #421)
 
@@ -220,10 +221,13 @@ and the results are in [ledger/r2.md](ledger/r2.md).
 ## Routing (issue #422)
 
 `TestRouting` (`routing_test.go`, `check_routing_test.go`) runs the same
-cluster with three stateful workloads (`testdata/routing`): `rt-a` (public
+cluster with four stateful workloads (`testdata/routing`): `rt-a` (public
 routes, and a service binding to B), `rt-b` (the binding's target, fetch
-and RPC) and `rt-ws` (a Durable Object echoing on hibernatable
-WebSockets). Every answer carries the answering copy's (host, epoch, ver).
+and RPC), `rt-ws` (a Durable Object echoing on hibernatable
+WebSockets) and `rt-tcp` (a Durable Object that holds outbound TCP
+tunnels, `connect()`, to a peer on `rt-rec`, and answers on them;
+`routing_tcp_test.go`, #778). Every answer carries the answering copy's
+(host, epoch, ver).
 Its ledger is [ledger/routing.md](ledger/routing.md).
 
 ```sh
@@ -238,6 +242,13 @@ TW_DP_REPLAY=<results dir> go test -tags e2edataplane -run TestRoutingReplay ./e
   of scope), a tailnet caller `rt-cli` (A, B, the binding paths, the
   WebSockets, probes of every endpoint and listener ever seen), and
   `rt-rec`, which A tells about every `/gate` request before answering.
+  `rt-rec` is also the far end of `rt-tcp`'s tunnels: `rt-cli` asks the
+  object for a tunnel with a streaming request that keeps it open, and the
+  peer then sends a numbered line on it every 200 ms, which the object
+  answers, as the WebSocket clients do. The object also writes a line of
+  its own every second, stamped with when it wrote it; N1 takes that as
+  the "sent" time, so bytes a fenced copy wrote into a tunnel while hostd
+  was stopped, and that went out on resume (#769), are stale answers.
 - **Faults:** the table above's host faults, run against the host of one
   of the scenario's workloads, plus `move` (of A, B or the DO workload),
   `paths` (redeploy A with `/gate/*` added to or removed from its public
@@ -253,11 +264,11 @@ TW_DP_REPLAY=<results dir> go test -tags e2edataplane -run TestRoutingReplay ./e
 
 | ID | Invariant |
 |---|---|
-| N1 | No request (public, tailnet, binding, WebSocket) is answered by a copy past its fence: once a newer epoch of a workload has answered, an older one doesn't answer a request sent after that (live moves: 5 s). After B moves, binding calls reach its new copy within the 5 s cache TTL + 15 s of it answering directly |
+| N1 | No request (public, tailnet, binding, WebSocket, TCP tunnel) is answered by a copy past its fence: once a newer epoch of a workload has answered, an older one doesn't answer a request sent after that (live moves: 5 s). After B moves, binding calls reach its new copy within the 5 s cache TTL + 15 s of it answering directly |
 | N2 | A revoked binding (B undeployed) stops answering within the cache TTL (5 s) + 1 s |
 | N3 | B sees the calling A copy's node on every binding call (fetch and RPC) and `rt-cli` on direct calls; A sees `rt-cli` on tailnet requests and a public requester on public ones |
 | N4 | An unlisted public path never reaches workerd; a tailnet-only path over the public listener is always `404 not_public`; a route change applies within 10 s |
-| N5 | Per WebSocket: replies in order, no duplicates, none skipped (hibernation included); a message left unanswered has its connection closed within 45 s, or 15 s after its host's stall or cut ends |
+| N5 | Per WebSocket and per TCP tunnel: replies in order, no duplicates, none skipped (hibernation included); a message left unanswered has its connection closed within 45 s, or 15 s after its host's stall or cut ends |
 | N6 | Availability per path, reported; ≥ 90% outside fault windows (+60 s). Recovery time per path after each fault is in the notes |
 | N0 | Convergence: after healing, every workload active and every path answering within 60 s |
 

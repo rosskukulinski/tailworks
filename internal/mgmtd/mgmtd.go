@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/approvecap"
 	"github.com/rosskukulinski/tailworks/internal/obs"
 	"github.com/rosskukulinski/tailworks/internal/registry"
@@ -272,7 +273,7 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 	}
 	if o.TSNetHostname != "" {
 		if o.TSNetControlURL == "" {
-			return nil, errors.New("-tsnet-hostname needs an explicit -tsnet-control-url")
+			return nil, errors.New("-tsnet-hostname needs an explicit -tsnet-control-url: https://controlplane.tailscale.com for Tailscale, or your Headscale URL")
 		}
 		ts = &tsnet.Server{Hostname: o.TSNetHostname, Dir: filepath.Join(o.StateDir, "tsnet"), ControlURL: o.TSNetControlURL,
 			Logf: func(string, ...any) {}}
@@ -291,6 +292,9 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 			ts.AuthKey = k
 		}
 		rt.TS = ts
+		if err := acmecache.Link(ts.Dir); err != nil { // test builds only (#790)
+			log.Warn("test hook: shared ACME certs dir failed", "err", err)
+		}
 		// Before anything uses the node's LocalAPI client: Close drains it
 		// (internal/tsnetlc). ADR-019 rule 4: OmitAuth skips the LocalAPI's
 		// per-call peer-credential check (~25 ms per WhoIs on macOS); it is
@@ -329,7 +333,9 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 	mcfg := mgmt.Config{Store: store, Custody: custody, Broker: &mgmt.Broker{BaseURL: o.TSAPIURL},
 		IDSecret: secret, ReplicaID: replicaID, ReapInterval: o.ReapInterval, DeviceDeleteDelay: o.DeviceDeleteDelay, Log: log,
 		OperatorTailnet: self.Tailnet, OperatorControlURL: o.TSNetControlURL, NoMirror: o.NoMirror, WarmKeys: o.WarmKeys, WarmKeyTTL: o.WarmKeyTTL,
-		RevokeWarmKeysOnClose: o.RevokeWarmKeysOnClose, Version: o.Version, ReleaseDir: filepath.Join(o.StateDir, "releases")}
+		RevokeWarmKeysOnClose: o.RevokeWarmKeysOnClose, Version: o.Version, ReleaseDir: filepath.Join(o.StateDir, "releases"),
+		DOFailoverInterval: mgmt.DefaultDOFailoverInterval,
+	}
 	switch o.RegistryDir {
 	case "off":
 	case "":

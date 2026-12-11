@@ -49,7 +49,7 @@ var TailnetError = class _TailnetError extends Error {
   docUrl;
   traceId;
   status;
-  /** Human-readable detail (message may be JSON; see @tailworks/mcp). */
+  /** Human-readable detail (message may be JSON; see @tailworks/tailnet/mcp). */
   detail;
   constructor(code, message, init = {}) {
     super(message ?? CATALOG[code]?.title ?? code);
@@ -274,7 +274,7 @@ function createContainer(tw, ctx, cls, spec, self) {
         for (; ; ) {
           const v = await op("monitor", { gen: g });
           if (v.done) {
-            if (gen === g) {
+            if (gen === g && !starting) {
               running = false;
               save();
             }
@@ -367,7 +367,7 @@ function createContainer(tw, ctx, cls, spec, self) {
       for (; ; ) {
         const v = await op("monitor", { gen: g });
         if (!v.done) continue;
-        if (gen === g) {
+        if (gen === g && !starting) {
           running = false;
           save();
         }
@@ -1406,6 +1406,23 @@ function killedMark(ctx) {
     return void 0;
   }
 }
+async function reviveKilled(tw, ctx, cls) {
+  const oname = ctx?.id?.name;
+  if (!tw || !oname) return false;
+  let r;
+  try {
+    r = await tw.call("ensure", { as: { class: cls, name: oname } });
+  } catch {
+    return false;
+  }
+  if (!r?.ok || !r.value?.objectID) return false;
+  try {
+    ctx.storage.kv.delete("__tw_killed");
+  } catch {
+    return false;
+  }
+  return true;
+}
 var KILL_SELF_GATED = /* @__PURE__ */ new Set(["constructor", "fetch", "__tw_kill", "__tw_intercept"]);
 var KILL_NOOP = /* @__PURE__ */ new Set(["alarm", "webSocketMessage", "webSocketClose", "webSocketError"]);
 function findDescriptor(o, p) {
@@ -1434,7 +1451,10 @@ function killGate(obj, cls, info) {
           const k = killedMark(t.ctx);
           if (k) {
             if (KILL_NOOP.has(p)) return Promise.resolve(void 0);
-            throw killedErr(k);
+            return reviveKilled(twOf.get(t), t.ctx, cls).then((ok) => {
+              if (!ok) throw killedErr(k);
+              return tracedEntry(info, p, args, (a) => v.apply(t, a));
+            });
           }
         }
         return tracedEntry(info, p, args, (a) => v.apply(t, a));
@@ -1496,7 +1516,7 @@ function wrapPlainClass(C, name, bindings, opts) {
   if (typeof proto.fetch === "function") {
     W.prototype.fetch = async function(req) {
       const k = this.ctx.storage.kv.get("__tw_killed");
-      if (k) return killedResponse(k);
+      if (k && !await reviveKilled(twOf.get(this), this.ctx, name)) return killedResponse(k);
       req = await sealedRequest(twOf.get(this), req);
       if (this.__tw_ensure) await this.__tw_ensure;
       if (this.__tw_denied) return this.__tw_denied.toResponse();

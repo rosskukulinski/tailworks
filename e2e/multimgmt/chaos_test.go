@@ -4,9 +4,11 @@ package multimgmt
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -259,7 +261,7 @@ func runWorkload(ctx context.Context, c *cluster, g *rng, s setup, h *history, w
 	wg.Wait()
 }
 
-// hostLoop heartbeats h1 through any replica every 3 s (hostd's period).
+// hostLoop heartbeats h1 through any replica every 3 s (hostd's period before #489; it is 1 s now).
 func hostLoop(ctx context.Context, c *cluster, g *rng, s setup) {
 	for ctx.Err() == nil {
 		c.callAny(g, "h1", "PUT", "/v1/hosts/h1/status", map[string]any{"liveNodes": 0,
@@ -272,6 +274,39 @@ func hostLoop(ctx context.Context, c *cluster, g *rng, s setup) {
 }
 
 // ---- oracle ----
+
+// mmI3Referenced returns the key IDs ever committed to an object or
+// released as a credential: each object's key_id, and the keyID of every
+// mint and credential record in the audit chain or still in the outbox.
+func mmI3Referenced(db *sql.DB) map[string]bool {
+	ref := map[string]bool{}
+	add := func(q string, record bool) {
+		rows, err := db.Query(q)
+		if err != nil {
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var v string
+			rows.Scan(&v)
+			var r struct {
+				Kind   string
+				Detail struct{ KeyID string }
+			}
+			if !record {
+				ref[v] = true // objects.key_id
+				continue
+			}
+			if json.Unmarshal([]byte(v), &r) == nil && (r.Kind == "mint" || r.Kind == "credential") && r.Detail.KeyID != "" {
+				ref[r.Detail.KeyID] = true
+			}
+		}
+	}
+	add("SELECT key_id FROM objects WHERE key_id<>''", false)
+	add("SELECT raw FROM audit WHERE kind IN ('mint','credential')", true)
+	add("SELECT record FROM audit_outbox", true)
+	return ref
+}
 
 type invariant struct {
 	ID       string `json:"id"`
@@ -323,13 +358,11 @@ func checkInvariants(t *testing.T, c *cluster, g *rng, s setup, h *history, r *r
 		os.WriteFile(filepath.Join(r.dir, "pending.txt"), []byte(sb.String()), 0o600)
 	}
 
-	// I3: at most one undeleted key per object; every minted object's credential is releasable.
-	liveDup := 0
-	for _, n := range c.ts.liveKeyCounts() {
-		if n > 1 {
-			liveDup++
-		}
-	}
+	// I3: at most one undeleted key per object; every minted object's
+	// credential is releasable. mmI3Check (i3oracle_test.go) tolerates only
+	// a SIGKILL orphan (#776).
+	dup, tolerated := mmI3Check(c.ts.liveObjectKeys(), mmI3Referenced(db), c.killTimes())
+	liveDup := len(dup)
 	rows, _ := db.Query("SELECT id FROM objects WHERE tenant_id=$1 AND status='minted'", s.tenantID)
 	var minted []string
 	for rows.Next() {
@@ -339,12 +372,15 @@ func checkInvariants(t *testing.T, c *cluster, g *rng, s setup, h *history, r *r
 	}
 	rows.Close()
 	badCred := 0
+	var badEx []string
 	for _, id := range minted {
-		if st, _, _, _ := c.callAny(g, "h1", "POST", fmt.Sprintf("/v1/objects/%s/credentials?epoch=%d", id, s.epoch), nil); st/100 != 2 {
+		if st, b, _, _ := c.callAny(g, "h1", "POST", fmt.Sprintf("/v1/objects/%s/credentials?epoch=%d", id, s.epoch), nil); st/100 != 2 {
 			badCred++
+			badEx = append(badEx, fmt.Sprintf("%s:%d %.120s", id, st, b))
 		}
 	}
-	add("I3", liveDup == 0 && badCred == 0, "objects with >1 undeleted key: %d; minted objects whose credential can't be released: %d/%d", liveDup, badCred, len(minted))
+	add("I3", liveDup == 0 && badCred == 0, "objects with >1 undeleted key: %d %v; minted objects whose credential can't be released: %d/%d %v; SIGKILL orphans tolerated: %d %v",
+		liveDup, first(dup, 5), badCred, len(minted), first(badEx, 5), len(tolerated), first(tolerated, 5))
 
 	// I5: no root over maxLive.
 	var over int
@@ -847,6 +883,24 @@ func TestMM_S9_HotTenant(t *testing.T) {
 	})
 }
 
+// stormKillTimeout bounds one storm-kill request (issue #788). The shared
+// client's 5 s is too tight for these: a cascade kill works through its
+// tree one object at a time (kill write, custody delete, device delete,
+// and an audit append each), and every audit append in the cluster takes
+// the mgmt chain's head row (audit_heads ... FOR UPDATE) for its own short
+// transaction, so 12 overlapping cascade kills queue on that row behind
+// each other and behind the background workload's appends. No network call
+// or device delete runs under the lock; on a loaded runner the queue alone
+// passed 5 s on all replicas at once. 30 s still fails a kill that hangs.
+const stormKillTimeout = 30 * time.Second
+
+// stormClient is replica i's client with stormKillTimeout. It shares the
+// replica's transport, so it opens no connections of its own.
+func (c *cluster) stormClient(i int) *http.Client {
+	hc := c.client(i)
+	return &http.Client{Transport: hc.Transport, Timeout: stormKillTimeout}
+}
+
 // S10: kill storm: every 3 s, overlapping cascade kills of the same live
 // trees through every replica at once.
 func TestMM_S10_KillStorm(t *testing.T) {
@@ -877,7 +931,7 @@ func TestMM_S10_KillStorm(t *testing.T) {
 					go func() {
 						defer wg.Done()
 						t0 := time.Now()
-						st, b, err := c.callAs(rep, "", "DELETE", "/v1/objects/"+root+"?cascade=true&reason=storm", nil)
+						st, b, err := c.callWith(c.stormClient(rep), "", "DELETE", "/v1/objects/"+root+"?cascade=true&reason=storm", nil)
 						rec := opRec{T: t0.UnixMilli(), Op: "storm-kill", Arg: root, Replica: rep, Status: st, Ms: time.Since(t0).Milliseconds()}
 						if err != nil {
 							rec.Err = err.Error()

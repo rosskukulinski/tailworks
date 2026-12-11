@@ -66,14 +66,20 @@ move](locks.md). So when the workload moves (`tw deploy --replace
   host, and none acts on the old host after it is fenced
   (`e2e/dataplane:TestDataplaneWorkflows`, scenario `workflows-move`, W4).
   Create them again on the new copy if they must finish.
-- **Their approvals stay listed** in `tw approvals` (on the old host) and
-  can't be decided: `tw approve` answers `approval_not_pending`.
-- **A move back resumes them.** If the workload later returns to a host
-  it ran on before, that host's old storage is used again: its instances
-  replay from their stored steps, late sleeps end at once, and they wait
-  for their events and approvals as before. Whether a move back should
-  start empty instead is
-  [#565](https://github.com/rosskukulinski/tailworks/issues/565).
+- **Their approvals leave the list.** `tw approve` lists a pending
+  approval only from the host that holds its workload's lease now, so the
+  old host's waits no longer show (decided ones stay in `--decided`).
+- **A move back starts empty too.** If the workload later returns to a
+  host it ran on before, that host discards its old copy of the
+  workload's Durable Object storage before the workload starts, and the
+  approvals that were still pending there go with it: the instances
+  don't come back
+  ([#565](https://github.com/rosskukulinski/tailworks/issues/565)).
+- **`tw undeploy`, then a deploy again on the same host, keeps them.**
+  The lease never went to another host, so the storage is the newest copy:
+  instances, and their pending approvals, carry on
+  ([#577](https://github.com/rosskukulinski/tailworks/issues/577)). While
+  the workload is undeployed its pending approvals aren't listed.
 - Not supported: `script_name` (another Worker's Workflow; call that
   workload over the tailnet) and `schedules` (use `triggers.crons` and
   create the instance in `scheduled()`). Both are refused at deploy.
@@ -97,7 +103,7 @@ export class RefundWorkflow extends AgentWorkflow<RefundAgent, { order: string; 
 With plain `step.waitForEvent("ok?", { type: "approval" })`, the event's
 `payload` is `{ approved, approver, comment, reason?, metadata, decidedAt }`.
 
-When the wait starts, tailworks lists it (`tw approvals`, the admin UI,
+When the wait starts, tailworks lists it (`tw approve`, the admin UI,
 `GET /_tw/approvals`) and records `approval_requested` in the audit log.
 
 **Only tailworks delivers an approval.** App code cannot send an event of type
@@ -120,7 +126,7 @@ Three ways, all with the decider's own tailnet identity:
 | From | How | Identity and grant checked |
 |---|---|---|
 | your app's own page on the workload's (or an object's) node | `POST /_tw/approvals/<workflow>/<instance>`, JSON `{"decision": "approve" \| "reject", "comment": "…"}`; `GET /_tw/approvals` lists what you may decide | the request's WireGuard caller; its `github.com/rosskukulinski/tailworks/cap/approve` grants toward that node |
-| a terminal on a `tw link`ed machine | `tw approvals [workload]`, `tw approve <workload> <instance> [--reject] [--comment …]` | mgmt's WhoIs of your machine; your `github.com/rosskukulinski/tailworks/cap/approve` grants toward `tag:tw-mgmt` |
+| a terminal on a `tw link`ed machine | `tw approve [workload]` lists, `tw approve <workload> <instance> [--reject] [--comment …]` decides | mgmt's WhoIs of your machine; your `github.com/rosskukulinski/tailworks/cap/approve` grants toward `tag:tw-mgmt` |
 | the admin UI | **approvals** page, Approve / Reject | the same as `tw approve` |
 
 `/_tw/approvals` is answered by tailworks, never by your code. A `POST` must be
@@ -167,7 +173,22 @@ amount, and the on-call bot may only reject:
 ```
 
 A refused decision is `403 cap_missing`, naming what was missing and the
-grant to add (`snippet`); the instance keeps waiting.
+grant to add (`snippet`); the instance keeps waiting. So is
+`GET /_tw/approvals` from someone with no grant toward the node at all,
+which is what the app's page shows first. The `snippet` is a complete
+grant with your own identity as `src` and the real `dst`: the node's tags
+(and `tcp:443` when the app has `tailnet.https`) for a decision on the
+app's page, or `tag:tw-mgmt` for `tw approve` and the admin UI. If others
+should approve too, put a group in `src` instead.
+
+`tw deploy` warns when an app has Workflows but no approve grant covers
+them yet: none whose `dst` reaches the workload's tags or `tag:tw-mgmt`
+and whose values allow the app and Workflow. It prints the grant to paste
+with `src` left as `"<who approves>"`, and `--json` lists the warning in
+`warnings`. It's a warning, not a failure: "no approver yet" is a valid
+state. There's no warning when mgmt can't read the policy. `tw policy`
+prints both grants above for an app with Workflows, as an optional
+section; `tw policy --apply` never writes them.
 
 An approval is decided once. The first decision tailworks accepts is the
 one delivered; any other, including one sent at the same moment by
@@ -201,9 +222,11 @@ refusals are made and recorded by hostd itself.
 
 ## Noticing a waiting approval
 
-`tw approvals` lists what is waiting, oldest first, with its age and
-params; the admin UI's approvals page shows the same. Neither needs a
-tenant ID: both default to the tenants on your own tailnet, which
+`tw approve` (or `tw approve <workload>`) with no instance lists what is
+waiting, oldest first, with its age and params, and `--decided` adds the
+decided and timed-out ones the hosts still keep. (`tw approvals` still
+works as a hidden alias that only lists.) The admin UI's approvals page
+shows the same. Neither needs a tenant ID: both default to the tenants on your own tailnet, which
 `GET /v1/whoami` reports (`tenants`, with your `approveGrants`). Pass
 `--tenant` (or open `/ui/approvals?tenant=<tenant ID>`) only when your
 tailnet has several.

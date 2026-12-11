@@ -48,11 +48,13 @@ func TestQueues(t *testing.T) {
 func testQueues(t *testing.T, backend string) {
 	s := startSuiteCapsOpts(t, fakemgmt.Config{}, tailcfg.PeerCapMap{nettest.TestCap: []tailcfg.RawMessage{nettest.TestCapValue}}, onBackend(backend, func(o *hostdtest.Options) {
 		// FenceAfter is short so FencedHostConsumesNothing fences quickly,
-		// but not 1 s: on a loaded runner a heartbeat round trip or an
-		// assignment sync now and then takes over a second, and every such
-		// moment stopped the consumer loops. A loop stopped just as its
-		// claim landed lost the claim, counted as an attempt (#392).
-		o.FenceAfter, o.HeartbeatEvery = 3*time.Second, 100*time.Millisecond
+		// but well above a heartbeat round trip on a loaded runner. At 1 s
+		// every slow heartbeat stopped the consumer loops (a loop stopped
+		// just as its claim landed lost the claim, counted as an attempt);
+		// at 3 s a stalled runner still fenced the workload now and then,
+		// and its requests got 503 upstream_unavailable (#392). 5 s, as
+		// for the other store suites (#598).
+		o.FenceAfter, o.HeartbeatEvery = 5*time.Second, 100*time.Millisecond
 		o.QueueVisibility = 3 * time.Second
 	}))
 	e := s.e
@@ -80,10 +82,16 @@ func testQueues(t *testing.T, backend string) {
 		}
 		return out.Recs
 	}
+	// deliveryWait bounds a wait for a delivery. It is only a failure
+	// bound, not the behaviour under test: a loaded runner can take many
+	// seconds for a claim, a batch and the consumer's log write (#392).
+	// Where timing is the behaviour (a delay or a batch timeout), the
+	// subtest checks a lower bound on the delivery's own timestamps.
+	const deliveryWait = 60 * time.Second
 	// wait returns the delivery of k with attempts n, waiting for it.
-	wait := func(k string, n int, timeout time.Duration) queueRec {
+	wait := func(k string, n int) queueRec {
 		t.Helper()
-		deadline := time.Now().Add(timeout)
+		deadline := time.Now().Add(deliveryWait)
 		for {
 			for _, r := range recs() {
 				if r.K == k && r.Attempts == n {
@@ -91,7 +99,7 @@ func testQueues(t *testing.T, backend string) {
 				}
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("no delivery of %s attempt %d within %v; log: %+v", k, n, timeout, recs())
+				t.Fatalf("no delivery of %s attempt %d within %v; log: %+v", k, n, deliveryWait, recs())
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
@@ -117,7 +125,7 @@ func testQueues(t *testing.T, backend string) {
 	t.Run("BatchBySize", func(t *testing.T) {
 		call("/batch", "ks", "s1,s2,s3")
 		for _, k := range []string{"s1", "s2", "s3"} {
-			if r := wait(k, 1, 15*time.Second); r.Batch != 3 || r.Queue != "jobs" || r.TS == 0 {
+			if r := wait(k, 1); r.Batch != 3 || r.Queue != "jobs" || r.TS == 0 {
 				t.Fatalf("%s: %+v (want one batch of 3)", k, r)
 			}
 		}
@@ -126,7 +134,7 @@ func testQueues(t *testing.T, backend string) {
 	t.Run("BatchByTimeout", func(t *testing.T) {
 		st := ms()
 		call("/send", "k", "t1")
-		r := wait("t1", 1, 15*time.Second)
+		r := wait("t1", 1)
 		if r.Batch != 1 || r.At-st < 900 {
 			t.Fatalf("t1: %+v after %d ms (want a batch of 1 after max_batch_timeout 1 s)", r, r.At-st)
 		}
@@ -134,31 +142,33 @@ func testQueues(t *testing.T, backend string) {
 
 	t.Run("RetryWithDelay", func(t *testing.T) {
 		call("/send", "k", "r1", "do", "retry-once", "rd", "2")
-		first := wait("r1", 1, 15*time.Second)
-		second := wait("r1", 2, 20*time.Second)
+		first := wait("r1", 1)
+		second := wait("r1", 2)
 		if !first.Retried || second.At-first.At < 1800 || second.ID != first.ID {
 			t.Fatalf("retry: %+v then %+v (want attempt 2 ≥ 2 s later)", first, second)
 		}
 	})
 
 	t.Run("DelaySeconds", func(t *testing.T) {
+		// "Not delivered before the delay" is the behaviour, so the lower
+		// bound stays tight; how late it comes is only deliveryWait's.
 		st := ms()
 		call("/send", "k", "d1", "delay", "2")
-		if r := wait("d1", 1, 20*time.Second); r.At-st < 1900 {
+		if r := wait("d1", 1); r.At-st < 1900 {
 			t.Fatalf("delaySeconds 2 delivered after %d ms", r.At-st)
 		}
 		st = ms()
 		call("/slow", "k", "sl1") // the SLOW binding's delivery_delay: 2
-		if r := wait("sl1", 1, 20*time.Second); r.At-st < 1900 {
+		if r := wait("sl1", 1); r.At-st < 1900 {
 			t.Fatalf("delivery_delay 2 delivered after %d ms", r.At-st)
 		}
 	})
 
 	t.Run("MaxRetriesDeadLetter", func(t *testing.T) {
 		call("/send", "k", "f1", "do", "fail")
-		wait("f1", 1, 15*time.Second)
-		wait("f1", 2, 15*time.Second)
-		deadline := time.Now().Add(15 * time.Second)
+		wait("f1", 1)
+		wait("f1", 2)
+		deadline := time.Now().Add(deliveryWait)
 		for {
 			var peek struct {
 				Messages []struct {
@@ -186,13 +196,13 @@ func testQueues(t *testing.T, backend string) {
 
 	t.Run("ThrowRetriesBatch", func(t *testing.T) {
 		call("/batch", "ks", "x1,x2", "do", "throw-once")
-		wait("x1", 2, 20*time.Second)
-		wait("x2", 2, 20*time.Second)
+		wait("x1", 2)
+		wait("x2", 2)
 	})
 
 	t.Run("ExplicitAckSurvivesThrow", func(t *testing.T) {
 		call("/send", "k", "a1", "do", "ack-explicit")
-		wait("a1", 1, 15*time.Second)
+		wait("a1", 1)
 		time.Sleep(3 * time.Second)
 		if n := count("a1"); n != 1 {
 			t.Fatalf("an explicitly acked message was delivered %d times", n)
@@ -202,13 +212,13 @@ func testQueues(t *testing.T, backend string) {
 	t.Run("ContentTypes", func(t *testing.T) {
 		call("/types")
 		for _, k := range []string{"text:hello", "bytes:1,2,3", "v8:5:two"} {
-			wait(k, 1, 15*time.Second)
+			wait(k, 1)
 		}
 	})
 
 	t.Run("FromFacet", func(t *testing.T) {
 		call("/do/send", "k", "fb1")
-		if r := wait("fb1", 1, 15*time.Second); r.From != "facet" {
+		if r := wait("fb1", 1); r.From != "facet" {
 			t.Fatalf("facet send: %+v", r)
 		}
 	})
@@ -225,16 +235,16 @@ func testQueues(t *testing.T, backend string) {
 	})
 
 	t.Run("SlowHeartbeatReleasesBatch", func(t *testing.T) {
-		// A heartbeat later than FenceAfter (3 s here: a loaded host, a slow
+		// A heartbeat later than FenceAfter (5 s here: a loaded host, a slow
 		// mgmt) makes the host's lease stale, and its consumer loops stop
 		// until the next good one. The run they were in is cancelled; hostd
 		// hands the batch back uncounted, so the message comes again as
 		// attempt 1. (#387: it was retried as attempt 2, and a wait for
 		// attempt 1 never ended.)
-		call("/send", "k", "sh1", "do", "slow-once") // its first run takes 8 s
+		call("/send", "k", "sh1", "do", "slow-once") // its first run takes 12 s
 		time.Sleep(1500 * time.Millisecond)          // past max_batch_timeout: queue() is running
-		e.Hooks.DelayHeartbeat(4 * time.Second)      // stale 3 s in, fresh again at 4 s
-		wait("sh1", 1, 20*time.Second)
+		e.Hooks.DelayHeartbeat(7 * time.Second)      // stale 5 s in, fresh again at 7 s
+		wait("sh1", 1)
 		time.Sleep(time.Second)
 		for _, r := range recs() {
 			if r.K == "sh1" && r.Attempts != 1 {
@@ -245,7 +255,7 @@ func testQueues(t *testing.T, backend string) {
 
 	t.Run("ConsumerCrash", func(t *testing.T) {
 		call("/send", "k", "h1", "do", "hang-once")
-		wait("h1", 1, 15*time.Second)
+		wait("h1", 1)
 		pid := workloadStatus(t, e, "queues").PID
 		if pid == 0 {
 			t.Fatal("no workerd pid")
@@ -255,12 +265,12 @@ func testQueues(t *testing.T, backend string) {
 			t.Fatal(err)
 		}
 		// workerd restarts; the batch's leases expire (3 s) and it comes back.
-		wait("h1", 2, 45*time.Second)
+		wait("h1", 2)
 	})
 
 	t.Run("FencedHostConsumesNothing", func(t *testing.T) {
 		e.Hooks.SetHeartbeatsDown(true)
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(20 * time.Second) // FenceAfter 5 s, with room for a loaded runner
 		for workloadStatus(t, e, "queues").PID != 0 {
 			if time.Now().After(deadline) {
 				t.Fatal("workload not fenced")
@@ -285,6 +295,6 @@ func testQueues(t *testing.T, backend string) {
 		e.Hooks.SetHeartbeatsDown(false)
 		wl = e.WaitActive("queues", dep, 60*time.Second)
 		s.waitPeer(wl.IP)
-		wait("op1", 1, 30*time.Second)
+		wait("op1", 1)
 	})
 }

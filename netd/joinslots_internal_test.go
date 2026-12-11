@@ -3,12 +3,16 @@ package netd
 import (
 	"context"
 	"testing"
-	"time"
+	"testing/synctest"
 )
 
 // TestJoinSlotsOrder: with one slot, tickets are granted in enqueue order;
-// a waiter whose context ends leaves the line without taking a slot.
-func TestJoinSlotsOrder(t *testing.T) {
+// a waiter whose context ends leaves the line without taking a slot. It runs
+// in a synctest bubble so both waiters are known to be waiting before the
+// first release.
+func TestJoinSlotsOrder(t *testing.T) { synctest.Test(t, testJoinSlotsOrder) }
+
+func testJoinSlotsOrder(t *testing.T) {
 	s := newJoinSlots(1)
 	ctx := context.Background()
 	first := s.enqueue()
@@ -29,8 +33,8 @@ func TestJoinSlotsOrder(t *testing.T) {
 			}
 		}(i)
 	}
-	time.Sleep(10 * time.Millisecond)
-	s.release() // first's slot → tickets[0], not tickets[2]
+	synctest.Wait() // both are waiting
+	s.release()     // first's slot → tickets[0], not tickets[2]
 	if i := <-got; i != 0 {
 		t.Fatalf("slot went to ticket %d, want 0", i)
 	}

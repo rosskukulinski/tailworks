@@ -28,7 +28,9 @@ import (
 // binding and through mgmt's operator API survives a restart of its
 // hostd, and a lease move to another host (`--replace`), whose workerd
 // starts with no DO storage and rebuilds the database from mgmt's
-// journal. Real tw-mgmt and two real tw-hostd processes on testcontrol.
+// journal, and a move back to the first host, which discards its old DO
+// storage and rebuilds again (#565). Real tw-mgmt and two real tw-hostd
+// processes on testcontrol.
 func TestD1SurvivesRestartAndMove(t *testing.T) {
 	wd, err := nettest.WorkerdBinary()
 	if err != nil {
@@ -267,4 +269,28 @@ func TestD1SurvivesRestartAndMove(t *testing.T) {
 		t.Fatal("the write on h2 is not there")
 	}
 	t.Logf("MOVE: database readable on h2 %.2fs after --replace (rebuilt from a %d-entry journal)", readAfter.Seconds(), stores.Items[0].Head)
+
+	// The lease moves back to h1 (#565): h1's DO storage is from its
+	// earlier run, so h1 discards it before it starts the workload (a
+	// marker file in it must be gone), and the database is rebuilt from
+	// the journal again, h2's write included.
+	h1DO := filepath.Join(dir, "h1", "data", "tenants", tn.TenantID, "workloads", "notes", "do")
+	if _, err := os.Stat(h1DO); err != nil {
+		t.Fatalf("h1 has no DO storage for notes before the move back: %v", err)
+	}
+	stale := filepath.Join(h1DO, "stale-marker")
+	if err := os.WriteFile(stale, []byte("from h1's first run"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a3 := deploy(map[string]any{"host": "h1", "replace": true, "forceTakeover": true})
+	if a3.Host != "h1" || a3.Epoch <= a2.Epoch {
+		t.Fatalf("move back: on %s at epoch %d (was %d)", a3.Host, a3.Epoch, a2.Epoch)
+	}
+	if !strings.Contains(notes(a3.Endpoint.MagicDNS), "from the worker on h2") {
+		t.Fatal("h2's write is not there after the move back")
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("h1 kept its DO storage from before the move away: %v", err)
+	}
+	t.Logf("MOVE BACK: h1 discarded its old DO storage; the database was rebuilt from the journal")
 }

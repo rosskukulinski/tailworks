@@ -56,6 +56,12 @@ type Config struct {
 	// repeated in heartbeats (default 10 min).
 	ReapInterval     time.Duration
 	RevocationWindow time.Duration
+
+	// DOFailoverInterval is how often this replica moves replicated DO
+	// workloads off silent hosts (dofailover.go). 0: never (tests);
+	// tw-mgmt and tw up set DefaultDOFailoverInterval (internal/mgmtd).
+	DOFailoverInterval time.Duration
+
 	// MintRetries before an object is marked failed (default 5).
 	MintRetries int
 	// DeviceDeleteDelay defers kill tier 2 (device delete) after the tier-1
@@ -274,6 +280,7 @@ func (m *Mgmt) Start() error {
 	m.wg.Add(1)
 	go m.upgradeLoop() // upgrades.go
 	m.startRetention() // retention.go
+	m.startDOFailover()
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -669,6 +676,8 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 	for _, d := range rep.Deployments {
 		if d.DeploymentID != "" {
 			m.setDepStatus(hostID, d.DeploymentID, d)
+			m.recordCronLast(ctx, hostID, d) // cronlast.go (#600)
+			m.recordDOReplication(ctx, hostID, d)
 		}
 	}
 	now := m.now()
@@ -946,7 +955,9 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		}
 		need.Containers = len(ctrs) > 0
 		need.Features = features.RequiredByBundle(r.Bundle)
+		need.Features = serviceHTTPSFeatures(need.Features, svcName, bcfg) // servicehttps.go
 	}
+	need.Features = m.doBucketNeed(ctx, t.ID, r.Workload, r.ForceTakeover, need.Features) // dofailover.go
 	if ctrs, err = registry.ApplyBuilt(t.ID, ctrs, r.ContainerImages); err != nil {
 		return resp, errf(400, "bad_request", "%v", err)
 	}
@@ -971,9 +982,9 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 	if svcName != "" {
 		// Before the lease and the record: a deploy whose Service can't
 		// exist (name taken, no API scope) fails without side effects.
-		def, err := m.ensureService(ctx, t, r.replica.owner(r.Workload), svcName)
+		def, err := m.ensureService(ctx, t, r.replica.owner(r.Workload), svcName, bcfg != nil && bcfg.Tailnet.HTTPS)
 		if err != nil {
-			return resp, err
+			return resp, serviceDefaultFix(svcCfg, err) // servicedefault.go
 		}
 		svcDef = &ServiceEndpoint{Name: svcName, MagicDNS: tssvc.Label(svcName) + "." + t.Tailnet, Addrs: def.Addrs}
 	}
@@ -1004,7 +1015,7 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 			e := errf(409, "lease_held", "workload %q runs on host %s, which can no longer take it (%s); redeploy with --replace to move it to %s", r.Workload, held.Holder, why, host)
 			return resp, e
 		}
-		if fence && !r.ForceTakeover {
+		if fence && !r.ForceTakeover && !m.replicatedMove(ctx, t.ID, r.Workload, held.Holder, host) { // dofailover.go
 			return resp, errf(409, "move_unconfirmed", "workload %q is stateful (%s): moving it from %s to %s starts its Durable Objects with empty storage on %s (DO storage stays on %s's disk). Redeploy with --replace --force-takeover to move it anyway, or pin it with --host %s. Classes that tolerate this can set \"fence\": \"never\" in tailworks.jsonc",
 				r.Workload, stateWhy, held.Holder, host, host, held.Holder, held.Holder)
 		}
@@ -1038,13 +1049,16 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		detail["service"] = svcName
 	}
 	if takeoverFrom != "" {
-		detail["takeoverFrom"], detail["forced"] = takeoverFrom, true
+		detail["takeoverFrom"], detail["forced"] = takeoverFrom, r.ForceTakeover
 	}
 	if movedFrom != "" {
 		detail["movedFrom"], detail["replace"] = movedFrom, true
 		if fence {
-			detail["forced"] = true
+			detail["forced"] = r.ForceTakeover
 		}
+	}
+	if (takeoverFrom != "" || (movedFrom != "" && fence)) && !r.ForceTakeover {
+		detail["doReplicated"] = true // the DO storage follows from the bucket (dofailover.go)
 	}
 	actx, ai := m.intend(ctx, AuditRecord{TenantID: t.ID, Kind: r.auditKind(), ActingFor: r.By}, r.auditDetail(detail))
 	if err := m.store.CreateDeployment(actx, d); err != nil { // the deploy record commits with it (H22)
@@ -1062,6 +1076,7 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		// from an earlier deploy must not keep serving (ADR-029).
 		m.killPublicNode(ctx, t.ID, r.Workload, "public routes removed", r.By)
 	}
+	m.syncEntryNodeName(ctx, t, d) // workloadname.go (#714)
 	resp.DeploymentID, resp.Host, resp.Epoch, resp.Placement = d.ID, host, lease.Epoch, &dec
 	resp.Endpoint.Node = t.Name(r.Workload) + "-" + host
 	resp.Endpoint.MagicDNS = resp.Endpoint.Node + "." + t.Tailnet
@@ -1083,6 +1098,14 @@ type DeploymentStatus struct {
 	DeploymentID string `json:"deploymentID"`
 	Status       string `json:"status"`
 	Error        string `json:"error,omitempty"`
+
+	// CronLast is the last cron minute the host evaluated (Unix ms; 0 =
+	// none), kept for the workload's next host (cronlast.go, #600).
+	CronLast int64 `json:"cronLast,omitempty"`
+
+	// DOReplication is the workload's DO storage replication as the host
+	// reports it (doreplication.go; nil: no bucket on the host).
+	DOReplication *DOReplication `json:"doReplication,omitempty"`
 }
 
 // setDepStatus records a deployment's status in the store, shared by every
@@ -1127,6 +1150,10 @@ type DeploymentView struct {
 
 	// Replicas (tailworks.jsonc "replicas" > 1): every copy with its status.
 	Replicas []ReplicaRef `json:"replicas,omitempty"`
+
+	// DOReplication is the host's last report of the workload's DO
+	// storage replication (doreplication.go).
+	DOReplication *DOReplication `json:"doReplication,omitempty"`
 }
 
 // GetDeployment returns a deployment with the host-reported status and its
@@ -1148,6 +1175,7 @@ func (m *Mgmt) GetDeployment(ctx context.Context, id string) (DeploymentView, er
 	}
 	v.Public = m.publicView(ctx, d)
 	v.Replicas = m.replicaView(ctx, d, v.Status)
+	v.DOReplication = m.doReplicationFor(ctx, d.ID) // doreplication.go
 	if o, err := m.store.GetObjectByName(ctx, d.TenantID, d.Workload, WorkloadNamespace, d.Workload); err == nil {
 		v.Endpoint.ObjectID, v.Endpoint.MagicDNS, v.Endpoint.Status = o.ID, o.MagicDNS, o.Status
 		v.Endpoint.Node, _, _ = strings.Cut(o.MagicDNS, ".")
@@ -1182,7 +1210,7 @@ func (m *Mgmt) guardTakeover(ctx context.Context, t Tenant, r DeployRequest, hos
 	if !stateful {
 		return "", nil
 	}
-	if r.ForceTakeover {
+	if r.ForceTakeover || m.replicatedMove(ctx, t.ID, r.Workload, old.ID, host) { // dofailover.go
 		return old.ID, nil
 	}
 	seen := "never"
@@ -1317,6 +1345,12 @@ type Assignment struct {
 	Tailnet      string        `json:"tailnet"`
 	ControlURL   string        `json:"controlURL,omitempty"`
 	WorkloadTags []string      `json:"workloadTags,omitempty"`
+
+	// WorkloadHostname is the name the workload's entry node should have
+	// (without the host's prefix); a host with features.WorkloadNodeName
+	// renames the node to it (workloadname.go, #714).
+	WorkloadHostname string `json:"workloadHostname,omitempty"`
+
 	// Service: the Tailscale Service the workload node advertises while the
 	// deployment is active and healthy ("" = none).
 	Service string `json:"service,omitempty"`
@@ -1332,6 +1366,15 @@ type Assignment struct {
 	// PlacementTargets are what the host should measure paths to for this
 	// workload (smart placement, ADR-033; empty = nothing).
 	PlacementTargets []string `json:"placementTargets,omitempty"`
+
+	// CronLast is the workload's last cron minute any host reported (Unix
+	// ms; 0 = none): the host runs no trigger for it or earlier (#600).
+	CronLast int64 `json:"cronLast,omitempty"`
+
+	// LeaseSince is the epoch at which the lease came to this host from
+	// another one (0 = not known): DO storage the host wrote before it is
+	// stale (leasesince.go, #565).
+	LeaseSince int64 `json:"leaseSince,omitempty"`
 }
 
 func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, error) {
@@ -1346,12 +1389,15 @@ func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, er
 			BundleURL: "/v1/deployments/" + d.ID + "/bundle", Epoch: d.Epoch,
 			Lease: LeaseName(d.TenantID, d.Workload), Tailnet: t.Tailnet, ControlURL: t.ControlURL, Namespaces: []ClassConfig{}, Fence: d.Fence, Containers: d.Containers}
 		a.Public = m.publicAssignment(ctx, t, d)
+		a.LeaseSince = d.LeaseSince
+		a.CronLast = m.cronLastFor(ctx, d.TenantID, d.Workload) // cronlast.go (#600)
 		if d.Placement != nil && d.Placement.Mode == PlacementSmart {
 			a.PlacementTargets = d.Placement.Targets
 		}
 		for _, c := range d.Namespaces {
 			if c.Class == WorkloadNamespace {
 				a.WorkloadTags, a.Service = c.Tags, c.Service
+				a.WorkloadHostname = m.entryNodeName(t, d.Workload, d.Public != nil, true) // workloadname.go (#714)
 				continue
 			}
 			if c.Class == PublicNamespace {
@@ -1579,6 +1625,9 @@ func (m *Mgmt) CreateObject(ctx context.Context, r CreateObjectRequest) (CreateO
 		return resp, errf(409, "identity_conflict", "object ID %s is already taken by another identity", id)
 	}
 	hostname := t.Name(id) // teams.go: the tenant's name prefix, if any
+	if r.Namespace == WorkloadNamespace {
+		hostname = m.entryNodeName(t, workload, dep.Public != nil, m.hostRenamesEntry(ctx, r.hostID)) // workloadname.go (#714)
+	}
 	if r.Namespace == PublicNamespace {
 		// The public URL is https://<workload>.<tailnet>.ts.net (ADR-029 D2).
 		hostname = t.Name(workload)
@@ -2021,6 +2070,11 @@ func (m *Mgmt) deleteCustody(ctx context.Context, o Object) {
 // one CreateKey + custody Put; after it, another replica may take over.
 const MintClaimTTL = 60 * time.Second
 
+// mintFinishTimeout bounds a mint attempt from its key create to its
+// commit, which runs to the end across a shutdown (mintOne). It is well
+// under MintClaimTTL, and short enough for Close to wait on.
+const mintFinishTimeout = 5 * time.Second
+
 // mintOne mints one single-use, preauthorized, ≤5-min key tagged with the
 // object's tags, and puts it in custody. The key is never logged.
 func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (created bool, err error) {
@@ -2067,6 +2121,13 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 		return false, err
 	}
 	sp.mark(&sp.broker)
+	// From the key create on, the attempt finishes even if this replica is
+	// shutting down (Close cancels m.ctx, then waits for it): a key the API
+	// created must end up the object's or deleted. A cancelled context
+	// aborted the commit and the cleanup DeleteKey alike, the claim was
+	// released, and another replica minted a second live key (#657).
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mintFinishTimeout)
+	defer cancel()
 	k, err := api.CreateKey(ctx, tsapi.KeyOptions{Tags: o.Tags, Ephemeral: o.Ephemeral, Preauthorized: true,
 		ExpirySeconds: int(KeyExpiry / time.Second), Description: "tw " + o.ID})
 	if err != nil {
@@ -2074,8 +2135,22 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 	}
 	sp.mark(&sp.createKey)
 	own := custodyKeyName(o, k.ID)
+	// undo removes only what this attempt created: its key and its own
+	// custody entry, never the object's (another replica's) credential. It
+	// runs on a context of its own: when a stalled store or custody spent
+	// this attempt's mintFinishTimeout, ctx is already done, a DeleteKey on
+	// it never reached the API, and the retry minted a second live key for
+	// the object (#776). A replica SIGKILLed before the commit never gets
+	// here: its key stays live, unreferenced and unreleased, until it
+	// expires at the API (KeyExpiry); e2e/multimgmt's I3 tolerates only that.
+	undo := func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mintFinishTimeout)
+		defer cancel()
+		api.DeleteKey(uctx, k.ID)
+		m.custody.Delete(uctx, own)
+	}
 	if err := m.custody.Put(ctx, own, []byte(k.Secret)); err != nil {
-		api.DeleteKey(ctx, k.ID)
+		undo()
 		return true, err
 	}
 	sp.mark(&sp.custody)
@@ -2092,11 +2167,11 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 		o.Status, o.KeyID, o.KeyExpires, o.UpdatedAt = StatusMinted, k.ID, exp, m.now().UnixMilli()
 		return nil
 	})
+	if err != nil && m.mintLanded(ctx, id, k.ID) {
+		err = nil // the commit landed; only its acknowledgement was lost
+	}
 	if err != nil || killed {
-		// Undo only what this attempt created: its key and its own custody
-		// entry. Never the object's (another replica's) credential.
-		api.DeleteKey(ctx, k.ID)
-		m.custody.Delete(ctx, own)
+		undo()
 		return true, err
 	}
 	sp.mark(&sp.commit)
@@ -2900,8 +2975,9 @@ func (m *Mgmt) deleteDevice(ctx context.Context, o Object) error {
 
 // ---- reaper ----
 
-// Reap kills (cascade) every live object past its TTL and every live
-// sub-agent whose parent is dead. It returns how many it killed.
+// Reap kills (cascade) every live object past its TTL, every live
+// sub-agent whose parent is dead and every pool node that never joined
+// (poolReapReason). It returns how many it killed.
 func (m *Mgmt) Reap(ctx context.Context) (int, error) {
 	live, err := m.store.ListObjects(ctx, ObjectFilter{Status: LiveStatuses})
 	if err != nil {
@@ -2918,6 +2994,9 @@ func (m *Mgmt) Reap(ctx context.Context) (int, error) {
 			if errors.Is(err, ErrNotFound) || (err == nil && !p.Live()) {
 				reason = "parent_dead"
 			}
+		}
+		if reason == "" {
+			reason = poolReapReason(o, now) // #610: orphaned unjoined pool node
 		}
 		if reason == "" {
 			continue
@@ -3204,6 +3283,15 @@ type PreflightRequest struct {
 	// Public: the workload declares public routes, so tag:tw-public needs
 	// the funnel nodeAttr (ADR-029 D6).
 	Public bool `json:"public,omitempty"`
+
+	// Workload and its Workflows, with WorkloadTags, check that someone
+	// may approve them (approverspreflight.go).
+	Workload  string   `json:"workload,omitempty"`
+	Workflows []string `json:"workflows,omitempty"`
+
+	// serviceHTTPS: tailnet.https, so the Service is on tcp:443 too
+	// (servicehttps.go, #749). Set by PreflightBundle.
+	serviceHTTPS bool
 }
 
 // PreflightMissing is one missing grant.
@@ -3250,6 +3338,10 @@ type PreflightResult struct {
 	// not deployed yet) with no tagOwners entry; TagOwnersSnippet defines
 	// them too (connectstags.go).
 	UndefinedConnects []string `json:"undefinedConnects,omitempty"`
+
+	// UnapprovedWorkflows: the app's Workflows that no approve grant
+	// covers yet (approverspreflight.go). Never fail it.
+	UnapprovedWorkflows []string `json:"unapprovedWorkflows,omitempty"`
 
 	// Snippet: everything above that is missing as one typed policy
 	// snippet (preflightsnippet.go, #535); the string fields are rendered
@@ -3313,7 +3405,10 @@ func (m *Mgmt) Preflight(ctx context.Context, tenantID string, r PreflightReques
 	res.setSnippets(t)
 	res.AccessWarnings = m.accessWarnings(ctx, t, pol) // tenantscope_lint.go
 	// svccaps_lint.go: caps on the workload tags that calls through its Service lose (#155).
-	res.AccessWarnings = append(res.AccessWarnings, serviceCapWarnings(pol, res.Service, r.WorkloadTags)...)
+	res.AccessWarnings = append(res.AccessWarnings, serviceCapWarnings(pol, res.Service, r.WorkloadTags, r.serviceHTTPS)...)
+	// servicehttps.go: a caller granted the Service's :80 but not its :443 (#749).
+	res.AccessWarnings = append(res.AccessWarnings, serviceHTTPSWarnings(pol, res.Service, r.serviceHTTPS)...)
+	res.UnapprovedWorkflows = unapprovedWorkflows(pol, r) // approverspreflight.go (#712)
 	res.OK = len(res.Missing) == 0 && len(res.MissingTagOwners) == 0 && len(res.UndefinedConnects) == 0 && len(res.MissingNodeAttrs) == 0 && !res.ServiceUnapproved && len(res.TagOwnerProblems) == 0
 	return res, nil
 }

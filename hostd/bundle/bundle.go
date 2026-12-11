@@ -155,6 +155,10 @@ type Class struct {
 	// Public (tailnet.objects.<Class>.public) lets public requests create
 	// objects of this class, up to MaxObjects (ADR-029 D5).
 	Public *publicspec.ClassSpec
+
+	// EgressSet is tailnet.objects.<Class>.egress as written ("" when
+	// left out), for checks that need to tell a default from a choice.
+	EgressSet string
 }
 
 // Facet reports whether the class runs in facet mode.
@@ -370,6 +374,7 @@ func Parse(files map[string][]byte) (*App, error) {
 			return nil, fmt.Errorf("bundle: tailworks.jsonc tailnet.objects.%s has no durable_objects binding", name)
 		}
 		c.Tags, c.TTL = o.Tags, o.TTL
+		c.EgressSet = o.Egress
 		if err := o.Public.Validate(name); err != nil {
 			return nil, fmt.Errorf("bundle: tailworks.jsonc %w", err)
 		}

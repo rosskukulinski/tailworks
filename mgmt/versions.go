@@ -47,6 +47,9 @@ func featureGap(h Host, need []string) string {
 	if len(miss) == 0 {
 		return ""
 	}
+	if features.DOBucket(miss) != "" {
+		return "doesn't replicate DO storage to the workload's bucket (tw-hostd -do-bucket with the same bucket, prefix and endpoint; docs/do-replication.md)"
+	}
 	return fmt.Sprintf("lacks feature %s (%s; upgrade the host)", strings.Join(miss, ","), hostVersionName(h))
 }
 

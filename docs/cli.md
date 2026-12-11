@@ -16,13 +16,15 @@ end: [Environment](#environment).
 start tailworks on this machine
 
 ```text
-tw up: start tailworks on this machine (one process: mgmt + embedded host; --separate-host for the two-node layout); an OAuth client of your tailnet mints every node key (Headscale: its API key); the first tw up asks for the client secret and saves it to ~/.config/tailworks/oauth.env, and installs a login service
+tw up: start tailworks on this machine (one process: mgmt + embedded host; --separate-host for the two-node layout); an OAuth client of your tailnet mints every node key (Headscale: its API key); the first tw up asks for the client secret and saves it to ~/.config/tailworks/oauth.env, and installs a login service. tw up --join <file> (the join file tw host add wrote) adds this machine as a host only, with no OAuth client
 
-usage: tw up [--apply-policy [--yes]] [--service=false]
+usage: tw up [--apply-policy [--yes]] [--service=false] | up --join <file>
 
 flags:
   -apply-policy
     	write the tagOwners and grants tailworks needs to the tailnet policy instead of printing them (additive, validated first, written with If-Match); tw up shows the lines and asks first (--yes to skip). Without the flag tw up asks only on a terminal (not with --json or --yes); --apply-policy=false never asks or writes. Tailscale: the OAuth client needs Policy File write. Headscale: needs policy.mode database
+  -join string
+    	add this machine as a host only, with the join file tw host add <host-id> wrote on the mgmt machine: the host agent on its own tag:tw-host node, no mgmt and no OAuth client here. The file names the host ID, mgmt and the control server; it is consumed, and a later plain tw up restarts the same host
   -oauth-client-file string
     	mint mode "oauth" (Tailscale): file with TS_OAUTH_CLIENT_SECRET=tskey-client-… (an OAuth client with Auth Keys write, tag tag:tw; tightened to 0600). Default on the default state dir: ~/.config/tailworks/oauth.env, asked for and saved on the first tw up
   -service
@@ -49,6 +51,16 @@ Store and custody (Postgres, setec):
     	read mgmt's store DSN from this 0600 file at every start (keeps a Postgres password out of tw.json and argv)
   -setec-url string
     	--custody setec: the setec server URL
+
+Replicated Durable Objects (your S3-compatible bucket):
+  -do-bucket string
+    	replicate Durable Object storage to your bucket: s3://bucket[/prefix] (R2, S3, or a server with conditional writes) or gs://bucket[/prefix] (Google Cloud Storage, HMAC keys); workerd's experimental cluster mode; docs/do-replication.md. Default: DO storage stays on this machine's disk
+  -do-bucket-credentials string
+    	--do-bucket: 0600 file of AWS_ACCESS_KEY_ID= and AWS_SECRET_ACCESS_KEY= lines (gs://: an HMAC key's access ID and secret; tw.json keeps only its path; workerd never sees it)
+  -do-bucket-endpoint string
+    	--do-bucket: its endpoint URL, e.g. https://<account>.r2.cloudflarestorage.com (default AWS S3 in --do-bucket-region; gs://: https://storage.googleapis.com)
+  -do-bucket-region string
+    	--do-bucket: signing region (default us-east-1; R2 and gs://: auto)
 
 Retention:
   -audit-max-age duration
@@ -333,8 +345,8 @@ teach coding agents to drive tw (skills)
 tw agent: teach coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) to drive tw: install or remove tailworks' skills, list or print them
 
 subcommands:
-  tw agent setup [--scope user|project] [--dir <dir>] [--agent claude,codex,cursor,gemini,opencode] [--dry-run] [--yes]
-  tw agent remove [same flags]
+  tw agent setup [dir] [--agent claude,codex,cursor,gemini,opencode] [--dry-run] [--yes]
+  tw agent remove [dir] [same flags]
   tw agent ls
   tw agent show <skill>
 
@@ -357,12 +369,8 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 flags:
   -agent string
     	comma-separated agents: claude, codex, cursor, gemini, opencode (default: setup, the ones installed here; remove, all)
-  -dir string
-    	the project directory (--scope project) (default ".")
   -dry-run
     	print what would change and write nothing
-  -scope string
-    	user: your home directory (every project) | project: this project's files (--dir) (default "user")
   -yes
     	skip the confirmation before writing (review --dry-run first); needed without a terminal and with --json
 
@@ -410,7 +418,7 @@ Advanced:
   -allow-missing-grants
     	deploy even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
   -from-wrangler-out string
     	deploy a bundle wrangler already built (the --outdir of 'wrangler deploy --dry-run')
   -host string
@@ -507,7 +515,7 @@ Advanced:
   -allow-missing-grants
     	promote even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
   -host string
     	pin the workload to this host (it must be live, in the tenant's pool and offer the tier)
   -replace
@@ -535,7 +543,7 @@ Advanced:
   -allow-missing-grants
     	roll back even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
   -host string
     	pin the workload to this host (it must be live, in the tenant's pool and offer the tier)
   -replace
@@ -1052,15 +1060,17 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · -
 who did what, when and why
 
 ```text
-tw audit: show who did what, when and why (the tamper-evident audit trail): the newest -n records, or every record of an object (and its descendants), a principal, a trace or the tenant (--all)
+tw audit: show who did what, when and why (the tamper-evident audit trail): the newest -n records, or every record of an object (and its descendants), a principal, a trace or the tenant (--all). The text view hides plumbing records (keys and credentials released to hosts, pool and container bookkeeping, upgrade steps) and says how many; --all or --kind shows them, and --json always has every record
 
-usage: tw audit [-n 50] | <object> | --human <login> | --trace <id> | --all
+usage: tw audit [-n 50] | <object> | --human <login> | --trace <id> | --all [--kind <kind>]
 
 flags:
   -all
-    	every record of the tenant
+    	every record: of the tenant, or with an object, --human or --trace, also the plumbing kinds hidden by default
   -human string
     	records acting for this principal (login or caller node)
+  -kind value
+    	only records of this 'kind' (comma-separated or repeatable; plumbing kinds included)
   -n int
     	bare tw audit: the newest records (an object, --human, --trace and --all are always complete) (default 50)
   -trace string
@@ -1124,32 +1134,20 @@ flags:
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
 ```
 
-### tw approvals
-
-Workflow approvals waiting for a decision
-
-```text
-tw approvals: Workflow approvals waiting for a decision (with age and the instance's params)
-
-usage: tw approvals [workload] [--all]
-
-flags:
-  -all
-    	also show decided and timed-out approvals the hosts still keep
-
-global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
-```
-
 ### tw approve
 
-approve or reject a waiting Workflow
+Workflow approvals: list what waits, or decide one
 
 ```text
-tw approve: approve (or --reject) a waiting Workflow as your own tailnet identity (needs a github.com/rosskukulinski/tailworks/cap/approve grant; from a `tw link`ed machine)
+tw approve: with no instance, list the Workflow approvals waiting for a decision (with age and the instance's params; --decided adds decided and timed-out ones); with <workload> <instance>, approve (or --reject) that Workflow as your own tailnet identity (needs a github.com/rosskukulinski/tailworks/cap/approve grant; from a `tw link`ed machine)
 
-usage: tw approve <workload> <instance> [--reject] [--comment <text>] [--workflow <name>] [--step <name>]
+usage: tw approve [workload] [--decided] | approve <workload> <instance> [--reject] [--comment <text>] [--workflow <name>] [--step <name>]
 
 flags:
+  -decided
+    	with no instance: also list decided and timed-out approvals the hosts still keep
+
+Deciding (with <workload> <instance>):
   -comment string
     	shown to the Workflow and recorded in the audit log
   -reject
@@ -1560,7 +1558,7 @@ tw host <subcommand> --help   its flags
 ```text
 flags:
   -out string
-    	write the join file here (default ./<host-id>.join.env): the join key (TS_AUTHKEY=…), the one-time registration secret (TW_REGISTRATION_SECRET=…), and the host ID, mgmt URL and control URL tw-hostd -join-token-file reads
+    	write the join file here (default ./<host-id>.join.env): the join key (TS_AUTHKEY=…), the one-time registration secret (TW_REGISTRATION_SECRET=…), and the host ID, mgmt URL and control URL tw up --join reads on the new machine
 
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
 ```
@@ -1579,7 +1577,7 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 ```text
 flags:
   -allow-local-state-loss
-    	also move workloads with Durable Objects (their storage stays on this host; they start empty elsewhere)
+    	also move workloads with Durable Objects on this host's disk (they start empty elsewhere); ones replicated to a DO bucket move without it
   -dry-run
     	show what would move; change nothing
 

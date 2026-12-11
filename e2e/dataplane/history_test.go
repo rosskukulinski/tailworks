@@ -67,6 +67,10 @@ type faultEv struct {
 	Host       string
 	Start, End time.Time
 	Detail     string `json:",omitempty"`
+
+	// Offset is how far a clock fault stepped the host's wall clock
+	// (clockStep); zero for other faults.
+	Offset time.Duration `json:",omitempty"`
 }
 
 type depEv struct {

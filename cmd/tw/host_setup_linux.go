@@ -117,7 +117,12 @@ func hostSetupMicroVM(userName string, huge int, fcSrc, jlSrc string) (*setupRes
 		return nil, fail("missing_tools", "not found: "+strings.Join(missing, ", ")).
 			withFix("Debian/Ubuntu: apt-get install iproute2 cryptsetup-bin util-linux e2fsprogs", "Fedora: dnf install iproute cryptsetup util-linux e2fsprogs")
 	}
-	share := filepath.Join(filepath.Dir(exeDir()), "share", "tailworks", "vm")
+	share := vmShareDir() // npm_vm.go: or the npm guest package
+	if fcSrc == "" && jlSrc == "" {
+		if why, fix, ok := npmGuestProblem(); !ok {
+			return nil, fail("not_installed", why+": it has Firecracker and the jailer").withFix(fix, "or pass --firecracker and --jailer")
+		}
+	}
 	if fcSrc == "" {
 		fcSrc = filepath.Join(share, "firecracker")
 	}

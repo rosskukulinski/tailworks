@@ -105,11 +105,14 @@ func TestSpecConventions(t *testing.T) {
 
 // Mutating operations that are legitimately not audited.
 var unauditedOK = map[string]bool{
-	"ReportHostStatus": true, // 3 s heartbeat
+	"ReportHostStatus": true, // 1 s heartbeat
 	"ReportHostPaths":  true, // placement telemetry (≤ 1/min); decisions are audited with the deploy
 	// Platform store writes are high volume (one per KV put); creating a
 	// store and deleting one are audited.
 	"AppendStoreJournal": true,
+	// A read that is a POST for its list of blob IDs (the fs sweep, hourly
+	// per bucket per host); it changes nothing in mgmt.
+	"R2ReferencedBlobs": true,
 	// Queue traffic is high volume (one per send, claim and settle);
 	// creating, purging and deleting a queue are audited.
 	"SendQueueMessages": true,

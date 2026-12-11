@@ -29,6 +29,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/sandbox"
 	"github.com/rosskukulinski/tailworks/internal/obs"
 	"github.com/rosskukulinski/tailworks/internal/procsb"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/netd"
 )
 
@@ -69,8 +70,17 @@ type workload struct {
 	cronLast         time.Time       // the last minute whose cron triggers were evaluated (UTC)
 	cronRunning      map[string]bool // cron expressions with a run in progress
 
+	// entryHostname: the latest assignment's WorkloadHostname (entryname.go).
+	entryHostname string
+
 	// httpsOn: the workload node serves tailnet HTTPS (tailnethttps.go).
 	httpsOn atomic.Bool
+
+	// svcHTTPS: the Service advertisement includes :443 (service.go, #749).
+	svcHTTPS bool
+
+	// doRepl is its DO storage replication (docluster.go; nil: none).
+	doRepl *DOReplicationStatus
 }
 
 // fences reports whether heartbeat loss must stop this workload (stateful,
@@ -84,7 +94,12 @@ func (w *workload) fences() bool {
 func (w *workload) statusSnapshot() mgmtapi.DeploymentStatus {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return mgmtapi.DeploymentStatus{DeploymentID: w.deploymentID, Status: w.status, Error: w.err}
+	st := mgmtapi.DeploymentStatus{DeploymentID: w.deploymentID, Status: w.status, Error: w.err}
+	if !w.cronLast.IsZero() {
+		st.CronLast = w.cronLast.UnixMilli() // cronseed.go: for the workload's next host (#600)
+	}
+	st.DOReplication = w.doReplicationReportLocked() // docluster.go
+	return st
 }
 
 func (w *workload) epochNow() int64 {
@@ -248,11 +263,14 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 	}
 
 	// The workload entry node (async; requests wait for it).
+	wasKilled := h.entryKilled(w) // undeployrevive.go (#577)
 	wl, err := h.ensure(ctx, w, "", w.name, nil, nil, "")
 	if err != nil {
 		w.fail(a.DeploymentID, fmt.Errorf("workload node: %w", err))
 		return
 	}
+	h.forgetRevivedTombstones(w, wasKilled)
+	h.renameEntryNode(w, wl, a.WorkloadHostname) // entryname.go (#714)
 	w.mu.Lock()
 	w.wl = wl
 	w.mu.Unlock()
@@ -283,6 +301,10 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 			w.fail(a.DeploymentID, err)
 			return
 		}
+	}
+	if err := h.prepareDOStorage(w, a); err != nil { // dostorage.go (#565)
+		w.fail(a.DeploymentID, err)
+		return
 	}
 	if app.Runtime == bundle.RuntimeNode || tier == bundle.TierMicroVM {
 		// One process / one VM per data directory or volume: the old one
@@ -409,17 +431,20 @@ func (h *Host) deploySerial(w *workload, a mgmtapi.Assignment, app *bundle.App, 
 }
 
 // rejoinObjects: objects of this workload saved from a previous run
-// rejoin now (nodes stay online; no auth key, no registration budget).
+// rejoin now (nodes stay online; no auth key, no registration budget),
+// once mgmt re-confirmed them for this deployment (rejoinreconfirm.go).
 func (h *Host) rejoinObjects(w *workload, app *bundle.App) {
+	var jobs []rejoinJob
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	for _, o := range h.objects {
 		if o.TenantID == w.tenantID && o.Workload == w.name && !o.live && !o.terminal() {
 			if rejoinsWith(o, app) {
-				h.startNodeLocked(o)
+				jobs = h.rejoinLocked(w, o, jobs)
 			}
 		}
 	}
+	h.mu.Unlock()
+	go h.rejoinReconfirm(w, jobs)
 }
 
 // undeploy stops serving a workload: workerd stops and its nodes close
@@ -433,16 +458,20 @@ func (h *Host) undeploy(w *workload, reason string) {
 	w.status, w.err = "stopped", reason
 	t := w.tenant
 	w.mu.Unlock()
+	// A fenced copy's nodes close first, at once (fencedrain.go, #572): not
+	// behind syncService, which waits for a health probe in flight (up to
+	// 5 s, #653). Killing a node withdraws its Service advertisements too.
+	fence := t != nil && w.fences()
+	if fence {
+		h.closeNodes(w, t, reason) // before workerd drains
+	}
 	// Withdraw the Service before stopping, so control stops routing new
 	// callers here while the instance goes away.
 	h.syncService(w, false)
-	fence := t != nil && w.fences()
-	if fence {
-		h.closeNodes(w, t, reason) // fencedrain.go (#572): before workerd drains
-	}
 	if inst != nil {
 		inst.stop()
 	}
+	h.dropPyDedicated(w, "") // pysnapshot_dedicated.go: a cache, made again if it comes back
 	// The workload's containers stop with it: on a fence (ADR-028) the
 	// parent must not run here any more, and neither may its containers
 	// (two live copies under one identity). No grace: VMM SIGKILL.
@@ -464,6 +493,14 @@ type instance struct {
 	// pyodide is the host's Pyodide bundle dir, for a Python Worker
 	// (pyodide.go): workerd reads it, read-only.
 	pyodide string
+	// pySnapshot is the dir of the Pyodide snapshot tenant-py loads: the
+	// baseline (pysnapshot.go), under pyodide, or the deployment's
+	// dedicated one (pysnapshot_dedicated.go); "" for none.
+	pySnapshot string
+
+	// snapshotRun: a one-off workerd that produces a dedicated Pyodide
+	// snapshot (pysnapshot_dedicated.go): no unix sockets under Landlock.
+	snapshotRun bool
 
 	h       *Host
 	w       *workload
@@ -489,6 +526,9 @@ type instance struct {
 	loopPorts []uint16
 
 	node *nodeProc // Node process tier (runtime "node"); nil for workerd
+
+	// doc: replicated DO storage (docluster.go); nil: local disk.
+	doc *doCluster
 
 	// stackMaps: the bundle's parsed source maps (stackmap.go);
 	// inspector: workerd's inspector address, if on (inspector.go).
@@ -619,17 +659,31 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 		opts.Loopback = &gen.LoopbackNet{EgressObj: loop["obj"].Addr().String(), EgressWL: loop["wl"].Addr().String(),
 			HostAPI: loop["api"].Addr().String(), Token: token}
 	}
-	t0 := time.Now()
-	res, err := gen.Generate(app, opts)
+	dc, err := h.doClusterSetup(w, app, tier, &opts) // docluster.go
 	if err != nil {
 		for _, l := range loop {
 			l.Close()
 		}
 		return nil, err
 	}
+	pd := h.pyDedicatedFor(w, depID, app, tier, pyDir, opts) // pysnapshot_dedicated.go
+	opts.PyDedicated = pd != nil
+	t0 := time.Now()
+	res, err := gen.Generate(app, opts)
+	if err != nil {
+		for _, l := range loop {
+			l.Close()
+		}
+		dc.close()
+		return nil, err
+	}
 	inst := &instance{h: h, w: w, depID: depID, dir: dir, app: app, res: res, tier: tier, doStorage: opts.DOStorage,
 		phases: map[string]int64{"generate": time.Since(t0).Milliseconds()}}
+	inst.doc = dc
 	inst.pyodide = pyDir
+	if !vmTier {
+		inst.pySnapshot = h.servingPySnapshot(pd, res, app, pyDir) // pysnapshot_dedicated.go
+	}
 	var vol *sandbox.Volume
 	if vmTier {
 		// The DO volume's key comes from mgmt custody, released only to the
@@ -680,6 +734,7 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 				proto.HostAPI:   h.hostAPI(inst),
 			},
 		}
+		inst.spec.PySnapshotSHA256 = h.guestPySnapshotFor(pd, res, app, dir) // pysnapshot_dedicated.go
 	} else {
 		inst.ingress = netd.UnixUpstream(res.Sockets.Ingress)
 		inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: netd.UpstreamIdleTimeout, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -724,6 +779,7 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 			// Only this instance's own (sandboxed) workerd may use its
 			// egress and host API sockets, not another tenant's.
 			ln = procsb.Guard(ln, inst.ownsPID)
+			ln = shutconn.Listener(ln) // macOS: a forked child may hold the socket (#784)
 			srv := &http.Server{Handler: hd, ReadHeaderTimeout: 30 * time.Second}
 			inst.servers = append(inst.servers, srv)
 			go srv.Serve(ln)
@@ -1061,11 +1117,12 @@ func (inst *instance) stop() {
 		cmd.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-ex:
-		case <-time.After(3 * time.Second):
+		case <-time.After(inst.doStopWait()): // docluster.go: a cluster instance hands its objects off
 			cmd.Process.Kill()
 			<-ex
 		}
 	}
+	inst.doc.close() // docluster.go: no bucket access after the process
 	for _, s := range inst.servers {
 		s.Close()
 	}

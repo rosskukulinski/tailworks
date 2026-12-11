@@ -133,4 +133,13 @@ func TestR2Checkers(t *testing.T) {
 			}
 		})
 	}
+	// fs: a blob no index names, older than the sweep's bound (#580).
+	in := r2Input{ops: []r2Op{op("a", "put", "k0", "a", 0, 1, true)}, backend: "fs"}
+	if !pass(checkR2All(in), "R5") {
+		t.Errorf("R5 fails with nothing unswept")
+	}
+	in.unswept = []string{"h1:main/0123"}
+	if pass(checkR2All(in), "R5") {
+		t.Errorf("R5 passes with an unswept blob")
+	}
 }

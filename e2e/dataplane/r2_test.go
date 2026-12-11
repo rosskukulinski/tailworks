@@ -51,6 +51,24 @@ const (
 	garageBucket = "tw-r2"
 )
 
+// The garbage collector, shortened for a 3-minute run (hostd/r2/gc.go):
+// superseded blobs are deleted r2LoopGrace after the index drops them,
+// far longer than a get takes from its index read to its blob open
+// under slow-s3 (#666); with fs, each host sweeps every r2LoopSweepEvery
+// the blobs older than r2LoopMinAge that no index names (#580). The
+// minimum age is longer than a put takes from its blob write to its
+// journal append (mgmt's 30 s timeout while cut off).
+const (
+	r2LoopGrace      = 10 * time.Second
+	r2LoopSweepEvery = 15 * time.Second
+	r2LoopMinAge     = 60 * time.Second
+)
+
+// r2GCArgs are the hosts' garbage collector flags.
+func r2GCArgs() []string {
+	return []string{"-r2-gc-grace", r2LoopGrace.String(), "-r2-sweep-every", r2LoopSweepEvery.String(), "-r2-sweep-min-age", r2LoopMinAge.String()}
+}
+
 // r2rig is the running R2 scenario, for its faults (nemesis_test.go has
 // only the cluster and the target).
 var r2rig *r2Rig
@@ -151,7 +169,8 @@ api_bind_addr = "[::]:3900"
 }
 
 // replicaBundle is testdata/r2 as a stateless workload with two replicas:
-// no DO class, "replicas": 2.
+// no DO class, "replicas": 2, and "service": false (no default Service: this
+// checks R2, not Services).
 func replicaBundle(t *testing.T, files map[string][]byte) {
 	var w map[string]any
 	if err := bundle.UnmarshalJSONC(files["wrangler.jsonc"], &w); err != nil {
@@ -160,7 +179,7 @@ func replicaBundle(t *testing.T, files map[string][]byte) {
 	delete(w, "durable_objects")
 	delete(w, "migrations")
 	files["wrangler.jsonc"], _ = json.MarshalIndent(w, "", "  ")
-	files["tailworks.jsonc"], _ = json.MarshalIndent(map[string]any{"name": "r2", "replicas": 2, "tailnet": map[string]any{"tags": []string{"tag:ttest"}}}, "", "  ")
+	files["tailworks.jsonc"], _ = json.MarshalIndent(map[string]any{"name": "r2", "replicas": 2, "tailnet": map[string]any{"tags": []string{"tag:ttest"}, "service": false}}, "", "  ")
 }
 
 func runR2(t *testing.T, scenario string) {
@@ -225,6 +244,7 @@ func runR2(t *testing.T, scenario string) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", c.sock)
 	}}}
 	rig := &r2Rig{t: t, backend: backend, replicas: replicas, c: c, s3: map[string]*chaoskit.Proxy{}}
+	c.hostArgs = func(string) []string { return r2GCArgs() }
 	if backend == "s3" {
 		g, addr := startGarage(t, rdir, c)
 		rig.garage = g
@@ -239,7 +259,7 @@ func runR2(t *testing.T, scenario string) {
 			rig.s3[id] = p
 		}
 		c.hostArgs = func(id string) []string {
-			return []string{"-r2-backend", "s3", "-r2-s3-endpoint", "http://" + rig.s3[id].Addr(), "-r2-s3-bucket", garageBucket, "-r2-s3-credentials-file", creds}
+			return append(r2GCArgs(), "-r2-backend", "s3", "-r2-s3-endpoint", "http://"+rig.s3[id].Addr(), "-r2-s3-bucket", garageBucket, "-r2-s3-credentials-file", creds)
 		}
 	}
 
@@ -416,7 +436,7 @@ func runR2(t *testing.T, scenario string) {
 		final = append(final, got.Endpoint.MagicDNS)
 	}
 	conv.Summary = fmt.Sprintf("converged %.1fs after healing", time.Since(healed).Seconds())
-	time.Sleep(3 * time.Second) // waitUntil blob deletes land
+	time.Sleep(r2LoopGrace + 3*time.Second) // the last superseded blobs' deletes land
 	keys := []string{}
 	for i := 0; i < r2Keys; i++ {
 		keys = append(keys, fmt.Sprintf("k%d", i))
@@ -437,13 +457,17 @@ func runR2(t *testing.T, scenario string) {
 		}
 	}
 	blobs, blobErr := rig.countBlobs()
+	var unswept []string
+	if backend == "fs" && blobErr == nil {
+		unswept, blobErr = rig.unswept()
+	}
 
 	h.mu.Lock()
 	fl := append([]faultEv(nil), h.faults...)
 	deps := append([]depEv(nil), h.deps...)
 	writeJSON(rdir, "faults.json", h.faults)
 	h.mu.Unlock()
-	in := r2Input{ops: rig.rh.all(), faults: fl, deps: deps, backend: backend, replicas: replicas, blobs: blobs, blobErr: blobErr}
+	in := r2Input{ops: rig.rh.all(), faults: fl, deps: deps, backend: backend, replicas: replicas, blobs: blobs, blobErr: blobErr, unswept: unswept}
 	res := append(checkR2All(in), conv)
 	writeJSON(rdir, "report.json", map[string]any{"scenario": scenario, "seed": seed, "duration": dur.String(), "results": res})
 	failed := false
@@ -530,6 +554,56 @@ func (r *r2Rig) countBlobs() (int, error) {
 		}
 	}
 	return 0, fmt.Errorf("garage bucket info: no object count in %q", out)
+}
+
+// unswept lists the fs blobs the sweep should have deleted by now and
+// didn't (#580): older than its minimum age plus a sweep interval, the
+// grace and slack (a sweep after a hostd restart, which loses its queue,
+// comes an interval later), yet named by no index. mgmt answers which
+// are named, as it does for the hosts' own sweeps.
+func (r *r2Rig) unswept() ([]string, error) {
+	time.Sleep(r2LoopSweepEvery) // a sweep after the last host's heal
+	cutoff := time.Now().Add(-(r2LoopMinAge + 2*r2LoopSweepEvery + r2LoopGrace + 15*time.Second))
+	type bucket struct{ host, tenant, wl, name string }
+	old := map[bucket][]string{}
+	for _, h := range r.c.hosts {
+		root := filepath.Join(r.c.work, h, "data", "r2")
+		filepath.Walk(root, func(p string, fi os.FileInfo, err error) error {
+			if err != nil || fi.IsDir() || len(fi.Name()) != 32 || !fi.ModTime().Before(cutoff) {
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			// t/<tenant>/w/<workload>/b/<bucket>/<id>
+			if f := strings.Split(filepath.ToSlash(rel), "/"); len(f) == 7 {
+				b := bucket{h, f[1], f[3], f[5]}
+				old[b] = append(old[b], f[6])
+			}
+			return nil
+		})
+	}
+	var out []string
+	for b, ids := range old {
+		for i := 0; i < len(ids); i += 1000 {
+			batch := ids[i:min(i+1000, len(ids))]
+			var got struct {
+				Referenced []string `json:"referenced"`
+			}
+			code, body, err := r.c.try("POST", "/v1/tenants/"+b.tenant+"/workloads/"+b.wl+"/stores/r2/"+b.name+"/referenced", map[string]any{"ids": batch}, &got)
+			if err != nil || code != 200 {
+				return nil, fmt.Errorf("referenced: %d %v %s", code, err, body)
+			}
+			live := map[string]bool{}
+			for _, id := range got.Referenced {
+				live[id] = true
+			}
+			for _, id := range batch {
+				if !live[id] {
+					out = append(out, b.host+":"+b.name+"/"+id)
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // ---- faults (registered in nemesis_test.go) ----

@@ -86,6 +86,19 @@ type Options struct {
 	// flags are experimental (internal/compatflags.Probe), in addition to
 	// the known list.
 	WorkerdBin string
+
+	// Cluster, if set, replicates DO storage to a bucket (cluster.go;
+	// process tier only).
+	Cluster *Cluster
+
+	// PyDedicated runs tenant-py in dedicated-snapshot mode (the app's own
+	// flags, not disable_python_dedicated_snapshot): hostd has a dedicated
+	// Pyodide snapshot for this deployment, or is producing one
+	// (pysnapshot.go, ADR-058 amendment).
+	PyDedicated bool
+	// SnapshotRun generates the config of the one-off `workerd test` run
+	// that produces a dedicated snapshot: no listening socket.
+	SnapshotRun bool
 }
 
 // LoopbackNet are hostd's per-instance loopback listeners (127.0.0.1:port).
@@ -108,6 +121,10 @@ type Result struct {
 	Config  string // path to config.capnp
 	Sockets Sockets
 	MACKey  string // hex; hostd verifies facet egress MACs with it
+	// PyDigest is the SHA-256 (hex) of tenant-py's worker definition
+	// (flags, bindings, vars, secrets) and modules, "" for a JavaScript
+	// app: what a dedicated Pyodide snapshot is bound to (pysnapshot.go).
+	PyDigest string
 }
 
 var flagRE = regexp.MustCompile(`^[a-z0-9_]+$`)
@@ -326,6 +343,9 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 		_, ctr := app.Containers[c]
 		cfg.Classes[c] = classCfg{m, app.Classes[c].Node, ctr}
 	}
+	for _, c := range pyNodeClasses(py) { // pydo.go
+		cfg.Classes[c] = classCfg{Mode: pyHostMode, Node: true}
+	}
 	cfgb, _ := json.MarshalIndent(cfg, "", "  ")
 
 	// platform.js with the Host_<Class> exports.
@@ -333,6 +353,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 	for _, c := range facets {
 		fmt.Fprintf(&hc, "export const Host_%s = makeHost(%s);\n", c, jsq(c))
 	}
+	hc.WriteString(pyHostExports(py)) // pydo.go
 	pjs := strings.Replace(platformJS, "//@@HOST_CLASSES@@", hc.String(), 1)
 	pjs = strings.Replace(pjs, "//@@STORES@@", storePlatformExports(app), 1)
 	for name, b := range shims {
@@ -363,10 +384,11 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 	if err := writeAssets(app, write); err != nil { // assets.go
 		return nil, err
 	}
-	pyWorker, err := writePython(py, o.Workload, write) // python.go
+	pyWorker, err := writePython(py, o.Workload, o.PyDedicated, write) // python.go
 	if err != nil {
 		return nil, err
 	}
+	res.PyDigest = pyDigest(py, pyWorker) // pysnapshot.go
 
 	// config.capnp
 	var c strings.Builder
@@ -395,7 +417,11 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 	fmt.Fprintf(&c, "    (name = \"egress-wl\", external = (address = %s, http = (%s))),\n", cq(addrWL), sep("style = proxy"))
 	fmt.Fprintf(&c, "    (name = \"hostd\", external = (address = %s, http = (%s))),\n", cq(addrAPI), sep(""))
 	fmt.Fprintf(&c, "    (name = \"do-storage\", disk = (path = %s, writable = true)),\n  ],\n", cq(doPath))
-	fmt.Fprintf(&c, "  sockets = [ (name = \"ingress\", address = %s, service = \"platform\", http = (cfBlobHeader = \"x-tw-cf\")) ],\n%s%s);\n\n", cq(addrIngress), emailExtension(), v8Flags(o))
+	sockets := fmt.Sprintf("  sockets = [ (name = \"ingress\", address = %s, service = \"platform\", http = (cfBlobHeader = \"x-tw-cf\")) ],\n", cq(addrIngress))
+	if o.SnapshotRun {
+		sockets = "" // pysnapshot.go: a one-off run that serves nothing
+	}
+	fmt.Fprintf(&c, "%s%s%s%s);\n\n", sockets, emailExtension(), v8Flags(o), clusterSection(o))
 
 	uk := func(cls string) string { return cq("tw-" + o.Workload + "-" + cls) }
 
@@ -431,6 +457,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 		fmt.Fprintf(&c, "    (className = %s, uniqueKey = %s, enableSql = true),\n", cq("Host_"+cl), uk(cl))
 	}
 	c.WriteString(storeNamespace(app, o.Workload))
+	c.WriteString(pyHostNamespaces(py, o.Workload)) // pydo.go
 	c.WriteString("  ],\n  durableObjectStorage = (localDisk = \"do-storage\"),\n  bindings = [\n")
 	c.WriteString("    (name = \"LOADER\", workerLoader = ()),\n    (name = \"NETD_EGRESS\", service = \"netd-egress\"),\n    (name = \"HOSTD\", service = \"hostd\"),\n    (name = \"EGRESS_WL\", service = \"egress-wl\"),\n    (name = \"TENANT\", service = \"tenant\"),\n")
 	fmt.Fprintf(&c, "    (name = \"MAC_KEY\", text = %s),\n", cq(res.MACKey))
@@ -445,6 +472,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 		fmt.Fprintf(&c, "    (name = %s, durableObjectNamespace = (className = %s, serviceName = \"tenant\")),\n", cq("NS_"+cl), cq(cl))
 	}
 	c.WriteString(workflowsPlatformBindings(app))
+	c.WriteString(pyPlatformBindings(py)) // pydo.go
 	c.WriteString("  ],\n  globalOutbound = \"deny\",\n);\n\n")
 
 	// tenant service

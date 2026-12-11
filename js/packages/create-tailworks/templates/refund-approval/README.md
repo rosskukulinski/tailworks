@@ -13,10 +13,16 @@ asked for the refund can't approve it.
 tw deploy
 curl -X POST 'http://<workload node>/agents/refund-agent/alice/refund?order=o1&amount=42'
 #   {"id":"<instance>",…}
-tw approvals                                     # what's waiting
+tw approve                                       # what's waiting
 tw approve <app> <instance>                      # as someone with the grant; <app> is the workload name
 curl http://<workload node>/agents/refund-agent/alice/refunds
 ```
+
+Until your policy has a `github.com/rosskukulinski/tailworks/cap/approve`
+grant for this app, `tw deploy` warns that no one can approve its
+Workflows yet and prints a grant to paste, with `src` left for you to fill
+in. `tw policy` shows both approver grants (for the app's page and for
+`tw approve`). The deploy still succeeds: who may approve is your call.
 
 Approvers can also open the workload's page (`/`) in a browser on the
 tailnet, or use the admin console.

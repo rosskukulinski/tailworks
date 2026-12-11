@@ -147,11 +147,14 @@ func testTwUp(t *testing.T, extra []string) {
 		t.Fatalf("workload answered %d %s; want the verified caller %s %s", resp.StatusCode, b, cst.Self.ID, TestTag)
 	}
 	t.Logf("PASS call over the Headscale tailnet: caller nodeId %s tags %v", body.Caller.NodeID, body.Caller.Tags)
+	if extra == nil {
+		checkStockClient(t, ctx, hs, dep.Endpoint.MagicDNS)
+	}
 
 	// A new app deployed with --apply-policy gets the caller grant
 	// (autogroup:member → its tag, #552): Headscale accepts that source.
 	callers := filepath.Join(e.WorkDir, "callers")
-	e.MustJSON(nil, "init", callers, "--template", "hello", "--keep-tags")
+	e.MustJSON(nil, "init", callers, "--template", "hello")
 	editFile(t, filepath.Join(callers, "tailworks.jsonc"), func(s string) string {
 		return strings.Replace(s, `"connects": ["tag:db"]`, `"connects": []`, 1)
 	})

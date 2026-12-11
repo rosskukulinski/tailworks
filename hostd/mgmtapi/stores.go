@@ -87,3 +87,31 @@ func (c *Client) AppendStoreJournal(ctx context.Context, tenantID, workload, kin
 	err = result(resp.HTTPResponse, resp.Body, &out)
 	return out, err
 }
+
+// CodeStoreReplicated: the store's journal was handed over to replicated
+// DO storage (ADR-060); mgmt no longer serves or takes it.
+const CodeStoreReplicated = "store_replicated"
+
+// StoreRetireResult is POST …/retire's answer (the parts hostd uses).
+type StoreRetireResult struct {
+	Incarnation string `json:"incarnation"`
+	Head        int64  `json:"head"`
+	Retired     *struct {
+		Seq int64 `json:"seq"`
+		At  int64 `json:"at"`
+	} `json:"retired,omitempty"`
+}
+
+// RetireStoreJournal hands a store over from its journal to replicated DO
+// storage at head after and incarnation inc, as the lease holder at epoch
+// (ADR-060 I.11).
+func (c *Client) RetireStoreJournal(ctx context.Context, tenantID, workload, kind, name string, epoch, after int64, inc string) (StoreRetireResult, error) {
+	resp, err := c.V1().RetireStoreJournalWithResponse(ctx, tenantID, workload, kind, name, &v1.RetireStoreJournalParams{Epoch: &epoch},
+		v1.StoreRetire{After: after, Incarnation: inc})
+	if err != nil {
+		return StoreRetireResult{}, err
+	}
+	var out StoreRetireResult
+	err = result(resp.HTTPResponse, resp.Body, &out)
+	return out, err
+}

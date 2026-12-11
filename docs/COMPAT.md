@@ -186,7 +186,7 @@ Pinned versions (root `package.json`, exact):
 | Package | Version | Note |
 |---|---|---|
 | workerd | 1.20261121.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
-| `agents` (Cloudflare Agents SDK) | 0.34.0 | npm `latest` on 2026-11-23; runs on the pinned workerd unmodified. `agents/harness/pi` needs 0.34.0 or later |
+| `agents` (Cloudflare Agents SDK) | 0.35.0 | runs on the pinned workerd unmodified. `agents/harness/pi` needs 0.34.0 or later. From 0.35.0, `addMcpServer` refuses an IP literal in a private range, which includes every tailnet IP: name the server instead (see below) |
 | `@cloudflare/ai-chat` | 0.12.3 | `AIChatAgent` (`chat-agent` template) |
 | `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.6.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.34 wants `~1.6.0` |
 | `@modelcontextprotocol/server` / `client` | 2.4.0 | MCP SDK v2 (agents' peers; `createMcpHandler`, `addMcpServer`) |
@@ -203,7 +203,7 @@ object's `fetch()` leaves from its own node) and **plain-DO**
 (`"egress": "workload"`; egress leaves as the workload node). Every Agent
 check below runs in both.
 
-## Cloudflare Agents SDK (`agents` 0.34.0)
+## Cloudflare Agents SDK (`agents` 0.35.0)
 
 | Feature | Facet | Plain-DO | Test (`e2e/sdk`) | Notes |
 |---|---|---|---|---|
@@ -219,6 +219,7 @@ check below runs in both.
 | Plain `fetch()` egress attribution | own node | workload node | `EgressMode` | |
 | `createMcpHandler` (`agents/mcp/server`) + `@tailworks/tailnet/mcp` `withTailnet` | n/a (Worker) | | `CreateMcpHandlerWithTailnet` | per-request caller; `lookup_order` allowed, `refund` → `isError` with `cap_missing` JSON |
 | Agent as MCP client: `addMcpServer(name, url)` + `this.mcp.callTool` | ✅ | ✅ | `AgentAsMCPClient` | to a tailworks MCP server on **another host** over the tailnet. The server's per-request caller is the agent's own node (facet) or the workload node (plain-DO). Allow and deny both checked |
+| `addMcpServer` to a tailnet **IP literal** (`http://100.x.y.z/mcp`) | ❌ | ❌ | `MCPClientRefusesTailnetIP` | agents 0.35.0 and later refuse it before any request leaves ("Blocked URL … is a private or local address"): every tailnet IP is in `100.64.0.0/10`, and the SDK's URL policy (no opt-out for MCP) blocks private ranges. Name the server instead: its MagicDNS name (`http://mcp-host.example.ts.net/mcp`), the first label (`http://mcp-host/mcp`), or a Tailscale Service name (`http://mcp/mcp`). The SDK checks the host string only, and netd resolves the name in the object's netmap. agents 0.34 and earlier accept the IP |
 | `addMcpServer` to an MCP server on the **same host** | ✅ | ✅ | `SameHostMCP` | netd delivers a flow to a node on the same host in process (RFC §4.8): the server's netmap, packet filter and WhoIs decide as for a call from another host; no `--allow-sibling-egress` |
 | `subAgent()` / sub-agent facets | ❌ | ? | `UnsupportedBindings` | inside a facet the Dynamic Worker's `ctx.exports` has no tenant classes ("Sub-agent class … not found in worker exports"). Use `ctx.tailnet.spawn` (own node, narrower caps) |
 | `env.AI` (Workers AI) | ❌ | ❌ | `UnsupportedBindings` | no binding. Use an AI SDK provider pointed at a tailnet LLM gateway (`ai-agent` template, `src/model.ts`) |

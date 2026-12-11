@@ -85,6 +85,10 @@ type StoreInfo struct {
 	// Degraded: the journal entry the store's object could not apply, as
 	// its host last reported it (storedegraded.go); nil when none does.
 	Degraded *StoreDegraded `json:"degraded,omitempty"`
+
+	// Retired: the journal was handed over to replicated DO storage
+	// (storeretire.go, ADR-060); nil while the store is journaled.
+	Retired *StoreRetired `json:"retired,omitempty"`
 }
 
 // StoreEntryIn is one entry to append: an optional compaction key and the
@@ -421,6 +425,9 @@ func (m *Mgmt) AppendStore(ctx context.Context, tenantID, workload, kind, name, 
 	case err != nil:
 		return StoreAppendResult{}, err
 	}
+	if st.Retired != nil {
+		return StoreAppendResult{}, storeReplicatedErr(st) // storeretire.go
+	}
 	if inc == "" && after == 0 {
 		inc = st.Incarnation // a writer that has applied nothing yet
 	}
@@ -442,6 +449,9 @@ func (m *Mgmt) AppendStore(ctx context.Context, tenantID, workload, kind, name, 
 		return StoreAppendResult{}, qe
 	}
 	switch {
+	case errors.Is(err, errStoreRetired):
+		st, _ = sj.GetStore(ctx, tenantID, scope, kind, name)
+		return StoreAppendResult{}, storeReplicatedErr(st) // storeretire.go
 	case errors.Is(err, errStoreConflict), errors.Is(err, ErrNotFound):
 		return StoreAppendResult{}, errf(409, "store_conflict", "store %s moved past %d: catch up and retry", what, after)
 	case errors.Is(err, errStoreFull):
@@ -475,6 +485,9 @@ func (m *Mgmt) ReadStore(ctx context.Context, tenantID, workload, kind, name, ho
 	}
 	if err != nil {
 		return StoreJournalPage{}, err
+	}
+	if st.Retired != nil {
+		return StoreJournalPage{}, storeReplicatedErr(st) // storeretire.go
 	}
 	key, err := m.storeKey(ctx, tenantID, st.Incarnation)
 	if err != nil {

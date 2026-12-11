@@ -308,7 +308,10 @@ nothing more: it isn't a dependency of `tw` or part of a release.
 3. **A bucket with conditional writes is required.** A bucketless `tw up`
    keeps local disk by design, since operators bring their own bucket
    (Q7).
-4. **No encryption in the frames** (Q7).
+4. **No encryption in the frames** (Q7). *Settled for the opt-in version:*
+   rely on the bucket's server-side encryption, as R2 blobs on `s3` do
+   ([do-replication.md](../../do-replication.md#encryption)). There is no
+   per-tenant key.
 5. **No import of existing local DO storage** (Q5).
 6. **A crash restart waits out a lease** (measured, #690). A restarted
    workerd is a new cluster node, so even on the same disk its objects

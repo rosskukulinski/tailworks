@@ -39,3 +39,4 @@ both were killed.
 - `make test` (mbp): all pass except `cmd/tw TestUpgradePlanGolden`, which
   passes locally (`go test ./cmd/tw -run TestUpgradePlanGolden`) and isn't
   touched by this branch.
+- `make e2e-do-cluster` (full suite, local RustFS): pass, 19 of 19 (596 s).

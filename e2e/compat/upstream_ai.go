@@ -16,7 +16,7 @@ import (
 func upstreamAIProjects() []*Project {
 	return []*Project{
 		agentsAI("ag-a2a", "a2a", "src/server", []string{"MyA2A"}, func(p *Project) {
-			p.What = "An agent as an A2A protocol server (`@a2a-js/sdk`): agent card, JSON-RPC `message/send`, task state in Durable Object SQLite"
+			p.What = "An agent as an A2A protocol server (`@a2a-js/sdk`): agent card, JSON-RPC `message/send` answered by the agent"
 			p.Exercises = []string{"agents-sdk", "do-storage", "assets"}
 			p.Build = viteBuild
 			p.Probe = probeA2A

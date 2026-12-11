@@ -1,0 +1,747 @@
+From 21be5d8135179dabb105ff87aedc8c4d6851d8d9 Mon Sep 17 00:00:00 2001
+From: Ross Kukulinski <ross@kukulinski.com>
+Date: Thu, 10 Dec 2026 16:57:23 -0800
+Subject: [PATCH] Let a cluster instance keep a stable node id across restarts
+
+cluster.nodeId (or WORKERD_CLUSTER_NODE_ID) gives an instance an
+identity that outlives its process. A process restarted under it after
+a crash takes over the lease record its predecessor left, so the
+objects that one led are taken over at a new epoch as requests next
+reach them, instead of after the predecessor's lease expires; it also
+inherits the alarms that process indexed. A stable id's record is never
+deleted as long-expired. The supervisor must start a process under an
+id only once the last one exited.
+---
+ src/workerd/server/cli/config-test.rs       | 35 ++++++++++++
+ src/workerd/server/cli/config.rs            | 27 +++++++---
+ src/workerd/server/cli/help.rs              |  3 +-
+ src/workerd/server/cluster/alarms-test.rs   | 40 ++++++++++++++
+ src/workerd/server/cluster/alarms.rs        | 41 ++++++++++++++
+ src/workerd/server/cluster/cluster-test.rs  |  2 +
+ src/workerd/server/cluster/cluster.rs       | 28 +++++++++-
+ src/workerd/server/cluster/keeper-test.rs   |  4 +-
+ src/workerd/server/cluster/keeper.rs        |  7 ++-
+ src/workerd/server/cluster/leader-test.rs   |  1 +
+ src/workerd/server/cluster/registry-test.rs | 59 +++++++++++++++++++++
+ src/workerd/server/cluster/registry.rs      | 56 +++++++++++++++++--
+ src/workerd/server/server/cluster.rs        | 21 +++++++-
+ src/workerd/server/workerd.capnp            | 22 ++++++++
+ 14 files changed, 327 insertions(+), 19 deletions(-)
+
+diff --git a/src/workerd/server/cli/config-test.rs b/src/workerd/server/cli/config-test.rs
+index a01556f8d..cf72e0da4 100644
+--- a/src/workerd/server/cli/config-test.rs
++++ b/src/workerd/server/cli/config-test.rs
+@@ -508,6 +508,41 @@ fn cluster_stop_timeout_in_environment_overrides_config() {
+     }
+ }
+ 
++/// The cluster's `nodeId` in `config`.
++fn node_id_of(config: &Config) -> String {
++    let message = read(config);
++    let cluster = message
++        .get_root::<config::Reader>()
++        .unwrap()
++        .get_cluster()
++        .unwrap();
++    cluster.get_node_id().unwrap().to_string().unwrap()
++}
++
++#[test]
++fn cluster_node_id_in_environment_overrides_config() {
++    const ID: &str = "0123456789abcdef0123456789abcdef";
++    let config = stop_timeout_config(None);
++    assert_eq!(node_id_of(&config), "");
++    // Trailing whitespace, such as a file's final newline, is trimmed.
++    let value = format!("{ID}\n");
++    let config = config
++        .fill(env(&[(CLUSTER_NODE_ID, value.as_str())]))
++        .unwrap();
++    assert_eq!(node_id_of(&config), ID);
++    assert_eq!(
++        cluster_of(&config),
++        (KEY.to_owned(), "s3://bucket/prefix".to_owned())
++    );
++    // Unset or blank keeps the config's.
++    for vars in [vec![], vec![(CLUSTER_NODE_ID, " \n")]] {
++        let config = Config(config.0.clone());
++        let before = config.0.clone();
++        let config = config.fill(env(&vars)).unwrap();
++        assert_eq!(config.0, before, "{vars:?}");
++    }
++}
++
+ #[test]
+ fn cluster_stop_timeout_unset_or_blank_in_environment_keeps_config() {
+     for configured in [None, Some(20_000)] {
+diff --git a/src/workerd/server/cli/config.rs b/src/workerd/server/cli/config.rs
+index 153cb3206..d7efbf324 100644
+--- a/src/workerd/server/cli/config.rs
++++ b/src/workerd/server/cli/config.rs
+@@ -95,10 +95,11 @@ impl Config {
+     /// `--cluster-addr` overrides its address. A config without either is unchanged, and then
+     /// `flags.advertise`, the value of `--cluster-advertise`, is an error.
+     ///
+-    /// Then, with `var`, the cluster's `key`, `bucket` and `stopTimeoutMs` are taken from the
+-    /// environment where it sets them, over the config's: the key and bucket from
++    /// Then, with `var`, the cluster's `key`, `bucket`, `stopTimeoutMs` and `nodeId` are taken
++    /// from the environment where it sets them, over the config's: the key and bucket from
+     /// [`CLUSTER_KEY`] or [`CLUSTER_KEY_FILE`] and [`CLUSTER_BUCKET`], the stop timeout from
+-    /// [`CLUSTER_STOP_TIMEOUT_MS`]. See `ClusterConfig` in workerd.capnp. `var` reads an
++    /// [`CLUSTER_STOP_TIMEOUT_MS`], the node id from [`CLUSTER_NODE_ID`], which the server checks.
++    /// See `ClusterConfig` in workerd.capnp. `var` reads an
+     /// environment variable and returns `None` when it is unset or empty. A key or bucket that
+     /// neither the environment nor the config sets, and a stop timeout variable that is not a
+     /// whole number of milliseconds up to `MAX_STOP_TIMEOUT_MS`, is an error.
+@@ -143,8 +144,8 @@ impl Config {
+                 (None, None) => return Ok(self),
+             }
+         };
+-        let (key, bucket, stop_timeout) = match var {
+-            None => (None, None, None),
++        let (key, bucket, stop_timeout, node_id) = match var {
++            None => (None, None, None, None),
+             Some(var) => {
+                 // A joined config's cluster is new, so its key and bucket are empty.
+                 let (key_empty, bucket_empty) = if join.is_some() {
+@@ -165,10 +166,16 @@ impl Config {
+                     MAX_STOP_TIMEOUT_MS,
+                 )
+                 .map_err(ClusterError::Environment)?;
+-                (key, bucket, stop_timeout)
++                let node_id = var(CLUSTER_NODE_ID).and_then(|id| non_blank(&id));
++                (key, bucket, stop_timeout, node_id)
+             }
+         };
+-        if join.is_none() && key.is_none() && bucket.is_none() && stop_timeout.is_none() {
++        if join.is_none()
++            && key.is_none()
++            && bucket.is_none()
++            && stop_timeout.is_none()
++            && node_id.is_none()
++        {
+             return Ok(self);
+         }
+         let mut message = capnp::message::Builder::new_default();
+@@ -191,6 +198,9 @@ impl Config {
+         if let Some(timeout) = stop_timeout {
+             cluster.set_stop_timeout_ms(timeout);
+         }
++        if let Some(node_id) = node_id {
++            cluster.set_node_id(node_id.as_str());
++        }
+         Ok(Self(words_from_bytes(
+             &capnp::serialize::write_message_to_words(&message),
+         )))
+@@ -575,6 +585,9 @@ const MAX_SHUTDOWN_DELAY_MS: u32 = 3_600_000;
+ /// The environment variable that holds the cluster's stop timeout, over the config's.
+ pub const CLUSTER_STOP_TIMEOUT_MS: &str = "WORKERD_CLUSTER_STOP_TIMEOUT_MS";
+ 
++/// The environment variable that holds this instance's stable cluster node id, over the config's.
++pub const CLUSTER_NODE_ID: &str = "WORKERD_CLUSTER_NODE_ID";
++
+ /// The largest stop timeout in `CLUSTER_STOP_TIMEOUT_MS`. A stop takes seconds, so a larger value
+ /// is a mistake, such as a value in microseconds, that would leave a stopping node waiting for
+ /// days on a request that does not end.
+diff --git a/src/workerd/server/cli/help.rs b/src/workerd/server/cli/help.rs
+index ba32ec1fd..acdcd519f 100644
+--- a/src/workerd/server/cli/help.rs
++++ b/src/workerd/server/cli/help.rs
+@@ -51,7 +51,8 @@ Cluster (experimental):
+   else the credentials endpoint of EKS Pod Identity or ECS;
+   gs:// buckets read GOOGLE_APPLICATION_CREDENTIALS.
+   WORKERD_CLUSTER_KEY, or the file that WORKERD_CLUSTER_KEY_FILE names,
+-  overrides the config's cluster key, WORKERD_CLUSTER_BUCKET its bucket.
++  overrides the config's cluster key, WORKERD_CLUSTER_BUCKET its bucket,
++  WORKERD_CLUSTER_NODE_ID its stable node id (nodeId).
+   On SIGTERM, after any shutdown delay, an instance hands its objects to
+   its peers and exits within WORKERD_CLUSTER_STOP_TIMEOUT_MS, or else
+   stopTimeoutMs (8 s by default). GET /ready on the cluster address
+diff --git a/src/workerd/server/cluster/alarms-test.rs b/src/workerd/server/cluster/alarms-test.rs
+index 2d8973ed4..384649615 100644
+--- a/src/workerd/server/cluster/alarms-test.rs
++++ b/src/workerd/server/cluster/alarms-test.rs
+@@ -128,6 +128,46 @@ fn arming_waits_only_for_new_or_earlier_alarms() {
+     });
+ }
+ 
++/// A process under a stable node id inherits what the last one indexed:
++/// each object's earliest alarm, to schedule, its entry kept and the rest
++/// deleted as stale; and its own entries' `seq`s continue the last ones'.
++#[test]
++fn a_restarted_stable_node_inherits_its_index() {
++    block_on(async {
++        let bucket = Bucket::memory("");
++        let alarms = Alarms::new(bucket.clone());
++        let crashed = Index::new(bucket.clone(), "n1", 0, 0);
++        crashed.arm("ns", "a", Some("room"), Some(20)).await.unwrap();
++        crashed.arm("ns", "a", Some("room"), Some(10)).await.unwrap();
++        crashed.arm("ns", "b", None, Some(15)).await.unwrap();
++        let last = crashed.seq.get();
++        // It crashed before tidying: a has two entries.
++        assert_eq!(
++            listed(&alarms, "n1").await,
++            [at(10, "a"), at(15, "b"), at(20, "a")]
++        );
++        let restarted = Index::new(bucket, "n1", 0, 0);
++        let inherited = restarted.inherit().await.unwrap();
++        let adopted = |at_ms, actor: &str, name: Option<&str>| Adopted {
++            namespace: "ns".into(),
++            actor: actor.into(),
++            name: name.map(str::to_owned),
++            at_ms,
++        };
++        assert_eq!(
++            inherited,
++            [adopted(10, "a", Some("room")), adopted(15, "b", None)]
++        );
++        assert_eq!(restarted.seq.get(), last);
++        restarted.tidy().await;
++        assert_eq!(listed(&alarms, "n1").await, [at(10, "a"), at(15, "b")]);
++        // The alarm moves later as it would have under the last process.
++        restarted.arm("ns", "a", Some("room"), Some(30)).await.unwrap();
++        restarted.tidy().await;
++        assert_eq!(listed(&alarms, "n1").await, [at(15, "b"), at(30, "a")]);
++    });
++}
++
+ #[test]
+ fn moving_back_to_a_stale_entrys_time_keeps_an_entry() {
+     block_on(async {
+diff --git a/src/workerd/server/cluster/alarms.rs b/src/workerd/server/cluster/alarms.rs
+index 40041bd47..b87f7ad5f 100644
+--- a/src/workerd/server/cluster/alarms.rs
++++ b/src/workerd/server/cluster/alarms.rs
+@@ -388,6 +388,47 @@ impl Index {
+         Ok(nodes)
+     }
+ 
++    /// The alarms an earlier process under this node's stable id indexed,
++    /// for this one to schedule, as `adopt` hands over a dead node's: the
++    /// earliest of each object's. No peer adopts them, as the node they are
++    /// indexed under is live again. Their entries stay, since they say what
++    /// this node wakes, and `tidy` moves or deletes them as the alarms
++    /// change; an object's later entries are stale. Runs before this node
++    /// indexes anything, so that its entries' `seq`s continue the earlier
++    /// process's and a stale one's deletion never deletes a new one.
++    pub async fn inherit(&self) -> Result<Vec<Adopted>> {
++        let entries = self.alarms.list(&self.node).await?;
++        if let Some(last) = entries.iter().map(|e| e.seq).max() {
++            self.seq.set(self.seq.get().max(last));
++        }
++        let mut inherited = Vec::new();
++        // Earliest first: an object's first entry is its alarm.
++        for entry in entries {
++            let key = (entry.namespace.clone(), entry.actor.clone());
++            let known = self.armed.borrow().contains_key(&key);
++            if known {
++                self.stale.borrow_mut().push(entry);
++                continue;
++            }
++            let name = self.alarms.name(&self.node, &entry).await?;
++            self.armed.borrow_mut().insert(
++                key,
++                Armed {
++                    indexed: Some(entry.clone()),
++                    want: Some(entry.at_ms),
++                    name: name.clone(),
++                },
++            );
++            inherited.push(Adopted {
++                namespace: entry.namespace,
++                actor: entry.actor,
++                name,
++                at_ms: entry.at_ms,
++            });
++        }
++        Ok(inherited)
++    }
++
+     /// Take over this node's share of `dead` nodes' alarms among the `live`
+     /// ones: each is indexed here before it goes there, so it is never in
+     /// neither. Hands `adopted` every one to schedule here as it goes,
+diff --git a/src/workerd/server/cluster/cluster-test.rs b/src/workerd/server/cluster/cluster-test.rs
+index 728b65447..a09adea32 100644
+--- a/src/workerd/server/cluster/cluster-test.rs
++++ b/src/workerd/server/cluster/cluster-test.rs
+@@ -49,6 +49,7 @@ fn the_lease_holds_however_long_startup_takes_after_join() {
+         url: String::new(),
+         options: Vec::new(),
+         node: "a".into(),
++        stable: false,
+         address: "a:1".into(),
+         timing,
+         key: vec![0; 32],
+@@ -169,6 +170,7 @@ fn cluster(bucket: &Bucket, node: &str) -> Rc<Cluster> {
+         url: String::new(),
+         options: Vec::new(),
+         node: node.to_owned(),
++        stable: false,
+         address: format!("{node}:1"),
+         timing: Timing::DEFAULT,
+         key: Vec::new(),
+diff --git a/src/workerd/server/cluster/cluster.rs b/src/workerd/server/cluster/cluster.rs
+index 8cd7128d2..142d95144 100644
+--- a/src/workerd/server/cluster/cluster.rs
++++ b/src/workerd/server/cluster/cluster.rs
+@@ -62,8 +62,11 @@ pub struct Setup {
+     pub url: String,
+     /// `name=value` bucket options (see `S3::new` and `Gcs::new`).
+     pub options: Vec<String>,
+-    /// This instance's identity, fresh per process.
++    /// This instance's identity, fresh per process unless `stable`.
+     pub node: String,
++    /// `node` is stable across restarts (`ClusterConfig.nodeId`): its
++    /// supervisor starts a process under it only once the last one exited.
++    pub stable: bool,
+     /// Where peers reach this instance: `host:port`.
+     pub address: String,
+     /// This instance's lease: `Timing::DEFAULT`, unless a test shortens it.
+@@ -101,6 +104,9 @@ pub struct Cluster {
+     /// When the registration, `join`'s renewal, answered.
+     registered: Cell<Option<u64>>,
+     alarms: Index,
++    /// The alarms an earlier process under this stable node id indexed,
++    /// which `join` found, for the server to schedule (`take_inherited`).
++    inherited: RefCell<Vec<Adopted>>,
+     /// Set once this instance lost its lease and stayed up (`degrade`).
+     degraded: Cell<bool>,
+ }
+@@ -131,6 +137,7 @@ impl Cluster {
+         let lessee = Lessee::Thread(keeper::Thread::spawn(
+             open,
+             setup.node.clone(),
++            setup.stable,
+             setup.address.clone(),
+             setup.timing,
+             fence,
+@@ -160,7 +167,8 @@ impl Cluster {
+             &setup.address,
+             setup.timing.lease_ms,
+         );
+-        let registry = Rc::new(registry.contended_pause(ms(setup.timing.contended_pause_ms)));
++        let registry = registry.contended_pause(ms(setup.timing.contended_pause_ms));
++        let registry = Rc::new(registry.stable(setup.stable));
+         Rc::new(Self {
+             alarms: Index::new(
+                 bucket.clone(),
+@@ -177,6 +185,7 @@ impl Cluster {
+             key: setup.key,
+             timing: setup.timing,
+             registered: Cell::new(None),
++            inherited: RefCell::default(),
+             degraded: Cell::new(false),
+         })
+     }
+@@ -564,15 +573,30 @@ impl Cluster {
+     /// every namespace's storage, which opens only under a lease, and on a
+     /// slow disk takes longer than one: the lease thread renews it
+     /// meanwhile, whatever turns linking takes.
++    ///
++    /// Under a stable node id, the registration takes over the record an
++    /// earlier process left, and this instance inherits the alarms that
++    /// process indexed: no peer adopts them, since the node they are indexed
++    /// under is live again (`take_inherited`).
+     pub async fn join(&self) -> Result<()> {
+         let probe = format!("nodes/{}.probe", self.node());
+         check_conditional_writes(&self.bucket, &probe, ms(self.timing.contended_pause_ms)).await?;
+         self.lessee.take_lease().await?;
+         self.registered.set(Some(now_ms()));
+         self.keep_lease();
++        if self.registry.is_stable() {
++            *self.inherited.borrow_mut() = self.alarms.inherit().await?;
++        }
+         Ok(())
+     }
+ 
++    /// The alarms `join` inherited from an earlier process under this stable
++    /// node id, once: the server schedules each here, as it does an adopted
++    /// one, once its namespaces are linked.
++    pub fn take_inherited(&self) -> Vec<Adopted> {
++        std::mem::take(&mut *self.inherited.borrow_mut())
++    }
++
+     /// From here on, the lease thread watches the event loop that
+     /// `progress` counts, and fences the node once it makes no progress for
+     /// `Timing::stall_ms`. For once the node serves: linking, after `join`,
+diff --git a/src/workerd/server/cluster/keeper-test.rs b/src/workerd/server/cluster/keeper-test.rs
+index 4d842d9d5..2de958468 100644
+--- a/src/workerd/server/cluster/keeper-test.rs
++++ b/src/workerd/server/cluster/keeper-test.rs
+@@ -104,7 +104,7 @@ fn start_within(
+     let fenced = Box::new(move |reason, remaining| {
+         let _ = fenced.send((reason, now_ms(), remaining));
+     });
+-    let thread = Thread::spawn(open, "a".into(), "a:1".into(), timing, fenced, within).unwrap();
++    let thread = Thread::spawn(open, "a".into(), false, "a:1".into(), timing, fenced, within).unwrap();
+     (thread, down, fence)
+ }
+ 
+@@ -307,7 +307,7 @@ fn a_node_that_left_renews_no_more() {
+ fn a_bucket_that_does_not_open_fails_the_start() {
+     let open = || Err(Error::Config("no such bucket".into()));
+     let fence = Box::new(|_, _| {});
+-    let started = Thread::spawn(open, "a".into(), "a:1".into(), timing(100), fence, here());
++    let started = Thread::spawn(open, "a".into(), false, "a:1".into(), timing(100), fence, here());
+     assert!(matches!(started, Err(Error::Config(_))));
+ }
+ 
+diff --git a/src/workerd/server/cluster/keeper.rs b/src/workerd/server/cluster/keeper.rs
+index 9c4f50108..36d47bb1f 100644
+--- a/src/workerd/server/cluster/keeper.rs
++++ b/src/workerd/server/cluster/keeper.rs
+@@ -324,10 +324,12 @@ pub struct Thread {
+ impl Thread {
+     /// Starts the lease thread for `node` at `address`, its body `within`
+     /// the process's setup. `open` opens the thread's bucket client on it;
+-    /// what it answers is this call's answer.
++    /// what it answers is this call's answer. `stable`: the node id is
++    /// stable across restarts (`Registry::stable`).
+     pub fn spawn(
+         open: impl FnOnce() -> Result<Bucket> + Send + 'static,
+         node: String,
++        stable: bool,
+         address: String,
+         timing: Timing,
+         fence: Fence,
+@@ -348,7 +350,8 @@ impl Thread {
+                         open()?
+                     };
+                     let registry = Registry::new(bucket.clone(), &node, &address, timing.lease_ms)
+-                        .contended_pause(ms(timing.contended_pause_ms));
++                        .contended_pause(ms(timing.contended_pause_ms))
++                        .stable(stable);
+                     Ok((runtime, Keeper::new(bucket, Rc::new(registry), timing)))
+                 });
+                 let (runtime, keeper) = match keeper {
+diff --git a/src/workerd/server/cluster/leader-test.rs b/src/workerd/server/cluster/leader-test.rs
+index e33762475..c56237632 100644
+--- a/src/workerd/server/cluster/leader-test.rs
++++ b/src/workerd/server/cluster/leader-test.rs
+@@ -334,6 +334,7 @@ impl Sim {
+             options: Vec::new(),
+             address: format!("{node}:1"),
+             node,
++            stable: false,
+             timing: Timing {
+                 lease_ms: LEASE,
+                 ..Timing::DEFAULT
+diff --git a/src/workerd/server/cluster/registry-test.rs b/src/workerd/server/cluster/registry-test.rs
+index ef03441dc..e878ad3d3 100644
+--- a/src/workerd/server/cluster/registry-test.rs
++++ b/src/workerd/server/cluster/registry-test.rs
+@@ -28,6 +28,7 @@ fn a_renewal_whose_answer_was_lost_is_not_a_fence() {
+             instance: a.instance,
+             draining: false,
+             write: 0,
++            stable: false,
+         };
+         let body = serde_json::to_vec(&landed).unwrap();
+         bucket.put(&node_key("a"), body, &[]).await.unwrap();
+@@ -148,6 +149,7 @@ fn two_late_renewals_of_ours_are_not_a_fence() {
+                 instance: a.instance,
+                 draining: false,
+                 write: 0,
++                stable: false,
+             };
+             serde_json::to_vec(&record).unwrap()
+         };
+@@ -178,6 +180,62 @@ fn a_listing_deletes_records_long_expired() {
+     });
+ }
+ 
++/// A process under a stable node id (`ClusterConfig.nodeId`) takes over the
++/// record its predecessor left, live or not, on its first renewal; that
++/// predecessor's next renewal fences it. Without a stable id, the same
++/// record is a fence.
++#[test]
++fn a_stable_node_id_takes_its_record_over_once() {
++    block_on(async {
++        let bucket = Bucket::memory("");
++        let crashed = Registry::new(bucket.clone(), "a", "a:1", 10_000).stable(true);
++        crashed.renew(0).await.unwrap();
++        // Its lease holds until 10s; a random id's process can't take it.
++        let fresh = Registry::new(bucket.clone(), "a", "a:2", 10_000);
++        assert!(matches!(fresh.renew(1_000).await, Err(Error::Fenced(_))));
++        let restarted = Registry::new(bucket.clone(), "a", "a:2", 10_000).stable(true);
++        assert_eq!(restarted.renew(1_000).await.unwrap(), 11_000);
++        let (body, _) = bucket.get(&node_key("a")).await.unwrap().unwrap();
++        let record: NodeRecord = serde_json::from_slice(&body).unwrap();
++        assert_eq!(record.instance, restarted.instance);
++        assert_eq!(record.address, "a:2");
++        assert!(record.stable);
++        assert_eq!(restarted.renew(2_000).await.unwrap(), 12_000);
++        // Two processes under one id, which its supervisor must not start:
++        // the earlier one's renewal fences it, and the later one keeps the
++        // record.
++        assert!(matches!(crashed.renew(3_000).await, Err(Error::Fenced(_))));
++        assert_eq!(restarted.renew(4_000).await.unwrap(), 14_000);
++        // A record written over ours after the first renewal still fences.
++        let other = NodeRecord {
++            instance: restarted.instance + 1,
++            ..record
++        };
++        let body = serde_json::to_vec(&other).unwrap();
++        bucket.put(&node_key("a"), body, &[]).await.unwrap();
++        assert!(matches!(restarted.renew(5_000).await, Err(Error::Fenced(_))));
++    });
++}
++
++/// A stable id's record stays however long it is expired: a later process
++/// under the id takes it over, and a late copy of a deletion must not
++/// remove the record that process writes.
++#[test]
++fn a_listing_keeps_a_stable_ids_record() {
++    block_on(async {
++        let bucket = Bucket::memory("");
++        let a = Registry::new(bucket.clone(), "a", "a:1", 10_000).stable(true);
++        let c = Registry::new(bucket.clone(), "c", "c:1", 10_000);
++        a.renew(0).await.unwrap();
++        c.renew(115_000).await.unwrap();
++        let live = c.peers(115_000).await.unwrap();
++        assert_eq!(live.iter().map(|p| &*p.node).collect::<Vec<_>>(), ["c"]);
++        let keys: Vec<_> = bucket.list("nodes/").await.unwrap();
++        let keys: Vec<_> = keys.iter().map(|e| &*e.key).collect();
++        assert_eq!(keys, ["nodes/a.json", "nodes/c.json"]);
++    });
++}
++
+ #[test]
+ fn a_deregistration_outlasts_a_renewal_of_ours_that_landed_first() {
+     block_on(async {
+@@ -193,6 +251,7 @@ fn a_deregistration_outlasts_a_renewal_of_ours_that_landed_first() {
+             instance: a.instance,
+             draining: false,
+             write: 0,
++            stable: false,
+         };
+         let body = serde_json::to_vec(&landed).unwrap();
+         bucket.put(&node_key("a"), body, &[]).await.unwrap();
+diff --git a/src/workerd/server/cluster/registry.rs b/src/workerd/server/cluster/registry.rs
+index c1ad7ce9a..99e33ebae 100644
+--- a/src/workerd/server/cluster/registry.rs
++++ b/src/workerd/server/cluster/registry.rs
+@@ -20,7 +20,8 @@ use crate::Version;
+ /// One instance's record in `nodes/<node>.json`.
+ #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+ pub struct NodeRecord {
+-    /// The instance's identity: 16 random bytes, hex, new each start.
++    /// The instance's identity: 16 bytes, hex, random and new each start
++    /// unless the instance has a stable one (`stable`).
+     pub node: String,
+     /// Where peers reach it, `host:port`.
+     pub address: String,
+@@ -39,6 +40,11 @@ pub struct NodeRecord {
+     /// replace a record it was not sent for. Older processes write none.
+     #[serde(default)]
+     pub write: u64,
++    /// The id is stable across the instance's restarts (`ClusterConfig.nodeId`):
++    /// a later process takes the record over, so a listing never deletes it
++    /// (`Registry::fetch`). Older processes write none.
++    #[serde(default)]
++    pub stable: bool,
+ }
+ 
+ /// This instance's membership: it publishes its own record and reads its
+@@ -79,6 +85,10 @@ pub struct Registry {
+     /// How long a renewal waits to write again when its guard failed on a
+     /// version that is still current.
+     contended_pause: Duration,
++    /// The node id is stable across restarts (`ClusterConfig.nodeId`): the
++    /// first renewal takes over a record that an earlier process left under
++    /// it (`renew`).
++    stable: bool,
+ }
+ 
+ fn node_key(node: &str) -> String {
+@@ -107,9 +117,19 @@ impl Registry {
+             draining: Cell::new(false),
+             writes: Cell::new(0),
+             contended_pause: Duration::from_millis(Timing::DEFAULT.contended_pause_ms),
++            stable: false,
+         }
+     }
+ 
++    /// For a node id that is stable across restarts (`ClusterConfig.nodeId`),
++    /// whose supervisor starts a process under it only once the last one
++    /// exited.
++    #[must_use]
++    pub const fn stable(mut self, stable: bool) -> Self {
++        self.stable = stable;
++        self
++    }
++
+     /// With `Timing::contended_pause_ms` for a lease whose times are not
+     /// the default.
+     #[must_use]
+@@ -134,6 +154,11 @@ impl Registry {
+         &self.node
+     }
+ 
++    /// Whether the node id is stable across restarts (`stable`).
++    pub const fn is_stable(&self) -> bool {
++        self.stable
++    }
++
+     /// Where this instance listens.
+     pub fn advertise(&self) -> &str {
+         &self.address
+@@ -148,9 +173,20 @@ impl Registry {
+     /// first write requires the key to be absent (the node id is fresh per
+     /// process), and every later one requires our last version, so a record
+     /// someone else wrote fences this process instead of being overwritten.
++    ///
++    /// With a stable node id, the first write may find a record that an
++    /// earlier process under the id left, live or not: it replaces that one,
++    /// at the version it read. Its supervisor started this process only once
++    /// that one exited (`ClusterConfig.nodeId`). Objects that the record's
++    /// node led are then led here, and each is taken over at a new epoch as
++    /// it is next claimed, as one this process did not open is
++    /// (`Cluster::acquire_or_route`). A record written by another process
++    /// after that, or a second one found on the first write, still fences.
+     pub async fn renew(&self, now_ms: u64) -> Result<u64> {
+         let expires_ms = now_ms + self.ttl_ms;
+         let key = node_key(&self.node);
++        let first = self.own.borrow().is_none();
++        let mut replaced = false;
+         let mut guard = self
+             .own
+             .borrow()
+@@ -171,6 +207,7 @@ impl Registry {
+                 instance: self.instance,
+                 draining: self.draining.get(),
+                 write: self.next_write(),
++                stable: self.stable,
+             })?;
+             let sent = match &guard {
+                 Guard::Match(version) => Some(version.clone()),
+@@ -202,6 +239,15 @@ impl Registry {
+             };
+             let current: NodeRecord = serde_json::from_slice(&current)?;
+             if current.instance != self.instance {
++                if self.stable && first && !replaced {
++                    replaced = true;
++                    tracing::info!(
++                        "cluster: taking over node {}'s record from its previous process",
++                        self.node
++                    );
++                    guard = Guard::Match(version);
++                    continue;
++                }
+                 return Err(Error::Fenced(self.node.clone()));
+             }
+             // Refused, but the version it named is still there: a write of
+@@ -233,6 +279,7 @@ impl Registry {
+                 instance: self.instance,
+                 draining: true,
+                 write: self.next_write(),
++                stable: self.stable,
+             };
+             let body = serde_json::to_vec(&record)?;
+             let guard = Guard::Match(version);
+@@ -306,7 +353,8 @@ impl Registry {
+             return Ok(None);
+         };
+         let record: NodeRecord = serde_json::from_slice(&body)?;
+-        if record.expires_ms + DEAD_RECORD_TTLS * self.ttl_ms < now_ms
++        if !record.stable
++            && record.expires_ms + DEAD_RECORD_TTLS * self.ttl_ms < now_ms
+             && self
+                 .bucket
+                 .list(&format!("alarms/{node}/"))
+@@ -320,7 +368,9 @@ impl Registry {
+             // renewal's conditional write would fail and fence it. It stays
+             // while it has alarms, so that survivors find them. No process
+             // takes its node id again, so a late copy of this deletion
+-            // (`http::Repeat::Delete`) deletes nothing written since.
++            // (`http::Repeat::Delete`) deletes nothing written since. A
++            // stable id's record is never deleted: a later process takes it
++            // over, and there is one per id, however many restarts.
+             self.bucket.delete(&node_key(node)).await?;
+         }
+         if record.expires_ms <= now_ms {
+diff --git a/src/workerd/server/server/cluster.rs b/src/workerd/server/server/cluster.rs
+index ec7a4a4db..503d4a2e3 100644
+--- a/src/workerd/server/server/cluster.rs
++++ b/src/workerd/server/server/cluster.rs
+@@ -406,7 +406,8 @@ fn is_public(ip: std::net::IpAddr) -> bool {
+     }
+ }
+ 
+-/// A new instance's id (`NodeRecord::node`): 16 random bytes in lowercase hex.
++/// A new instance's id (`NodeRecord::node`) unless it has a stable one (`ClusterConfig.nodeId`): 16
++/// random bytes in lowercase hex.
+ fn new_node_id() -> String {
+     cluster::hex(&rand::random::<[u8; 16]>())
+ }
+@@ -537,10 +538,21 @@ impl ClusterNode {
+                 "cluster: unsafeTimeDivisor {divisor} rounds a lease time down to 0 ms"
+             ));
+         };
++        let (node, stable) = match text(conf.get_node_id())?.as_str() {
++            "" => (new_node_id(), false),
++            id if is_node_id(id) => (id.to_owned(), true),
++            id => {
++                return Err(kj::failed!(
++                    "cluster.nodeId {id:?} is not 32 lowercase hex digits, such as the output of \
++                     `openssl rand -hex 16`"
++                ));
++            }
++        };
+         let setup = cluster::Setup {
+             url: text(conf.get_bucket())?,
+             options: options.iter().map(text).collect::<Result<_>>()?,
+-            node: new_node_id(),
++            node,
++            stable,
+             address: address.clone(),
+             timing,
+             key: text(conf.get_key())?.into_bytes(),
+@@ -804,6 +816,11 @@ impl ClusterNode {
+                     tracing::warn!("scheduling an adopted alarm: {}", e.description());
+                 }
+             };
++            // Those an earlier process under this stable node id indexed, the first time
++            // (`Cluster::join`): no peer adopts them while this node is live.
++            for alarm in self.cluster.take_inherited() {
++                schedule(alarm);
++            }
+             self.cluster.alarms_round(cluster::now_ms(), schedule).await;
+         }
+     }
+diff --git a/src/workerd/server/workerd.capnp b/src/workerd/server/workerd.capnp
+index 2719121f5..35507a64e 100644
+--- a/src/workerd/server/workerd.capnp
++++ b/src/workerd/server/workerd.capnp
+@@ -405,6 +405,28 @@ struct ClusterConfig {
+   #
+   # An instance whose event loop does not answer in time, such as one stuck in a long turn, exits
+   # as before, since only the loop can stop the objects it runs.
++
++  nodeId @9 :Text;
++  # This instance's identity in the cluster, stable across its restarts: 32 lowercase hex digits,
++  # such as the output of `openssl rand -hex 16`, a different one for each instance. Empty by
++  # default: each process then gets a random one.
++  #
++  # A process under a new id is a new instance. After a crash, its peers, and a process restarted
++  # in its place, take its Durable Objects over only once its lease expires, which is 20 seconds
++  # after its last renewal. A process that starts under the id of one that crashed takes that one's
++  # place at once instead: it takes over its lease record in the bucket, each of its objects at a
++  # new epoch as a request next reaches it, and the alarms it indexed.
++  #
++  # Set it only under a supervisor that starts a process under an id once the last process under it
++  # has exited, such as one that restarts the process it reaped, or a Kubernetes StatefulSet's
++  # ordinal. Two processes running under one id at once can both serve one object until the
++  # earlier one's next renewal, up to a few seconds: reads may then see stale state. Writes stay
++  # safe, as each is acknowledged only once the bucket holds it under the object's current epoch.
++  # A clean stop (SIGTERM) needs none of this: it hands its objects off.
++  #
++  # `serve`, and a binary that `workerd compile` builds, take this from the environment variable
++  # `WORKERD_CLUSTER_NODE_ID` instead when that is set, since it differs between instances whose
++  # configs are otherwise identical. A blank variable counts as unset.
+ }
+ 
+ struct TracingOptions {
+-- 
+2.56.0
+

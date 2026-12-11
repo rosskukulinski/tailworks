@@ -1,0 +1,179 @@
+//go:build e2edocluster
+
+package docluster
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/rosskukulinski/tailworks/hostd/hostdtest"
+)
+
+// storesBundle is an app with a D1 database and a KV namespace bound
+// through workerd's own bindings, and no Durable Object class of its own.
+func (e *twEnv) storesBundle() string {
+	e.t.Helper()
+	app := filepath.Join(e.dir, "stores-app")
+	os.MkdirAll(filepath.Join(app, "src"), 0o755)
+	os.WriteFile(filepath.Join(app, "tailworks.jsonc"), []byte(`{"name": "kv", "tailnet": {"tags": ["tag:ttest"]}}`), 0o644)
+	os.WriteFile(filepath.Join(app, "wrangler.jsonc"), []byte(`{"name": "kv", "main": "src/index.js", "compatibility_date": "2026-04-01",
+  "d1_databases": [{"binding": "DB", "database_name": "notes", "database_id": "00000000-0000-4000-8000-0000000000d1"}],
+  "kv_namespaces": [{"binding": "CACHE", "id": "cache"}]}`), 0o644)
+	os.WriteFile(filepath.Join(app, "src", "index.js"), []byte(`export default { async fetch(req, env) {
+  const u = new URL(req.url);
+  try {
+    if (u.pathname === "/stateless") return Response.json({ ok: true });
+    if (u.pathname === "/d1add") {
+      const r = await env.DB.prepare("INSERT INTO notes (body) VALUES (?)").bind(u.searchParams.get("body")).run();
+      return Response.json({ id: r.meta.last_row_id });
+    }
+    if (u.pathname === "/kvput") {
+      await env.CACHE.put(u.searchParams.get("k"), u.searchParams.get("v"));
+      return Response.json({ ok: true });
+    }
+    const { results } = await env.DB.prepare("SELECT id, body, r, at FROM notes ORDER BY id").all();
+    const kv = {};
+    for (const k of (await env.CACHE.list()).keys) kv[k.name] = await env.CACHE.get(k.name);
+    return Response.json({ notes: results, kv });
+  } catch (e) { return Response.json({ error: String(e.message) }, { status: 500 }); }
+} };`), 0o644)
+	files, err := hostdtest.Build(app, nil)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(hostdtest.MustTar(files))
+}
+
+// storesDump is what the app's /dump answers.
+type storesDump struct {
+	Notes []map[string]any  `json:"notes"`
+	KV    map[string]string `json:"kv"`
+	Error string            `json:"error"`
+}
+
+func (e *twEnv) storesGet(host, pathQuery string, out any) error {
+	r, err := e.cl.Get("http://" + host + pathQuery)
+	if err != nil {
+		return err
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(r.Body)
+	if r.StatusCode != 200 {
+		return fmt.Errorf("%s: %d %s", pathQuery, r.StatusCode, b)
+	}
+	if out != nil {
+		return json.Unmarshal(b, out)
+	}
+	return nil
+}
+
+// d1 runs one statement through mgmt's operator API (on the lease holder).
+func (e *twEnv) d1(sql string) {
+	e.t.Helper()
+	q := map[string]any{"sql": sql}
+	waitFor(e.t, e, 60*time.Second, "d1 "+sql, func() bool {
+		st, _ := e.do("POST", "/v1/tenants/"+e.tenant+"/workloads/kv/d1/notes/query", map[string]any{"queries": []any{q}}, nil)
+		return st == 200
+	})
+}
+
+// d1Export is `tw d1 export` of the database.
+func (e *twEnv) d1Export() string {
+	e.t.Helper()
+	st, b := e.do("GET", "/v1/tenants/"+e.tenant+"/workloads/kv/d1/notes/export", nil, nil)
+	if st != 200 {
+		e.t.Fatalf("d1 export: %d %s", st, b)
+	}
+	return string(b)
+}
+
+// TestStoresReplicated is ADR-060 V.10 (T.28): a workload's D1 database
+// and KV namespace, written through workerd's bindings while the
+// workload's DO storage is replicated, come back exactly after a move to
+// another host and after that host is killed. "Exactly" is the point: the
+// rows default to random() and CURRENT_TIMESTAMP, which a rebuild from
+// mgmt's statement journal evaluates again (ADR-060 T.9), so only a
+// restore from the bucket keeps them.
+func TestStoresReplicated(t *testing.T) {
+	rf := startRustFS(t)
+	rf.bucket(t, "stores")
+	e := newTwEnv(t, rf, "stores")
+	e.startHost("h1", false)
+	e.startHost("h2", false)
+	bundle := e.storesBundle()
+
+	deployTo := func(host string, replace bool) twDeployment {
+		t.Helper()
+		var d twDeployment
+		waitFor(t, e, 90*time.Second, "deploy to "+host, func() bool {
+			st, _ := e.do("POST", "/v1/deployments", map[string]any{"tenantID": e.tenant, "workload": "kv", "bundle": bundle, "host": host, "replace": replace}, &d)
+			return st == 202
+		})
+		d = e.waitActive(d.DeploymentID, 90*time.Second)
+		waitFor(t, e, 30*time.Second, "kv replicated on "+host, func() bool {
+			r := e.deployment(d.DeploymentID).DOReplication
+			return r != nil && r.State == "replicated"
+		})
+		return d
+	}
+	d1 := deployTo("h1", false)
+	e.d1("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, r INTEGER DEFAULT (random()), at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%f','now')))")
+	for i := 0; i < 20; i++ {
+		waitFor(t, e, 30*time.Second, "d1 insert", func() bool {
+			return e.storesGet(d1.Endpoint.MagicDNS, fmt.Sprintf("/d1add?body=n%02d", i), nil) == nil
+		})
+		waitFor(t, e, 30*time.Second, "kv put", func() bool {
+			return e.storesGet(d1.Endpoint.MagicDNS, fmt.Sprintf("/kvput?k=k%02d&v=v%02d", i, i), nil) == nil
+		})
+	}
+	var want storesDump
+	if err := e.storesGet(d1.Endpoint.MagicDNS, "/dump", &want); err != nil || len(want.Notes) != 20 || len(want.KV) != 20 {
+		t.Fatalf("dump on h1: %+v %v", want, err)
+	}
+	wantSQL := e.d1Export()
+	t.Logf("h1: %d D1 rows, %d KV keys; export %d bytes", len(want.Notes), len(want.KV), len(wantSQL))
+
+	check := func(where string, d twDeployment) {
+		t.Helper()
+		var got storesDump
+		took := waitFor(t, e, 90*time.Second, "dump on "+where, func() bool {
+			return e.storesGet(d.Endpoint.MagicDNS, "/dump", &got) == nil && len(got.Notes) > 0
+		})
+		if !reflect.DeepEqual(got.Notes, want.Notes) {
+			t.Errorf("%s: D1 rows differ from h1's (a rebuild from mgmt's journal re-evaluates random() and the timestamp):\n got %v\nwant %v", where, got.Notes, want.Notes)
+		}
+		if !reflect.DeepEqual(got.KV, want.KV) {
+			t.Errorf("%s: KV differs:\n got %v\nwant %v", where, got.KV, want.KV)
+		}
+		if sql := e.d1Export(); sql != wantSQL {
+			t.Errorf("%s: d1 export differs from h1's (%d vs %d bytes)", where, len(sql), len(wantSQL))
+		}
+		t.Logf("%s: answered %s after it was active; %d D1 rows and %d KV keys identical to h1's: %v",
+			where, took.Round(time.Millisecond), len(got.Notes), len(got.KV), !t.Failed())
+	}
+
+	// A planned move (--replace): h1 hands its objects off as it stops.
+	d2 := deployTo("h2", true)
+	check("h2 after --replace", d2)
+
+	// h2 is lost (SIGKILL, hostd and workerd). The workload has no DO class
+	// of its own, so mgmt doesn't fail it over by itself yet (ADR-060
+	// REC.11a step 3a); the operator redeploys it once the lease expires.
+	e.mu.Lock()
+	p := e.procs["h2"]
+	delete(e.procs, "h2")
+	e.mu.Unlock()
+	syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	<-p.done
+	d3 := deployTo("h1", false)
+	check("h1 after h2 was killed", d3)
+
+}

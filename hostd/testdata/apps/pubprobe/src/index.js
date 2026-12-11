@@ -1,7 +1,12 @@
 // Test fixture for ADR-029 public ingress: reports what a handler sees for
 // public vs tailnet requests, and tries the things public requests must not do.
-import { DurableObject, env as rawEnv } from "cloudflare:workers";
+import { DurableObject, env as importedEnv } from "cloudflare:workers";
 import { getCaller, getRequester, isTailnetError } from "@tailworks/tailnet";
+
+// The raw bindings: the imported env read at module init, outside any
+// request, so no ticket scope applies (#355). Inside a ticketed request
+// the imported env admits with that request's ticket (/imported/<name>).
+const rawEnv = { ROOM: importedEnv.ROOM, __TW: importedEnv.__TW };
 
 // A handler that caches the env it was given (a pattern the docs warn
 // about): a later public request would use a tailnet request's guard.
@@ -64,8 +69,13 @@ export default {
       return ns.getByName(decodeURIComponent(parts[2])).fetch(req);
     }
     // RT3-06/07: bypasses of the guarded env. None may create an object.
+    if (parts[0] === "imported" && parts[1]) {
+      // import { env } from "cloudflare:workers" in the handler: the
+      // request's ticket scope (#355).
+      return importedEnv.ROOM.getByName(decodeURIComponent(parts[1])).fetch(req);
+    }
     if (parts[0] === "raw" && parts[1]) {
-      // import { env } from "cloudflare:workers": the raw binding, no guard.
+      // The raw binding, no guard.
       return rawEnv.ROOM.getByName(decodeURIComponent(parts[1])).fetch(req);
     }
     if (parts[0] === "rawrpc" && parts[1]) {

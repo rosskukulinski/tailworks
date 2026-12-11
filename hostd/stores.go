@@ -8,6 +8,7 @@ package hostd
 //	POST /v1/store/read   {kind, name, after}                       → journal page
 //	POST /v1/store/append {kind, name, after, incarnation, entries} → {incarnation, head}
 //	POST /v1/store/status {kind, name, incarnation, applied, degraded?} → {} (storestatus.go)
+//	POST /v1/store/retire {kind, name, after, incarnation}            → store (ADR-060)
 //
 // hostd adds what the platform can't vouch for itself: the tenant, the
 // workload and the lease epoch this host holds, so mgmt fences every read
@@ -64,6 +65,10 @@ var storeErrStatus = map[string]int{
 	"identity_pending":        503,
 	"hostd_unavailable":       503,
 	"unknown_store":           404,
+
+	// ADR-060: a retired journal, and a store that can't retire.
+	mgmtapi.CodeStoreReplicated: 409,
+	"store_not_replicable":      409,
 }
 
 func writeStoreError(w http.ResponseWriter, e *apiError) {
@@ -121,6 +126,13 @@ func (h *Host) storeAPI(inst *instance, w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, 200, res)
 	case "status":
 		h.storeStatus(w, r, wl, epoch, req)
+	case "retire":
+		res, err := h.mgmt.RetireStoreJournal(ctx, wl.tenantID, wl.name, req.Kind, req.Name, epoch, req.After, req.Incarnation)
+		if err != nil {
+			writeStoreError(w, asAPIError(err))
+			return
+		}
+		writeJSON(w, 200, res)
 	default:
 		writeStoreError(w, &apiError{Code: "bad_request", Detail: "unknown store op"})
 	}

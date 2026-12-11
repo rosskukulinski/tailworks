@@ -28,6 +28,10 @@ type fakeStore struct {
 
 	// degraded: as its host reported it (storedegraded.go).
 	degraded *mgmtapi.StoreDegraded
+
+	// retired: when the journal was retired (unix ms; 0 = journaled,
+	// storeretire.go).
+	retired int64
 }
 
 type fakeStoreEntry struct {
@@ -183,6 +187,9 @@ func (s *Server) readJournal(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, p)
 		return
 	}
+	if journalRetired(w, st) { // storeretire.go
+		return
+	}
 	p.Incarnation, p.Head, p.Degraded = st.inc, st.head, st.degraded
 	for _, e := range st.entries {
 		if e.seq <= after {
@@ -234,6 +241,9 @@ func (s *Server) appendJournal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st, _ = s.createStoreLocked(r)
+	}
+	if journalRetired(w, st) { // storeretire.go
+		return
 	}
 	inc := body.Incarnation
 	if inc == "" && *body.After == 0 {

@@ -1359,6 +1359,10 @@ paths:
         A host must give `epoch`: the data is released only to the holder
         of the workload's lease at that epoch (`409 lease_lost`, as for
         secrets). An admin reads without it (`tw kv key get`).
+
+        A store whose journal was retired (handed over to replicated DO
+        storage, ADR-060) answers `409 store_replicated`, to hosts and
+        admins alike.
       x-tw-role: admin|host|tenant:data
       parameters:
         - $ref: "#/components/parameters/storeEpoch"
@@ -1382,7 +1386,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/LeaseLost" }
+        "409": { $ref: "#/components/responses/StoreConflict" }
         default: { $ref: "#/components/responses/Error" }
     post:
       tags: [stores]
@@ -1408,6 +1412,8 @@ paths:
         audited per append (stores are high volume); creation is
         (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
         append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+        A store whose journal was retired (ADR-060) takes no appends
+        (`409 store_replicated`).
       x-tw-role: admin|host|tenant:data
       parameters:
         - $ref: "#/components/parameters/storeEpoch"
@@ -1470,6 +1476,59 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/LeaseLost" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire:
+    parameters:
+      - $ref: "#/components/parameters/tenantID"
+      - $ref: "#/components/parameters/workloadName"
+      - $ref: "#/components/parameters/storeKind"
+      - $ref: "#/components/parameters/storeName"
+    post:
+      tags: [stores]
+      operationId: RetireStoreJournal
+      summary: Hand a store over from its journal to replicated DO storage (ADR-060)
+      description: |
+        A store object whose workload runs with replicated DO storage
+        (ADR-056) calls this once, after catching up with the journal, to
+        stop journaling: its own DO storage in the operator's bucket is the
+        durable copy from then on (ADR-060 I.11). It is conditional on the
+        journal's head being `after` and its incarnation being
+        `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+        Retiring a store already retired at that head is a no-op.
+
+        From then on mgmt refuses appends and reads of the journal with
+        `409 store_replicated`, so a host without the bucket never serves
+        the frozen journal (ADR-060 I.12). The first retire raises the
+        database's minimum tw-mgmt version to this one, so an older
+        tw-mgmt refuses to start rather than serve it (REC.17).
+
+        Only KV and D1 stores, and not a replica group's
+        (`409 store_not_replicable`). Refused with `503 store_unavailable`
+        while a tw-mgmt replica older than this one is live. Audited
+        (`kind: store_retire`).
+
+        A host must give `epoch` (lease holder at that epoch, `409
+        lease_lost`).
+      x-tw-role: host
+      x-tw-audit: true
+      parameters:
+        - $ref: "#/components/parameters/storeEpoch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StoreRetire" }
+      responses:
+        "200":
+          description: Retired (or already retired at that head).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Store" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StoreConflict" }
         default: { $ref: "#/components/responses/Error" }
 
   /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/repair:
@@ -4481,9 +4540,16 @@ components:
             doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#lease_lost
             trace_id: 7f3a…
     StoreConflict:
-      description: "`lease_lost`: the host does not hold the workload's lease at this epoch. `store_conflict`: the journal's head (or incarnation) is not the one the writer gave; catch up and retry."
+      description: "`lease_lost`: the host does not hold the workload's lease at this epoch. `store_conflict`: the journal's head (or incarnation) is not the one the writer gave; catch up and retry. `store_replicated`: the journal was handed over to replicated DO storage (ADR-060) and is no longer served or taken. `store_not_replicable`: a retire of a store that keeps its journal."
       headers:
-        Tw-Error: { schema: { type: string, enum: [lease_lost, store_conflict] } }
+        Tw-Error:
+          schema:
+            type: string
+            enum:
+              - lease_lost
+              - store_conflict
+              - store_replicated
+              - store_not_replicable
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -4593,6 +4659,8 @@ components:
         | `lease_held` | 409 | another host holds the lease |
         | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
         | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
+        | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+        | `store_not_replicable` | 409 | a store retire for a kind other than KV or D1, or a replica group's store, which keep their journal (ADR-060) |
         | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
         | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
         | `queue_limit` | 400 | a send exceeds a message, batch, delay or queue size limit |
@@ -4683,6 +4751,8 @@ components:
         - approval_not_pending
         - store_conflict
         - store_degraded
+        - store_replicated
+        - store_not_replicable
         - store_not_degraded
         - store_limit
         - queue_limit
@@ -6325,6 +6395,7 @@ components:
         `store_delete` (a platform store and its data key deleted),
         `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
         `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`),
+        `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
         `queue_create` (a queue created, by its first use or an admin),
         `queue_delete` (a queue, its messages and its data key deleted),
         `queue_purge` (every message of a queue deleted),
@@ -6411,6 +6482,7 @@ components:
         - store_delete
         - store_replay_failed
         - store_repair
+        - store_retire
         - queue_create
         - queue_delete
         - queue_purge
@@ -6720,6 +6792,7 @@ components:
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
         degraded: { $ref: "#/components/schemas/StoreDegraded" }
+        retired: { $ref: "#/components/schemas/StoreRetired" }
     StoreDegraded:
       type: object
       description: "The journal entry a store's object could not apply, as its host last reported it (`store_degraded`). Absent: no host reports the store degraded."
@@ -6730,6 +6803,21 @@ components:
         host: { type: string, description: The host whose store object reported it (empty in local dev). }
         workload: { type: string, description: "The workload, or replica (`<workload>--r<n>`), that host runs it for." }
         at: { type: integer, format: int64, description: When it first failed there (ms). }
+    StoreRetired:
+      type: object
+      description: "The store's journal was handed over to replicated DO storage (ADR-060): mgmt refuses its appends and reads (`store_replicated`). Absent: the store is journaled."
+      required: [seq, at]
+      properties:
+        seq: { type: integer, format: int64, description: The journal's head when it was retired; the journal is frozen there. }
+        at: { type: integer, format: int64, description: When it was retired (ms). }
+        host: { type: string, description: The host whose store object retired it (empty in local dev). }
+    StoreRetire:
+      type: object
+      required: [after, incarnation]
+      properties:
+        after: { type: integer, format: int64, minimum: 0, description: The journal head the store object has applied. }
+        incarnation: { type: string, minLength: 1 }
+      additionalProperties: false
     StoreStatusReport:
       type: object
       required: [incarnation, applied]

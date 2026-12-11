@@ -104,6 +104,7 @@ const (
 	AuditKindStoreDelete         AuditKind = "store_delete"
 	AuditKindStoreRepair         AuditKind = "store_repair"
 	AuditKindStoreReplayFailed   AuditKind = "store_replay_failed"
+	AuditKindStoreRetire         AuditKind = "store_retire"
 	AuditKindTelemetryDelete     AuditKind = "telemetry_delete"
 	AuditKindTelemetryPut        AuditKind = "telemetry_put"
 	AuditKindTelemetryRelease    AuditKind = "telemetry_release"
@@ -256,6 +257,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindStoreRepair:
 		return true
 	case AuditKindStoreReplayFailed:
+		return true
+	case AuditKindStoreRetire:
 		return true
 	case AuditKindTelemetryDelete:
 		return true
@@ -485,6 +488,8 @@ const (
 	ErrorCodeStoreDegraded           ErrorCode = "store_degraded"
 	ErrorCodeStoreLimit              ErrorCode = "store_limit"
 	ErrorCodeStoreNotDegraded        ErrorCode = "store_not_degraded"
+	ErrorCodeStoreNotReplicable      ErrorCode = "store_not_replicable"
+	ErrorCodeStoreReplicated         ErrorCode = "store_replicated"
 	ErrorCodeStoreUnavailable        ErrorCode = "store_unavailable"
 	ErrorCodeSuperseded              ErrorCode = "superseded"
 	ErrorCodeTagNotOwned             ErrorCode = "tag_not_owned"
@@ -657,6 +662,10 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeStoreLimit:
 		return true
 	case ErrorCodeStoreNotDegraded:
+		return true
+	case ErrorCodeStoreNotReplicable:
+		return true
+	case ErrorCodeStoreReplicated:
 		return true
 	case ErrorCodeStoreUnavailable:
 		return true
@@ -1148,6 +1157,7 @@ type AuditBatch struct {
 // `store_delete` (a platform store and its data key deleted),
 // `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
 // `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`),
+// `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
 // `queue_create` (a queue created, by its first use or an admin),
 // `queue_delete` (a queue, its messages and its data key deleted),
 // `queue_purge` (every message of a queue deleted),
@@ -1257,6 +1267,7 @@ type AuditRecord struct {
 	// `store_delete` (a platform store and its data key deleted),
 	// `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
 	// `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`),
+	// `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
 	// `queue_create` (a queue created, by its first use or an admin),
 	// `queue_delete` (a queue, its messages and its data key deleted),
 	// `queue_purge` (every message of a queue deleted),
@@ -1580,6 +1591,8 @@ type Error struct {
 	// | `lease_held` | 409 | another host holds the lease |
 	// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 	// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
+	// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+	// | `store_not_replicable` | 409 | a store retire for a kind other than KV or D1, or a replica group's store, which keep their journal (ADR-060) |
 	// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 	// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
 	// | `queue_limit` | 400 | a send exceeds a message, batch, delay or queue size limit |
@@ -1684,6 +1697,8 @@ type Error struct {
 // | `lease_held` | 409 | another host holds the lease |
 // | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 // | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
+// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+// | `store_not_replicable` | 409 | a store retire for a kind other than KV or D1, or a replica group's store, which keep their journal (ADR-060) |
 // | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 // | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
 // | `queue_limit` | 400 | a send exceeds a message, batch, delay or queue size limit |
@@ -2556,6 +2571,35 @@ type ServiceBindingTarget struct {
 	Status ObjectStatus `json:"status"`
 }
 
+// Store A platform storage object of a workload (ADR-044).
+type Store struct {
+	// Bytes Plaintext bytes of the kept entries.
+	Bytes     int64 `json:"bytes"`
+	CreatedAt int64 `json:"createdAt"`
+
+	// Degraded The journal entry a store's object could not apply, as its host last reported it (`store_degraded`). Absent: no host reports the store degraded.
+	Degraded *StoreDegraded `json:"degraded,omitempty"`
+
+	// Entries Journal entries kept (after compaction).
+	Entries int64 `json:"entries"`
+
+	// Head The last sequence number appended.
+	Head int64 `json:"head"`
+
+	// Incarnation Random per creation: a store deleted and created again has a new one, so a store object holding the old data empties itself.
+	Incarnation string `json:"incarnation"`
+
+	// Kind A storage binding type (`kv`, `r2`, `d1`; later `queue`, …).
+	Kind StoreKind `json:"kind"`
+	Name string    `json:"name"`
+
+	// Retired The store's journal was handed over to replicated DO storage (ADR-060): mgmt refuses its appends and reads (`store_replicated`). Absent: the store is journaled.
+	Retired   *StoreRetired `json:"retired,omitempty"`
+	TenantID  string        `json:"tenantID"`
+	UpdatedAt int64         `json:"updatedAt"`
+	Workload  string        `json:"workload"`
+}
+
 // StoreAppend defines model for StoreAppend.
 type StoreAppend struct {
 	// After The journal head the writer has applied; the append fails with `store_conflict` unless it is still the head.
@@ -2622,6 +2666,25 @@ type StoreJournal struct {
 
 // StoreKind A storage binding type (`kv`, `r2`, `d1`; later `queue`, …).
 type StoreKind = string
+
+// StoreRetire defines model for StoreRetire.
+type StoreRetire struct {
+	// After The journal head the store object has applied.
+	After       int64  `json:"after"`
+	Incarnation string `json:"incarnation"`
+}
+
+// StoreRetired The store's journal was handed over to replicated DO storage (ADR-060): mgmt refuses its appends and reads (`store_replicated`). Absent: the store is journaled.
+type StoreRetired struct {
+	// At When it was retired (ms).
+	At int64 `json:"at"`
+
+	// Host The host whose store object retired it (empty in local dev).
+	Host *string `json:"host,omitempty"`
+
+	// Seq The journal's head when it was retired; the journal is frozen there.
+	Seq int64 `json:"seq"`
+}
 
 // StoreStatusReport defines model for StoreStatusReport.
 type StoreStatusReport struct {
@@ -2823,6 +2886,8 @@ type TombstoneError struct {
 	// | `lease_held` | 409 | another host holds the lease |
 	// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 	// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
+	// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+	// | `store_not_replicable` | 409 | a store retire for a kind other than KV or D1, or a replica group's store, which keep their journal (ADR-060) |
 	// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 	// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
 	// | `queue_limit` | 400 | a send exceeds a message, batch, delay or queue size limit |
@@ -3186,6 +3251,12 @@ type AppendStoreJournalParams struct {
 	Epoch *StoreEpoch `form:"epoch,omitempty" json:"epoch,omitempty"`
 }
 
+// RetireStoreJournalParams defines parameters for RetireStoreJournal.
+type RetireStoreJournalParams struct {
+	// Epoch Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out.
+	Epoch *StoreEpoch `form:"epoch,omitempty" json:"epoch,omitempty"`
+}
+
 // ReportStoreStatusParams defines parameters for ReportStoreStatus.
 type ReportStoreStatusParams struct {
 	// Epoch Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out.
@@ -3245,6 +3316,9 @@ type R2ReferencedBlobsJSONRequestBody = R2BlobRefsQuery
 
 // AppendStoreJournalJSONRequestBody defines body for AppendStoreJournal for application/json ContentType.
 type AppendStoreJournalJSONRequestBody = StoreAppend
+
+// RetireStoreJournalJSONRequestBody defines body for RetireStoreJournal for application/json ContentType.
+type RetireStoreJournalJSONRequestBody = StoreRetire
 
 // ReportStoreStatusJSONRequestBody defines body for ReportStoreStatus for application/json ContentType.
 type ReportStoreStatusJSONRequestBody = StoreStatusReport
@@ -4233,6 +4307,10 @@ type ClientInterface interface {
 	// of the workload's lease at that epoch (`409 lease_lost`, as for
 	// secrets). An admin reads without it (`tw kv key get`).
 	//
+	// A store whose journal was retired (handed over to replicated DO
+	// storage, ADR-060) answers `409 store_replicated`, to hosts and
+	// admins alike.
+	//
 	// Corresponds with GET /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `ReadStoreJournal` operationId).
 	ReadStoreJournal(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *ReadStoreJournalParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -4257,6 +4335,8 @@ type ClientInterface interface {
 	// audited per append (stores are high volume); creation is
 	// (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
 	// append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+	// A store whose journal was retired (ADR-060) takes no appends
+	// (`409 store_replicated`).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -4284,11 +4364,71 @@ type ClientInterface interface {
 	// audited per append (stores are high volume); creation is
 	// (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
 	// append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+	// A store whose journal was retired (ADR-060) takes no appends
+	// (`409 store_replicated`).
 	//
 	// Takes a body of the `application/json` content type.
 	//
 	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `AppendStoreJournal` operationId).
 	AppendStoreJournal(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *AppendStoreJournalParams, body AppendStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RetireStoreJournalWithBody Hand a store over from its journal to replicated DO storage (ADR-060)
+	//
+	// A store object whose workload runs with replicated DO storage
+	// (ADR-056) calls this once, after catching up with the journal, to
+	// stop journaling: its own DO storage in the operator's bucket is the
+	// durable copy from then on (ADR-060 I.11). It is conditional on the
+	// journal's head being `after` and its incarnation being
+	// `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+	// Retiring a store already retired at that head is a no-op.
+	//
+	// From then on mgmt refuses appends and reads of the journal with
+	// `409 store_replicated`, so a host without the bucket never serves
+	// the frozen journal (ADR-060 I.12). The first retire raises the
+	// database's minimum tw-mgmt version to this one, so an older
+	// tw-mgmt refuses to start rather than serve it (REC.17).
+	//
+	// Only KV and D1 stores, and not a replica group's
+	// (`409 store_not_replicable`). Refused with `503 store_unavailable`
+	// while a tw-mgmt replica older than this one is live. Audited
+	// (`kind: store_retire`).
+	//
+	// A host must give `epoch` (lease holder at that epoch, `409
+	// lease_lost`).
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire (the `RetireStoreJournal` operationId).
+	RetireStoreJournalWithBody(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RetireStoreJournal Hand a store over from its journal to replicated DO storage (ADR-060)
+	//
+	// A store object whose workload runs with replicated DO storage
+	// (ADR-056) calls this once, after catching up with the journal, to
+	// stop journaling: its own DO storage in the operator's bucket is the
+	// durable copy from then on (ADR-060 I.11). It is conditional on the
+	// journal's head being `after` and its incarnation being
+	// `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+	// Retiring a store already retired at that head is a no-op.
+	//
+	// From then on mgmt refuses appends and reads of the journal with
+	// `409 store_replicated`, so a host without the bucket never serves
+	// the frozen journal (ADR-060 I.12). The first retire raises the
+	// database's minimum tw-mgmt version to this one, so an older
+	// tw-mgmt refuses to start rather than serve it (REC.17).
+	//
+	// Only KV and D1 stores, and not a replica group's
+	// (`409 store_not_replicable`). Refused with `503 store_unavailable`
+	// while a tw-mgmt replica older than this one is live. Audited
+	// (`kind: store_retire`).
+	//
+	// A host must give `epoch` (lease holder at that epoch, `409
+	// lease_lost`).
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire (the `RetireStoreJournal` operationId).
+	RetireStoreJournal(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, body RetireStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReportStoreStatusWithBody Report that a store object is degraded, or healthy again
 	//
@@ -5563,6 +5703,10 @@ func (c *Client) R2ReferencedBlobs(ctx context.Context, id TenantID, workload Wo
 // of the workload's lease at that epoch (`409 lease_lost`, as for
 // secrets). An admin reads without it (`tw kv key get`).
 //
+// A store whose journal was retired (handed over to replicated DO
+// storage, ADR-060) answers `409 store_replicated`, to hosts and
+// admins alike.
+//
 // Corresponds with GET /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `ReadStoreJournal` operationId).
 func (c *Client) ReadStoreJournal(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *ReadStoreJournalParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReadStoreJournalRequest(c.Server, id, workload, kind, name, params)
@@ -5597,6 +5741,8 @@ func (c *Client) ReadStoreJournal(ctx context.Context, id TenantID, workload Wor
 // audited per append (stores are high volume); creation is
 // (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
 // append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+// A store whose journal was retired (ADR-060) takes no appends
+// (`409 store_replicated`).
 //
 // Takes any type of body and a specified content type.
 //
@@ -5634,12 +5780,92 @@ func (c *Client) AppendStoreJournalWithBody(ctx context.Context, id TenantID, wo
 // audited per append (stores are high volume); creation is
 // (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
 // append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+// A store whose journal was retired (ADR-060) takes no appends
+// (`409 store_replicated`).
 //
 // Takes a body of the `application/json` content type.
 //
 // Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `AppendStoreJournal` operationId).
 func (c *Client) AppendStoreJournal(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *AppendStoreJournalParams, body AppendStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppendStoreJournalRequest(c.Server, id, workload, kind, name, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RetireStoreJournalWithBody Hand a store over from its journal to replicated DO storage (ADR-060)
+//
+// A store object whose workload runs with replicated DO storage
+// (ADR-056) calls this once, after catching up with the journal, to
+// stop journaling: its own DO storage in the operator's bucket is the
+// durable copy from then on (ADR-060 I.11). It is conditional on the
+// journal's head being `after` and its incarnation being
+// `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+// Retiring a store already retired at that head is a no-op.
+//
+// From then on mgmt refuses appends and reads of the journal with
+// `409 store_replicated`, so a host without the bucket never serves
+// the frozen journal (ADR-060 I.12). The first retire raises the
+// database's minimum tw-mgmt version to this one, so an older
+// tw-mgmt refuses to start rather than serve it (REC.17).
+//
+// Only KV and D1 stores, and not a replica group's
+// (`409 store_not_replicable`). Refused with `503 store_unavailable`
+// while a tw-mgmt replica older than this one is live. Audited
+// (`kind: store_retire`).
+//
+// A host must give `epoch` (lease holder at that epoch, `409
+// lease_lost`).
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire (the `RetireStoreJournal` operationId).
+func (c *Client) RetireStoreJournalWithBody(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRetireStoreJournalRequestWithBody(c.Server, id, workload, kind, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RetireStoreJournal Hand a store over from its journal to replicated DO storage (ADR-060)
+//
+// A store object whose workload runs with replicated DO storage
+// (ADR-056) calls this once, after catching up with the journal, to
+// stop journaling: its own DO storage in the operator's bucket is the
+// durable copy from then on (ADR-060 I.11). It is conditional on the
+// journal's head being `after` and its incarnation being
+// `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+// Retiring a store already retired at that head is a no-op.
+//
+// From then on mgmt refuses appends and reads of the journal with
+// `409 store_replicated`, so a host without the bucket never serves
+// the frozen journal (ADR-060 I.12). The first retire raises the
+// database's minimum tw-mgmt version to this one, so an older
+// tw-mgmt refuses to start rather than serve it (REC.17).
+//
+// Only KV and D1 stores, and not a replica group's
+// (`409 store_not_replicable`). Refused with `503 store_unavailable`
+// while a tw-mgmt replica older than this one is live. Audited
+// (`kind: store_retire`).
+//
+// A host must give `epoch` (lease holder at that epoch, `409
+// lease_lost`).
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire (the `RetireStoreJournal` operationId).
+func (c *Client) RetireStoreJournal(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, body RetireStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRetireStoreJournalRequest(c.Server, id, workload, kind, name, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7702,6 +7928,101 @@ func NewAppendStoreJournalRequestWithBody(server string, id TenantID, workload W
 	return req, nil
 }
 
+// NewRetireStoreJournalRequest calls the generic RetireStoreJournal builder with application/json body
+func NewRetireStoreJournalRequest(server string, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, body RetireStoreJournalJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRetireStoreJournalRequestWithBody(server, id, workload, kind, name, params, "application/json", bodyReader)
+}
+
+// NewRetireStoreJournalRequestWithBody constructs an http.Request for the RetireStoreJournal method, with any body, and a specified content type
+func NewRetireStoreJournalRequestWithBody(server string, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "workload", workload, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "kind", kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/tenants/%s/workloads/%s/stores/%s/%s/retire", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Epoch != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "epoch", *params.Epoch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewReportStoreStatusRequest calls the generic ReportStoreStatus builder with application/json body
 func NewReportStoreStatusRequest(server string, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *ReportStoreStatusParams, body ReportStoreStatusJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -8780,6 +9101,10 @@ type ClientWithResponsesInterface interface {
 	// of the workload's lease at that epoch (`409 lease_lost`, as for
 	// secrets). An admin reads without it (`tw kv key get`).
 	//
+	// A store whose journal was retired (handed over to replicated DO
+	// storage, ADR-060) answers `409 store_replicated`, to hosts and
+	// admins alike.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `ReadStoreJournal` operationId).
@@ -8806,6 +9131,8 @@ type ClientWithResponsesInterface interface {
 	// audited per append (stores are high volume); creation is
 	// (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
 	// append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+	// A store whose journal was retired (ADR-060) takes no appends
+	// (`409 store_replicated`).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8833,11 +9160,71 @@ type ClientWithResponsesInterface interface {
 	// audited per append (stores are high volume); creation is
 	// (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
 	// append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+	// A store whose journal was retired (ADR-060) takes no appends
+	// (`409 store_replicated`).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `AppendStoreJournal` operationId).
 	AppendStoreJournalWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *AppendStoreJournalParams, body AppendStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*AppendStoreJournalResponse, error)
+
+	// RetireStoreJournalWithBodyWithResponse Hand a store over from its journal to replicated DO storage (ADR-060)
+	//
+	// A store object whose workload runs with replicated DO storage
+	// (ADR-056) calls this once, after catching up with the journal, to
+	// stop journaling: its own DO storage in the operator's bucket is the
+	// durable copy from then on (ADR-060 I.11). It is conditional on the
+	// journal's head being `after` and its incarnation being
+	// `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+	// Retiring a store already retired at that head is a no-op.
+	//
+	// From then on mgmt refuses appends and reads of the journal with
+	// `409 store_replicated`, so a host without the bucket never serves
+	// the frozen journal (ADR-060 I.12). The first retire raises the
+	// database's minimum tw-mgmt version to this one, so an older
+	// tw-mgmt refuses to start rather than serve it (REC.17).
+	//
+	// Only KV and D1 stores, and not a replica group's
+	// (`409 store_not_replicable`). Refused with `503 store_unavailable`
+	// while a tw-mgmt replica older than this one is live. Audited
+	// (`kind: store_retire`).
+	//
+	// A host must give `epoch` (lease holder at that epoch, `409
+	// lease_lost`).
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire (the `RetireStoreJournal` operationId).
+	RetireStoreJournalWithBodyWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RetireStoreJournalResponse, error)
+
+	// RetireStoreJournalWithResponse Hand a store over from its journal to replicated DO storage (ADR-060)
+	//
+	// A store object whose workload runs with replicated DO storage
+	// (ADR-056) calls this once, after catching up with the journal, to
+	// stop journaling: its own DO storage in the operator's bucket is the
+	// durable copy from then on (ADR-060 I.11). It is conditional on the
+	// journal's head being `after` and its incarnation being
+	// `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+	// Retiring a store already retired at that head is a no-op.
+	//
+	// From then on mgmt refuses appends and reads of the journal with
+	// `409 store_replicated`, so a host without the bucket never serves
+	// the frozen journal (ADR-060 I.12). The first retire raises the
+	// database's minimum tw-mgmt version to this one, so an older
+	// tw-mgmt refuses to start rather than serve it (REC.17).
+	//
+	// Only KV and D1 stores, and not a replica group's
+	// (`409 store_not_replicable`). Refused with `503 store_unavailable`
+	// while a tw-mgmt replica older than this one is live. Audited
+	// (`kind: store_retire`).
+	//
+	// A host must give `epoch` (lease holder at that epoch, `409
+	// lease_lost`).
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire (the `RetireStoreJournal` operationId).
+	RetireStoreJournalWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, body RetireStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*RetireStoreJournalResponse, error)
 
 	// ReportStoreStatusWithBodyWithResponse Report that a store object is degraded, or healthy again
 	//
@@ -11863,7 +12250,7 @@ type ReadStoreJournalResponse struct {
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *LeaseLost
+	JSON409 *StoreConflict
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 	// Headers200 the parsed response headers for an HTTP 200 response
@@ -11901,7 +12288,7 @@ func (r ReadStoreJournalResponse) GetJSON404() *NotFound {
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r ReadStoreJournalResponse) GetJSON409() *LeaseLost {
+func (r ReadStoreJournalResponse) GetJSON409() *StoreConflict {
 	return r.JSON409
 }
 
@@ -12044,6 +12431,117 @@ func (r AppendStoreJournalResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AppendStoreJournalResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RetireStoreJournalResponse400Headers the declared response headers of an HTTP 400 response for RetireStoreJournal
+type RetireStoreJournalResponse400Headers struct {
+	TwError *string
+}
+
+// RetireStoreJournalResponse403Headers the declared response headers of an HTTP 403 response for RetireStoreJournal
+type RetireStoreJournalResponse403Headers struct {
+	TwError *string
+}
+
+// RetireStoreJournalResponse404Headers the declared response headers of an HTTP 404 response for RetireStoreJournal
+type RetireStoreJournalResponse404Headers struct {
+	TwError *string
+}
+
+// RetireStoreJournalResponse409Headers the declared response headers of an HTTP 409 response for RetireStoreJournal
+type RetireStoreJournalResponse409Headers struct {
+	TwError *string
+}
+
+// RetireStoreJournalResponseDefaultHeaders the declared response headers of an HTTP default response for RetireStoreJournal
+type RetireStoreJournalResponseDefaultHeaders struct {
+	TwError *string
+}
+
+type RetireStoreJournalResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Store
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *StoreConflict
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+	// Headers400 the parsed response headers for an HTTP 400 response
+	Headers400 *RetireStoreJournalResponse400Headers
+	// Headers403 the parsed response headers for an HTTP 403 response
+	Headers403 *RetireStoreJournalResponse403Headers
+	// Headers404 the parsed response headers for an HTTP 404 response
+	Headers404 *RetireStoreJournalResponse404Headers
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *RetireStoreJournalResponse409Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *RetireStoreJournalResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RetireStoreJournalResponse) GetJSON200() *Store {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RetireStoreJournalResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RetireStoreJournalResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RetireStoreJournalResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RetireStoreJournalResponse) GetJSON409() *StoreConflict {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RetireStoreJournalResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RetireStoreJournalResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RetireStoreJournalResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RetireStoreJournalResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RetireStoreJournalResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13456,6 +13954,10 @@ func (c *ClientWithResponses) R2ReferencedBlobsWithResponse(ctx context.Context,
 // of the workload's lease at that epoch (`409 lease_lost`, as for
 // secrets). An admin reads without it (`tw kv key get`).
 //
+// A store whose journal was retired (handed over to replicated DO
+// storage, ADR-060) answers `409 store_replicated`, to hosts and
+// admins alike.
+//
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with GET /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `ReadStoreJournal` operationId).
@@ -13488,6 +13990,8 @@ func (c *ClientWithResponses) ReadStoreJournalWithResponse(ctx context.Context, 
 // audited per append (stores are high volume); creation is
 // (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
 // append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+// A store whose journal was retired (ADR-060) takes no appends
+// (`409 store_replicated`).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13521,6 +14025,8 @@ func (c *ClientWithResponses) AppendStoreJournalWithBodyWithResponse(ctx context
 // audited per append (stores are high volume); creation is
 // (`kind: store_create`). Limits: 128 entries and 4 MiB of data per
 // append, 2 MiB per entry, 1 GiB per store (`400 store_limit`).
+// A store whose journal was retired (ADR-060) takes no appends
+// (`409 store_replicated`).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13531,6 +14037,76 @@ func (c *ClientWithResponses) AppendStoreJournalWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseAppendStoreJournalResponse(rsp)
+}
+
+// RetireStoreJournalWithBodyWithResponse Hand a store over from its journal to replicated DO storage (ADR-060)
+//
+// A store object whose workload runs with replicated DO storage
+// (ADR-056) calls this once, after catching up with the journal, to
+// stop journaling: its own DO storage in the operator's bucket is the
+// durable copy from then on (ADR-060 I.11). It is conditional on the
+// journal's head being `after` and its incarnation being
+// `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+// Retiring a store already retired at that head is a no-op.
+//
+// From then on mgmt refuses appends and reads of the journal with
+// `409 store_replicated`, so a host without the bucket never serves
+// the frozen journal (ADR-060 I.12). The first retire raises the
+// database's minimum tw-mgmt version to this one, so an older
+// tw-mgmt refuses to start rather than serve it (REC.17).
+//
+// Only KV and D1 stores, and not a replica group's
+// (`409 store_not_replicable`). Refused with `503 store_unavailable`
+// while a tw-mgmt replica older than this one is live. Audited
+// (`kind: store_retire`).
+//
+// A host must give `epoch` (lease holder at that epoch, `409
+// lease_lost`).
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire (the `RetireStoreJournal` operationId).
+func (c *ClientWithResponses) RetireStoreJournalWithBodyWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RetireStoreJournalResponse, error) {
+	rsp, err := c.RetireStoreJournalWithBody(ctx, id, workload, kind, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRetireStoreJournalResponse(rsp)
+}
+
+// RetireStoreJournalWithResponse Hand a store over from its journal to replicated DO storage (ADR-060)
+//
+// A store object whose workload runs with replicated DO storage
+// (ADR-056) calls this once, after catching up with the journal, to
+// stop journaling: its own DO storage in the operator's bucket is the
+// durable copy from then on (ADR-060 I.11). It is conditional on the
+// journal's head being `after` and its incarnation being
+// `incarnation` (`409 store_conflict` otherwise: catch up and retry).
+// Retiring a store already retired at that head is a no-op.
+//
+// From then on mgmt refuses appends and reads of the journal with
+// `409 store_replicated`, so a host without the bucket never serves
+// the frozen journal (ADR-060 I.12). The first retire raises the
+// database's minimum tw-mgmt version to this one, so an older
+// tw-mgmt refuses to start rather than serve it (REC.17).
+//
+// Only KV and D1 stores, and not a replica group's
+// (`409 store_not_replicable`). Refused with `503 store_unavailable`
+// while a tw-mgmt replica older than this one is live. Audited
+// (`kind: store_retire`).
+//
+// A host must give `epoch` (lease holder at that epoch, `409
+// lease_lost`).
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire (the `RetireStoreJournal` operationId).
+func (c *ClientWithResponses) RetireStoreJournalWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, body RetireStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*RetireStoreJournalResponse, error) {
+	rsp, err := c.RetireStoreJournal(ctx, id, workload, kind, name, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRetireStoreJournalResponse(rsp)
 }
 
 // ReportStoreStatusWithBodyWithResponse Report that a store object is degraded, or healthy again
@@ -16639,7 +17215,7 @@ func ParseReadStoreJournalResponse(rsp *http.Response) (*ReadStoreJournalRespons
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest LeaseLost
+		var dest StoreConflict
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -16821,6 +17397,120 @@ func ParseAppendStoreJournalResponse(rsp *http.Response) (*AppendStoreJournalRes
 		response.Headers409 = &headers
 	case true:
 		var headers AppendStoreJournalResponseDefaultHeaders
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRetireStoreJournalResponse parses an HTTP response from a RetireStoreJournalWithResponse call
+func ParseRetireStoreJournalResponse(rsp *http.Response) (*RetireStoreJournalResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RetireStoreJournalResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Store
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest StoreConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 400:
+		var headers RetireStoreJournalResponse400Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers400 = &headers
+	case rsp.StatusCode == 403:
+		var headers RetireStoreJournalResponse403Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers403 = &headers
+	case rsp.StatusCode == 404:
+		var headers RetireStoreJournalResponse404Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers404 = &headers
+	case rsp.StatusCode == 409:
+		var headers RetireStoreJournalResponse409Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers409 = &headers
+	case true:
+		var headers RetireStoreJournalResponseDefaultHeaders
 		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

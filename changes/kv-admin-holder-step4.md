@@ -1,6 +1,6 @@
 ---
 kind: feature
-upgrade: []
+upgrade: [protocol]
 ---
 `tw kv key get`, `list`, `put` and `rm` work on a KV namespace that was
 handed over to replicated Durable Object storage (ADR-060): they now go to

@@ -20,3 +20,4 @@ Last update: 2026-12-10 23:10 PT. ADR-060 step 4: `tw kv key …` on a handed-ov
 - `TestStoresReplicated` (e2e-do-cluster, RustFS): after the hand-over,
   list (20 keys), get, put (the app sees it), delete (then 404) through
   mgmt's KV API, and the journal head is unchanged. Pass.
+- `make lint`: pass. `make test`: pass.

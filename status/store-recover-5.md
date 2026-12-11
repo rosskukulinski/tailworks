@@ -33,3 +33,9 @@ Last update: 2026-12-11 00:10 PT. ADR-060 step 5 (part 1): recover from a retire
 - `TestStoresReplicated` (e2e-do-cluster): recover of D1 and KV after the
   moves brings them back to the hand-over (0 rows, `{k00: v00}`), R2
   untouched, writes work after. Pass.
+- `make lint`: pass. `make test`: first run failed `TestPublicIngress`
+  (hostd public ingress, `connection refused` on its local port; unrelated),
+  which passed `-race -count=3` alone; a first run also failed
+  `TestCLIJSONContract` until `tw store` was in `cliSurface` and
+  `schema/cli.schema.json` (fixed). Everything else passed.
+- `make test-pg`: pass. `make e2e-upgrade`: pass.

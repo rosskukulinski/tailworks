@@ -281,6 +281,7 @@ func upstreamProjects() []*Project {
 			}
 			p.Secrets = map[string]string{"OPENAI_API_KEY": "tw-compat-no-key"}
 			p.Workarounds = []string{aiPin}
+			p.ScriptedModel = true
 			p.Changes = []string{
 				"the example is a Node server with no Workers config: a wrangler.jsonc and a Worker entry are added, and `@hono/node-server` is aliased to a shim whose `serve()` hands Hono's `app.fetch` to that entry instead of listening on port 8080; `src/` is unchanged",
 				noKeyChange,
@@ -422,6 +423,7 @@ export default httpServerHandler({ port: 8080 });
 	}
 	p.Secrets = map[string]string{"OPENAI_API_KEY": "tw-compat-no-key"}
 	p.Workarounds = []string{aiPin}
+	p.ScriptedModel = true
 	p.Changes = []string{
 		"the example is a Node server with no Workers config: a wrangler.jsonc and a 4-line Worker entry (`httpServerHandler({ port: 8080 })` from `cloudflare:node`) are added; `src/` is unchanged",
 		noKeyChange,
@@ -702,10 +704,14 @@ func UpstreamNotRun() []NotRun {
 		return NotRun{Section: SectionVercel, Repo: "vercel/ai", Commit: vercelAICommit, Base: "examples/", Dirs: dirs, Why: why}
 	}
 	return append(pythonNotRun(), []NotRun{ // python.go
-		ag("needs Workers AI (`env.AI`, an `ai` binding in its wrangler config), which tailworks doesn't provide. A scripted `env.AI` isn't possible without changing each example: tailworks ignores the `ai` binding (`env.AI` is undefined), so there is no binding to point at a stub, and one would have to be wired into each example: its config, or a wrapper around each of its agent classes (they read `this.env.AI` inside their Durable Objects)",
-			"a2a", "agents-as-tools", "auth-agent", "chat-sdk-messenger", "codemode-browser", "context-overflow-recovery", "deploy-churn",
-			"dynamic-tools", "mcp-rpc-transport", "multi-ai-chat", "resumable-stream-chat", "structured-input", "think-chat-sdk",
-			"think-submissions", "think-workflows", "vue-chat", "web-fetch-lab", "web-research"),
+		ag("sub-agents (`subAgent()`, `agentTool()`: Durable Object facets), which tailworks doesn't run yet; they also need Workers AI",
+			"agents-as-tools", "multi-ai-chat"),
+		ag("a chat behind a messenger (Telegram, Chat SDK adapters): the probe would need a bot account and the messenger's API. They also need Workers AI",
+			"chat-sdk-messenger", "think-chat-sdk"),
+		ag("needs a GitHub OAuth app: the chat is behind GitHub sign-in. It also needs Workers AI",
+			"auth-agent"),
+		ag("a test harness for redeploys on Cloudflare (its scripts run `wrangler deploy` and `wrangler rollback` in a loop against the account), with an Anthropic API key",
+			"deploy-churn"),
 		ag("needs Workers AI, and a voice or telephony provider's API key",
 			"elevenlabs-starter", "plivo-voice-agent", "telnyx-voice-agent", "voice-agent", "voice-input"),
 		ag("needs Workers AI and Browser Rendering (`browser` binding)",

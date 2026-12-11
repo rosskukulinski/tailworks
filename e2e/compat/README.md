@@ -119,7 +119,9 @@ What the published result means:
   what the run changed in the example itself (its config, an added Worker
   entry, a scripted model). `Workarounds` are install mechanics (a
   workspace dependency pinned to its published version, `npm install`
-  outside the monorepo) and don't make a pass "with change".
+  outside the monorepo) and don't make a pass "with change". A project
+  with `ScriptedModel` is published as **pass with change (scripted
+  model)**: its model is the suite's scripted one, below.
 - **fail**: an `Expect` (both modes) or `ExpectDeployed` (deployed only),
   with the issue it is tied to. The run stays green while it fails the
   expected way, and reports XPASS when it starts passing.
@@ -128,6 +130,20 @@ What the published result means:
 The Vercel AI SDK examples call OpenAI. The suite never calls a model: the
 Worker entry it adds (`tw-compat-openai.ts`) answers the example's
 Responses API calls with a scripted stream. That is listed as a change.
+
+The cloudflare/agents examples that need only Workers AI (`upstream_ai.go`)
+get a scripted `env.AI` (`aimodel.go`). tailworks has no Workers AI binding,
+so the suite does it from outside the example's code: it adds a Worker entry,
+`tw-compat-ai-entry.js`, that re-exports the example's entry unchanged with
+the classes the platform constructs (each listed in the row) and the default
+export wrapped, so the `env` they get has an `AI` whose `run()` returns a
+fixed reply (or an object that fits the requested JSON schema), and points
+wrangler.jsonc's `main` at it (`Project.Main`). The example's `src/` is not
+touched. The row's change column says exactly that, class by class. The
+probe checks that the reply went through the example's agent to the client
+(a chat turn over the agent's WebSocket, an A2A message, a Think submission or
+workflow step); it doesn't test what a real model would do, such as calling
+the example's tools.
 
 ### What the upstream run found (2026-11-24)
 

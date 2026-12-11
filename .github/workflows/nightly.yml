@@ -13,6 +13,14 @@
 #            e2e-compat-dev (issue #325) runs the upstream examples of
 #            cloudflare/agents, vercel/mcp-handler, the Vercel AI SDK and
 #            cloudflare/python-workers-examples (needs uv) under `tw dev` and writes the tables it gets to the job summary.
+#   compat-tables  when that run changes the upstream-examples tables of
+#            docs/COMPAT.md, opens or updates one PR (branch
+#            bot/compat-tables) with the `make compat-upstream` output
+#            (scripts/compat-tables-pr.sh). It never pushes to master. With a
+#            COMPAT_PR_TOKEN secret (a fine-grained token: this repository,
+#            Contents and Pull requests read and write) the PR's CI starts on
+#            its own; with the GITHUB_TOKEN fallback it doesn't, and the PR
+#            says how to start it.
 #   report   on a scheduled run with a failure, comments on (or opens) the
 #            "nightly suites failing" issue so a red night is not missed;
 #            a green scheduled run closes that issue ("passing again").
@@ -192,6 +200,40 @@ jobs:
           name: ${{ matrix.target }}-results
           path: e2e/dataplane/results/
           if-no-files-found: ignore
+
+  # The upstream-examples tables (issue #325): the suite job runs the
+  # examples' own code, so it gets no write token; this job only renders the
+  # results file the suite uploaded and pushes the bot branch.
+  compat-tables:
+    if: always() && github.event_name != 'pull_request'
+    needs: [suite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.COMPAT_PR_TOKEN || github.token }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: compat-dev-results
+          path: ${{ runner.temp }}/compat-dev
+      - name: open or update the tables PR
+        env:
+          GH_TOKEN: ${{ secrets.COMPAT_PR_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMPAT_PR_TOKEN_SET: ${{ secrets.COMPAT_PR_TOKEN != '' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          f=$(ls "$RUNNER_TEMP"/compat-dev/compat-dev-*.json 2>/dev/null | tail -1)
+          [ -n "$f" ] || { echo "no e2e-compat-dev results tonight"; exit 0; }
+          sh scripts/compat-tables-pr.sh "$f"
 
   test-pg:
     runs-on: ubuntu-24.04

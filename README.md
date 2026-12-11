@@ -9,9 +9,12 @@ what, and what each object can reach.
 [![The launch demo in a terminal: an MCP server and an agent are deployed, a tool call is allowed, one grant is narrowed and the call is denied, the agent is killed and leaves the tailnet](docs/assets/demo/demo.gif)](docs/demo.md)
 
 It runs your code on [workerd](https://github.com/cloudflare/workerd) on
-macOS (Apple silicon) or Linux. Agents SDK agents, MCP servers and Vercel AI
-SDK agents run unmodified. What that covers is measured against the upstream
-projects' own examples, one row each, failures included:
+macOS (Apple silicon) or Linux. The Agents SDK's core and `AgentWorkflow`,
+and MCP servers, run unmodified; an mcp-handler route needs a short Worker
+entry that mounts it. Vercel AI SDK agents run in a Worker or an object,
+though none of the AI SDK's own examples targets Workers. What that covers is
+measured against the upstream projects' own examples, one row each, failures
+included:
 [Agents SDK](docs/COMPAT.md#upstream-examples-agents-sdk),
 [Vercel AI SDK](docs/COMPAT.md#upstream-examples-vercel-ai-sdk),
 [mcp-handler](docs/COMPAT.md#upstream-examples-mcp-handler).

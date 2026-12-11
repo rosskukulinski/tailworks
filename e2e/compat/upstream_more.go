@@ -173,6 +173,7 @@ func nodeServerEx(id, dir, module string, port int, stub bool, f func(*Project))
 	if stub {
 		p.Files["tw-compat-openai.ts"] = openAIStub
 		p.Secrets = map[string]string{"OPENAI_API_KEY": "tw-compat-no-key"}
+		p.ScriptedModel = true
 		p.Changes = append(p.Changes, noKeyChange)
 	}
 	f(&p)

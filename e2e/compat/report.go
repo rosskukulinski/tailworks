@@ -332,10 +332,17 @@ func RenderSection(section string, pub *Published) string {
 		if len(p.Changes) > 0 {
 			passed, note = "pass with change", changes(p)
 		}
-		result, shown := passed, "**"+passed+"**"
+		result := passed // the count
+		if p.ScriptedModel && len(p.Changes) > 0 {
+			passed += " (scripted model)"
+		}
+		shown := "**" + passed + "**"
 		switch {
 		case p.Expect.Kind != ExpectPass:
 			result, shown, note = "fail", "**fail**", upperFirst(p.Expect.Why)
+			if len(p.Changes) > 0 { // what the run changed, even so
+				note += ". Run with a change: " + changes(p)
+			}
 		case p.ExpectDev.Kind != ExpectPass:
 			result, shown = "fail", "**fail** under `tw dev` ("+passed+" deployed)"
 			note = "Under `tw dev`: " + p.ExpectDev.Why

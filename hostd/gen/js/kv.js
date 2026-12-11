@@ -103,6 +103,21 @@ async function afterRead(s) {
   if (s.kvSchedule) await schedule(s);
 }
 
+// KV_OPS are the kind's ops, also used by its adminOps.
+let KV_OPS;
+
+function b64(u8) {
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function unb64(s) {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 registerStoreKind("kv", {
   init(s) {
     s.sql.exec("CREATE TABLE IF NOT EXISTS kv_entries (k TEXT PRIMARY KEY, v BLOB NOT NULL, m TEXT, x INTEGER, seq INTEGER NOT NULL)");
@@ -127,7 +142,7 @@ registerStoreKind("kv", {
   reset(s) {
     s.sql.exec("DELETE FROM kv_entries");
   },
-  ops: {
+  ops: (KV_OPS = {
     async get(s, key, ms) {
       await s.fresh(ms);
       await afterRead(s);
@@ -171,6 +186,29 @@ registerStoreKind("kv", {
         return o;
       });
       return { keys, more };
+    },
+  }),
+  // adminOps: `tw kv key get|list|put|delete` on a namespace handed over
+  // to replicated DO storage (ADR-060), whose journal mgmt no longer
+  // reads. mgmt validates keys, values, expirations and metadata first
+  // (mgmt/kvholder.go); values travel as base64.
+  adminOps: {
+    async get(s, req) {
+      const r = await KV_OPS.get(s, String(req?.key ?? ""), 0);
+      if (!r) return { found: false };
+      return { found: true, value: b64(r.v), expiration: r.x ?? 0, metadata: r.m ?? "" };
+    },
+    async list(s, req) {
+      const limit = Math.min(Math.max(Number(req?.limit) || 1000, 1), 1000);
+      return KV_OPS.list(s, String(req?.prefix ?? ""), String(req?.after ?? ""), limit, 0);
+    },
+    async put(s, req) {
+      await KV_OPS.put(s, String(req?.key ?? ""), unb64(String(req?.value ?? "")), Number(req?.expiration) || 0, req?.metadata ? String(req.metadata) : null, 0);
+      return {};
+    },
+    async delete(s, req) {
+      await KV_OPS.del(s, String(req?.key ?? ""));
+      return {};
     },
   },
   // alarm journals a delete for each expired key (so every host and a

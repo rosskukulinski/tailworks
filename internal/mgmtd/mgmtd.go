@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/approvecap"
 	"github.com/rosskukulinski/tailworks/internal/obs"
 	"github.com/rosskukulinski/tailworks/internal/registry"
@@ -291,6 +292,9 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 			ts.AuthKey = k
 		}
 		rt.TS = ts
+		if err := acmecache.Link(ts.Dir); err != nil { // test builds only (#790)
+			log.Warn("test hook: shared ACME certs dir failed", "err", err)
+		}
 		// Before anything uses the node's LocalAPI client: Close drains it
 		// (internal/tsnetlc). ADR-019 rule 4: OmitAuth skips the LocalAPI's
 		// per-call peer-credential check (~25 ms per WhoIs on macOS); it is

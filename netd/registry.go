@@ -20,6 +20,7 @@ import (
 	"tailscale.com/envknob"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/tsnetlc"
 	"github.com/rosskukulinski/tailworks/internal/tssvc"
 	"tailscale.com/client/local"
@@ -698,6 +699,9 @@ func (o *Object) up(ctx context.Context, key string, rejoin bool) (*local.Client
 	upCtx, upCancel := context.WithCancel(ctx)
 	defer upCancel()
 	rejected := make(chan struct{})
+	if err := acmecache.Link(o.dir); err != nil { // test builds only (#790)
+		r.log.Warn("test hook: shared ACME certs dir failed", "object", o.id, "err", err)
+	}
 	// Start explicitly (tsnet.Up would) so the backend start is its own span
 	// and the IPN bus can be watched from the first transition.
 	if err := srv.Start(); err != nil {

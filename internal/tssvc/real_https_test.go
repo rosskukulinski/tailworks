@@ -30,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/policy"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
 	"github.com/rosskukulinski/tailworks/internal/tssvc"
@@ -92,7 +93,15 @@ func TestRealServiceHTTPS(t *testing.T) {
 			t.Fatalf("mint: %v", err)
 		}
 		t.Cleanup(func() { api.DeleteKey(context.Background(), k.ID) })
-		s := &tsnet.Server{Hostname: name, Dir: t.TempDir(), AuthKey: k.Secret, Ephemeral: true,
+		// One cached Let's Encrypt account, and the Service's certificate, for
+		// every run (#790): a new account per node exhausts the 10
+		// registrations per IP per 3 hours, a new certificate per run the 5
+		// per name per week.
+		dir := t.TempDir()
+		if err := acmecache.LinkFrom(acmecache.TestCache(), dir); err != nil {
+			t.Logf("shared ACME certs dir (the node uses its own): %v", err)
+		}
+		s := &tsnet.Server{Hostname: name, Dir: dir, AuthKey: k.Secret, Ephemeral: true,
 			ControlURL: "https://controlplane.tailscale.com", Logf: func(f string, a ...any) {
 				// Certificate issuance is the slow, flaky part: keep its lines.
 				if l := fmt.Sprintf(f, a...); strings.Contains(strings.ToLower(l), "acme") || strings.Contains(l, "cert") {

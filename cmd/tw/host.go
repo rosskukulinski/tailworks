@@ -312,7 +312,7 @@ func cmdHostLs(args []string) error {
 // used to be --drain; that spelling is still accepted, as a deprecated alias.
 func cmdHostRm(args []string) error {
 	f := newFlags("host rm")
-	force := f.Bool("force", false, "kill the host's objects and release its leases first (their data on that host is lost; to move them instead, tw host drain)")
+	force := f.Bool("force", false, "kill the host's objects and release its leases first (their data on that host is lost; to move them instead, tw host drain). Workloads whose Durable Objects are replicated to a bucket move to a host on it, as with drain")
 	drain := f.Bool("drain", false, "deprecated: same as --force")
 	yes := yesFlag(f)
 	pos, err := f.parse(args)
@@ -343,16 +343,28 @@ func cmdHostRm(args []string) error {
 		Killed         []string `json:"killed"`
 		LeasesReleased []string `json:"leasesReleased"`
 		DevicesLeft    []string `json:"devicesLeft"`
+		// Moved: replicated DO workloads moved instead of killed (#542).
+		Moved []struct {
+			Workload string `json:"workload"`
+			To       string `json:"to"`
+		} `json:"moved,omitempty"`
 	}
 	if err := s.mgmt().DoHeaders(ctx, "DELETE", "/v1/hosts/"+pos[0]+q, nil, &res, map[string]string{"Tw-Actor": actor()}); err != nil {
 		if me, ok := mgmtapi.AsError(err); ok && me.Code == "host_holds_leases" {
 			return fail("host_holds_leases", me.Message).withFix("tw host drain "+pos[0]+"   (move its workloads off first)", "or tw host rm "+pos[0]+" --force --yes   (kill them; their data on that host is lost)")
+		}
+		if me, ok := mgmtapi.AsError(err); ok && me.Code == "host_workloads_unmoved" {
+			return fail("host_workloads_unmoved", me.Message).withFix("add a host with the same -do-bucket (or wait for a silent host's lease to expire), then tw host rm "+pos[0]+" --force again",
+				"or tw undeploy the workload   (its Durable Objects stay in the bucket)")
 		}
 		return err
 	}
 	res.HostID = pos[0]
 	emit(f, res, func() {
 		fmt.Printf("✓ host     %s removed · %d objects killed · %d leases released\n", pos[0], len(res.Killed), len(res.LeasesReleased))
+		for _, mv := range res.Moved {
+			fmt.Printf("› moved    %s to %s (Durable Objects in the bucket)\n", mv.Workload, mv.To)
+		}
 		if len(res.DevicesLeft) > 0 {
 			fmt.Printf("› devices  delete the host's own node in the admin console: %s\n", strings.Join(res.DevicesLeft, ", "))
 		}

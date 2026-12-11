@@ -410,6 +410,9 @@ type HostDeleteResult struct {
 	Killed         []string `json:"killed"`
 	LeasesReleased []string `json:"leasesReleased"`
 	DevicesLeft    []string `json:"devicesLeft,omitempty"`
+
+	// Moved are the replicated stateful workloads moved off first (hostrm.go).
+	Moved []DrainMove `json:"moved,omitempty"`
 }
 
 // HostLeases lists the namespace leases a host holds.
@@ -427,8 +430,9 @@ func (m *Mgmt) HostLeases(ctx context.Context, hostID string) ([]Lease, error) {
 	return out, nil
 }
 
-// DeleteHost drains (with drain) and removes a host: its objects are
-// killed, its leases released, its record dropped. Without drain it refuses
+// DeleteHost drains (with drain) and removes a host: workloads whose DO
+// storage is replicated move to a host on the same bucket (hostrm.go), the
+// other objects are killed, its leases released, its record dropped. Without drain it refuses
 // while leases are held (409 host_holds_leases). The host's own tsnet
 // device is left for the operator (DevicesLeft) unless mgmt can reach the
 // operator tenant's lifecycle credential.
@@ -450,6 +454,16 @@ func (m *Mgmt) DeleteHost(ctx context.Context, id string, drain bool, by string)
 		e := errf(409, "host_holds_leases", "host %s holds %d leases; pass ?drain=true", id, len(leases))
 		e.Missing = map[string]any{"leases": names}
 		return res, e
+	}
+	if len(leases) > 0 {
+		if res.Moved, err = m.hostRmMoveReplicated(ctx, id, by); err != nil {
+			return res, err
+		}
+		if len(res.Moved) > 0 {
+			if leases, err = m.HostLeases(ctx, id); err != nil { // the moved ones left
+				return res, err
+			}
+		}
 	}
 	for _, l := range leases {
 		tenantID, workload, _ := strings.Cut(l.Name, "/")
@@ -491,7 +505,7 @@ func (m *Mgmt) DeleteHost(ctx context.Context, id string, drain bool, by string)
 		}
 	}
 	m.audit(ctx, AuditRecord{Kind: "host_delete", ActingFor: by}, map[string]any{"host": id, "node": h.NodeID, "drain": drain,
-		"killed": len(res.Killed), "leases": res.LeasesReleased, "devicesLeft": res.DevicesLeft, "by": by})
+		"killed": len(res.Killed), "moved": len(res.Moved), "leases": res.LeasesReleased, "devicesLeft": res.DevicesLeft, "by": by})
 	return res, nil
 }
 

@@ -164,6 +164,8 @@ const (
 	AuditKindSpawn               AuditKind = "spawn"
 	AuditKindStoreCreate         AuditKind = "store_create"
 	AuditKindStoreDelete         AuditKind = "store_delete"
+	AuditKindStoreJournalPurge   AuditKind = "store_journal_purge"
+	AuditKindStoreRecover        AuditKind = "store_recover"
 	AuditKindStoreRepair         AuditKind = "store_repair"
 	AuditKindStoreReplayFailed   AuditKind = "store_replay_failed"
 	AuditKindStoreRetire         AuditKind = "store_retire"
@@ -315,6 +317,10 @@ func (e AuditKind) Valid() bool {
 	case AuditKindStoreCreate:
 		return true
 	case AuditKindStoreDelete:
+		return true
+	case AuditKindStoreJournalPurge:
+		return true
+	case AuditKindStoreRecover:
 		return true
 	case AuditKindStoreRepair:
 		return true
@@ -549,6 +555,7 @@ const (
 	ErrorCodeStorageQuotaExceeded    ErrorCode = "storage_quota_exceeded"
 	ErrorCodeStoreConflict           ErrorCode = "store_conflict"
 	ErrorCodeStoreDegraded           ErrorCode = "store_degraded"
+	ErrorCodeStoreJournalGone        ErrorCode = "store_journal_gone"
 	ErrorCodeStoreLimit              ErrorCode = "store_limit"
 	ErrorCodeStoreNotDegraded        ErrorCode = "store_not_degraded"
 	ErrorCodeStoreNotReplicable      ErrorCode = "store_not_replicable"
@@ -723,6 +730,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeStoreConflict:
 		return true
 	case ErrorCodeStoreDegraded:
+		return true
+	case ErrorCodeStoreJournalGone:
 		return true
 	case ErrorCodeStoreLimit:
 		return true
@@ -1730,6 +1739,8 @@ type AuditBatch struct {
 // `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
 // `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`),
 // `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
+// `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
+// `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
 // `queue_create` (a queue created, by its first use or an admin),
 // `queue_delete` (a queue, its messages and its data key deleted),
 // `queue_purge` (every message of a queue deleted),
@@ -1853,6 +1864,8 @@ type AuditRecord struct {
 	// `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
 	// `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`),
 	// `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
+	// `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
+	// `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
 	// `queue_create` (a queue created, by its first use or an admin),
 	// `queue_delete` (a queue, its messages and its data key deleted),
 	// `queue_purge` (every message of a queue deleted),
@@ -2419,6 +2432,7 @@ type Error struct {
 	// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 	// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 	// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+	// | `store_journal_gone` | 409 | `…/recover` of a store whose retired journal mgmt already deleted (7 days after the hand-over) |
 	// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 	// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 	// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
@@ -2526,6 +2540,7 @@ type Error struct {
 // | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 // | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 // | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+// | `store_journal_gone` | 409 | `…/recover` of a store whose retired journal mgmt already deleted (7 days after the hand-over) |
 // | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 // | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 // | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
@@ -2767,6 +2782,7 @@ type HostDrainResult struct {
 		// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 		// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 		// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+		// | `store_journal_gone` | 409 | `…/recover` of a store whose retired journal mgmt already deleted (7 days after the hand-over) |
 		// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 		// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 		// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
@@ -4376,6 +4392,9 @@ type StoreRetired struct {
 	// Host The host whose store object retired it (empty in local dev).
 	Host *string `json:"host,omitempty"`
 
+	// JournalPurgedAt When mgmt deleted the retired journal (ms; 7 days after the hand-over). Absent: it is kept, and `…/recover` can use it.
+	JournalPurgedAt *int64 `json:"journalPurgedAt,omitempty"`
+
 	// Seq The journal's head when it was retired; the journal is frozen there.
 	Seq int64 `json:"seq"`
 }
@@ -4727,6 +4746,7 @@ type TombstoneError struct {
 	// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 	// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 	// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+	// | `store_journal_gone` | 409 | `…/recover` of a store whose retired journal mgmt already deleted (7 days after the hand-over) |
 	// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 	// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 	// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
@@ -5585,6 +5605,9 @@ type ReadStoreJournalParams struct {
 
 	// Limit At most this many entries (default and maximum 1000; a page also stops at about 4 MiB of data).
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Retired Hosts only: read the journal even though it was retired (ADR-060), for the store's object recovering from it (`tw store recover`). `409 store_journal_gone` once mgmt has deleted it.
+	Retired *bool `form:"retired,omitempty" json:"retired,omitempty"`
 }
 
 // AppendStoreJournalParams defines parameters for AppendStoreJournal.
@@ -6150,6 +6173,9 @@ type ServerInterface interface {
 	// AppendStoreJournal Append entries to a store's journal (conditional on its head)
 	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal)
 	AppendStoreJournal(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params AppendStoreJournalParams)
+	// RecoverStore Rebuild a handed-over store from its retired journal (`tw store recover`)
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/recover)
+	RecoverStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName)
 	// RepairStore Skip the journal entry a degraded store stopped at
 	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/repair)
 	RepairStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName)
@@ -10642,6 +10668,19 @@ func (siw *ServerInterfaceWrapper) ReadStoreJournal(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// ------------- Optional query parameter "retired" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "retired", r.URL.Query(), &params.Retired, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "retired"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "retired", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReadStoreJournal(w, r, id, workload, kind, name, params)
 	}))
@@ -10713,6 +10752,59 @@ func (siw *ServerInterfaceWrapper) AppendStoreJournal(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AppendStoreJournal(w, r, id, workload, kind, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecoverStore operation middleware
+func (siw *ServerInterfaceWrapper) RecoverStore(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TenantID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workload" -------------
+	var workload WorkloadName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workload", r.PathValue("workload"), &workload, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workload", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "kind" -------------
+	var kind StoreKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name StoreName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecoverStore(w, r, id, workload, kind, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11255,6 +11347,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal", wrapper.ReadStoreJournal)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal", wrapper.AppendStoreJournal)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/status", wrapper.ReportStoreStatus)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/recover", wrapper.RecoverStore)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire", wrapper.RetireStoreJournal)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/repair", wrapper.RepairStore)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/keys", wrapper.ListKVKeys)
@@ -20955,6 +21048,120 @@ func (response AppendStoreJournaldefaultJSONResponse) VisitAppendStoreJournalRes
 	return err
 }
 
+type RecoverStoreRequestObject struct {
+	ID       TenantID     `json:"id"`
+	Workload WorkloadName `json:"workload"`
+	Kind     StoreKind    `json:"kind"`
+	Name     StoreName    `json:"name"`
+}
+
+type RecoverStoreResponseObject interface {
+	VisitRecoverStoreResponse(w http.ResponseWriter) error
+}
+
+type RecoverStore200JSONResponse Store
+
+func (response RecoverStore200JSONResponse) VisitRecoverStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverStore400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RecoverStore400JSONResponse) VisitRecoverStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverStore403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RecoverStore403JSONResponse) VisitRecoverStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverStore404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RecoverStore404JSONResponse) VisitRecoverStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverStore409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RecoverStore409JSONResponse) VisitRecoverStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecoverStoredefaultJSONResponse struct {
+	Body       Error
+	Headers    ErrorResponseHeaders
+	StatusCode int
+}
+
+func (response RecoverStoredefaultJSONResponse) VisitRecoverStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RepairStoreRequestObject struct {
 	ID       TenantID     `json:"id"`
 	Workload WorkloadName `json:"workload"`
@@ -22231,6 +22438,9 @@ type StrictServerInterface interface {
 	// AppendStoreJournal Append entries to a store's journal (conditional on its head)
 	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal)
 	AppendStoreJournal(ctx context.Context, request AppendStoreJournalRequestObject) (AppendStoreJournalResponseObject, error)
+	// RecoverStore Rebuild a handed-over store from its retired journal (`tw store recover`)
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/recover)
+	RecoverStore(ctx context.Context, request RecoverStoreRequestObject) (RecoverStoreResponseObject, error)
 	// RepairStore Skip the journal entry a degraded store stopped at
 	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/repair)
 	RepairStore(ctx context.Context, request RepairStoreRequestObject) (RepairStoreResponseObject, error)
@@ -25116,6 +25326,35 @@ func (sh *strictHandler) AppendStoreJournal(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AppendStoreJournalResponseObject); ok {
 		if err := validResponse.VisitAppendStoreJournalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecoverStore operation middleware
+func (sh *strictHandler) RecoverStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName) {
+	var request RecoverStoreRequestObject
+
+	request.ID = id
+	request.Workload = workload
+	request.Kind = kind
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RecoverStore(ctx, request.(RecoverStoreRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecoverStore")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecoverStoreResponseObject); ok {
+		if err := validResponse.VisitRecoverStoreResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

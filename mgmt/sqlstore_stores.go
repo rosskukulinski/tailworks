@@ -81,7 +81,7 @@ func scanStore(sc interface{ Scan(...any) error }) (StoreInfo, error) {
 	var rt StoreRetired
 	err := sc.Scan(&st.TenantID, &st.Workload, &st.Kind, &st.Name, &st.Incarnation, &st.Head, &st.Entries, &st.Bytes, &st.CreatedAt, &st.UpdatedAt,
 		&d.Seq, &d.Error, &d.Host, &d.At, &d.Workload,
-		&rt.Seq, &rt.At, &rt.Host)
+		&rt.Seq, &rt.At, &rt.Host, &rt.JournalPurgedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, ErrNotFound
 	}

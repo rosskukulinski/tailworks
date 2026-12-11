@@ -465,6 +465,12 @@ func (m *Mgmt) AppendStore(ctx context.Context, tenantID, workload, kind, name, 
 // ReadStore reads a store's journal after a sequence number. A host must
 // hold the workload's lease at epoch.
 func (m *Mgmt) ReadStore(ctx context.Context, tenantID, workload, kind, name, hostID string, epoch *int64, after int64, limit int) (StoreJournalPage, error) {
+	return m.readStore(ctx, tenantID, workload, kind, name, hostID, epoch, after, limit, false)
+}
+
+// readStore is ReadStore; allowRetired also reads a retired journal (a
+// host recovering the store from it, storerecover.go).
+func (m *Mgmt) readStore(ctx context.Context, tenantID, workload, kind, name, hostID string, epoch *int64, after int64, limit int, allowRetired bool) (StoreJournalPage, error) {
 	sj, err := m.storeJournal()
 	if err != nil {
 		return StoreJournalPage{}, err
@@ -486,7 +492,10 @@ func (m *Mgmt) ReadStore(ctx context.Context, tenantID, workload, kind, name, ho
 	if err != nil {
 		return StoreJournalPage{}, err
 	}
-	if st.Retired != nil {
+	if st.Retired != nil && (!allowRetired || st.Retired.JournalPurgedAt != 0) {
+		if allowRetired {
+			return StoreJournalPage{}, storeJournalGoneErr(st) // storerecover.go
+		}
 		return StoreJournalPage{}, storeReplicatedErr(st) // storeretire.go
 	}
 	key, err := m.storeKey(ctx, tenantID, st.Incarnation)
@@ -568,6 +577,9 @@ func (a *v1api) ReadStoreJournal(w http.ResponseWriter, r *http.Request, id v1.T
 		limit = *params.Limit
 	}
 	p, err := a.s.M.ReadStore(r.Context(), id, workload, kind, name, hostOf(r), params.Epoch, after, limit)
+	if params.Retired != nil && *params.Retired {
+		p, err = a.s.M.ReadRetiredStore(r.Context(), id, workload, kind, name, hostOf(r), params.Epoch, after, limit) // storerecover.go
+	}
 	if err != nil {
 		writeErr(w, r, err)
 		return

@@ -64,6 +64,24 @@ func (c *Client) ReadStoreJournal(ctx context.Context, tenantID, workload, kind,
 	return out, err
 }
 
+// ReadRetiredStoreJournal is ReadStoreJournal of a store whose journal was
+// retired (handed over to replicated DO storage, ADR-060): for its object
+// recovering from it.
+func (c *Client) ReadRetiredStoreJournal(ctx context.Context, tenantID, workload, kind, name string, epoch, after int64, limit int) (StoreJournalPage, error) {
+	yes := true
+	p := &v1.ReadStoreJournalParams{Epoch: &epoch, After: &after, Retired: &yes}
+	if limit > 0 {
+		p.Limit = &limit
+	}
+	resp, err := c.V1().ReadStoreJournalWithResponse(ctx, tenantID, workload, kind, name, p)
+	if err != nil {
+		return StoreJournalPage{}, err
+	}
+	var out StoreJournalPage
+	err = result(resp.HTTPResponse, resp.Body, &out)
+	return out, err
+}
+
 // AppendStoreJournal appends entries if the journal's head is after (and
 // its incarnation inc, when given), as the lease holder at epoch. A
 // writer that is behind gets an *Error with Code CodeStoreConflict.

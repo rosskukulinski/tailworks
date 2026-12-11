@@ -274,6 +274,25 @@ func TestStoresReplicated(t *testing.T) {
 		}
 	}
 
+	// ADR-060 I.13a: `tw store recover --from-journal` rebuilds a store
+	// from the journal mgmt retired at the hand-over. Both handed over at
+	// seq 1: D1 then held only its table (no rows), KV only k00. R2 is
+	// left alone.
+	for _, kn := range [][2]string{{"d1", "notes"}, {"kv", "cache"}} {
+		if code, b := e.do("POST", "/v1/tenants/"+e.tenant+"/workloads/kv/stores/"+kn[0]+"/"+kn[1]+"/recover", map[string]any{}, nil); code != 200 {
+			t.Fatalf("recover %s/%s: %d %s", kn[0], kn[1], code, b)
+		}
+	}
+	var rec storesDump
+	if err := e.storesGet(d3.Endpoint.MagicDNS, "/dump", &rec); err != nil || len(rec.Notes) != 0 ||
+		!reflect.DeepEqual(rec.KV, map[string]string{"k00": "v00"}) || !reflect.DeepEqual(rec.R2, want.R2) {
+		t.Fatalf("after recover: %d D1 rows, KV %v, R2 %d objects (%v); want 0 rows, KV {k00:v00}, R2 unchanged", len(rec.Notes), rec.KV, len(rec.R2), err)
+	}
+	if err := e.storesGet(d3.Endpoint.MagicDNS, "/kvput?k=after&v=1", nil); err != nil {
+		t.Fatalf("write after recover: %v", err)
+	}
+	t.Logf("recovered D1 and KV from their retired journals: back to the hand-over (0 rows, {k00}), and writable")
+
 	// A host without the bucket (forced there) must refuse the stores
 	// rather than serve an old or empty copy (ADR-060 I.12).
 	e.startHost("h3", true)

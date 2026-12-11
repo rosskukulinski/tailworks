@@ -52,6 +52,9 @@ type storeReq struct {
 	// status (storestatus.go)
 	Applied  int64                  `json:"applied"`
 	Degraded *mgmtapi.StoreDegraded `json:"degraded"`
+
+	// read: a store recovering from its retired journal (ADR-060).
+	Retired bool `json:"retired"`
 }
 
 var storeErrStatus = map[string]int{
@@ -69,6 +72,7 @@ var storeErrStatus = map[string]int{
 	// ADR-060: a retired journal, and a store that can't retire.
 	mgmtapi.CodeStoreReplicated: 409,
 	"store_not_replicable":      409,
+	"store_journal_gone":        409,
 }
 
 func writeStoreError(w http.ResponseWriter, e *apiError) {
@@ -106,7 +110,11 @@ func (h *Host) storeAPI(inst *instance, w http.ResponseWriter, r *http.Request) 
 	switch strings.TrimPrefix(r.URL.Path, "/v1/store/") {
 	case "read":
 		rctx, cancel := context.WithTimeout(ctx, storeReadTimeout)
-		p, err := h.mgmt.ReadStoreJournal(rctx, wl.tenantID, wl.name, req.Kind, req.Name, epoch, req.After, 0)
+		read := h.mgmt.ReadStoreJournal
+		if req.Retired {
+			read = h.mgmt.ReadRetiredStoreJournal // tw store recover (ADR-060)
+		}
+		p, err := read(rctx, wl.tenantID, wl.name, req.Kind, req.Name, epoch, req.After, 0)
 		cancel()
 		if err != nil && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			writeStoreError(w, &apiError{Code: "store_unavailable", Detail: fmt.Sprintf("mgmt did not answer a store journal read within %s", storeReadTimeout)})

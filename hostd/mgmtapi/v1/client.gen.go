@@ -102,6 +102,8 @@ const (
 	AuditKindSpawn               AuditKind = "spawn"
 	AuditKindStoreCreate         AuditKind = "store_create"
 	AuditKindStoreDelete         AuditKind = "store_delete"
+	AuditKindStoreJournalPurge   AuditKind = "store_journal_purge"
+	AuditKindStoreRecover        AuditKind = "store_recover"
 	AuditKindStoreRepair         AuditKind = "store_repair"
 	AuditKindStoreReplayFailed   AuditKind = "store_replay_failed"
 	AuditKindStoreRetire         AuditKind = "store_retire"
@@ -253,6 +255,10 @@ func (e AuditKind) Valid() bool {
 	case AuditKindStoreCreate:
 		return true
 	case AuditKindStoreDelete:
+		return true
+	case AuditKindStoreJournalPurge:
+		return true
+	case AuditKindStoreRecover:
 		return true
 	case AuditKindStoreRepair:
 		return true
@@ -487,6 +493,7 @@ const (
 	ErrorCodeStorageQuotaExceeded    ErrorCode = "storage_quota_exceeded"
 	ErrorCodeStoreConflict           ErrorCode = "store_conflict"
 	ErrorCodeStoreDegraded           ErrorCode = "store_degraded"
+	ErrorCodeStoreJournalGone        ErrorCode = "store_journal_gone"
 	ErrorCodeStoreLimit              ErrorCode = "store_limit"
 	ErrorCodeStoreNotDegraded        ErrorCode = "store_not_degraded"
 	ErrorCodeStoreNotReplicable      ErrorCode = "store_not_replicable"
@@ -661,6 +668,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeStoreConflict:
 		return true
 	case ErrorCodeStoreDegraded:
+		return true
+	case ErrorCodeStoreJournalGone:
 		return true
 	case ErrorCodeStoreLimit:
 		return true
@@ -1161,6 +1170,8 @@ type AuditBatch struct {
 // `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
 // `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`),
 // `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
+// `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
+// `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
 // `queue_create` (a queue created, by its first use or an admin),
 // `queue_delete` (a queue, its messages and its data key deleted),
 // `queue_purge` (every message of a queue deleted),
@@ -1271,6 +1282,8 @@ type AuditRecord struct {
 	// `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
 	// `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`),
 	// `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
+	// `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
+	// `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
 	// `queue_create` (a queue created, by its first use or an admin),
 	// `queue_delete` (a queue, its messages and its data key deleted),
 	// `queue_purge` (every message of a queue deleted),
@@ -1595,6 +1608,7 @@ type Error struct {
 	// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 	// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 	// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+	// | `store_journal_gone` | 409 | `…/recover` of a store whose retired journal mgmt already deleted (7 days after the hand-over) |
 	// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 	// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 	// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
@@ -1702,6 +1716,7 @@ type Error struct {
 // | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 // | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 // | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+// | `store_journal_gone` | 409 | `…/recover` of a store whose retired journal mgmt already deleted (7 days after the hand-over) |
 // | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 // | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 // | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
@@ -2687,6 +2702,9 @@ type StoreRetired struct {
 	// Host The host whose store object retired it (empty in local dev).
 	Host *string `json:"host,omitempty"`
 
+	// JournalPurgedAt When mgmt deleted the retired journal (ms; 7 days after the hand-over). Absent: it is kept, and `…/recover` can use it.
+	JournalPurgedAt *int64 `json:"journalPurgedAt,omitempty"`
+
 	// Seq The journal's head when it was retired; the journal is frozen there.
 	Seq int64 `json:"seq"`
 }
@@ -2892,6 +2910,7 @@ type TombstoneError struct {
 	// | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
 	// | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
 	// | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+	// | `store_journal_gone` | 409 | `…/recover` of a store whose retired journal mgmt already deleted (7 days after the hand-over) |
 	// | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
 	// | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
 	// | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
@@ -3249,6 +3268,9 @@ type ReadStoreJournalParams struct {
 
 	// Limit At most this many entries (default and maximum 1000; a page also stops at about 4 MiB of data).
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Retired Hosts only: read the journal even though it was retired (ADR-060), for the store's object recovering from it (`tw store recover`). `409 store_journal_gone` once mgmt has deleted it.
+	Retired *bool `form:"retired,omitempty" json:"retired,omitempty"`
 }
 
 // AppendStoreJournalParams defines parameters for AppendStoreJournal.
@@ -7816,6 +7838,18 @@ func NewReadStoreJournalRequest(server string, id TenantID, workload WorkloadNam
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Retired != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "retired", *params.Retired, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

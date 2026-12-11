@@ -204,6 +204,14 @@ namespaces, D1 databases and R2 bucket indexes move off mgmt
   for objects to follow a moving workload, [r2.md](r2.md)). `tw r2 object
   ls` and the `fs` backend's blob sweep ask the index on the workload's
   host; if it can't answer, the sweep deletes nothing.
+- **Recovering from the retired journal.** mgmt keeps a store's retired
+  journal for 7 days after the hand-over, then deletes it. Within that
+  time, if a store's copy in the bucket is lost or wrong,
+  `tw store recover <d1|kv> <name> --from-journal` rebuilds it from that
+  journal on the workload's host. It then holds what it held at the
+  hand-over, and every write since is gone. After the 7 days the command
+  answers `store_journal_gone`; a backup of mgmt's database from before
+  then still holds the journal. R2 indexes can't be recovered this way.
 - **Not handed over:** stores of a workload with replicas (the replicas
   share them through the journal), and stores in workloads that stay
   `local`. These keep journaling. While an older tw-mgmt replica is running (during an

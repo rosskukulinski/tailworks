@@ -418,7 +418,7 @@ Advanced:
   -allow-missing-grants
     	deploy even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md); forcing such a workload onto a host without the bucket leaves its handed-over KV, D1 and R2 stores refusing service (store_replicated)
   -from-wrangler-out string
     	deploy a bundle wrangler already built (the --outdir of 'wrangler deploy --dry-run')
   -host string
@@ -515,7 +515,7 @@ Advanced:
   -allow-missing-grants
     	promote even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md); forcing such a workload onto a host without the bucket leaves its handed-over KV, D1 and R2 stores refusing service (store_replicated)
   -host string
     	pin the workload to this host (it must be live, in the tenant's pool and offer the tier)
   -replace
@@ -543,7 +543,7 @@ Advanced:
   -allow-missing-grants
     	roll back even if the preflight finds policy lines the bundle needs missing (the app runs without them; on Tailscale a tag with no tagOwners entry still fails to mint)
   -force-takeover
-    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md)
+    	the workload's current host is gone for good: move its Durable Objects anyway (audited; see takeover_unconfirmed); with --replace, confirms moving a stateful workload off a live host. Not needed when its DO storage is replicated to a bucket (docs/do-replication.md); forcing such a workload onto a host without the bucket leaves its handed-over KV, D1 and R2 stores refusing service (store_replicated)
   -host string
     	pin the workload to this host (it must be live, in the tenant's pool and offer the tier)
   -replace
@@ -962,6 +962,38 @@ flags:
     	only keys starting with this
   -workload string
     	workload (default: the app in the current directory, as tw deploy names it)
+
+global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
+```
+
+### tw store
+
+recover a replicated KV or D1 store from its journal
+
+```text
+tw store: operations on a workload's platform stores handed over to replicated DO storage (ADR-060): recover one from the journal mgmt retired at the hand-over
+
+subcommands:
+  tw store recover <d1|kv> <NAME> --from-journal [--yes]
+  common flags: [--workload <workload>] [--tenant <tailnet>]
+
+flags:
+  -workload string
+    	workload whose store it is (default: the app in the current directory)
+
+global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
+```
+
+#### tw store recover
+
+```text
+flags:
+  -from-journal
+    	rebuild the store from the journal mgmt retired when it handed over (required: the only source there is)
+  -workload string
+    	workload whose store it is (default: the app in the current directory)
+  -yes
+    	skip the confirmation before deleting; needed without a terminal and with --json
 
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
 ```

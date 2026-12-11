@@ -44,3 +44,6 @@ Builds on step 2 (`status/store-retire-step2.md`, #811).
   - journal heads unchanged after both moves;
   - forced to h3 (no bucket): `/dump` fails with
     `D1_ERROR: [store_replicated] …`, nothing served.
+- `make lint`: pass. `make test`: pass. `make e2e-placement`: pass (the
+  journaled D1 move, `TestD1SurvivesRestartAndMove`, shares the changed
+  store.js).

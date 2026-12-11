@@ -248,6 +248,7 @@ func Generate(app *bundle.App, o Options) (*Result, error) {
 	var ms strings.Builder
 	fmt.Fprintf(&ms, "import * as T from %s;\nimport { wrapHandler, wrapPlainClass, wrapWorkflowClass, bindingDispatcher } from \"./__tw_rt.js\";\nconst B = %s;\nexport * from %s;\n", jsq(mainImport), bjs, jsq(mainImport))
 	ms.WriteString(serviceMainExports())                         // services.go
+	ms.WriteString(importedEnvMain())                            // importedenv.go
 	ms.WriteString(assetsMain(app, "wrapHandler(T.default, B)")) // assets.go
 	ms.WriteString(workflowsMainExports(app))
 	for _, c := range plains {

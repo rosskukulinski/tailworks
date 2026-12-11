@@ -5,6 +5,11 @@
 `tw d1`, [docs/d1.md](../../d1.md); results in `status/d1-databases.md`). Builds on
 [ADR-044](044-platform-stores.md).
 
+**Amended by [ADR-060](060-platform-stores-off-mgmt.md)** (2026-12-10): in a
+workload whose DO storage is replicated to a bucket (ADR-056), KV and D1
+stores hand over from mgmt's journal to replicated DO storage; without a
+bucket this ADR applies unchanged.
+
 **Context.**
 
 - Issue #17 asks for the D1 binding (`d1_databases`, `env.DB.prepare().

@@ -29,9 +29,8 @@ at a bucket you run or rent:
   starts and refuses a server that ignores them.
 
 Give the bucket a lifecycle rule that aborts incomplete multipart uploads.
-The bytes in it aren't encrypted by tailworks. Rely on the bucket's
-server-side encryption, as for R2 blobs on an `s3` backend
-([r2.md](r2.md)).
+The bytes in it aren't encrypted by tailworks: rely on the bucket's
+server-side encryption ([Encryption](#encryption)).
 
 Each workload uses its own prefix, `<prefix>/<tenant>/<workload>/`. Every
 host that may run the workload must use the same bucket, prefix and
@@ -181,6 +180,42 @@ rename, not in place.
 | `local` | The host has a bucket, but this workload stays on local disk. `detail` says why. |
 | `bucket_unreachable` | The bucket stopped answering, so the workload's workerd stopped. It restarts once the bucket answers. |
 
+## Encryption
+
+tailworks doesn't encrypt what it writes to the bucket. workerd uploads each
+object's pages compressed but readable, so anyone who can read the bucket
+(or the workload's prefix) can read that workload's Durable Objects. As for
+R2 blobs on an `s3` backend ([r2.md](r2.md)), encryption at rest is the
+bucket's:
+
+- **Cloudflare R2** encrypts every object at rest. Nothing to set.
+- **AWS S3** encrypts every new object with S3-managed keys (SSE-S3) by
+  default. To use your own AWS KMS key instead, make it the bucket's
+  default encryption (SSE-KMS), and give tailworks' credentials
+  `kms:GenerateDataKey` and `kms:Decrypt` on that key.
+- **Google Cloud Storage** encrypts every object at rest. For your own
+  Cloud KMS key, set it as the bucket's default key.
+- **A self-hosted server**: turn on its encryption at rest, or put its data
+  on an encrypted disk.
+
+tailworks sends no encryption headers, so set encryption on the bucket, as
+its default. Keys that must come with every request (SSE-C, customer-supplied
+keys) can't be used.
+
+Other things to know:
+
+- **One key for every tenant.** All workloads on an install share the
+  bucket and its encryption. The host agent's proxy keeps each workload
+  inside its own prefix (below), but there is no per-tenant key. Give the
+  bucket's credentials and read access only to whoever may read every
+  tenant's Durable Objects.
+- **In transit.** The host agent talks to the bucket over HTTPS when the
+  endpoint is `https://` (R2, S3 and Cloud Storage always are). workerd
+  talks to the host agent's proxy over loopback.
+- **On the host.** Each host still keeps a local copy of the objects it
+  runs, in its data directory, as without a bucket. Use disk encryption
+  there.
+
 ## How the bucket is kept safe
 
 - **The credentials stay in the host agent.** A workload's workerd reaches
@@ -204,6 +239,14 @@ rename, not in place.
   workerd gets SIGTERM and hands every object back to the bucket, so the
   next host serves them at once. hostd then closes that workerd's proxy, so
   nothing it still had in flight reaches the bucket.
+- **A workerd can't outlive its host agent's hold.** If tw-hostd dies
+  (SIGKILL, an OOM kill, a crash) and leaves a workload's workerd running,
+  that workerd loses the bucket with it: the proxy was inside tw-hostd, and
+  a restarted tw-hostd's proxies don't take the old credentials. The
+  orphan can't renew its lease in the bucket, so it stops by itself (about
+  11 seconds later, measured) and can't keep its objects from the next
+  host. A restarted tw-hostd also kills any workerd a previous run left
+  behind before it starts new ones.
 
 ## Moves and automatic failover
 
@@ -239,8 +282,11 @@ same) moves without any of those:
   with the host cut off from mgmt, mgmt moved the workload 46.7 s after the
   cut, and the object answered on the new host 0.09 s after it started,
   with all 236 acknowledged writes. After `kill -9` of the host agent and
-  its workerd: 46.8 s and 0.07 s, with every acknowledged write. A host
-  without the bucket was never chosen.
+  its workerd: 46.8 s and 0.33 s, with every acknowledged write. After
+  `kill -9` of the host agent alone, its orphaned workerd stopped 10.6 s
+  later; mgmt moved the workload at 46.5 s and the object answered 0.11 s
+  after it started, with every acknowledged write. A host without the
+  bucket was never chosen.
 
 Workloads that aren't replicated (`local`, no report yet, or no bucket)
 keep the guarded path. Stateless workloads aren't moved automatically
@@ -292,7 +338,10 @@ it on:
 - **Every host's clock must agree** within about 2 seconds with the
   bucket's.
 - **A failed-over host that resumes from a stall** (a long SIGSTOP or VM
-  pause) can run a request or two before it learns it was fenced
-  ([#501](https://github.com/rosskukulinski/tailworks/issues/501)). The
-  bucket refuses its writes to Durable Objects, but outbound requests that
-  code makes in that window aren't fenced.
+  pause) is fenced as any stateful workload is: until a heartbeat sent
+  after the stall succeeds, its replicated workloads refuse requests and
+  outbound calls, and that heartbeat's revoke stops them
+  ([#501](https://github.com/rosskukulinski/tailworks/issues/501),
+  [locks.md](locks.md)). The bucket refuses its writes to Durable Objects
+  either way. What no fence can do is recall a request that left before
+  the stall; use [fencing tokens](locks.md#fencing-tokens) for that.

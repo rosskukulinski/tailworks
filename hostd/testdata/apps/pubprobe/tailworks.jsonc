@@ -2,7 +2,7 @@
   "name": "pubprobe",
   // ADR-029: these paths are reachable from the public internet (Funnel).
   "public": {
-    "routes": ["/hook/*", "/agents/*", "/spawn", "/slow", "/big", "/raw/*", "/rawrpc/*", "/tw", "/cached/*"],
+    "routes": ["/hook/*", "/agents/*", "/spawn", "/slow", "/big", "/imported/*", "/raw/*", "/rawrpc/*", "/tw", "/cached/*"],
     "limits": { "ipRps": 2, "ipBurst": 40, "maxBodyBytes": 1024 },
   },
   "tailnet": {

@@ -212,6 +212,15 @@ namespaces, D1 databases and R2 bucket indexes move off mgmt
   hand-over, and every write since is gone. After the 7 days the command
   answers `store_journal_gone`; a backup of mgmt's database from before
   then still holds the journal. R2 indexes can't be recovered this way.
+- **Going back to mgmt's journal.** `tw store rejournal <d1|kv|r2> <name>`
+  rebuilds a handed-over store's journal in mgmt from its live copy (the
+  workload must be running with the bucket; the store's writes wait while
+  it runs). The store is journaled again and pinned there, so it doesn't
+  hand over again; a host without the bucket then serves it from mgmt's
+  journal. `tw store rejournal <kind> <name> --release` removes the pin.
+  <a id="turning-the-bucket-off-for-stores"></a>To turn the bucket off for
+  a workload, rejournal each of its stores first, then restart its hosts
+  without `-do-bucket`. A store's journal holds at most 1 GiB.
 - **Not handed over:** stores of a workload with replicas (the replicas
   share them through the journal), and stores in workloads that stay
   `local`. These keep journaling. While an older tw-mgmt replica is running (during an
@@ -391,7 +400,10 @@ it on:
 - **Turning the bucket off** keeps each host's local copy, which may lack
   objects that last ran on other hosts. Writes made without the bucket
   don't reach it, and turning it on again later replaces them with the
-  bucket's copy.
+  bucket's copy. Handed-over KV, D1 and R2 stores refuse service without
+  the bucket until you rebuild their journals first: run
+  `tw store rejournal <kind> <name>` for each while the workload still
+  runs with the bucket ([below](#turning-the-bucket-off-for-stores)).
 - **The process tier only.** The microVM tier keeps Durable Objects on its
   encrypted volume (state `local`).
 - **`tw backup`** copies this host's local copy of each object, which can

@@ -5,6 +5,7 @@ package main
 // stores handed over to replicated DO storage (ADR-060):
 //
 //	tw store recover <d1|kv> <name> --from-journal   rebuild it from the journal mgmt retired at the hand-over
+//	tw store rejournal <d1|kv|r2> <name> [--release] rebuild mgmt's journal from it and keep it journaled (before turning the DO bucket off)
 //
 // The name is the store's name or its binding in the app's wrangler
 // config, as `tw d1` and `tw kv` resolve it.
@@ -18,13 +19,14 @@ import (
 	"github.com/rosskukulinski/tailworks/mgmt"
 )
 
-const storeUsageLine = "store recover <d1|kv> <NAME> --from-journal [--yes]   [--workload <workload>] [--tenant <tailnet>]"
+const storeUsageLine = "store recover <d1|kv> <NAME> --from-journal [--yes] | store rejournal <d1|kv|r2> <NAME> [--release]   [--workload <workload>] [--tenant <tailnet>]"
 
 func storeUsage() string { return "usage: tw " + usageOf("store") }
 
 // storeCmdVerbs are tw store's commands and how many arguments each takes.
 var storeCmdVerbs = map[string]int{
-	"recover": 2,
+	"recover":   2,
+	"rejournal": 2,
 }
 
 type storeCmdResult struct {
@@ -38,15 +40,21 @@ type storeCmdResult struct {
 type storeCmdOpts struct {
 	tenant, workload *string
 	fromJournal, yes *bool
+
+	// rejournal
+	release *bool
 }
 
 func storeCmdFlags(f *flags, verb string) *storeCmdOpts {
-	o := &storeCmdOpts{fromJournal: new(bool), yes: new(bool)}
+	o := &storeCmdOpts{fromJournal: new(bool), yes: new(bool), release: new(bool)}
 	o.tenant = tenantFlag(f)
 	o.workload = f.String("workload", "", "workload whose store it is (default: the app in the current directory)")
 	if onVerb(verb, "recover") {
 		o.fromJournal = f.Bool("from-journal", false, "rebuild the store from the journal mgmt retired when it handed over (required: the only source there is)")
 		o.yes = yesFlag(f)
+	}
+	if onVerb(verb, "rejournal") {
+		o.release = f.Bool("release", false, "remove the pin a rebuild left instead: the store hands over to replicated DO storage again where its workload's storage is replicated")
 	}
 	return o
 }
@@ -73,8 +81,12 @@ func cmdStore(args []string) error {
 		return fail("bad_request", fmt.Sprintf("tw store %s takes the store's kind and name", verb), storeUsage())
 	}
 	kind := rest[0]
-	if kind != "d1" && kind != "kv" {
-		return fail("bad_request", fmt.Sprintf("tw store %s works on d1 and kv stores, not %q", verb, kind), storeUsage())
+	if kind != "d1" && kind != "kv" && (verb != "rejournal" || kind != "r2") {
+		kinds := "d1 and kv"
+		if verb == "rejournal" {
+			kinds = "d1, kv and r2"
+		}
+		return fail("bad_request", fmt.Sprintf("tw store %s works on %s stores, not %q", verb, kinds, kind), storeUsage())
 	}
 	if verb == "recover" && !*o.fromJournal {
 		return fail("bad_request", "tw store recover needs --from-journal: it rebuilds the store from the journal mgmt retired when the store handed over to replicated DO storage").
@@ -130,6 +142,20 @@ func cmdStore(args []string) error {
 	hdr := map[string]string{"Tw-Actor": actor()}
 	res := storeCmdResult{Workload: workload, TenantID: tn.TenantID, Kind: kind, Name: name}
 	var st mgmt.StoreInfo
+	if verb == "rejournal" {
+		if err := s.mgmt().DoHeaders(ctx, "POST", path+"/rejournal", map[string]any{"release": *o.release}, &st, hdr); err != nil {
+			return err
+		}
+		res.Store = &st
+		emit(f, res, func() {
+			if *o.release {
+				fmt.Printf("✓ released %s store %s of workload %s: it hands over to replicated DO storage again where its workload's storage is replicated\n", kind, name, workload)
+				return
+			}
+			fmt.Printf("✓ rebuilt mgmt's journal of %s store %s (workload %s) from its live copy: %d entries; it stays journaled (tw store rejournal %s %s --release to undo)\n", kind, name, workload, st.Entries, kind, name)
+		})
+		return nil
+	}
 	if err := s.mgmt().DoHeaders(ctx, "POST", path+"/recover", map[string]any{}, &st, hdr); err != nil {
 		return err
 	}

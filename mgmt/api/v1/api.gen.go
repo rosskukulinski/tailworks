@@ -100,91 +100,93 @@ func (e Arch) Valid() bool {
 
 // Defines values for AuditKind.
 const (
-	AuditKindAllow               AuditKind = "allow"
-	AuditKindApprovalDecision    AuditKind = "approval_decision"
-	AuditKindApprovalDenied      AuditKind = "approval_denied"
-	AuditKindApprovalRequested   AuditKind = "approval_requested"
-	AuditKindApprovalTimeout     AuditKind = "approval_timeout"
-	AuditKindAuditDropped        AuditKind = "audit_dropped"
-	AuditKindAuditPruned         AuditKind = "audit_pruned"
-	AuditKindContainerRelease    AuditKind = "container_release"
-	AuditKindContainerReserve    AuditKind = "container_reserve"
-	AuditKindContainerStart      AuditKind = "container_start"
-	AuditKindContainerStop       AuditKind = "container_stop"
-	AuditKindCreate              AuditKind = "create"
-	AuditKindCredential          AuditKind = "credential"
-	AuditKindD1Write             AuditKind = "d1_write"
-	AuditKindDeny                AuditKind = "deny"
-	AuditKindDeploy              AuditKind = "deploy"
-	AuditKindDeviceDelete        AuditKind = "device_delete"
-	AuditKindEgress              AuditKind = "egress"
-	AuditKindExposeOff           AuditKind = "expose_off"
-	AuditKindExposeOn            AuditKind = "expose_on"
-	AuditKindHostAdd             AuditKind = "host_add"
-	AuditKindHostCordon          AuditKind = "host_cordon"
-	AuditKindHostDelete          AuditKind = "host_delete"
-	AuditKindHostDrain           AuditKind = "host_drain"
-	AuditKindHostRegister        AuditKind = "host_register"
-	AuditKindHostUncordon        AuditKind = "host_uncordon"
-	AuditKindImagePin            AuditKind = "image_pin"
-	AuditKindImagePublic         AuditKind = "image_public"
-	AuditKindImagePush           AuditKind = "image_push"
-	AuditKindKill                AuditKind = "kill"
-	AuditKindKvDelete            AuditKind = "kv_delete"
-	AuditKindKvPut               AuditKind = "kv_put"
-	AuditKindMint                AuditKind = "mint"
-	AuditKindNotificationDelete  AuditKind = "notification_delete"
-	AuditKindNotificationFailed  AuditKind = "notification_failed"
-	AuditKindNotificationPut     AuditKind = "notification_put"
-	AuditKindNotificationTest    AuditKind = "notification_test"
-	AuditKindObjectUpdate        AuditKind = "object_update"
-	AuditKindOboRoot             AuditKind = "obo_root"
-	AuditKindPolicyApply         AuditKind = "policy_apply"
-	AuditKindPreflight           AuditKind = "preflight"
-	AuditKindPrincipal           AuditKind = "principal"
-	AuditKindPublicNameClaim     AuditKind = "public_name_claim"
-	AuditKindPublicNameRelease   AuditKind = "public_name_release"
-	AuditKindPublicObjectCreated AuditKind = "public_object_created"
-	AuditKindPublicRejected      AuditKind = "public_rejected"
-	AuditKindPublicRequest       AuditKind = "public_request"
-	AuditKindPurge               AuditKind = "purge"
-	AuditKindQueueCreate         AuditKind = "queue_create"
-	AuditKindQueueDelete         AuditKind = "queue_delete"
-	AuditKindQueuePurge          AuditKind = "queue_purge"
-	AuditKindReady               AuditKind = "ready"
-	AuditKindReap                AuditKind = "reap"
-	AuditKindReleaseArtifact     AuditKind = "release_artifact"
-	AuditKindReleaseImport       AuditKind = "release_import"
-	AuditKindRemint              AuditKind = "remint"
-	AuditKindRevoke              AuditKind = "revoke"
-	AuditKindRollback            AuditKind = "rollback"
-	AuditKindSecretDelete        AuditKind = "secret_delete"
-	AuditKindSecretPut           AuditKind = "secret_put"
-	AuditKindSecretRelease       AuditKind = "secret_release"
-	AuditKindSpawn               AuditKind = "spawn"
-	AuditKindStoreCreate         AuditKind = "store_create"
-	AuditKindStoreDelete         AuditKind = "store_delete"
-	AuditKindStoreJournalPurge   AuditKind = "store_journal_purge"
-	AuditKindStoreRecover        AuditKind = "store_recover"
-	AuditKindStoreRepair         AuditKind = "store_repair"
-	AuditKindStoreReplayFailed   AuditKind = "store_replay_failed"
-	AuditKindStoreRetire         AuditKind = "store_retire"
-	AuditKindTelemetryDelete     AuditKind = "telemetry_delete"
-	AuditKindTelemetryPut        AuditKind = "telemetry_put"
-	AuditKindTelemetryRelease    AuditKind = "telemetry_release"
-	AuditKindTenantCreate        AuditKind = "tenant_create"
-	AuditKindTenantDelete        AuditKind = "tenant_delete"
-	AuditKindTenantNote          AuditKind = "tenant_note"
-	AuditKindTenantPurgeHost     AuditKind = "tenant_purge_host"
-	AuditKindTenantUpdate        AuditKind = "tenant_update"
-	AuditKindTransfer            AuditKind = "transfer"
-	AuditKindUndeploy            AuditKind = "undeploy"
-	AuditKindUpgradeAbort        AuditKind = "upgrade_abort"
-	AuditKindUpgradePause        AuditKind = "upgrade_pause"
-	AuditKindUpgradeResume       AuditKind = "upgrade_resume"
-	AuditKindUpgradeStart        AuditKind = "upgrade_start"
-	AuditKindUpgradeStep         AuditKind = "upgrade_step"
-	AuditKindVolumeKey           AuditKind = "volume_key"
+	AuditKindAllow                 AuditKind = "allow"
+	AuditKindApprovalDecision      AuditKind = "approval_decision"
+	AuditKindApprovalDenied        AuditKind = "approval_denied"
+	AuditKindApprovalRequested     AuditKind = "approval_requested"
+	AuditKindApprovalTimeout       AuditKind = "approval_timeout"
+	AuditKindAuditDropped          AuditKind = "audit_dropped"
+	AuditKindAuditPruned           AuditKind = "audit_pruned"
+	AuditKindContainerRelease      AuditKind = "container_release"
+	AuditKindContainerReserve      AuditKind = "container_reserve"
+	AuditKindContainerStart        AuditKind = "container_start"
+	AuditKindContainerStop         AuditKind = "container_stop"
+	AuditKindCreate                AuditKind = "create"
+	AuditKindCredential            AuditKind = "credential"
+	AuditKindD1Write               AuditKind = "d1_write"
+	AuditKindDeny                  AuditKind = "deny"
+	AuditKindDeploy                AuditKind = "deploy"
+	AuditKindDeviceDelete          AuditKind = "device_delete"
+	AuditKindEgress                AuditKind = "egress"
+	AuditKindExposeOff             AuditKind = "expose_off"
+	AuditKindExposeOn              AuditKind = "expose_on"
+	AuditKindHostAdd               AuditKind = "host_add"
+	AuditKindHostCordon            AuditKind = "host_cordon"
+	AuditKindHostDelete            AuditKind = "host_delete"
+	AuditKindHostDrain             AuditKind = "host_drain"
+	AuditKindHostRegister          AuditKind = "host_register"
+	AuditKindHostUncordon          AuditKind = "host_uncordon"
+	AuditKindImagePin              AuditKind = "image_pin"
+	AuditKindImagePublic           AuditKind = "image_public"
+	AuditKindImagePush             AuditKind = "image_push"
+	AuditKindKill                  AuditKind = "kill"
+	AuditKindKvDelete              AuditKind = "kv_delete"
+	AuditKindKvPut                 AuditKind = "kv_put"
+	AuditKindMint                  AuditKind = "mint"
+	AuditKindNotificationDelete    AuditKind = "notification_delete"
+	AuditKindNotificationFailed    AuditKind = "notification_failed"
+	AuditKindNotificationPut       AuditKind = "notification_put"
+	AuditKindNotificationTest      AuditKind = "notification_test"
+	AuditKindObjectUpdate          AuditKind = "object_update"
+	AuditKindOboRoot               AuditKind = "obo_root"
+	AuditKindPolicyApply           AuditKind = "policy_apply"
+	AuditKindPreflight             AuditKind = "preflight"
+	AuditKindPrincipal             AuditKind = "principal"
+	AuditKindPublicNameClaim       AuditKind = "public_name_claim"
+	AuditKindPublicNameRelease     AuditKind = "public_name_release"
+	AuditKindPublicObjectCreated   AuditKind = "public_object_created"
+	AuditKindPublicRejected        AuditKind = "public_rejected"
+	AuditKindPublicRequest         AuditKind = "public_request"
+	AuditKindPurge                 AuditKind = "purge"
+	AuditKindQueueCreate           AuditKind = "queue_create"
+	AuditKindQueueDelete           AuditKind = "queue_delete"
+	AuditKindQueuePurge            AuditKind = "queue_purge"
+	AuditKindReady                 AuditKind = "ready"
+	AuditKindReap                  AuditKind = "reap"
+	AuditKindReleaseArtifact       AuditKind = "release_artifact"
+	AuditKindReleaseImport         AuditKind = "release_import"
+	AuditKindRemint                AuditKind = "remint"
+	AuditKindRevoke                AuditKind = "revoke"
+	AuditKindRollback              AuditKind = "rollback"
+	AuditKindSecretDelete          AuditKind = "secret_delete"
+	AuditKindSecretPut             AuditKind = "secret_put"
+	AuditKindSecretRelease         AuditKind = "secret_release"
+	AuditKindSpawn                 AuditKind = "spawn"
+	AuditKindStoreCreate           AuditKind = "store_create"
+	AuditKindStoreDelete           AuditKind = "store_delete"
+	AuditKindStoreJournalPurge     AuditKind = "store_journal_purge"
+	AuditKindStoreRecover          AuditKind = "store_recover"
+	AuditKindStoreRejournal        AuditKind = "store_rejournal"
+	AuditKindStoreRejournalRelease AuditKind = "store_rejournal_release"
+	AuditKindStoreRepair           AuditKind = "store_repair"
+	AuditKindStoreReplayFailed     AuditKind = "store_replay_failed"
+	AuditKindStoreRetire           AuditKind = "store_retire"
+	AuditKindTelemetryDelete       AuditKind = "telemetry_delete"
+	AuditKindTelemetryPut          AuditKind = "telemetry_put"
+	AuditKindTelemetryRelease      AuditKind = "telemetry_release"
+	AuditKindTenantCreate          AuditKind = "tenant_create"
+	AuditKindTenantDelete          AuditKind = "tenant_delete"
+	AuditKindTenantNote            AuditKind = "tenant_note"
+	AuditKindTenantPurgeHost       AuditKind = "tenant_purge_host"
+	AuditKindTenantUpdate          AuditKind = "tenant_update"
+	AuditKindTransfer              AuditKind = "transfer"
+	AuditKindUndeploy              AuditKind = "undeploy"
+	AuditKindUpgradeAbort          AuditKind = "upgrade_abort"
+	AuditKindUpgradePause          AuditKind = "upgrade_pause"
+	AuditKindUpgradeResume         AuditKind = "upgrade_resume"
+	AuditKindUpgradeStart          AuditKind = "upgrade_start"
+	AuditKindUpgradeStep           AuditKind = "upgrade_step"
+	AuditKindVolumeKey             AuditKind = "volume_key"
 )
 
 // Valid indicates whether the value is a known member of the AuditKind enum.
@@ -321,6 +323,10 @@ func (e AuditKind) Valid() bool {
 	case AuditKindStoreJournalPurge:
 		return true
 	case AuditKindStoreRecover:
+		return true
+	case AuditKindStoreRejournal:
+		return true
+	case AuditKindStoreRejournalRelease:
 		return true
 	case AuditKindStoreRepair:
 		return true
@@ -1232,6 +1238,27 @@ func (e StatusClockSource) Valid() bool {
 	}
 }
 
+// Defines values for StoreRejournalHostPhase.
+const (
+	Append StoreRejournalHostPhase = "append"
+	Begin  StoreRejournalHostPhase = "begin"
+	Commit StoreRejournalHostPhase = "commit"
+)
+
+// Valid indicates whether the value is a known member of the StoreRejournalHostPhase enum.
+func (e StoreRejournalHostPhase) Valid() bool {
+	switch e {
+	case Append:
+		return true
+	case Begin:
+		return true
+	case Commit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TelemetrySignal.
 const (
 	Logs    TelemetrySignal = "logs"
@@ -1741,6 +1768,8 @@ type AuditBatch struct {
 // `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
 // `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
 // `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
+// `store_rejournal` (a handed-over store's journal rebuilt from its live copy and pinned, `tw store rejournal`),
+// `store_rejournal_release` (that pin removed, `tw store rejournal --release`),
 // `queue_create` (a queue created, by its first use or an admin),
 // `queue_delete` (a queue, its messages and its data key deleted),
 // `queue_purge` (every message of a queue deleted),
@@ -1866,6 +1895,8 @@ type AuditRecord struct {
 	// `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
 	// `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
 	// `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
+	// `store_rejournal` (a handed-over store's journal rebuilt from its live copy and pinned, `tw store rejournal`),
+	// `store_rejournal_release` (that pin removed, `tw store rejournal --release`),
 	// `queue_create` (a queue created, by its first use or an admin),
 	// `queue_delete` (a queue, its messages and its data key deleted),
 	// `queue_purge` (every message of a queue deleted),
@@ -4285,6 +4316,9 @@ type Store struct {
 	// Incarnation Random per creation: a store deleted and created again has a new one, so a store object holding the old data empties itself.
 	Incarnation string `json:"incarnation"`
 
+	// JournalPinnedAt The journal was rebuilt from the live copy (`tw store rejournal`) and the store stays journaled until released (ms). Absent: not pinned.
+	JournalPinnedAt *int64 `json:"journalPinnedAt,omitempty"`
+
 	// Kind A storage binding type (`kv`, `r2`, `d1`; later `queue`, …).
 	Kind StoreKind `json:"kind"`
 	Name string    `json:"name"`
@@ -4369,6 +4403,31 @@ type StorePage struct {
 
 	// NextCursor Pass as `?cursor=` for the next page; `null` when there is none.
 	NextCursor nullable.Nullable[string] `json:"nextCursor"`
+}
+
+// StoreRejournal defines model for StoreRejournal.
+type StoreRejournal struct {
+	// Release Remove the pin instead of rebuilding: the store hands over again where its workload's DO storage is replicated.
+	Release *bool `json:"release,omitempty"`
+}
+
+// StoreRejournalHost defines model for StoreRejournalHost.
+type StoreRejournalHost struct {
+	Entries *[]StoreEntryIn `json:"entries,omitempty"`
+
+	// Incarnation append, commit: the incarnation begin returned.
+	Incarnation *string                 `json:"incarnation,omitempty"`
+	Phase       StoreRejournalHostPhase `json:"phase"`
+}
+
+// StoreRejournalHostPhase defines model for StoreRejournalHost.Phase.
+type StoreRejournalHostPhase string
+
+// StoreRejournalResult defines model for StoreRejournalResult.
+type StoreRejournalResult struct {
+	// Head The last seq written.
+	Head        int64  `json:"head"`
+	Incarnation string `json:"incarnation"`
 }
 
 // StoreRepair defines model for StoreRepair.
@@ -5616,6 +5675,12 @@ type AppendStoreJournalParams struct {
 	Epoch *StoreEpoch `form:"epoch,omitempty" json:"epoch,omitempty"`
 }
 
+// RejournalStoreHostParams defines parameters for RejournalStoreHost.
+type RejournalStoreHostParams struct {
+	// Epoch Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out.
+	Epoch *StoreEpoch `form:"epoch,omitempty" json:"epoch,omitempty"`
+}
+
 // RetireStoreJournalParams defines parameters for RetireStoreJournal.
 type RetireStoreJournalParams struct {
 	// Epoch Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out.
@@ -5743,6 +5808,12 @@ type R2ReferencedBlobsJSONRequestBody = R2BlobRefsQuery
 
 // AppendStoreJournalJSONRequestBody defines body for AppendStoreJournal for application/json ContentType.
 type AppendStoreJournalJSONRequestBody = StoreAppend
+
+// RejournalStoreJSONRequestBody defines body for RejournalStore for application/json ContentType.
+type RejournalStoreJSONRequestBody = StoreRejournal
+
+// RejournalStoreHostJSONRequestBody defines body for RejournalStoreHost for application/json ContentType.
+type RejournalStoreHostJSONRequestBody = StoreRejournalHost
 
 // RepairStoreJSONRequestBody defines body for RepairStore for application/json ContentType.
 type RepairStoreJSONRequestBody = StoreRepair
@@ -6176,6 +6247,12 @@ type ServerInterface interface {
 	// RecoverStore Rebuild a handed-over store from its retired journal (`tw store recover`)
 	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/recover)
 	RecoverStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName)
+	// RejournalStore Rebuild a handed-over store's journal from its live copy (`tw store rejournal`)
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal)
+	RejournalStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName)
+	// RejournalStoreHost One phase of a store journal rebuild, from its object (ADR-060 I.13)
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host)
+	RejournalStoreHost(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params RejournalStoreHostParams)
 	// RepairStore Skip the journal entry a degraded store stopped at
 	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/repair)
 	RepairStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName)
@@ -10814,6 +10891,128 @@ func (siw *ServerInterfaceWrapper) RecoverStore(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// RejournalStore operation middleware
+func (siw *ServerInterfaceWrapper) RejournalStore(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TenantID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workload" -------------
+	var workload WorkloadName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workload", r.PathValue("workload"), &workload, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workload", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "kind" -------------
+	var kind StoreKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name StoreName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RejournalStore(w, r, id, workload, kind, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RejournalStoreHost operation middleware
+func (siw *ServerInterfaceWrapper) RejournalStoreHost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TenantID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workload" -------------
+	var workload WorkloadName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workload", r.PathValue("workload"), &workload, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workload", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "kind" -------------
+	var kind StoreKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", r.PathValue("kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name StoreName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RejournalStoreHostParams
+
+	// ------------- Optional query parameter "epoch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "epoch", r.URL.Query(), &params.Epoch, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "epoch"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "epoch", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RejournalStoreHost(w, r, id, workload, kind, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RepairStore operation middleware
 func (siw *ServerInterfaceWrapper) RepairStore(w http.ResponseWriter, r *http.Request) {
 
@@ -11348,6 +11547,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal", wrapper.AppendStoreJournal)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/status", wrapper.ReportStoreStatus)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/recover", wrapper.RecoverStore)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal", wrapper.RejournalStore)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host", wrapper.RejournalStoreHost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire", wrapper.RetireStoreJournal)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/repair", wrapper.RepairStore)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/stores/kv/{name}/keys", wrapper.ListKVKeys)
@@ -21162,6 +21363,237 @@ func (response RecoverStoredefaultJSONResponse) VisitRecoverStoreResponse(w http
 	return err
 }
 
+type RejournalStoreRequestObject struct {
+	ID       TenantID     `json:"id"`
+	Workload WorkloadName `json:"workload"`
+	Kind     StoreKind    `json:"kind"`
+	Name     StoreName    `json:"name"`
+	Body     *RejournalStoreJSONRequestBody
+}
+
+type RejournalStoreResponseObject interface {
+	VisitRejournalStoreResponse(w http.ResponseWriter) error
+}
+
+type RejournalStore200JSONResponse Store
+
+func (response RejournalStore200JSONResponse) VisitRejournalStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStore400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RejournalStore400JSONResponse) VisitRejournalStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStore403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RejournalStore403JSONResponse) VisitRejournalStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStore404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RejournalStore404JSONResponse) VisitRejournalStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStore409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RejournalStore409JSONResponse) VisitRejournalStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStoredefaultJSONResponse struct {
+	Body       Error
+	Headers    ErrorResponseHeaders
+	StatusCode int
+}
+
+func (response RejournalStoredefaultJSONResponse) VisitRejournalStoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStoreHostRequestObject struct {
+	ID       TenantID     `json:"id"`
+	Workload WorkloadName `json:"workload"`
+	Kind     StoreKind    `json:"kind"`
+	Name     StoreName    `json:"name"`
+	Params   RejournalStoreHostParams
+	Body     *RejournalStoreHostJSONRequestBody
+}
+
+type RejournalStoreHostResponseObject interface {
+	VisitRejournalStoreHostResponse(w http.ResponseWriter) error
+}
+
+type RejournalStoreHost200JSONResponse StoreRejournalResult
+
+func (response RejournalStoreHost200JSONResponse) VisitRejournalStoreHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStoreHost400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RejournalStoreHost400JSONResponse) VisitRejournalStoreHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStoreHost403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RejournalStoreHost403JSONResponse) VisitRejournalStoreHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStoreHost404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RejournalStoreHost404JSONResponse) VisitRejournalStoreHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStoreHost409JSONResponse struct{ StoreConflictJSONResponse }
+
+func (response RejournalStoreHost409JSONResponse) VisitRejournalStoreHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RejournalStoreHostdefaultJSONResponse struct {
+	Body       Error
+	Headers    ErrorResponseHeaders
+	StatusCode int
+}
+
+func (response RejournalStoreHostdefaultJSONResponse) VisitRejournalStoreHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RepairStoreRequestObject struct {
 	ID       TenantID     `json:"id"`
 	Workload WorkloadName `json:"workload"`
@@ -22441,6 +22873,12 @@ type StrictServerInterface interface {
 	// RecoverStore Rebuild a handed-over store from its retired journal (`tw store recover`)
 	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/recover)
 	RecoverStore(ctx context.Context, request RecoverStoreRequestObject) (RecoverStoreResponseObject, error)
+	// RejournalStore Rebuild a handed-over store's journal from its live copy (`tw store rejournal`)
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal)
+	RejournalStore(ctx context.Context, request RejournalStoreRequestObject) (RejournalStoreResponseObject, error)
+	// RejournalStoreHost One phase of a store journal rebuild, from its object (ADR-060 I.13)
+	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host)
+	RejournalStoreHost(ctx context.Context, request RejournalStoreHostRequestObject) (RejournalStoreHostResponseObject, error)
 	// RepairStore Skip the journal entry a degraded store stopped at
 	// (POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/repair)
 	RepairStore(ctx context.Context, request RepairStoreRequestObject) (RepairStoreResponseObject, error)
@@ -25355,6 +25793,82 @@ func (sh *strictHandler) RecoverStore(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RecoverStoreResponseObject); ok {
 		if err := validResponse.VisitRecoverStoreResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RejournalStore operation middleware
+func (sh *strictHandler) RejournalStore(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName) {
+	var request RejournalStoreRequestObject
+
+	request.ID = id
+	request.Workload = workload
+	request.Kind = kind
+	request.Name = name
+
+	var body RejournalStoreJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RejournalStore(ctx, request.(RejournalStoreRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RejournalStore")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RejournalStoreResponseObject); ok {
+		if err := validResponse.VisitRejournalStoreResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RejournalStoreHost operation middleware
+func (sh *strictHandler) RejournalStoreHost(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params RejournalStoreHostParams) {
+	var request RejournalStoreHostRequestObject
+
+	request.ID = id
+	request.Workload = workload
+	request.Kind = kind
+	request.Name = name
+	request.Params = params
+
+	var body RejournalStoreHostJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RejournalStoreHost(ctx, request.(RejournalStoreHostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RejournalStoreHost")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RejournalStoreHostResponseObject); ok {
+		if err := validResponse.VisitRejournalStoreHostResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

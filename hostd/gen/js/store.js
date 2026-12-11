@@ -114,6 +114,11 @@ const REPLICABLE_KINDS = new Set(["kv", "d1", "r2"]);
 // long the object keeps journaling before it tries again.
 export const HANDOVER_RETRY_MS = 60_000;
 
+// A journal rebuild (#rejournal) writes its snapshot in chunks within
+// mgmt's append limits (128 entries, 4 MiB).
+const REJOURNAL_CHUNK_ENTRIES = 128;
+const REJOURNAL_CHUNK_BYTES = 3 << 20;
+
 // unreachable: e means the journal could not be reached (mgmt, the path
 // to it, or hostd), not that it answered.
 function unreachable(e) {
@@ -361,6 +366,42 @@ export class Store extends DurableObject {
     });
     console.log("tw store " + this.kindName + "/" + this.name + ": recovered from its retired journal (" + entries.length + " entries, head " + head + ")");
     return { entries: entries.length, journalHead: head };
+  }
+
+  // #rejournal rebuilds mgmt's journal of a handed-over store from this
+  // object's tables (`tw store rejournal`, ADR-060 I.13): the kind's
+  // snapshot as entries under a new incarnation, written in chunks, then
+  // committed; the store is then journaled again (and pinned there by
+  // mgmt). It runs in the chain, so no write falls between the snapshot
+  // and the commit.
+  async #rejournal() {
+    if (!this.replicated) {
+      throw new StoreError("bad_request", `${this.kindName} store ${this.name} isn't handed over to replicated DO storage here: its journal is live already`);
+    }
+    if (typeof this.kind.snapshot !== "function") throw new StoreError("bad_request", "a " + this.kindName + " store can't be rebuilt into the journal");
+    const es = this.kind.snapshot(this).map((e) => ({ ckey: e.ckey || undefined, data: toBytes(e.data) }));
+    const { incarnation } = await this.#hostd("rejournal", { phase: "begin" });
+    for (let i = 0; i < es.length; ) {
+      let j = i;
+      let size = 0;
+      while (j < es.length && j - i < REJOURNAL_CHUNK_ENTRIES && (j === i || size + es[j].data.length <= REJOURNAL_CHUNK_BYTES)) {
+        size += es[j].data.length;
+        j++;
+      }
+      await this.#hostd("rejournal", { phase: "append", incarnation, entries: es.slice(i, j).map((e) => ({ ckey: e.ckey, data: b64enc(e.data) })) });
+      i = j;
+    }
+    const c = await this.#hostd("rejournal", { phase: "commit", incarnation });
+    this.ctx.storage.transactionSync(() => {
+      this.#setMeta("inc", c.incarnation);
+      this.#setMeta("seq", c.head);
+      this.#setMeta("mode", "");
+      this.#setMeta("synced", 1);
+    });
+    this.syncedAt = Date.now();
+    this.handoverTriedAt = Date.now(); // mgmt pins it: don't try to hand over at once
+    console.log("tw store " + this.kindName + "/" + this.name + ": rebuilt into mgmt's journal (" + es.length + " entries, head " + c.head + "); journaling again (ADR-060)");
+    return { entries: es.length, head: c.head };
   }
 
   // writeDirect runs fn in one transaction on this object's own storage
@@ -613,6 +654,7 @@ export class Store extends DurableObject {
   async adminOp(name, args = []) {
     this.#check();
     if (name === "recover") return this.#locked(() => this.#recover());
+    if (name === "rejournal") return this.#locked(() => this.#rejournal());
     const f = this.kind.adminOps?.[name];
     if (typeof f !== "function") throw new StoreError("bad_request", "unknown " + this.kindName + " admin operation " + name);
     return f(this, ...args);

@@ -42,6 +42,7 @@ output-options:
     - R2ReferencedBlobs
     - ReadStoreJournal
     - RegisterHost
+    - RejournalStoreHost
     - ReportHostPaths
     - ReportHostStatus
     - ReportStoreStatus

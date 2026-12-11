@@ -968,13 +968,14 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · -
 
 ### tw store
 
-recover a replicated KV or D1 store from its journal
+recover or re-journal a replicated KV, D1 or R2 store
 
 ```text
-tw store: operations on a workload's platform stores handed over to replicated DO storage (ADR-060): recover one from the journal mgmt retired at the hand-over
+tw store: operations on a workload's platform stores handed over to replicated DO storage (ADR-060): recover one from the journal mgmt retired at the hand-over, or rebuild mgmt's journal from it before turning the DO bucket off
 
 subcommands:
   tw store recover <d1|kv> <NAME> --from-journal [--yes]
+  tw store rejournal <d1|kv|r2> <NAME> [--release]
   common flags: [--workload <workload>] [--tenant <tailnet>]
 
 flags:
@@ -994,6 +995,18 @@ flags:
     	workload whose store it is (default: the app in the current directory)
   -yes
     	skip the confirmation before deleting; needed without a terminal and with --json
+
+global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
+```
+
+#### tw store rejournal
+
+```text
+flags:
+  -release
+    	remove the pin a rebuild left instead: the store hands over to replicated DO storage again where its workload's storage is replicated
+  -workload string
+    	workload whose store it is (default: the app in the current directory)
 
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
 ```

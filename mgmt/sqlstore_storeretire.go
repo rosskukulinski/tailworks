@@ -46,6 +46,9 @@ func (s *SQLStore) RetireStore(ctx context.Context, tenantID, workload, kind, na
 		if st.Retired != nil {
 			return nil // already retired at this head: the caller's retry
 		}
+		if st.JournalPinnedAt != 0 {
+			return errStorePinned // storerejournal.go
+		}
 		retired = true
 		st.Retired = &StoreRetired{Seq: st.Head, At: now, Host: host}
 		if _, err := tx.ExecContext(ctx, s.q("UPDATE stores SET retired_seq=?, retired_at=?, retired_host=? WHERE tenant_id=? AND workload=? AND kind=? AND name=?"),

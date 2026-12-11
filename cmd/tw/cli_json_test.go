@@ -66,6 +66,7 @@ var cliSurface = []struct {
 	{"kv key delete", []string{"kv", "key", "rm", "k", "--namespace", "sessions", "--workload", "app"}},
 	{"kv key list", []string{"kv", "key", "ls", "--namespace", "sessions", "--workload", "app"}},
 	{"store recover", []string{"store", "recover", "d1", "app-db", "--from-journal", "--workload", "app", "--yes"}},
+	{"store rejournal", []string{"store", "rejournal", "d1", "app-db", "--workload", "app"}},
 	{"queues create", []string{"queues", "create", "jobs"}},
 	{"queues ls", []string{"queues", "ls"}},
 	{"queues info", []string{"queues", "info", "jobs"}},

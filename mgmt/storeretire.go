@@ -104,6 +104,8 @@ func (m *Mgmt) RetireStore(ctx context.Context, tenantID, workload, kind, name, 
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return StoreInfo{}, errf(404, "unknown_store", "workload %s has no %s store %q", workload, kind, name)
+	case errors.Is(err, errStorePinned):
+		return StoreInfo{}, errf(409, "store_not_replicable", "store %s was rebuilt into mgmt's journal and is pinned there (`tw store rejournal`); `tw store rejournal %s %s --release` lets it hand over again", what, kind, name)
 	case errors.Is(err, errStoreConflict):
 		cur, _ := sj.GetStore(ctx, tenantID, scope, kind, name)
 		if cur.Retired != nil {

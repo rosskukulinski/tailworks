@@ -12,6 +12,11 @@ Last update: 2026-12-10 PT. #520 step 2: GET /v1/objects/{id}/certificate remove
 - No remaining callers: hostd, netd, CLI, templates, JS and the admin UI use
   `GET /v1/certificates/{stableNodeID}`.
 
-## Tests
+## Tests (after merging origin/master)
 
-See the PR.
+- `make lint`: ok. `make changes-check`: ok (needs `protocol`).
+- `make test` (offloaded to mbp): all ok except two `cmd/tw` tests,
+  `TestUpgradePlanGolden` and `TestResolveDevPort` (port in use), neither
+  touched here; both pass locally with `-count=1`.
+- `make e2e-upgrade`: ok.
+- `go test ./hostd/fakemgmt/ ./mgmt/ui/ ./mgmt/`: ok.

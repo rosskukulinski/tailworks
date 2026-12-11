@@ -1663,6 +1663,25 @@ XL.
   one release (Q.16).
 - **REC.15** The ADR-028 fence question (Q.7) is unchanged: replicated
   stores don't need it, tenant DO classes still do.
+- **REC.14a Decided (Ross, 2026-12-10, Q.16): hand-over is on by
+  default** once a bucket is set, with no flag. V.10–V.14 gate the
+  release that ships it, not a flag.
+- **REC.11a Order of work, amended by Q.19 and Q.20.** After step 3, add:
+  3a. automatic failover (#786) for workloads whose only DO state is
+  replicated stores (KV/D1-only workloads, which `BundleStateful` calls
+  stateless); and after step 5, add: 5a. the R2 blob sweep asks the
+  holder's `Store` object instead of mgmt (T.26), then the R2 index hands
+  over like KV and D1 (REC.10's exception ends).
+- **REC.16 Retired journals are deleted a day after hand-over** (Q.21).
+  mgmt keeps the store's metadata (mode, `retiredAt`, incarnation). After
+  that day the only copy of the old journal is in mgmt backups, so a mgmt
+  restore from before the hand-over brings it back and believes the store
+  is journaled. That is already wrong today in a smaller way (the restored
+  journal is behind); under I, `tw-mgmt restore-fence` (T.17) must also
+  mark every store whose object has handed over as retired again. The
+  object knows (its own `mode` meta) and re-sends `retire` on its first
+  append, which wins because its `after` is past the restored head; until
+  then a journaled host must not replay it (V.15).
 
 ## 9. Open questions for Ross
 
@@ -1725,6 +1744,17 @@ XL.
   restore from before hand-over can still replay, I.21), or delete them
   after a grace period to reclaim mgmt's database?
 
+**Decisions (Ross, 2026-12-10).**
+
+- **Q.16:** on by default (REC.14a).
+- **Q.17:** yes, the bucket's server-side encryption, as for tenant DOs
+  and R2 blobs (I.15).
+- **Q.18:** yes, delete no longer crypto-shreds replicated stores (I.15).
+- **Q.19:** yes, fail over KV/D1-only workloads automatically too
+  (REC.11a step 3a).
+- **Q.20:** yes, move the R2 index next (REC.11a step 5a).
+- **Q.21:** delete retired journals a day after hand-over (REC.16).
+
 ## 10. To verify before accepting
 
 - **V.1** Measure append latency today (host → mgmt with SQLite and with
@@ -1764,3 +1794,8 @@ XL.
 - **V.14** `make e2e-upgrade` from a release with journaled stores: stores
   hand over on first start, nothing is lost, and a downgrade refuses
   rather than replays a retired journal.
+- **V.15** Restore drill under I: hand a store over, wait past the day,
+  restore mgmt from a backup taken before the hand-over, then (a) the
+  holder's first write re-retires the journal and nothing is lost, and
+  (b) a `--force-takeover` to a bucketless host before that write starts
+  the store degraded, not with the restored journal.

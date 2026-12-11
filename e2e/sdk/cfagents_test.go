@@ -25,7 +25,15 @@ func TestCloudflareAgents(t *testing.T) {
 	s.waitPeer(cf.IP)
 	s.waitPeer(mcp.IP)
 	base := "http://" + cf.IP
-	mcpURL := "http://" + mcp.IP + "/mcp"
+	// The agent names MCP servers by MagicDNS name: agents >= 0.35 refuses
+	// addMcpServer to an IP literal in a private range, and every tailnet
+	// IP is in 100.64.0.0/10 (#807). netd resolves the name in the
+	// object's netmap.
+	if mcp.MagicDNS == "" || cf.MagicDNS == "" {
+		t.Fatalf("no MagicDNS name: mcp %+v cfagents %+v", mcp, cf)
+	}
+	mcpURL := "http://" + mcp.MagicDNS + "/mcp"
+	sameHostMCPURL := "http://" + cf.MagicDNS + "/mcp"
 	modes := []struct{ class, kebab string }{{"StateAgent", "state-agent"}, {"PlainAgent", "plain-agent"}}
 
 	t.Run("RouteAgentRequest", func(t *testing.T) {
@@ -156,13 +164,25 @@ func TestCloudflareAgents(t *testing.T) {
 		}
 	})
 
+	t.Run("MCPClientRefusesTailnetIP", func(t *testing.T) {
+		// agents >= 0.35 refuses an IP literal in 100.64.0.0/10 before any
+		// request leaves (#807); docs/COMPAT.md tells users to name the
+		// server instead. If this starts passing, the SDK changed: update
+		// the docs.
+		ipURL := "http://" + mcp.IP + "/mcp"
+		code, r := s.getJSON(base + "/agents/state-agent/mc3/mcp-client?url=" + url.QueryEscape(ipURL))
+		if code != 200 || !strings.Contains(js(r["error"]), "private or local") {
+			t.Fatalf("addMcpServer(%s): %d %v; want the SDK's private-host refusal", ipURL, code, r)
+		}
+	})
+
 	t.Run("SameHostMCP", func(t *testing.T) {
 		// An object's egress to a node on the same host is delivered by
 		// netd's in-process hop (RFC §4.8, ADR-053), after the
 		// same netmap and packet-filter checks; it no longer needs
 		// --allow-sibling-egress. Here the agent targets its own app's /mcp
 		// on host A.
-		code, r := s.getJSON(base + "/agents/state-agent/mc2/mcp-client?url=" + url.QueryEscape(base+"/mcp"))
+		code, r := s.getJSON(base + "/agents/state-agent/mc2/mcp-client?url=" + url.QueryEscape(sameHostMCPURL))
 		t.Logf("same-host addMcpServer: %d %v", code, r)
 		if code != 200 || r["error"] != nil || get(r, "add", "state") != "ready" {
 			t.Fatalf("same-host addMcpServer: %d %v", code, r)

@@ -278,6 +278,7 @@ func New(cfg Config) *Server {
 	m.HandleFunc("GET /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal", s.readJournal)
 	m.HandleFunc("POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal", s.appendJournal)
 	m.HandleFunc("POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/repair", s.repairStore)
+	m.HandleFunc("POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire", s.retireJournal) // storeretire.go
 	m.HandleFunc("POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/status", s.reportStoreStatus)
 	m.HandleFunc("POST /v1/tenants/{id}/workloads/{workload}/stores/r2/{name}/referenced", s.r2Referenced) // r2refs.go
 	m.HandleFunc("GET /v1/tenants/{id}/queues", s.listQueues)

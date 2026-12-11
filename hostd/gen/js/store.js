@@ -107,7 +107,7 @@ export const STALE_RETRY_MS = 5000;
 // unreachable: e means the journal could not be reached (mgmt, the path
 // to it, or hostd), not that it answered.
 function unreachable(e) {
-  return !["store_degraded", "lease_lost", "store_conflict", "bad_request", "unknown_store"].includes(e?.code);
+  return !["store_degraded", "lease_lost", "store_conflict", "bad_request", "unknown_store", "store_replicated"].includes(e?.code);
 }
 
 export class Store extends DurableObject {
@@ -379,7 +379,10 @@ export class Store extends DurableObject {
     } catch (e) {
       // Degraded: what it has applied is an exact prefix of the journal.
       if (e?.code === "store_degraded") return;
-      if (!local || e?.code === "lease_lost") throw e;
+      // store_replicated (ADR-060 I.12): mgmt's journal was retired, so
+      // this host's copy may be any amount behind the bucket's. Never
+      // serve it.
+      if (!local || e?.code === "lease_lost" || e?.code === "store_replicated") throw e;
       if (!unreachable(e)) console.warn("tw store " + this.kindName + "/" + this.name + ": serving local data; catch-up failed: " + e.message);
       // else sync() opened the breaker and logged it.
     }

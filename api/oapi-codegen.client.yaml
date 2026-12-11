@@ -45,5 +45,6 @@ output-options:
     - ReportHostPaths
     - ReportHostStatus
     - ReportStoreStatus
+    - RetireStoreJournal
     - SendQueueMessages
     - UpdateObject

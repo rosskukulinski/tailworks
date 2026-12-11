@@ -30,5 +30,8 @@ func (h *Host) features() []string {
 	if h.cfg.AllowExperimentalFlags {
 		fs = append(fs, features.ExperimentalFlags)
 	}
+	if h.cfg.DOBucket != nil {
+		fs = append(fs, features.DOBucketPrefix+h.cfg.DOBucket.Fingerprint()) // mgmt/dofailover.go
+	}
 	return fs
 }

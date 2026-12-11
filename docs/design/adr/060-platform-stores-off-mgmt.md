@@ -217,6 +217,12 @@ Code references are to master at 22301b4.
 - **T.28 Not yet shown: an exact restore of `__tw_store`'s D1 object**
   from the bucket (ADR-056 "Still open"). No e2e case writes through a
   D1 or KV binding in cluster mode and restores it on another host.
+  *Shown 2026-12-10 (V.10, `e2e/docluster` `TestStoresReplicated`):* 20
+  D1 rows (with `random()` and timestamp defaults) and 20 KV keys,
+  written through the bindings on h1, were identical on h2 after
+  `--replace` and on h1 again after h2 was killed, and `tw d1 export`
+  was byte-identical. A rebuild from mgmt's journal would have changed
+  the `random()` column, so the copy came from the bucket.
 
 ## 2. Goals, non-goals and constraints
 

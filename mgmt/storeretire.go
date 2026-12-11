@@ -33,6 +33,10 @@ type StoreRetired struct {
 	Seq  int64  `json:"seq"`
 	At   int64  `json:"at"`
 	Host string `json:"host,omitempty"`
+
+	// JournalPurgedAt: when mgmt deleted the retired journal's entries
+	// (storerecover.go; 0 = kept, so `tw store recover` can use it).
+	JournalPurgedAt int64 `json:"journalPurgedAt,omitempty"`
 }
 
 // storeKindD1 is the D1 store kind (hostd/gen/js/store-d1.js).

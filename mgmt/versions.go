@@ -48,7 +48,7 @@ func featureGap(h Host, need []string) string {
 		return ""
 	}
 	if features.DOBucket(miss) != "" {
-		return "doesn't replicate DO storage to the workload's bucket (tw-hostd -do-bucket with the same bucket, prefix and endpoint; docs/do-replication.md)"
+		return "doesn't replicate DO storage to the workload's bucket (tw-hostd -do-bucket with the same bucket, prefix and endpoint; docs/do-replication.md). With --force-takeover the workload would run there anyway: its Durable Objects start empty, and its handed-over KV, D1 and R2 stores refuse reads and writes (store_replicated)"
 	}
 	return fmt.Sprintf("lacks feature %s (%s; upgrade the host)", strings.Join(miss, ","), hostVersionName(h))
 }

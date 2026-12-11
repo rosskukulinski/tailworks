@@ -65,6 +65,7 @@ var cliSurface = []struct {
 	{"kv key get", []string{"kv", "key", "get", "k", "--namespace", "sessions", "--workload", "app"}},
 	{"kv key delete", []string{"kv", "key", "rm", "k", "--namespace", "sessions", "--workload", "app"}},
 	{"kv key list", []string{"kv", "key", "ls", "--namespace", "sessions", "--workload", "app"}},
+	{"store recover", []string{"store", "recover", "d1", "app-db", "--from-journal", "--workload", "app", "--yes"}},
 	{"queues create", []string{"queues", "create", "jobs"}},
 	{"queues ls", []string{"queues", "ls"}},
 	{"queues info", []string{"queues", "info", "jobs"}},
@@ -249,7 +250,7 @@ func subDepth(args []string) int {
 			return 3
 		}
 		return 2
-	case "tenant", "host", "secret", "docs", "agent", "queues":
+	case "tenant", "host", "secret", "docs", "agent", "queues", "store":
 		return 2
 	case "kv":
 		return 3 // kv namespace create, kv key put, …

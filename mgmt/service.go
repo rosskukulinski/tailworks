@@ -298,6 +298,7 @@ func (m *Mgmt) Start() error {
 				if err := m.sweepPending(m.ctx); err != nil {
 					m.log.Warn("pending sweep", "err", err)
 				}
+				m.purgeRetiredJournals(m.ctx) // storerecover.go
 				if n, err := m.Reap(m.ctx); err != nil {
 					m.log.Warn("reaper", "err", err)
 				} else if n > 0 {

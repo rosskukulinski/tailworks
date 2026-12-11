@@ -10,7 +10,7 @@ import (
 
 // Retired store journals (ADR-060 I.11), SQL side: three columns of the
 // store's row (migration 202612110300_store_retire).
-const storeRetiredCols = "retired_seq, retired_at, retired_host"
+const storeRetiredCols = "retired_seq, retired_at, retired_host, journal_purged_at"
 
 // errStoreRetired: the store's journal was handed over to replicated DO
 // storage; it takes no appends.
@@ -77,4 +77,48 @@ func raiseMinBinary(ctx context.Context, tx *sql.Tx, s *SQLStore, v string) erro
 	}
 	_, err = tx.ExecContext(ctx, s.q("INSERT INTO schema_meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v=excluded.v"), metaMinBinary, nv.String())
 	return err
+}
+
+// retiredJournalPurger is implemented by stores that can delete retired
+// journals (SQLStore; storerecover.go).
+type retiredJournalPurger interface {
+	// PurgeRetiredJournals deletes the entries of every store retired
+	// before `before` whose retired journal is still kept, marks it purged
+	// at now, and returns those stores.
+	PurgeRetiredJournals(ctx context.Context, before, now int64) ([]StoreInfo, error)
+}
+
+func (s *SQLStore) PurgeRetiredJournals(ctx context.Context, before, now int64) ([]StoreInfo, error) {
+	var out []StoreInfo
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		out = nil
+		rows, err := tx.QueryContext(ctx, s.q("SELECT "+storeCols+" FROM stores WHERE retired_at > 0 AND retired_at < ? AND journal_purged_at = 0 ORDER BY tenant_id, workload, kind, name"+s.forUpdate()), before)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			st, err := scanStore(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			out = append(out, st)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i, st := range out {
+			if _, err := tx.ExecContext(ctx, s.q("DELETE FROM store_entries WHERE incarnation=?"), st.Incarnation); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, s.q("UPDATE stores SET entries=0, bytes=0, journal_purged_at=? WHERE tenant_id=? AND workload=? AND kind=? AND name=?"),
+				now, st.TenantID, st.Workload, st.Kind, st.Name); err != nil {
+				return err
+			}
+			out[i].Entries, out[i].Bytes, out[i].Retired.JournalPurgedAt = 0, 0, now
+		}
+		return nil
+	})
+	return out, err
 }

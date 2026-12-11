@@ -331,6 +331,38 @@ export class Store extends DurableObject {
     this.handoverTriedAt = Date.now();
   }
 
+  // #recover rebuilds a handed-over store from the journal mgmt retired at
+  // the hand-over (`tw store recover`, ADR-060 I.13a): it reads all of it
+  // first, then wipes the kind's tables and replays it in one
+  // transaction. The store is then as it was at the hand-over; it stays
+  // replicated. KV and D1 only (mgmt refuses R2: a reset deletes the
+  // blobs of its current objects). Called in the chain.
+  async #recover() {
+    if (!this.replicated) {
+      throw new StoreError("bad_request", `${this.kindName} store ${this.name} isn't handed over to replicated DO storage here: its journal is live, so there is nothing to recover`);
+    }
+    if (this.kindName !== "kv" && this.kindName !== "d1") throw new StoreError("bad_request", "only KV and D1 stores can be recovered from their journal");
+    const entries = [];
+    let after = 0;
+    let head = 0;
+    for (;;) {
+      const p = await this.#hostd("read", { after, retired: true });
+      head = p.head ?? head;
+      const es = p.entries ?? [];
+      for (const e of es) entries.push({ seq: e.seq, data: b64dec(e.data) });
+      if (!p.more || !es.length) break;
+      after = es[es.length - 1].seq;
+    }
+    this.ctx.storage.transactionSync(() => {
+      this.kind.reset(this);
+      for (const e of entries) this.kind.apply(this, e.data, e.seq);
+      this.kv.delete("__tw_store_degraded");
+      this.#setMeta("seq", this.seq + 1); // bookmarks keep increasing
+    });
+    console.log("tw store " + this.kindName + "/" + this.name + ": recovered from its retired journal (" + entries.length + " entries, head " + head + ")");
+    return { entries: entries.length, journalHead: head };
+  }
+
   // writeDirect runs fn in one transaction on this object's own storage
   // when the store is replicated, and returns {done: true, value}; a
   // journaled store returns {done: false} and the caller takes the
@@ -580,6 +612,7 @@ export class Store extends DurableObject {
   // deployment declares.
   async adminOp(name, args = []) {
     this.#check();
+    if (name === "recover") return this.#locked(() => this.#recover());
     const f = this.kind.adminOps?.[name];
     if (typeof f !== "function") throw new StoreError("bad_request", "unknown " + this.kindName + " admin operation " + name);
     return f(this, ...args);

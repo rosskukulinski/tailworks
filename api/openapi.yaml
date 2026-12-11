@@ -1374,6 +1374,10 @@ paths:
           in: query
           description: At most this many entries (default and maximum 1000; a page also stops at about 4 MiB of data).
           schema: { type: integer, minimum: 1, maximum: 1000 }
+        - name: retired
+          in: query
+          description: "Hosts only: read the journal even though it was retired (ADR-060), for the store's object recovering from it (`tw store recover`). `409 store_journal_gone` once mgmt has deleted it."
+          schema: { type: boolean }
       responses:
         "200":
           description: A page of entries.
@@ -1476,6 +1480,42 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/LeaseLost" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/recover:
+    parameters:
+      - $ref: "#/components/parameters/tenantID"
+      - $ref: "#/components/parameters/workloadName"
+      - $ref: "#/components/parameters/storeKind"
+      - $ref: "#/components/parameters/storeName"
+    post:
+      tags: [stores]
+      operationId: RecoverStore
+      summary: Rebuild a handed-over store from its retired journal (`tw store recover`)
+      description: |
+        For a KV namespace or D1 database that handed over to replicated DO
+        storage (ADR-060) and whose copy in the bucket is lost or wrong:
+        the store's object on the workload's host wipes its tables and
+        replays the journal mgmt retired at the hand-over. The store is
+        then as it was at the hand-over (`retired.at`), and every write
+        since is gone. The workload must be running.
+
+        mgmt keeps a retired journal for 7 days (`409
+        store_journal_gone` after that; a backup of mgmt's database from
+        before still holds it). `400 bad_request` for a store that never
+        handed over, or for an R2 index. Audited (`kind: store_recover`).
+      x-tw-role: admin|tenant:data
+      x-tw-audit: true
+      responses:
+        "200":
+          description: Recovered.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Store" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
   /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire:
@@ -4564,7 +4604,7 @@ components:
             doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#lease_lost
             trace_id: 7f3a…
     StoreConflict:
-      description: "`lease_lost`: the host does not hold the workload's lease at this epoch. `store_conflict`: the journal's head (or incarnation) is not the one the writer gave; catch up and retry. `store_replicated`: the journal was handed over to replicated DO storage (ADR-060) and is no longer served or taken. `store_not_replicable`: a retire of a store that keeps its journal (a kind other than KV, D1 and R2 indexes, or a replica group's)."
+      description: "`lease_lost`: the host does not hold the workload's lease at this epoch. `store_conflict`: the journal's head (or incarnation) is not the one the writer gave; catch up and retry. `store_replicated`: the journal was handed over to replicated DO storage (ADR-060) and is no longer served or taken. `store_journal_gone`: a retired journal read after mgmt deleted it. `store_not_replicable`: a retire of a store that keeps its journal (a kind other than KV, D1 and R2 indexes, or a replica group's)."
       headers:
         Tw-Error:
           schema:
@@ -4573,6 +4613,7 @@ components:
               - lease_lost
               - store_conflict
               - store_replicated
+              - store_journal_gone
               - store_not_replicable
       content:
         application/json:
@@ -4684,6 +4725,7 @@ components:
         | `store_conflict` | 409 | a store journal append's `after` (or `incarnation`) is not the journal's head: catch up and retry |
         | `store_degraded` | 409 | the store object on the workload's host could not apply a journal entry: it stopped its replay there, serves reads from what it applied and refuses writes (`tw d1 export`, then `tw d1 repair --skip <seq>` or recreate the database) |
         | `store_replicated` | 409 | the store's journal was handed over to replicated DO storage (ADR-060): mgmt no longer serves or takes it; the workload's own DO storage in the bucket holds the data |
+        | `store_journal_gone` | 409 | `…/recover` of a store whose retired journal mgmt already deleted (7 days after the hand-over) |
         | `store_not_replicable` | 409 | a store retire for a kind other than KV, D1 or an R2 index, or a replica group's store, which keep their journal (ADR-060) |
         | `store_not_degraded` | 409 | `…/repair` of a store mgmt does not record as degraded at that journal entry |
         | `store_limit` | 400 | a store append exceeds an entry, append or store size limit |
@@ -4777,6 +4819,7 @@ components:
         - store_conflict
         - store_degraded
         - store_replicated
+        - store_journal_gone
         - store_not_replicable
         - store_not_degraded
         - store_limit
@@ -6427,6 +6470,8 @@ components:
         `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
         `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`),
         `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
+        `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
+        `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
         `queue_create` (a queue created, by its first use or an admin),
         `queue_delete` (a queue, its messages and its data key deleted),
         `queue_purge` (every message of a queue deleted),
@@ -6514,6 +6559,8 @@ components:
         - store_replay_failed
         - store_repair
         - store_retire
+        - store_recover
+        - store_journal_purge
         - queue_create
         - queue_delete
         - queue_purge
@@ -6842,6 +6889,7 @@ components:
         seq: { type: integer, format: int64, description: The journal's head when it was retired; the journal is frozen there. }
         at: { type: integer, format: int64, description: When it was retired (ms). }
         host: { type: string, description: The host whose store object retired it (empty in local dev). }
+        journalPurgedAt: { type: integer, format: int64, description: "When mgmt deleted the retired journal (ms; 7 days after the hand-over). Absent: it is kept, and `…/recover` can use it." }
     StoreRetire:
       type: object
       required: [after, incarnation]

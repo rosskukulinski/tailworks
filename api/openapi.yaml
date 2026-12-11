@@ -2475,8 +2475,13 @@ paths:
       summary: Drain and remove a host
       description: |
         `409 host_holds_leases` while the host holds any namespace lease,
-        unless `drain=true`: then its deployments are marked `draining`, its
-        objects are killed (cascade), leases are released and the record goes.
+        unless `drain=true`: then a stateful workload whose Durable Objects are
+        replicated to a bucket first moves to another host on the same bucket,
+        as `POST /v1/hosts/{id}/drain` moves it (`moved`); the host's other
+        deployments are marked `draining`, their objects are killed (cascade),
+        leases are released and the record goes. If such a workload can't move,
+        nothing is removed: `409 host_workloads_unmoved`, with the drain's
+        refusals in `missing.refused`, and the host stays cordoned.
         Pushes to the host stop. The host's tsnet device is deleted through the
         operator credential when mgmt has one; otherwise it is reported in
         `devicesLeft`.
@@ -2486,7 +2491,7 @@ paths:
         - $ref: "#/components/parameters/ifMatch"
         - name: drain
           in: query
-          description: Kill the host's objects and release its leases first.
+          description: Move the host's bucket-replicated workloads, kill its other objects and release its leases first.
           schema: { type: boolean, default: false }
       responses:
         "202":
@@ -2499,7 +2504,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: The host holds leases and `drain` was not set.
+          description: The host holds leases and `drain` was not set (`host_holds_leases`), or a workload whose Durable Objects are replicated to a bucket couldn't move off it (`host_workloads_unmoved`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -4685,6 +4690,7 @@ components:
         | `superseded` | 409 | undeploy of a non-latest deployment |
         | `tenant_has_live_objects` | 409 | tenant delete without `force` |
         | `host_holds_leases` | 409 | host delete without `drain` |
+        | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
         | `version_skew` | 409 | a host (or CLI, or mgmt replica) outside the version window: a host newer than mgmt, or more than one release line behind it; or a store a newer tw-mgmt contracted (ADR-041 §7) |
         | `upgrade_blocked` | 409 | an upgrade run can't start: its plan has blockers (`message` lists them; `POST /v1/upgrades` with `dryRun` shows the plan) |
         | `upgrade_state` | 409 | pause, resume or abort of a run that isn't running (pause), paused (resume), or active (abort) |
@@ -4775,6 +4781,7 @@ components:
         - superseded
         - tenant_has_live_objects
         - host_holds_leases
+        - host_workloads_unmoved
         - version_skew
         - feature_unavailable
         - upgrade_blocked
@@ -5464,6 +5471,14 @@ components:
         allowLocalStateLoss: { type: boolean, description: "Move workloads with Durable Objects on this host's disk too; their storage stays behind. Workloads whose DO storage is replicated to a bucket move without it, to hosts on the same bucket." }
         dryRun: { type: boolean }
       additionalProperties: false
+    HostDrainMove:
+      type: object
+      required: [tenantID, workload, to]
+      properties:
+        tenantID: { type: string }
+        workload: { type: string }
+        to: { type: string, description: The host it moved (or would move) to. }
+        deploymentID: { type: string }
     HostDrainResult:
       type: object
       required: [hostID, cordoned, moved, refused]
@@ -5473,14 +5488,7 @@ components:
         dryRun: { type: boolean }
         moved:
           type: array
-          items:
-            type: object
-            required: [tenantID, workload, to]
-            properties:
-              tenantID: { type: string }
-              workload: { type: string }
-              to: { type: string, description: The host it moved (or would move) to. }
-              deploymentID: { type: string }
+          items: { $ref: "#/components/schemas/HostDrainMove" }
         refused:
           type: array
           items:
@@ -5756,6 +5764,10 @@ components:
         killed: { type: array, items: { type: string } }
         leasesReleased: { type: array, items: { type: string } }
         devicesLeft: { type: array, items: { type: string }, description: Devices mgmt could not delete (no operator credential); delete them in the console. }
+        moved:
+          type: array
+          description: Workloads whose Durable Objects are replicated to a bucket, moved to another host on that bucket instead of killed.
+          items: { $ref: "#/components/schemas/HostDrainMove" }
 
     # --------------------------------------------------------- deployments
     DeploymentStatus:

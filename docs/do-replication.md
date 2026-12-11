@@ -206,7 +206,8 @@ Other things to know:
 
 - **One key for every tenant.** All workloads on an install share the
   bucket and its encryption. The host agent's proxy keeps each workload
-  inside its own prefix (below), but there is no per-tenant key. Give the
+  inside its own prefix (below), but there is no per-tenant key, by design
+  for now ([ADR-056](design/adr/056-do-replication.md#decisions-on-moves-and-failover-542)). Give the
   bucket's credentials and read access only to whoever may read every
   tenant's Durable Objects.
 - **In transit.** The host agent talks to the bucket over HTTPS when the
@@ -270,6 +271,13 @@ same) moves without any of those:
   bucket.
 - **`tw deploy --replace`** and **`tw host drain`** move it with its
   objects. The old workerd hands them back to the bucket as it stops.
+- **`tw host rm --force`** moves it too, the way `tw host drain` does,
+  before it kills the host's other workloads. If it can't move (no other
+  live host on the bucket, or a silent host's lease hasn't expired yet),
+  nothing is removed: the command fails with
+  [`host_workloads_unmoved`](errors.md#host_workloads_unmoved) and the
+  host stays cordoned. Add a host on the bucket and retry, or undeploy the
+  workload; its objects stay in the bucket.
 - **Automatic failover.** When a host stops heartbeating, mgmt waits for
   the workload's lease to expire (45 s after the host's last renewal, so
   the host has fenced itself 30 s in), then redeploys the workload on
@@ -289,8 +297,15 @@ same) moves without any of those:
   bucket was never chosen.
 
 Workloads that aren't replicated (`local`, no report yet, or no bucket)
-keep the guarded path. Stateless workloads aren't moved automatically
-either; that is unchanged.
+keep the guarded path. Two more things are decided, not gaps
+([ADR-056](design/adr/056-do-replication.md#decisions-on-moves-and-failover-542)):
+
+- **Stateless workloads aren't failed over automatically.** Moving one
+  during a partition would run two copies under one identity. Run
+  replicas of a stateless workload for availability.
+- **Replica groups aren't failed over automatically either.** They rely on
+  their own replicas. `tw deploy --replace` and `tw host drain` still move
+  a group.
 
 ## Known limits
 
@@ -329,7 +344,8 @@ it on:
   were written before the bucket was configured stays on local disk, with
   state `local`. To replicate it, deploy it under a new name, or remove its
   DO storage (`<data-dir>/tenants/<tenant>/workloads/<workload>/do`) after a
-  `tw backup`, accepting that its objects start empty.
+  `tw backup`, accepting that its objects start empty. This is by design:
+  an importer would have to write workerd's experimental bucket format.
 - **Turning the bucket off** keeps each host's local copy, which may lack
   objects that last ran on other hosts. Writes made without the bucket
   don't reach it, and turning it on again later replaces them with the

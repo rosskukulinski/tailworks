@@ -55,6 +55,10 @@ func cordonBy(on bool, by string) string {
 type DrainOptions struct {
 	AllowLocalStateLoss bool `json:"allowLocalStateLoss"`
 	DryRun              bool `json:"dryRun"`
+
+	// replicatedOnly moves only stateful workloads whose DO storage is
+	// replicated to a bucket and skips the rest (DeleteHost, hostrm.go).
+	replicatedOnly bool
 }
 
 // DrainMove is one workload a drain moved (or would move).
@@ -116,13 +120,16 @@ func (m *Mgmt) DrainHost(ctx context.Context, hostID string, o DrainOptions, by 
 		if seen[k] {
 			continue
 		}
-		seen[k] = true
 		stateful := d.Fence
 		if len(d.Bundle) > 0 {
 			stateful, _ = BundleStateful(d.Bundle)
 		}
 		// Replicated DO storage follows the workload (dofailover.go).
 		replicated := stateful && m.replicatedFeature(ctx, d) != ""
+		if o.replicatedOnly && !replicated {
+			continue // another replica of the group may be replicated
+		}
+		seen[k] = true
 		if stateful && !replicated && !o.AllowLocalStateLoss {
 			res.Refused = append(res.Refused, DrainRefusal{d.TenantID, workload, "move_unconfirmed",
 				"the workload has Durable Objects whose storage is on this host's disk; it stays (bounce the host in place), or drain with --allow-local-state-loss to move it with empty storage. With DO storage replicated to a bucket (docs/do-replication.md) it moves with its objects"})
@@ -150,7 +157,8 @@ func (m *Mgmt) DrainHost(ctx context.Context, hostID string, o DrainOptions, by 
 		res.Moved = append(res.Moved, DrainMove{TenantID: d.TenantID, Workload: workload, To: resp.Host, DeploymentID: resp.DeploymentID})
 	}
 	m.audit(ctx, AuditRecord{Kind: "host_drain", ActingFor: by}, map[string]any{"host": hostID, "dryRun": o.DryRun,
-		"moved": len(res.Moved), "refused": len(res.Refused), "allowLocalStateLoss": o.AllowLocalStateLoss})
+		"moved": len(res.Moved), "refused": len(res.Refused), "allowLocalStateLoss": o.AllowLocalStateLoss,
+		"replicatedOnly": o.replicatedOnly})
 	return res, nil
 }
 

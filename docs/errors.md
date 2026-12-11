@@ -193,6 +193,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### host_unavailable
 503 · cli. **When:** tw-hostd is not answering, or did not register with tw-mgmt after `tw up`. From a linked machine (`tw logs`), mgmt could not reach the workload's host on its push port. **Fix:** `tw logs --component hostd`. From a linked machine: check the policy grant `tag:tw-mgmt` → `tag:tw-host` `tcp:7474`, and that the host is up.
 
+### host_workloads_unmoved
+409 · mgmt, cli. **When:** `tw host rm <id> --force` on a host that runs a workload whose Durable Objects are replicated to a bucket ([do-replication.md](do-replication.md)), and the workload couldn't move to another live host on that bucket, the way `tw host drain` would move it. Nothing was removed and the host stays cordoned. **Fix:** the message says why (often no other host has the same `-do-bucket`, or the silent host's lease hasn't expired yet). Add a host on the same bucket, or wait for the lease and retry. Or `tw undeploy` the workload: its objects stay in the bucket, and the next deploy on a host with that bucket gets them back.
+
 ### hostd_unavailable
 503 · hostd, netd (SDK). **When:** the host agent could not be reached from the platform wrapper (hostapi socket down). **Fix:** `tw status`; the host is restarting or dead.
 

@@ -501,6 +501,7 @@ const (
 	ErrorCodeHostTokenRequired       ErrorCode = "host_token_required"
 	ErrorCodeHostTokenUnconfigured   ErrorCode = "host_token_unconfigured"
 	ErrorCodeHostUnavailable         ErrorCode = "host_unavailable"
+	ErrorCodeHostWorkloadsUnmoved    ErrorCode = "host_workloads_unmoved"
 	ErrorCodeIdentityConflict        ErrorCode = "identity_conflict"
 	ErrorCodeIdentityPending         ErrorCode = "identity_pending"
 	ErrorCodeImageUnavailable        ErrorCode = "image_unavailable"
@@ -626,6 +627,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeHostTokenUnconfigured:
 		return true
 	case ErrorCodeHostUnavailable:
+		return true
+	case ErrorCodeHostWorkloadsUnmoved:
 		return true
 	case ErrorCodeIdentityConflict:
 		return true
@@ -2441,6 +2444,7 @@ type Error struct {
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
+	// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
 	// | `version_skew` | 409 | a host (or CLI, or mgmt replica) outside the version window: a host newer than mgmt, or more than one release line behind it; or a store a newer tw-mgmt contracted (ADR-041 §7) |
 	// | `upgrade_blocked` | 409 | an upgrade run can't start: its plan has blockers (`message` lists them; `POST /v1/upgrades` with `dryRun` shows the plan) |
 	// | `upgrade_state` | 409 | pause, resume or abort of a run that isn't running (pause), paused (resume), or active (abort) |
@@ -2547,6 +2551,7 @@ type Error struct {
 // | `superseded` | 409 | undeploy of a non-latest deployment |
 // | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 // | `host_holds_leases` | 409 | host delete without `drain` |
+// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
 // | `version_skew` | 409 | a host (or CLI, or mgmt replica) outside the version window: a host newer than mgmt, or more than one release line behind it; or a store a newer tw-mgmt contracted (ADR-041 §7) |
 // | `upgrade_blocked` | 409 | an upgrade run can't start: its plan has blockers (`message` lists them; `POST /v1/upgrades` with `dryRun` shows the plan) |
 // | `upgrade_state` | 409 | pause, resume or abort of a run that isn't running (pause), paused (resume), or active (abort) |
@@ -2690,6 +2695,19 @@ type HostDeleteResult struct {
 	HostID         string    `json:"hostID"`
 	Killed         []string  `json:"killed"`
 	LeasesReleased []string  `json:"leasesReleased"`
+
+	// Moved Workloads whose Durable Objects are replicated to a bucket, moved to another host on that bucket instead of killed.
+	Moved *[]HostDrainMove `json:"moved,omitempty"`
+}
+
+// HostDrainMove defines model for HostDrainMove.
+type HostDrainMove struct {
+	DeploymentID *string `json:"deploymentID,omitempty"`
+	TenantID     string  `json:"tenantID"`
+
+	// To The host it moved (or would move) to.
+	To       string `json:"to"`
+	Workload string `json:"workload"`
 }
 
 // HostDrainRequest defines model for HostDrainRequest.
@@ -2701,18 +2719,11 @@ type HostDrainRequest struct {
 
 // HostDrainResult defines model for HostDrainResult.
 type HostDrainResult struct {
-	Cordoned bool   `json:"cordoned"`
-	DryRun   *bool  `json:"dryRun,omitempty"`
-	HostID   string `json:"hostID"`
-	Moved    []struct {
-		DeploymentID *string `json:"deploymentID,omitempty"`
-		TenantID     string  `json:"tenantID"`
-
-		// To The host it moved (or would move) to.
-		To       string `json:"to"`
-		Workload string `json:"workload"`
-	} `json:"moved"`
-	Refused []struct {
+	Cordoned bool            `json:"cordoned"`
+	DryRun   *bool           `json:"dryRun,omitempty"`
+	HostID   string          `json:"hostID"`
+	Moved    []HostDrainMove `json:"moved"`
+	Refused  []struct {
 		// Code The catalog. Status in parentheses.
 		//
 		// | code | status | when |
@@ -2781,6 +2792,7 @@ type HostDrainResult struct {
 		// | `superseded` | 409 | undeploy of a non-latest deployment |
 		// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 		// | `host_holds_leases` | 409 | host delete without `drain` |
+		// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
 		// | `version_skew` | 409 | a host (or CLI, or mgmt replica) outside the version window: a host newer than mgmt, or more than one release line behind it; or a store a newer tw-mgmt contracted (ADR-041 §7) |
 		// | `upgrade_blocked` | 409 | an upgrade run can't start: its plan has blockers (`message` lists them; `POST /v1/upgrades` with `dryRun` shows the plan) |
 		// | `upgrade_state` | 409 | pause, resume or abort of a run that isn't running (pause), paused (resume), or active (abort) |
@@ -4740,6 +4752,7 @@ type TombstoneError struct {
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
+	// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
 	// | `version_skew` | 409 | a host (or CLI, or mgmt replica) outside the version window: a host newer than mgmt, or more than one release line behind it; or a store a newer tw-mgmt contracted (ADR-041 §7) |
 	// | `upgrade_blocked` | 409 | an upgrade run can't start: its plan has blockers (`message` lists them; `POST /v1/upgrades` with `dryRun` shows the plan) |
 	// | `upgrade_state` | 409 | pause, resume or abort of a run that isn't running (pause), paused (resume), or active (abort) |
@@ -5205,7 +5218,7 @@ type ListHostsParams struct {
 
 // DeleteHostParams defines parameters for DeleteHost.
 type DeleteHostParams struct {
-	// Drain Kill the host's objects and release its leases first.
+	// Drain Move the host's bucket-replicated workloads, kill its other objects and release its leases first.
 	Drain *bool `form:"drain,omitempty" json:"drain,omitempty"`
 
 	// IfMatch Only apply if the resource's current `ETag` matches; otherwise `412 precondition_failed`.

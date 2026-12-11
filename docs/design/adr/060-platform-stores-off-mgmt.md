@@ -8,6 +8,13 @@ REC.11a, starting with V.10. Amends [ADR-044](044-platform-stores.md) §3,
 §4, §6 and §8 and the durability parts of [ADR-038](038-d1-databases.md)
 for stores in replicated workloads. Options A–H and the claims before
 the revision are kept as the record of what was weighed.
+**Built (2026-12-11):** steps 1–6 of REC.11/REC.11a except 3a: V.10 (#801),
+retire (#811), the replicated store path (#813), KV admin through the
+holder (#815), the R2 index (#818), recover and 7-day retention (#819),
+rejournal (#820), and the durability docs. Step 3a (automatic
+failover of KV/D1-only workloads) is held: such workloads aren't
+self-fenced (ADR-028 §3), so a partitioned old host would keep serving,
+against ADR-056's decision that stateless workloads aren't failed over.
 
 **Revised 2026-12-10 (Option I).** Since this draft, ADR-056 was accepted
 and built: workerd's cluster mode replicates a workload's whole DO

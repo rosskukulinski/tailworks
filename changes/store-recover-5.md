@@ -1,6 +1,6 @@
 ---
 kind: feature
-upgrade: [schema-expand, protocol]
+upgrade: [schema-expand, protocol, cli-json]
 ---
 `tw store recover <d1|kv> <name> --from-journal` rebuilds a KV namespace or
 D1 database that handed over to replicated Durable Object storage from the

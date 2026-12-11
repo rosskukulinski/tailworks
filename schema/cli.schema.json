@@ -2796,6 +2796,39 @@
         "keys"
       ]
     },
+    "store recover": {
+      "type": "object",
+      "description": "tw store recover: a KV namespace or D1 database rebuilt from the journal mgmt retired when it handed over to replicated DO storage (ADR-060)",
+      "properties": {
+        "workload": {
+          "type": "string"
+        },
+        "tenantID": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "d1",
+            "kv"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "the store's name"
+        },
+        "store": {
+          "type": "object",
+          "description": "the store's metadata after the recovery (mgmt's Store)"
+        }
+      },
+      "required": [
+        "workload",
+        "tenantID",
+        "kind",
+        "name"
+      ]
+    },
     "queueInfo": {
       "type": "object",
       "description": "a tenant queue and its counters (ADR-039)",

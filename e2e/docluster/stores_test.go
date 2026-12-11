@@ -96,8 +96,9 @@ func (e *twEnv) d1(sql string) {
 
 // storeInfo is mgmt's record of one of the app's stores.
 type storeInfo struct {
-	Head    int64
-	Retired *struct{ Seq, At int64 }
+	Head            int64
+	Retired         *struct{ Seq, At int64 }
+	JournalPinnedAt int64
 }
 
 func (e *twEnv) storeInfo(kind, name string) storeInfo {
@@ -313,4 +314,53 @@ func TestStoresReplicated(t *testing.T) {
 	}
 	t.Logf("h3 (no bucket, forced): refused: %.160s", refused)
 
+	// ADR-060 I.13, the way back before turning the bucket off: on a host
+	// with the bucket, `tw store rejournal` rebuilds mgmt's journals from
+	// the live copies and pins them; a host without the bucket then serves
+	// the stores from mgmt's journal.
+	d5 := deployTo("h1", true)
+	for i := 0; i < 3; i++ { // rows for D1's snapshot to carry (random() and timestamp included)
+		waitFor(t, e, 30*time.Second, "d1 insert on h1", func() bool {
+			return e.storesGet(d5.Endpoint.MagicDNS, fmt.Sprintf("/d1add?body=r%d", i), nil) == nil
+		})
+	}
+	var live storesDump
+	if err := e.storesGet(d5.Endpoint.MagicDNS, "/dump", &live); err != nil {
+		t.Fatalf("dump on h1 before the rebuild: %v", err)
+	}
+	for _, kn := range [][2]string{{"d1", "notes"}, {"kv", "cache"}, {"r2", "files"}} {
+		if code, b := e.do("POST", "/v1/tenants/"+e.tenant+"/workloads/kv/stores/"+kn[0]+"/"+kn[1]+"/rejournal", map[string]any{}, nil); code != 200 {
+			t.Fatalf("rejournal %s/%s: %d %s", kn[0], kn[1], code, b)
+		}
+		if si := e.storeInfo(kn[0], kn[1]); si.Retired != nil || si.JournalPinnedAt == 0 {
+			t.Fatalf("%s/%s after rejournal: retired %v, pinned %d", kn[0], kn[1], si.Retired, si.JournalPinnedAt)
+		}
+	}
+	before := e.storeInfo("kv", "cache").Head
+	if err := e.storesGet(d5.Endpoint.MagicDNS, "/kvput?k=pinned&v=1", nil); err != nil {
+		t.Fatalf("write after rejournal: %v", err)
+	}
+	if after := e.storeInfo("kv", "cache").Head; after != before+1 {
+		t.Fatalf("a write after rejournal didn't reach mgmt's journal: head %d -> %d", before, after)
+	}
+	live.KV["pinned"] = "1"
+	t.Logf("rejournaled D1, KV and R2 on h1: journaled again and pinned; new writes reach mgmt's journal")
+
+	var d6 twDeployment
+	waitFor(t, e, 90*time.Second, "forced deploy to h3 again", func() bool {
+		st, _ := e.do("POST", "/v1/deployments", map[string]any{"tenantID": e.tenant, "workload": "kv", "bundle": bundle, "host": "h3", "replace": true, "forceTakeover": true}, &d6)
+		return st == 202
+	})
+	d6 = e.waitActive(d6.DeploymentID, 90*time.Second)
+	var on3 storesDump
+	waitFor(t, e, 90*time.Second, "h3 serves the rejournaled stores", func() bool {
+		return e.storesGet(d6.Endpoint.MagicDNS, "/dump", &on3) == nil && on3.KV != nil
+	})
+	if len(live.Notes) != 3 {
+		t.Fatalf("h1 before the rebuild: %d D1 rows, want 3", len(live.Notes))
+	}
+	if !reflect.DeepEqual(on3.KV, live.KV) || !reflect.DeepEqual(on3.R2, live.R2) || !reflect.DeepEqual(on3.Notes, live.Notes) {
+		t.Fatalf("h3 (no bucket) after rejournal: KV %v R2 %v %d rows; want KV %v R2 %v %d rows", on3.KV, on3.R2, len(on3.Notes), live.KV, live.R2, len(live.Notes))
+	}
+	t.Logf("h3 (no bucket) serves the rejournaled stores from mgmt's journal: KV %d keys, R2 %d objects, D1 %d rows", len(on3.KV), len(on3.R2), len(on3.Notes))
 }

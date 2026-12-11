@@ -1381,7 +1381,15 @@ Short form: the subsections that match D are not repeated.
   entries (D1: P.2's streaming export; KV: one entry per live key), mgmt
   replaces the journal under a new incarnation and clears `retiredAt`.
   Without that, turning the bucket off leaves replicated stores degraded
-  on purpose. docs/do-replication.md already tells operators that turning
+  on purpose.
+- **I.13a Recovery from a retired journal** (added with REC.16a).
+  `tw d1|kv recover --from-journal <store>` rebuilds a store from its
+  retired journal under a new incarnation, through the lease holder (as
+  `tw d1 …` admin does, T.27), and names the date of the data it
+  restores (the hand-over time) in its confirmation prompt and in the
+  audit record. It is for a store whose bucket copy is lost or wrong, and
+  works only while the retired journal is kept (REC.16a); afterwards it
+  says so and points at mgmt backups. docs/do-replication.md already tells operators that turning
   the bucket off keeps each host's local copy only.
 - **I.14 Forced moves off the bucket.** `forceTakeover` to a host without
   the bucket (T.24) starts tenant DOs empty, as documented, and starts
@@ -1651,8 +1659,9 @@ XL.
      replicated path (no append, no catch-up; one transaction); D1 drops
      its dry run there.
   4. `tw kv` admin paths through the holder (I.22).
-  5. The re-seed path (I.13) and the error codes and fixes in
-     `docs/errors.md`.
+  5. The re-seed path (I.13), recovery from a retired journal (I.13a),
+     retention (REC.16a), the downgrade guard (REC.17), and the error
+     codes and fixes in `docs/errors.md`.
   6. Docs: the durability table per install shape (#542 phase 5),
      ADR-044 and ADR-038 amendments, `make e2e-upgrade`.
 - **REC.12** P.1 (the read-path circuit breaker) is still worth doing for
@@ -1682,6 +1691,26 @@ XL.
   object knows (its own `mode` meta) and re-sends `retire` on its first
   append, which wins because its `after` is past the restored head; until
   then a journaled host must not replay it (V.15).
+- **REC.16a Amended (Ross, 2026-12-10): keep retired journals 7 days**
+  while ADR-056's cluster mode is experimental (its Gap 2), then a day.
+  The only use of a retired journal is manual recovery (I.13a): nothing
+  replays it automatically (I.12). A bad restore from the bucket shows up
+  at the workload's next move or host loss, which can be days later, so a
+  day would usually be gone by then; a week covers a weekly deploy or
+  move cycle. Cost: mgmt database space, at most `StoreMaxBytes` (1 GiB)
+  per D1 store and the live size per KV store, and sealed tenant data in
+  mgmt for a week longer than G.2 wants. Retention doesn't affect mgmt
+  restores (REC.16) or downgrades (REC.17).
+- **REC.17 Downgrade guard.** An older tw-mgmt doesn't know retired
+  journals: it would serve a frozen journal to a journaled host and accept
+  appends on top of it. So the first `retire` on a store raises the
+  store's `MinBinary` (`mgmt/migrations.go` `SchemaStatus.MinBinary`,
+  today set by contract migrations) to the release that introduced
+  retire. An older tw-mgmt then refuses to open the store
+  (`version_skew`), as after a contract migration, rather than serve
+  stale data. Older hosts are already safe against a newer mgmt: their
+  appends and reads of a retired store get `store_replicated`, which the
+  old `store.js` treats as an error (fail closed), V.14.
 
 ## 9. Open questions for Ross
 
@@ -1753,7 +1782,9 @@ XL.
 - **Q.19:** yes, fail over KV/D1-only workloads automatically too
   (REC.11a step 3a).
 - **Q.20:** yes, move the R2 index next (REC.11a step 5a).
-- **Q.21:** delete retired journals a day after hand-over (REC.16).
+- **Q.21:** first answer "a day", revised the same day to **7 days while
+  cluster mode is experimental, then a day**, with a recovery command and
+  a downgrade guard (REC.16a, I.13a, REC.17).
 
 ## 10. To verify before accepting
 
@@ -1799,3 +1830,10 @@ XL.
   holder's first write re-retires the journal and nothing is lost, and
   (b) a `--force-takeover` to a bucketless host before that write starts
   the store degraded, not with the restored journal.
+- **V.16** Downgrade: hand a store over on release N, then start tw-mgmt
+  N−1 against the store (refuses with `version_skew`) and tw-hostd N−1
+  against mgmt N (its writes to the store fail; it never serves the
+  frozen journal).
+- **V.17** `recover --from-journal` within the 7 days restores exactly the
+  hand-over state, and after the journal is deleted it refuses with a
+  pointer to mgmt backups.

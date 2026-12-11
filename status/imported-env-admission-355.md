@@ -36,6 +36,15 @@ admits a create with the ticket of the invocation being handled.
 - `go test ./hostd/gen -run TestImportedEnvAdmission` (real workerd): pass;
   fails with the `setWithEnv` call removed.
 - `TW_COMPAT_ONLY='^ag-' make e2e-compat-dev`: 21/21 PASS.
+- `make lint test` (local, after merging origin/master): pass. Fixtures
+  `probe` and `pubprobe` now take their raw bindings from the imported env
+  at module init; `TestPublicIngress` checks that the imported env creates
+  over the tailnet and not from a public request.
+- `make templates-typecheck test-sdk`: typecheck passes; test-sdk fails only
+  `TestCloudflareAgents/AgentAsMCPClient` and `/SameHostMCP` with the
+  Agents SDK 0.35.0 URL policy ("Blocked URL: http://100.64.0.x/mcp ... private
+  or local address"). That comes from the Dependabot bump fda64471, not from
+  this branch.
 - Manual: `cross-domain` unmodified under `tw dev` with `MyAgent` listed in
   `tailnet.objects` with tags: 200 for new agent names (403
   `create_not_admitted` before).

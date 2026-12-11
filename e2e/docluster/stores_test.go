@@ -168,6 +168,38 @@ func TestStoresReplicated(t *testing.T) {
 		retired[st[0]] = si
 		t.Logf("%s/%s handed over at journal seq %d; head still %d after 20 writes", st[0], st[1], si.Retired.Seq, si.Head)
 	}
+
+	// ADR-060 step 4: `tw kv key …` on the handed-over namespace goes to
+	// its Store object on the workload's host (mgmt's journal is retired).
+	kvAPI := "/v1/tenants/" + e.tenant + "/workloads/kv/stores/kv/cache"
+	var keys struct {
+		Keys         []struct{ Name string }
+		ListComplete bool
+	}
+	if code, b := e.do("GET", kvAPI+"/keys", nil, &keys); code != 200 || len(keys.Keys) != 20 || !keys.ListComplete {
+		t.Fatalf("tw kv key list on the replicated namespace: %d %s (%d keys)", code, b, len(keys.Keys))
+	}
+	var val struct{ Value []byte }
+	if code, b := e.do("GET", kvAPI+"/value?key=k03", nil, &val); code != 200 || string(val.Value) != "v03" {
+		t.Fatalf("tw kv key get k03: %d %s", code, b)
+	}
+	if code, b := e.do("PUT", kvAPI+"/value?key=admin", map[string]any{"value": []byte("from-admin")}, nil); code != 200 {
+		t.Fatalf("tw kv key put: %d %s", code, b)
+	}
+	var seen storesDump
+	if err := e.storesGet(d1.Endpoint.MagicDNS, "/dump", &seen); err != nil || seen.KV["admin"] != "from-admin" {
+		t.Fatalf("the app doesn't see the admin's put: %v %v", seen.KV["admin"], err)
+	}
+	if code, b := e.do("DELETE", kvAPI+"/value?key=admin", nil, nil); code/100 != 2 {
+		t.Fatalf("tw kv key delete: %d %s", code, b)
+	}
+	if code, _ := e.do("GET", kvAPI+"/value?key=admin", nil, nil); code != 404 {
+		t.Fatalf("after delete, get admin: %d, want 404", code)
+	}
+	if si := e.storeInfo("kv", "cache"); si.Head != retired["kv"].Head {
+		t.Fatalf("the admin writes went to mgmt's journal: head %d, was %d", si.Head, retired["kv"].Head)
+	}
+	t.Logf("tw kv key list/get/put/delete on the replicated namespace work through its host; mgmt's journal untouched")
 	t.Logf("h1: %d D1 rows, %d KV keys; export %d bytes", len(want.Notes), len(want.KV), len(wantSQL))
 
 	check := func(where string, d twDeployment) {

@@ -108,6 +108,11 @@ func (m *Mgmt) ListKV(ctx context.Context, tenantID, workload, name, prefix, cur
 		}
 		after = string(b)
 	}
+	if _, repl, err := m.kvReplicated(ctx, tenantID, workload, name); err != nil {
+		return KVKeyPage{}, err
+	} else if repl {
+		return m.listKVHolder(ctx, tenantID, workload, name, prefix, after, limit) // kvholder.go
+	}
 	items, _, err := m.kvFold(ctx, tenantID, workload, name)
 	if err != nil {
 		return KVKeyPage{}, err
@@ -127,6 +132,11 @@ func (m *Mgmt) ListKV(ctx context.Context, tenantID, workload, name, prefix, cur
 func (m *Mgmt) GetKV(ctx context.Context, tenantID, workload, name, key string) (KVValue, error) {
 	if err := kvwire.CheckKey(key); err != nil {
 		return KVValue{}, errf(400, "bad_request", "%v", err)
+	}
+	if _, repl, err := m.kvReplicated(ctx, tenantID, workload, name); err != nil {
+		return KVValue{}, err
+	} else if repl {
+		return m.getKVHolder(ctx, tenantID, workload, name, key) // kvholder.go
 	}
 	items, _, err := m.kvFold(ctx, tenantID, workload, name)
 	if err != nil {
@@ -195,6 +205,12 @@ func (m *Mgmt) PutKV(ctx context.Context, tenantID, workload, name, key, by stri
 		}
 	}
 	h := kvwire.Header{Key: key, Expiration: x, Metadata: meta}
+	if st, repl, err := m.kvReplicated(ctx, tenantID, workload, name); err == nil && repl {
+		if err := m.putKVHolder(ctx, st, tenantID, workload, name, by, h, p.Value); err != nil { // kvholder.go
+			return KVKey{}, err
+		}
+		return kvKeyOf(kvwire.Item{Key: key, Expiration: x, Metadata: meta}), nil
+	}
 	if err := m.kvAppend(ctx, tenantID, workload, name, key, "kv_put", by, func(map[string]kvwire.Item) []byte { return kvwire.Encode(h, p.Value) }); err != nil {
 		return KVKey{}, err
 	}
@@ -205,6 +221,9 @@ func (m *Mgmt) PutKV(ctx context.Context, tenantID, workload, name, key, by stri
 func (m *Mgmt) DeleteKV(ctx context.Context, tenantID, workload, name, key, by string) error {
 	if err := kvwire.CheckKey(key); err != nil {
 		return errf(400, "bad_request", "%v", err)
+	}
+	if st, repl, err := m.kvReplicated(ctx, tenantID, workload, name); err == nil && repl {
+		return m.deleteKVHolder(ctx, st, tenantID, workload, name, key, by) // kvholder.go
 	}
 	return m.kvAppend(ctx, tenantID, workload, name, key, "kv_delete", by, func(items map[string]kvwire.Item) []byte {
 		if _, ok := items[key]; !ok {

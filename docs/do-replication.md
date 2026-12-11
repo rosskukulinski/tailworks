@@ -337,10 +337,9 @@ keep the guarded path. Two more things are decided, not gaps
 This first version is opt-in and experimental. Know these before you turn
 it on:
 
-- **`tw kv key get/list/put` don't work on a handed-over KV namespace**
-  yet: they read mgmt's journal, which is retired (`store_replicated`).
-  Read and write it through the workload. `tw d1` commands work: they go
-  to the workload's host. The journal size `tw d1 ls` and
+- **`tw kv key …` and `tw d1 …` on a handed-over store need the workload
+  running**: they go to its Store object on the workload's host, since
+  mgmt's journal is retired. The journal size `tw d1 ls` and
   `tw kv namespace ls` show stops at the hand-over.
 
 - **A bucket outage stops the whole workload, including its stateless

@@ -378,10 +378,82 @@ between the two machines was 1.5 ms.
 - **Group commit, remote bucket.** 4 writers: 2 writes per upload, 135
   writes/s, p50 29 ms. 16 writers: 8 writes per upload, 78 writes/s, p50
   76 ms, p99 786 ms.
-- **Unexplained overhead.** About 5 ms of each commit is spent outside the
-  PUT and the GET on both buckets (macOS). It hasn't been explained.
+- **The ~5 ms outside the PUT and the GET is macOS's `F_FULLFSYNC`.**
+  It is spent in workerd before the upload starts, and Linux doesn't pay
+  it. See below.
 - **The tail is set by the bucket.** p99 tracks the log PUT's p99. Expect
   a cloud bucket's tail to dominate.
+
+**Where the ~5 ms goes
+([#695](https://github.com/rosskukulinski/tailworks/issues/695)).**
+workerd 1.20261208.1 re-reads `leader.json` (formerly `own.json`) after
+each upload. `TestCommitPhases` times each sequential write at the client
+and at the bucket proxy. Loopback RustFS, p50:
+
+| Phase | macOS | Linux (arm64 VM, ext4) |
+| --- | --- | --- |
+| Local-disk write, whole | 0.34 ms | 0.54 ms |
+| Client send → log PUT reaches the proxy | 6–9 ms | 1.4 ms |
+| Log PUT → `leader.json` GET → response | 0.1 + 0.4–0.7 + 0.2 ms | 0.2 + 1.4 + 0.2 ms |
+| Outside the PUT and GET, less local disk | 6–9 ms | 1.2 ms |
+
+(The Linux run used the bucket on another tailnet machine, so its GET is
+slower. The phases outside the bucket don't depend on it.)
+
+All of the macOS excess is before the PUT. `fs_usage` on the cluster
+instance (418 writes) splits that phase into:
+
+- 0.41 ms: the request, the Worker and SQLite's commit;
+- **6.1 ms (p95 12 ms): `fcntl(F_FULLFSYNC)` on the object's
+  `.sqlite-wal`**, on workerd's event-loop thread;
+- 0.49 ms: staging, compressing and keeping the batch, then sending the
+  PUT.
+
+The local-disk instance makes a plain `fsync()` per commit instead,
+0.03 ms. On Linux both make an `fsync()` of about 0.5 ms (`strace`).
+
+The two modes sync differently because of workerd's VFS choice.
+`SqliteDatabase::Vfs` (`src/workerd/util/sqlite.c++`) uses SQLite's
+native unix VFS when the directory has a file descriptor. A replicated
+object's directory is wrapped to capture WAL writes
+(`newClusterDirectory` in `server/factory/worker-factory-actor.c++`,
+`util/wal-reporting-directory.c++`), so it has none. That object gets the
+KJ VFS, which the source describes as "mainly used for unit tests". Its
+`xSync` calls `kj::File::datasync()`, and KJ implements that as
+`fcntl(F_FULLFSYNC)` on Apple (`kj/filesystem-disk-unix.c++`). That call
+flushes the drive's write cache, while SQLite's own VFS defaults to
+`fullfsync=OFF`. `serve` always sets `syncStorage`
+(`server/server/process.rs`), so no config or flag turns it off.
+
+To confirm the cause, the run was repeated with workerd started through
+an interposer (an experiment only, not shipped). The interposer made
+`F_FULLFSYNC` a plain `fsync()`. Results from `TestCommitLatency` on
+macOS:
+
+| | Stock | `F_FULLFSYNC` → `fsync` |
+| --- | --- | --- |
+| Cluster p50 / p99, 0 B | 14.7 / 126 ms | 6.1 / 11.6 ms |
+| Outside the PUT and GET, p50 | 6.2 ms | 0.95 ms |
+| 16 writers to one object | 138 writes/s | 1323 writes/s |
+
+The sync blocks the event loop's thread. On macOS this costs more than
+one write's latency: it caps every object on that thread at about 150
+commits/s.
+
+Nothing in tailworks causes this or can turn it off: the cost is the
+same with or without hostd's bucket proxy, and it comes before the PUT
+reaches either proxy. An upstream fix could take any of these forms, in
+order of preference:
+
+1. Skip the WAL sync for replicated objects (`.sync = false` for them).
+   The acknowledgement already waits for the bucket. A local copy left
+   inconsistent by a power cut is never reused, because a restarted node
+   restores from the bucket.
+2. Sync the wrapped files with `fsync()`, which matches the native VFS
+   and local-disk mode on macOS.
+3. Move the sync off the event loop.
+
+Linux hosts don't need any of these.
 
 Still open: an exact restore of `__tw_store`'s D1 object, and the two
 cases that need hostd. Those are the ADR-028 fence lining up with the

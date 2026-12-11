@@ -17,7 +17,7 @@ import (
 // mode against a stock local-disk workerd running the same Worker, for
 // sequential writes (one commit group each) and for concurrent writers
 // to one object (commits grouped into fewer uploads). Each group commit
-// is one log PUT plus one own.json GET; the proxy's per-request figures
+// is one log PUT plus one leader.json GET; the proxy's per-request figures
 // are the bucket's side of it. The figures go to the log and to
 // results/TestCommitLatency/latency.txt.
 //
@@ -27,7 +27,8 @@ import (
 // run this test alone.
 func TestCommitLatency(t *testing.T) {
 	rf := startRustFS(t)
-	rf.bucket(t, "latency")
+	// The bucket's own name: against TW_DOC_S3_ENDPOINT it has a suffix.
+	bk := rf.bucket(t, "latency").bucket
 	const n = 200
 	var out strings.Builder
 	fmt.Fprintf(&out, "bucket: %s (%s)\n", rf.where(), time.Now().Format(time.RFC3339))
@@ -45,9 +46,9 @@ func TestCommitLatency(t *testing.T) {
 		return d
 	}
 
-	plain := newCluster(t, rf, "latency", 0)
+	plain := newCluster(t, rf, bk, 0)
 	p := plain.start("plain", "")
-	c := newCluster(t, rf, "latency", divisor())
+	c := newCluster(t, rf, bk, divisor())
 	a := c.start("a", "")
 
 	for _, pad := range []int{0, 16 << 10} {
@@ -55,7 +56,7 @@ func TestCommitLatency(t *testing.T) {
 		mark := a.proxy.mark()
 		cl := measure(a, fmt.Sprintf("seq-%d", pad), pad)
 		puts, gets := bucketTimes(a.proxy.requests(mark))
-		line := fmt.Sprintf("sequential writes, %d B padding, n=%d: local-disk %s | cluster %s | added p50 %s | %d log PUTs %s | %d own.json GETs %s | p50 not in PUT+GET %s",
+		line := fmt.Sprintf("sequential writes, %d B padding, n=%d: local-disk %s | cluster %s | added p50 %s | %d log PUTs %s | %d leader.json GETs %s | p50 not in PUT+GET %s",
 			pad, n, pct(base), pct(cl), (q(cl, 50) - q(base, 50)).Round(10*time.Microsecond), len(puts), pct(puts), len(gets), pct(gets),
 			(q(cl, 50) - q(puts, 50) - q(gets, 50) - q(base, 50)).Round(10*time.Microsecond))
 		t.Log(line)
@@ -94,14 +95,14 @@ func TestCommitLatency(t *testing.T) {
 	os.WriteFile(filepath.Join(artifactDir(t), "latency.txt"), []byte(out.String()), 0o644)
 }
 
-// bucketTimes splits a proxy log into log-upload PUT and own.json GET
+// bucketTimes splits a proxy log into log-upload PUT and leader.json GET
 // durations.
 func bucketTimes(rs []reqRecord) (puts, gets []time.Duration) {
 	for _, r := range rs {
 		switch {
 		case r.Method == "PUT" && strings.Contains(r.Key, "/log/"):
 			puts = append(puts, r.Elapsed)
-		case r.Method == "GET" && strings.HasSuffix(r.Key, "/own.json"):
+		case r.Method == "GET" && isLeaderRecord(r.Key):
 			gets = append(gets, r.Elapsed)
 		}
 	}

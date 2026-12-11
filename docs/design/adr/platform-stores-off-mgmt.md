@@ -6,6 +6,18 @@ review (issue #38). Revises [ADR-044](044-platform-stores.md) §3, §4, §6 and
 §8, and the durability parts of [ADR-038](038-d1-databases.md), if
 accepted.
 
+**Revised 2026-12-10 (Option I).** Since this draft, ADR-056 was accepted
+and built: workerd's cluster mode replicates a workload's whole DO
+storage, `Store` objects included, to a bucket the operator brings, with
+the ack held until the bucket has the write (#690, #698, #718), and
+replicated workloads fail over by themselves (#786). Ross's direction on
+#542 (2026-12-10): **make it two modes. With a DO bucket, D1 and KV live
+in replicated DO storage and mgmt's journal drops off their path; without
+one, the mgmt journal stays as it is.** Option I below is that design.
+REC.9–REC.15 replace REC.1–REC.4a; B stays on record as the path for a
+bucketless multi-host install, which nobody needs yet. New facts are
+T.21–T.28, new questions Q.16–Q.21, new checks V.9–V.14.
+
 **Ross's position (issue #38):** "I do not think the control plane should be
 on the write path for tenant data at all. I'm interested in seeing other
 options more fully sketched out."
@@ -158,6 +170,50 @@ Code references are to master at 22301b4.
   `fenceStore` before its transaction (T.5). Moving the check inside
   would make today's store fence atomic, which matters only if mgmt stays
   on the path.
+
+### Since 22301b4 (master at 18ede278)
+
+- **T.21 Store objects are already replicated when the workload is.**
+  With `tw-hostd -do-bucket`, hostd runs a workload in cluster mode when
+  it has Durable Objects, which counts D1/KV stores (`gen.HasDurableObjects`),
+  runs on the process tier, and its DO directory holds nothing from before
+  cluster mode (`hostd/docluster.go` `doClusterSetup`). Its `Store`
+  objects then live in the bucket under `<prefix><tenant>/<workload>/`
+  like any other DO, so a replicated workload's KV and D1 writes are made
+  durable twice today: in the bucket and in mgmt's journal.
+- **T.22 A replicated commit is acknowledged only after the bucket has it**
+  (ADR-056 Q2). A failed upload breaks the output gate: the caller gets an
+  error and the next request gets a fresh actor that doesn't serve the
+  unconfirmed write (`e2e/docluster` `TestFailedCommit`). ADR-056 records
+  "The output gate replaces the dry run" (T.3).
+- **T.23 The decision is per instance, not per install.** Even with a
+  bucket, a workload stays `local` on the microVM tier or with pre-cluster
+  data, and reports why (`DeploymentReport.doReplication`, kept per
+  deployment in mgmt, `mgmt/doreplication.go`).
+- **T.24 Placement already keeps replicated workloads on the bucket.**
+  Hosts advertise `do-bucket:<fingerprint>` (scheme, endpoint, bucket,
+  prefix). While a workload's deployment reports `replicated` (or
+  `bucket_unreachable`), placement requires the same feature on its next
+  host unless the deploy sets `forceTakeover` (`mgmt/dofailover.go`
+  `doBucketNeed`). This applies to KV/D1-only workloads too, which
+  `BundleStateful` calls stateless.
+- **T.25 Replicas share their group's store through the journal.** A
+  replica (`<w>--r<n>`) reads and appends its group's journal
+  (`mgmt/stores.go`, `replicaGroupOf`), and each replica keeps its own
+  copy (T.9a). In cluster mode each replica is its own workload with its
+  own bucket prefix, so replicas can't share a store through the bucket.
+- **T.26 The R2 blob sweep reads the index journal in mgmt.** A host with
+  the `fs` backend asks mgmt which of its blobs a bucket's index still
+  names, and mgmt answers by folding the R2 index journal
+  (`mgmt/r2refs.go` `R2ReferencedBlobs`). An index that stops journaling
+  would make every newer blob look unreferenced to the sweep.
+- **T.27 Admin paths split.** `tw d1 …` admin actions already go to the
+  lease holder's `Store` object (`mgmt/d1.go` `d1Admin`, `hostCall`).
+  `tw kv key get/list` folds the journal inside mgmt (`mgmt/kv.go`
+  `kvFold`), and so does `tw r2 object list` (`mgmt/r2.go`).
+- **T.28 Not yet shown: an exact restore of `__tw_store`'s D1 object**
+  from the bucket (ADR-056 "Still open"). No e2e case writes through a
+  D1 or KV binding in cluster mode and restores it on another host.
 
 ## 2. Goals, non-goals and constraints
 
@@ -1235,6 +1291,197 @@ Short form: the subsections that match D are not repeated.
 
 ---
 
+### Option I: two modes. Replicated DO storage where there is a bucket, the mgmt journal where there isn't (claims I.n; added 2026-12-10)
+
+**Summary.**
+
+- **I.1** Each store runs in one of two modes, fixed when its `Store`
+  object starts:
+  - **journaled**: today's ADR-044 path, unchanged (journal in mgmt,
+    replay on a new host);
+  - **replicated**: the `Store` object's own DO storage is the only
+    durable copy. ADR-056's cluster mode ships it to the bucket before
+    the ack. There is no append to mgmt and no catch-up from mgmt.
+- **I.2 A store is replicated only when all hold:**
+  - its instance runs in cluster mode (T.21, T.23): hostd decides this
+    per instance and tells the `Store` objects through the platform
+    worker's config;
+  - its kind is KV or D1. The R2 index stays journaled (I.17);
+  - it isn't a replica group's store (T.25, I.16);
+  - mgmt has recorded the store as **handed over** (I.11). Until then it
+    stays journaled, even in cluster mode.
+- **I.3** The operator's choice is the bucket. An install with
+  `-do-bucket` gets replicated stores for every workload that can have
+  them; one without keeps today's behaviour. There is no per-store or
+  per-binding switch (Option G's classes stay unbuilt, REC.5).
+
+**Write path and latency.**
+
+- **I.4** A write is one `transactionSync` on the `Store` object. The
+  output gate holds the answer until the bucket has the commit (T.22).
+  D1 executes once: the dry run (T.3) existed only because a committed
+  local apply couldn't be undone if the append failed, and a failed
+  bucket commit is discarded by workerd instead.
+- **I.5** Latency becomes ADR-056's gated commit (one upload plus one
+  read of the ownership record; about 10 ms to a bucket on the same
+  network, docs/do-replication.md) in place of a tailnet round trip to
+  mgmt plus mgmt's SQL transaction. V.9 measures both.
+- **I.6 Reads never call mgmt.** There is no freshness catch-up (T.7,
+  T.10): the object is the only copy, so a read is local. P.1's circuit
+  breaker still matters for journaled stores.
+
+**Durability, RPO and mgmt-down availability.**
+
+- **I.7** RPO 0 on host loss for acknowledged writes, as today (G.3), from
+  the bucket instead of mgmt.
+- **I.8** mgmt down: replicated stores keep reading and writing (today
+  writes are refused, ADR-044 §8). The ADR-028 fence still stops
+  workloads with tenant DO classes after 30 s (T.11); KV/D1-only
+  workloads keep serving.
+- **I.9** Bucket down: the workload's workerd stops about 11 s into a
+  full stall and restarts when the bucket answers (ADR-056 Gap 1, #696).
+  That already holds for every replicated workload today, stores
+  included, so I adds no new outage. It trades the mgmt dependency for
+  the bucket one.
+
+**Fencing.**
+
+- **I.10** The bucket's ownership epoch decides which process may
+  acknowledge a write to each `Store` object, as for tenant DOs (ADR-056
+  Q6). mgmt's per-call `fenceStore` (T.5) no longer runs for replicated
+  stores. Placement keeps the workload on hosts with the same bucket
+  (T.24), and the lease still decides which host runs it (G.8).
+
+**Hand-over, and the stale journal.**
+
+- **I.11 Hand-over is recorded in mgmt, once per store.** The first time
+  a journaled store's object starts in cluster mode, it catches up from
+  the journal as today, then asks mgmt to **retire** the journal:
+  `POST …/stores/{kind}/{name}/retire` with its `after` (= head) and
+  incarnation, fenced to the lease holder and conditional on the head,
+  like an append. mgmt sets the store's mode to `replicated`, keeps the
+  head as `retiredAt`, and refuses later appends and reads with
+  `store_replicated`. Only after mgmt answers does the object stop
+  appending. A crash between the two leaves a store that is retired in
+  mgmt and still journaled locally; its next append gets
+  `store_replicated` and it switches then.
+- **I.12 The stale-journal hazard.** After hand-over mgmt's journal is
+  frozen at `retiredAt` while the live data moves on. If the workload
+  ever ran journaled again (`--force-takeover` to a host without the
+  bucket, or the bucket turned off), replaying the frozen journal would
+  silently serve old data. So a journaled object never restores from a
+  retired journal: `read` on a retired store answers `store_replicated`,
+  and the object starts **degraded** (`store_degraded`, reads and writes
+  refused) with a message naming the cause and the fix. This mirrors
+  ADR-044's "degraded rather than wrong".
+- **I.13 Going back (bucket off) is explicit.** `tw d1|kv repair
+  --from-host` (name to be decided) re-seeds a retired store's journal
+  from a live replicated copy: the operator runs it while the workload
+  still runs replicated, the object snapshots its tables as journal
+  entries (D1: P.2's streaming export; KV: one entry per live key), mgmt
+  replaces the journal under a new incarnation and clears `retiredAt`.
+  Without that, turning the bucket off leaves replicated stores degraded
+  on purpose. docs/do-replication.md already tells operators that turning
+  the bucket off keeps each host's local copy only.
+- **I.14 Forced moves off the bucket.** `forceTakeover` to a host without
+  the bucket (T.24) starts tenant DOs empty, as documented, and starts
+  retired stores degraded (I.12), not empty and not stale. The
+  `move_unconfirmed` / `takeover_unconfirmed` messages and the drain
+  refusal must say so when the workload has replicated stores (to build
+  in REC.11 step 2).
+
+**Custody and encryption.**
+
+- **I.15** mgmt no longer sees replicated stores' plaintext (G.2): there
+  are no appends or folds. The bucket holds pages unencrypted by
+  tailworks, as for tenant DOs (ADR-056 Gap 4); encryption at rest is the
+  bucket's server-side encryption. That is weaker than today's
+  AES-GCM-sealed journal for the same data, and Q.17 asks whether to
+  accept it. Delete: today it crypto-shreds the store's key. A replicated
+  store can only be deleted by dropping its data in the object (the
+  kind's `reset`), and the old pages stay in the bucket until workerd's
+  log compaction drops them (not yet measured). A bucket backup keeps
+  them until its own retention expires (Q.18).
+
+**Move, takeover, host loss.**
+
+- **I.16 Replicas keep the journal.** A replica group's stores stay
+  journaled (T.25). Each replica in cluster mode is its own workload, and
+  giving them one copy through the bucket would need cross-host routing
+  to one owner, which hostd's loopback cluster addresses don't allow.
+  Replicated D1 replicas would also make T.9a's divergence permanent.
+- Otherwise moves are ADR-056's: the object restores from the bucket on
+  the next host. Planned moves hand off at once (SIGTERM); a crash waits
+  out workerd's 20 s node lease (#697). Automatic failover (#786) covers
+  workloads with tenant DO classes; KV/D1-only workloads aren't moved
+  automatically yet (Q.19).
+
+**Compaction and growth.**
+
+- **I.17 Growth is bounded by workerd's snapshots**, not by `ckey` (T.8):
+  D1's 1 GiB of journal history (`StoreMaxBytes`) no longer applies to
+  replicated stores. The R2 index stays journaled because the blob sweep
+  reads it (T.26). Moving it needs the sweep to ask the holder's `Store`
+  object, a follow-up (Q.20).
+
+**Replay exactness.**
+
+- **I.18 Exact.** Pages, not statements, so T.9's drift and the
+  `tw d1 repair --skip` path don't arise for replicated stores (T.28 must
+  confirm it for D1, V.10).
+
+**Operator burden and new components.**
+
+- **I.19** None beyond ADR-056's bucket. No new service, no new store
+  format, no new credentials. The two modes do mean two durability
+  stories to document per install shape (#542 phase 5).
+
+**workerd file layout.**
+
+- **I.20** No private files: workerd's own cluster mode does the
+  shipping (G.4). It is `--experimental` and fast-moving (ADR-056 Gap 2),
+  which is a dependency risk, not a layout read.
+
+**Migration.**
+
+- **I.21** Existing stores migrate by hand-over (I.11), lazily, the first
+  time their object starts in cluster mode. A workload whose DO directory
+  predates the bucket stays `local` (T.23), so its stores stay journaled;
+  docs/do-replication.md's "Existing objects aren't imported" applies.
+  Existing journals are retired, not deleted, so a mgmt restore from
+  before the hand-over can still replay (Q.21).
+- **I.22 Admin paths.** `tw d1 …` already reaches the holder (T.27).
+  `tw kv key get/list/put` must move to the holder's `Store` object for
+  replicated stores, as ADR-044's D1 admin already does (B.26's change,
+  only for KV). While the workload isn't running there is no admin
+  access to a replicated store (Q.4's trade-off, accepted for D1 today).
+- **I.23 `tw backup`** copies the host's DO directory, which for a
+  replicated workload can be behind the bucket (docs/do-replication.md).
+  For replicated stores the bucket is the backup; `tw d1 export` gives a
+  logical copy.
+
+**Failure modes.**
+
+- **I.24** A bucket that loses committed objects loses store data with no
+  second copy. Today mgmt's journal would still hold it. The bucket check
+  (#718) covers conditional writes, not durability; that is the
+  operator's choice of bucket.
+- **I.25** A cluster-mode bug in workerd now affects KV and D1, not only
+  tenant DOs. Mitigation: the `e2e-do-cluster` suite on every workerd
+  bump (#542 phase 1), with V.10's store cases added.
+- **I.26** A retired store on a host that can't reach the bucket is
+  degraded, not stale (I.12). That is an availability cost the operator
+  sees and can fix (I.13).
+
+**Verdict.**
+
+- **I.27** Meets G.1 and G.2 for every store that can have them, keeps
+  G.3 (RPO 0, no divergence, deletes) except encryption at rest by
+  tailworks (I.15, Q.17), touches no private files (G.4) and changes
+  nothing for a bucketless `tw up` (G.5). It is much smaller than B
+  because workerd already does B's hard parts: the conditional log,
+  fencing, snapshots and restore. Choose it.
+
 ## 5. What this doc does not move off mgmt
 
 - **R.1 Queues (T.13).** Every queue operation is a write (send, claim,
@@ -1297,6 +1544,22 @@ log instead of an object store) behaves like B in every row except
 "Correctness rests on" (a SQL primary key). **H** (Raft in hosts) is
 like D but survives a follower loss without mgmt, needs ≥ 3 hosts and is
 XL.
+
+**Option I against today and B** (added 2026-12-10):
+
+| | Today (mgmt journal) | B object-store journal | I two modes |
+|---|---|---|---|
+| Per-write dependency | mgmt + its DB | object store | the bucket (replicated) / mgmt (journaled) |
+| D1 executes twice | yes | yes | no (replicated) |
+| RPO, host loss | 0 | 0 | 0 |
+| Writes during a long mgmt outage | no | yes | yes (replicated) |
+| Tenant plaintext through mgmt | yes | no | no (replicated) |
+| Encrypted by tailworks at rest | yes (sealed journal) | yes (host-sealed) | no (replicated; bucket SSE) |
+| Replay exactness | statements | exact to snapshot, tail replays | exact (replicated) |
+| Growth bounded | KV yes, D1 no | yes | yes (replicated) |
+| Bucketless `tw up` | works | works (`fs`) | unchanged (journaled) |
+| New components | none | journal protocol in hostd | none beyond ADR-056 |
+| Size of change | — | L | M |
 
 ## 8. Recommendation
 
@@ -1370,6 +1633,37 @@ XL.
 - **REC.7 Reject D** for now (D.15).
 - **REC.8 Queues stay in mgmt** until R.1 has its own design.
 
+- **REC.9 (2026-12-10) Adopt Option I. It replaces REC.1–REC.4a.**
+  Replicated stores for KV and D1 wherever ADR-056 replicates the
+  workload; the mgmt journal unchanged everywhere else. B stays on record
+  as the design for a bucketless multi-host install with mgmt off the
+  path, which no install asks for yet.
+- **REC.10 Keep the journal for** the R2 index (until the sweep moves,
+  Q.20), replica groups (I.16), microVM-tier and pre-cluster workloads
+  (T.23), and every install without a bucket.
+- **REC.11 Order of work**, each step shippable on its own:
+  1. V.10: D1 and KV through their bindings in cluster mode, restored
+     exactly on another host. If it fails, stop here.
+  2. mgmt: store mode, `retire` (fenced, conditional on head),
+     `store_replicated`, and the degraded start on a retired journal
+     (I.11, I.12). Expand-only migration.
+  3. hostd passes the mode to the platform worker; `store.js` gets a
+     replicated path (no append, no catch-up; one transaction); D1 drops
+     its dry run there.
+  4. `tw kv` admin paths through the holder (I.22).
+  5. The re-seed path (I.13) and the error codes and fixes in
+     `docs/errors.md`.
+  6. Docs: the durability table per install shape (#542 phase 5),
+     ADR-044 and ADR-038 amendments, `make e2e-upgrade`.
+- **REC.12** P.1 (the read-path circuit breaker) is still worth doing for
+  journaled stores; P.2 (streaming export/import) is needed by I.13.
+- **REC.13** REC.6 is now ADR-056 (built). REC.5, REC.7 and REC.8 stand.
+- **REC.14** Don't turn hand-over on by default for existing installs
+  with a bucket until V.10–V.13 pass; ship it behind a tw-hostd flag for
+  one release (Q.16).
+- **REC.15** The ADR-028 fence question (Q.7) is unchanged: replicated
+  stores don't need it, tenant DO classes still do.
+
 ## 9. Open questions for Ross
 
 - **Q.1** Is an S3-compatible object store an acceptable hard requirement
@@ -1412,6 +1706,25 @@ XL.
   non-deterministic SQL today (T.9a). Refuse or warn on the combination
   until row capture (F) exists, or document it?
 
+- **Q.16 (2026-12-10)** Hand-over on by default once a bucket is set, or
+  behind a flag for a release first (REC.14)?
+- **Q.17** Replicated stores lose tailworks' own encryption at rest
+  (I.15): accept bucket server-side encryption, as for tenant DOs and R2
+  blobs, or require per-tenant encryption before this ships (ADR-056 Gap
+  4)?
+- **Q.18** Deleting a replicated store no longer crypto-shreds; the
+  bucket's own retention and backups keep deleted data. Acceptable, or
+  keep a per-store key for replicated stores too (which needs a page-level
+  hook workerd doesn't have)?
+- **Q.19** Fail over KV/D1-only workloads automatically too? #786 moves
+  only workloads with tenant DO classes; with I their stores need it as
+  much.
+- **Q.20** Move the R2 index next, by having the sweep ask the holder's
+  `Store` object (T.26), or leave it journaled?
+- **Q.21** Keep retired journals until the store is deleted (a mgmt
+  restore from before hand-over can still replay, I.21), or delete them
+  after a grace period to reclaim mgmt's database?
+
 ## 10. To verify before accepting
 
 - **V.1** Measure append latency today (host → mgmt with SQLite and with
@@ -1433,3 +1746,21 @@ XL.
   and check the next holder degrades rather than serves (B.13b).
 - **V.8** Restore drill: restore mgmt from a backup older than a store's
   creation and check reconciliation holds the orphan (B.23a).
+- **V.9 (2026-12-10)** Write latency, p50 and p99, of a KV put and a D1
+  insert: journaled (host → mgmt) against replicated (gated commit) on the
+  same LAN bucket, single writer and 8 concurrent.
+- **V.10** T.28: D1 (with `random()`, `datetime('now')`, migrations) and KV
+  written through their bindings in cluster mode, then the workload moved
+  and killed (`kill -9`); every acked write and byte-identical tables on
+  the new host. Add it to `e2e-do-cluster`.
+- **V.11** Hand-over under faults: crash between mgmt's retire and the
+  object's switch, two hosts racing the retire, a retire against a moved
+  lease.
+- **V.12** The stale-journal guard: `--force-takeover` of a handed-over
+  workload to a host without the bucket starts its stores degraded, never
+  with the frozen data.
+- **V.13** Re-seed (I.13) of a 1 GiB D1 database, then a bucketless move:
+  the data matches.
+- **V.14** `make e2e-upgrade` from a release with journaled stores: stores
+  hand over on first start, nothing is lost, and a downgrade refuses
+  rather than replays a retired journal.

@@ -59,7 +59,8 @@ if [ "${DRY_RUN:-}" != 1 ]; then
 fi
 if [ "$changed" = 0 ] && [ -z "$open" ]; then
 	last=$(git show "HEAD:$results" | jq -r '.dev.date // empty')
-	age=$(( ($(date -u +%s) - $(date -u -d "$last" +%s 2>/dev/null || echo 0)) / 86400 ))
+	then=$(date -u -d "$last" +%s 2>/dev/null || date -u -j -f %Y-%m-%d "$last" +%s 2>/dev/null || echo 0)
+	age=$(( ($(date -u +%s) - then) / 86400 ))
 	if [ -n "$last" ] && [ "$age" -lt "$max_age" ]; then
 		echo "compat-tables: only the run date moved, and the committed run ($last) is $age days old: no PR"
 		exit 0

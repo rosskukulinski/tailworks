@@ -1,4 +1,8 @@
-Last update: 2026-11-21 PT. Design only (issue #38): ADR-platform-stores-off-mgmt (Proposed), options for taking mgmt off the platform-store write path. Not merged; for Ross to review.
+Last update: 2026-12-10 PT. ADR-060 accepted (Option I: replicated DO storage with a bucket, the mgmt journal without); not built. Next: V.10.
+
+- 2026-12-10: revised after ADR-056 per Ross's direction on #542, decisions on Q.16–Q.21 recorded (on by default; bucket SSE; no crypto-shred; KV/D1-only failover; R2 index next; retired journals kept 7 days with `recover --from-journal` and a MinBinary downgrade guard). Accepted and numbered ADR-060.
+
+Last update: 2026-11-21 PT. Design only (issue #38): ADR-060 (Proposed), options for taking mgmt off the platform-store write path. Not merged; for Ross to review.
 
 # design-38-stores-off-mgmt
 
@@ -7,7 +11,7 @@ control plane should not be on the write path for tenant data at all.
 
 ## What this branch adds
 
-- `docs/design/adr/platform-stores-off-mgmt.md`, `ADR-platform-stores-off-mgmt`
+- `docs/design/adr/060-platform-stores-off-mgmt.md`, `ADR-060`
   (Proposed, no number per AGENTS.md rule 5). No code changes.
 - Options sketched, each with write path, RPO, mgmt-down availability,
   fencing, custody, move/takeover, compaction, replay exactness, operator

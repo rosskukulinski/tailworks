@@ -1,10 +1,13 @@
-# ADR-platform-stores-off-mgmt (Proposed): take mgmt off the write path for platform-store data
+# ADR-060: Platform stores leave mgmt's write path where DO storage is replicated: replicated DO storage with a bucket, the mgmt journal without
 
-**Date:** 2026-11-21
-**Status:** Proposed. Design only; nothing here is built. For Ross to
-review (issue #38). Revises [ADR-044](044-platform-stores.md) §3, §4, §6 and
-§8, and the durability parts of [ADR-038](038-d1-databases.md), if
-accepted.
+**Date:** 2026-11-21 (drafted as ADR-060), revised
+2026-12-10.
+**Status:** Accepted 2026-12-10 (Ross): **Option I** (REC.9–REC.17, with
+the decisions under §9). Not built yet; the order of work is REC.11 and
+REC.11a, starting with V.10. Amends [ADR-044](044-platform-stores.md) §3,
+§4, §6 and §8 and the durability parts of [ADR-038](038-d1-databases.md)
+for stores in replicated workloads. Options A–H and the claims before
+the revision are kept as the record of what was weighed.
 
 **Revised 2026-12-10 (Option I).** Since this draft, ADR-056 was accepted
 and built: workerd's cluster mode replicates a workload's whole DO

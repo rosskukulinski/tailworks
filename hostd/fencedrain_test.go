@@ -44,23 +44,32 @@ func TestFenceClosesOpenWebSockets(t *testing.T) {
 	}
 	defer ws.CloseNow()
 
+	// Each reply is the echo of a numbered message, so it is judged by when
+	// that message was sent, not by when this reader got to it: on a loaded
+	// runner the reader can be descheduled for a while and pick up replies
+	// the fenced copy sent before the revoke (#799).
 	var (
 		mu      sync.Mutex
-		replies []time.Time
+		sent    = map[string]time.Time{}
+		replies []time.Time // when each echoed message was sent
 	)
 	closed := make(chan time.Time, 1)
 	go func() {
 		for {
-			if _, _, err := ws.Read(context.Background()); err != nil {
+			_, msg, err := ws.Read(context.Background())
+			if err != nil {
 				closed <- time.Now()
 				return
 			}
 			mu.Lock()
-			replies = append(replies, time.Now())
+			replies = append(replies, sent[string(msg)])
 			mu.Unlock()
 		}
 	}()
 	// The socket answers before the move.
+	mu.Lock()
+	sent["hello"] = time.Now()
+	mu.Unlock()
 	if err := ws.Write(context.Background(), websocket.MessageText, []byte("hello")); err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +96,12 @@ func TestFenceClosesOpenWebSockets(t *testing.T) {
 				return
 			case <-time.After(20 * time.Millisecond):
 			}
+			msg := fmt.Sprint(i)
+			mu.Lock()
+			sent[msg] = time.Now() // before the write, so never later than the send
+			mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprint(i)))
+			err := ws.Write(ctx, websocket.MessageText, []byte(msg))
 			cancel()
 			if err != nil {
 				return
@@ -120,18 +133,28 @@ func TestFenceClosesOpenWebSockets(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	const slack = 300 * time.Millisecond // replies already on the wire, and the status poll
+	// The bounds are the behaviour under test: the fence aborts the node's
+	// flows within milliseconds of the revoke (#653 measured 0.56 ms; #799
+	// at most 18 ms under load), while the bug it guards against kept
+	// answering for 200 ms per node (#653) or the whole 3 s workerd drain
+	// (#572). slack covers messages already in flight and the status poll.
+	// closeBound is looser because closedAt is when this test's reader saw
+	// the reset, which a loaded runner can delay.
+	const (
+		slack      = 300 * time.Millisecond
+		closeBound = 2 * time.Second
+	)
 	late := 0
 	for _, r := range replies {
 		if r.After(revoked.Add(slack)) {
 			late++
 		}
 	}
-	t.Logf("closed %v after the revoke; %d replies in all, %d more than %v after it", closedAt.Sub(revoked), len(replies), late, slack)
+	t.Logf("closed %v after the revoke; %d replies in all, %d to messages sent more than %v after it", closedAt.Sub(revoked), len(replies), late, slack)
 	if late > 0 {
-		t.Errorf("the fenced copy answered %d messages on an open WebSocket more than %v after its lease was revoked", late, slack)
+		t.Errorf("the fenced copy answered %d messages sent on an open WebSocket more than %v after its lease was revoked", late, slack)
 	}
-	if closedAt.Sub(revoked) > time.Second {
-		t.Errorf("the open WebSocket was closed %v after the revoke, want ≤ 1 s", closedAt.Sub(revoked))
+	if closedAt.Sub(revoked) > closeBound {
+		t.Errorf("the open WebSocket was closed %v after the revoke, want ≤ %v", closedAt.Sub(revoked), closeBound)
 	}
 }

@@ -270,7 +270,9 @@ it on:
 - **Every write waits for the bucket.** A write is acknowledged after one
   upload and one read of the object's ownership record. Expect about 10 ms
   per write against a bucket on the same network, and more for a distant
-  one. A failing bucket makes a write wait about 4 seconds of retries
+  one. A macOS host adds about 6 ms per write, because workerd flushes the
+  drive's cache at each commit
+  ([#695](https://github.com/rosskukulinski/tailworks/issues/695)). A failing bucket makes a write wait about 4 seconds of retries
   before it fails.
 - **Existing objects aren't imported.** A workload whose Durable Objects
   were written before the bucket was configured stays on local disk, with

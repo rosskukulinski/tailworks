@@ -58,6 +58,12 @@ type reqRecord struct {
 	Elapsed time.Duration
 	Fault   fault
 	Cond    string // If-Match / If-None-Match sent
+
+	// Phases of a forwarded request (latency_phases_test.go): the
+	// client's connection and when the request's body ended and the
+	// bucket's answer began, as offsets from At.
+	Conn  phaseConn
+	Phase phases
 }
 
 func newBucketProxy(t *testing.T, target string) *bucketProxy {
@@ -69,6 +75,7 @@ func newBucketProxy(t *testing.T, target string) *bucketProxy {
 	u, _ := url.Parse("http://" + target)
 	p := &bucketProxy{ln: ln, changed: make(chan struct{})}
 	rp := &httputil.ReverseProxy{
+		Transport: phaseTransport{http.DefaultTransport},
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = u.Scheme
 			pr.Out.URL.Host = u.Host
@@ -79,8 +86,9 @@ func newBucketProxy(t *testing.T, target string) *bucketProxy {
 		// A cut-off or killed client's cancelled requests are expected.
 		ErrorLog: log.New(io.Discard, "", 0),
 	}
-	p.srv = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.srv = &http.Server{ConnContext: phaseConnContext, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		r = withPhases(r, start)
 		f := p.decide(r)
 		for f == stall {
 			p.mu.Lock()
@@ -175,8 +183,9 @@ func (p *bucketProxy) record(r *http.Request, start time.Time, status int, f fau
 	if v := r.Header.Get("If-None-Match"); v != "" {
 		cond = "If-None-Match:" + v
 	}
+	conn, ph := phasesOf(r)
 	p.mu.Lock()
-	p.log = append(p.log, reqRecord{At: start, Method: r.Method, Key: objectKey(r.URL.Path), Status: status, Elapsed: time.Since(start), Fault: f, Cond: cond})
+	p.log = append(p.log, reqRecord{At: start, Method: r.Method, Key: objectKey(r.URL.Path), Status: status, Elapsed: time.Since(start), Fault: f, Cond: cond, Conn: conn, Phase: ph})
 	p.mu.Unlock()
 }
 

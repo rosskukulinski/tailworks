@@ -5,6 +5,11 @@
 run on it, ADR-036 to ADR-038; results in `status/platform-stores.md`).
 Drafted as `ADR-platform-stores`.
 
+**Amended by [ADR-060](060-platform-stores-off-mgmt.md)** (2026-12-10): in a
+workload whose DO storage is replicated to a bucket (ADR-056), KV and D1
+stores hand over from mgmt's journal to replicated DO storage; without a
+bucket this ADR applies unchanged.
+
 **Context.**
 
 - Workers KV (issue #15), Queues, D1 and R2 are all bindings whose data

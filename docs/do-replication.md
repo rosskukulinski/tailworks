@@ -204,6 +204,14 @@ rename, not in place.
   workerd gets SIGTERM and hands every object back to the bucket, so the
   next host serves them at once. hostd then closes that workerd's proxy, so
   nothing it still had in flight reaches the bucket.
+- **A workerd can't outlive its host agent's hold.** If tw-hostd dies
+  (SIGKILL, an OOM kill, a crash) and leaves a workload's workerd running,
+  that workerd loses the bucket with it: the proxy was inside tw-hostd, and
+  a restarted tw-hostd's proxies don't take the old credentials. The
+  orphan can't renew its lease in the bucket, so it stops by itself (about
+  11 seconds later, measured) and can't keep its objects from the next
+  host. A restarted tw-hostd also kills any workerd a previous run left
+  behind before it starts new ones.
 
 ## Moves and automatic failover
 
@@ -239,8 +247,11 @@ same) moves without any of those:
   with the host cut off from mgmt, mgmt moved the workload 46.7 s after the
   cut, and the object answered on the new host 0.09 s after it started,
   with all 236 acknowledged writes. After `kill -9` of the host agent and
-  its workerd: 46.8 s and 0.07 s, with every acknowledged write. A host
-  without the bucket was never chosen.
+  its workerd: 46.8 s and 0.33 s, with every acknowledged write. After
+  `kill -9` of the host agent alone, its orphaned workerd stopped 10.6 s
+  later; mgmt moved the workload at 46.5 s and the object answered 0.11 s
+  after it started, with every acknowledged write. A host without the
+  bucket was never chosen.
 
 Workloads that aren't replicated (`local`, no report yet, or no bucket)
 keep the guarded path. Stateless workloads aren't moved automatically

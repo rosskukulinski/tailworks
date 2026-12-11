@@ -518,7 +518,6 @@ const (
 	ErrorCodeNoLogs                  ErrorCode = "no_logs"
 	ErrorCodeNotAdmin                ErrorCode = "not_admin"
 	ErrorCodeNotFound                ErrorCode = "not_found"
-	ErrorCodeNotReady                ErrorCode = "not_ready"
 	ErrorCodeObjectQuotaExceeded     ErrorCode = "object_quota_exceeded"
 	ErrorCodePolicyApplyFailed       ErrorCode = "policy_apply_failed"
 	ErrorCodePolicyConflict          ErrorCode = "policy_conflict"
@@ -662,8 +661,6 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeNotAdmin:
 		return true
 	case ErrorCodeNotFound:
-		return true
-	case ErrorCodeNotReady:
 		return true
 	case ErrorCodeObjectQuotaExceeded:
 		return true
@@ -2428,7 +2425,6 @@ type Error struct {
 	// | `already_joined` | 409 | credential for an object that has a node |
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-	// | `not_ready` | 409 | certificate requested before `ready` |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
@@ -2533,7 +2529,6 @@ type Error struct {
 // | `already_joined` | 409 | credential for an object that has a node |
 // | `identity_conflict` | 409 | object ID collision across identities |
 // | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-// | `not_ready` | 409 | certificate requested before `ready` |
 // | `superseded` | 409 | undeploy of a non-latest deployment |
 // | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 // | `host_holds_leases` | 409 | host delete without `drain` |
@@ -2766,7 +2761,6 @@ type HostDrainResult struct {
 		// | `already_joined` | 409 | credential for an object that has a node |
 		// | `identity_conflict` | 409 | object ID collision across identities |
 		// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-		// | `not_ready` | 409 | certificate requested before `ready` |
 		// | `superseded` | 409 | undeploy of a non-latest deployment |
 		// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 		// | `host_holds_leases` | 409 | host delete without `drain` |
@@ -4702,7 +4696,6 @@ type TombstoneError struct {
 	// | `already_joined` | 409 | credential for an object that has a node |
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-	// | `not_ready` | 409 | certificate requested before `ready` |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
@@ -5911,11 +5904,6 @@ type ServerInterface interface {
 	// UpdateObject Update an object (JSON Merge Patch)
 	// (PATCH /v1/objects/{id})
 	UpdateObject(w http.ResponseWriter, r *http.Request, id ObjectID, params UpdateObjectParams)
-	// GetObjectCertificate Read the object's node certificate
-	// (GET /v1/objects/{id}/certificate)
-	//
-	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	GetObjectCertificate(w http.ResponseWriter, r *http.Request, id ObjectID)
 	// CreateObjectCredential Mint a single-use auth key for the object's node
 	// (POST /v1/objects/{id}/credentials)
 	CreateObjectCredential(w http.ResponseWriter, r *http.Request, id ObjectID, params CreateObjectCredentialParams)
@@ -7647,32 +7635,6 @@ func (siw *ServerInterfaceWrapper) UpdateObject(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateObject(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetObjectCertificate operation middleware
-func (siw *ServerInterfaceWrapper) GetObjectCertificate(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ObjectID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetObjectCertificate(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11204,7 +11166,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/objects/{id}", wrapper.GetObject)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/objects/{id}", wrapper.UpdateObject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/objects/{id}/credentials", wrapper.CreateObjectCredential)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/objects/{id}/certificate", wrapper.GetObjectCertificate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/certificates/{stableNodeID}", wrapper.GetCertificate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/audit", wrapper.ListAudit)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/audit", wrapper.AppendAudit)
@@ -14706,124 +14667,6 @@ type UpdateObjectdefaultJSONResponse struct {
 }
 
 func (response UpdateObjectdefaultJSONResponse) VisitUpdateObjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.TwError != nil {
-		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
-	}
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificateRequestObject struct {
-	ID ObjectID `json:"id"`
-}
-
-type GetObjectCertificateResponseObject interface {
-	VisitGetObjectCertificateResponse(w http.ResponseWriter) error
-}
-
-type GetObjectCertificate200ResponseHeaders struct {
-	ETag *string
-}
-
-type GetObjectCertificate200JSONResponse struct {
-	Body    NodeCertificate
-	Headers GetObjectCertificate200ResponseHeaders
-}
-
-func (response GetObjectCertificate200JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.ETag != nil {
-		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
-	}
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificate403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response GetObjectCertificate403JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.TwError != nil {
-		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
-	}
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificate404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response GetObjectCertificate404JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.TwError != nil {
-		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
-	}
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificate409JSONResponse Error
-
-func (response GetObjectCertificate409JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificate410JSONResponse struct{ GoneJSONResponse }
-
-func (response GetObjectCertificate410JSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.TwError != nil {
-		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
-	}
-	w.WriteHeader(410)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetObjectCertificatedefaultJSONResponse struct {
-	Body       Error
-	Headers    ErrorResponseHeaders
-	StatusCode int
-}
-
-func (response GetObjectCertificatedefaultJSONResponse) VisitGetObjectCertificateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -21953,11 +21796,6 @@ type StrictServerInterface interface {
 	// UpdateObject Update an object (JSON Merge Patch)
 	// (PATCH /v1/objects/{id})
 	UpdateObject(ctx context.Context, request UpdateObjectRequestObject) (UpdateObjectResponseObject, error)
-	// GetObjectCertificate Read the object's node certificate
-	// (GET /v1/objects/{id}/certificate)
-	//
-	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	GetObjectCertificate(ctx context.Context, request GetObjectCertificateRequestObject) (GetObjectCertificateResponseObject, error)
 	// CreateObjectCredential Mint a single-use auth key for the object's node
 	// (POST /v1/objects/{id}/credentials)
 	CreateObjectCredential(ctx context.Context, request CreateObjectCredentialRequestObject) (CreateObjectCredentialResponseObject, error)
@@ -23196,32 +23034,6 @@ func (sh *strictHandler) UpdateObject(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateObjectResponseObject); ok {
 		if err := validResponse.VisitUpdateObjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetObjectCertificate operation middleware
-func (sh *strictHandler) GetObjectCertificate(w http.ResponseWriter, r *http.Request, id ObjectID) {
-	var request GetObjectCertificateRequestObject
-
-	request.ID = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetObjectCertificate(ctx, request.(GetObjectCertificateRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetObjectCertificate")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetObjectCertificateResponseObject); ok {
-		if err := validResponse.VisitGetObjectCertificateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

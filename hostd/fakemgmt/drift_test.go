@@ -29,7 +29,6 @@ var hostRoutesNotFaked = map[string]string{
 	"GET /v1/hosts/{id}":                          "host detail for operators; hostd never reads it",
 	"GET /v1/images/aliases":                      "read by tw deploy, not hostd",
 	"GET /v1/images/public":                       "read by tw deploy, not hostd",
-	"GET /v1/objects/{id}/certificate":            "hostd fetches certificates by node (GET /v1/certificates/{stableNodeID})",
 	"GET /v1/releases/{version}/artifacts/{name}": "hostd self-upgrade only; make e2e-tw-upgrade runs it against the real mgmt",
 	"PUT /v1/hosts/{id}/paths":                    "sent only for assignments with placementTargets, which fakemgmt never sets; make e2e-placement covers it",
 }

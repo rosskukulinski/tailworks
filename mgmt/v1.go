@@ -1288,30 +1288,6 @@ func (a *v1api) CreateObjectCredential(w http.ResponseWriter, r *http.Request, i
 	}{c, reminted})
 }
 
-func (a *v1api) GetObjectCertificate(w http.ResponseWriter, r *http.Request, id v1.ObjectID) {
-	o, err := a.s.M.store.GetObject(r.Context(), id)
-	setObjectCertDeprecation(w, o, err) // deprecated_routes.go
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	if o.Status == StatusKilled {
-		a.writeGone(w, r, o)
-		return
-	}
-	if o.StableNodeID == "" {
-		writeErr(w, r, errf(409, "not_ready", "object %s has no node yet (%s)", id, o.Status))
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	nc, err := a.s.M.NodeCert(r.Context(), o.TenantID, o.StableNodeID)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	writeResource(w, r, 200, nc)
-}
-
 func (a *v1api) GetCertificate(w http.ResponseWriter, r *http.Request, stableNodeID string, params v1.GetCertificateParams) {
 	w.Header().Set("Cache-Control", "no-store")
 	nc, err := a.s.M.NodeCert(r.Context(), params.Tenant, stableNodeID)

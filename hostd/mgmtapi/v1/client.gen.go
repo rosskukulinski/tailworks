@@ -456,7 +456,6 @@ const (
 	ErrorCodeNoLogs                  ErrorCode = "no_logs"
 	ErrorCodeNotAdmin                ErrorCode = "not_admin"
 	ErrorCodeNotFound                ErrorCode = "not_found"
-	ErrorCodeNotReady                ErrorCode = "not_ready"
 	ErrorCodeObjectQuotaExceeded     ErrorCode = "object_quota_exceeded"
 	ErrorCodePolicyApplyFailed       ErrorCode = "policy_apply_failed"
 	ErrorCodePolicyConflict          ErrorCode = "policy_conflict"
@@ -600,8 +599,6 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeNotAdmin:
 		return true
 	case ErrorCodeNotFound:
-		return true
-	case ErrorCodeNotReady:
 		return true
 	case ErrorCodeObjectQuotaExceeded:
 		return true
@@ -1604,7 +1601,6 @@ type Error struct {
 	// | `already_joined` | 409 | credential for an object that has a node |
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-	// | `not_ready` | 409 | certificate requested before `ready` |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
@@ -1709,7 +1705,6 @@ type Error struct {
 // | `already_joined` | 409 | credential for an object that has a node |
 // | `identity_conflict` | 409 | object ID collision across identities |
 // | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-// | `not_ready` | 409 | certificate requested before `ready` |
 // | `superseded` | 409 | undeploy of a non-latest deployment |
 // | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 // | `host_holds_leases` | 409 | host delete without `drain` |
@@ -2849,7 +2844,6 @@ type TombstoneError struct {
 	// | `already_joined` | 409 | credential for an object that has a node |
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
-	// | `not_ready` | 409 | certificate requested before `ready` |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
@@ -3502,7 +3496,7 @@ type ClientInterface interface {
 	//
 	// To read an object's certificate, pass the object's `stableNodeID` and
 	// `tenantID` (the admin UI's object page does). Replaces
-	// `GET /v0/certs/{nodeID}` and the deprecated
+	// `GET /v0/certs/{nodeID}` and the removed
 	// `GET /v1/objects/{id}/certificate`.
 	//
 	// Corresponds with GET /v1/certificates/{stableNodeID} (the `GetCertificate` operationId).
@@ -4440,7 +4434,7 @@ func (c *Client) AppendAudit(ctx context.Context, body AppendAuditJSONRequestBod
 //
 // To read an object's certificate, pass the object's `stableNodeID` and
 // `tenantID` (the admin UI's object page does). Replaces
-// `GET /v0/certs/{nodeID}` and the deprecated
+// `GET /v0/certs/{nodeID}` and the removed
 // `GET /v1/objects/{id}/certificate`.
 //
 // Corresponds with GET /v1/certificates/{stableNodeID} (the `GetCertificate` operationId).
@@ -8017,7 +8011,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// To read an object's certificate, pass the object's `stableNodeID` and
 	// `tenantID` (the admin UI's object page does). Replaces
-	// `GET /v0/certs/{nodeID}` and the deprecated
+	// `GET /v0/certs/{nodeID}` and the removed
 	// `GET /v1/objects/{id}/certificate`.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -12457,7 +12451,7 @@ func (c *ClientWithResponses) AppendAuditWithResponse(ctx context.Context, body 
 //
 // To read an object's certificate, pass the object's `stableNodeID` and
 // `tenantID` (the admin UI's object page does). Replaces
-// `GET /v0/certs/{nodeID}` and the deprecated
+// `GET /v0/certs/{nodeID}` and the removed
 // `GET /v1/objects/{id}/certificate`.
 //
 // Returns a wrapper object for the known response body format(s).

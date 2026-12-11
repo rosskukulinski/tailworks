@@ -56,6 +56,12 @@ type Config struct {
 	// repeated in heartbeats (default 10 min).
 	ReapInterval     time.Duration
 	RevocationWindow time.Duration
+
+	// DOFailoverInterval is how often this replica moves replicated DO
+	// workloads off silent hosts (dofailover.go). 0: never (tests);
+	// tw-mgmt and tw up set DefaultDOFailoverInterval (internal/mgmtd).
+	DOFailoverInterval time.Duration
+
 	// MintRetries before an object is marked failed (default 5).
 	MintRetries int
 	// DeviceDeleteDelay defers kill tier 2 (device delete) after the tier-1
@@ -274,6 +280,7 @@ func (m *Mgmt) Start() error {
 	m.wg.Add(1)
 	go m.upgradeLoop() // upgrades.go
 	m.startRetention() // retention.go
+	m.startDOFailover()
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -950,6 +957,7 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		need.Features = features.RequiredByBundle(r.Bundle)
 		need.Features = serviceHTTPSFeatures(need.Features, svcName, bcfg) // servicehttps.go
 	}
+	need.Features = m.doBucketNeed(ctx, t.ID, r.Workload, r.ForceTakeover, need.Features) // dofailover.go
 	if ctrs, err = registry.ApplyBuilt(t.ID, ctrs, r.ContainerImages); err != nil {
 		return resp, errf(400, "bad_request", "%v", err)
 	}
@@ -1007,7 +1015,7 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 			e := errf(409, "lease_held", "workload %q runs on host %s, which can no longer take it (%s); redeploy with --replace to move it to %s", r.Workload, held.Holder, why, host)
 			return resp, e
 		}
-		if fence && !r.ForceTakeover {
+		if fence && !r.ForceTakeover && !m.replicatedMove(ctx, t.ID, r.Workload, held.Holder, host) { // dofailover.go
 			return resp, errf(409, "move_unconfirmed", "workload %q is stateful (%s): moving it from %s to %s starts its Durable Objects with empty storage on %s (DO storage stays on %s's disk). Redeploy with --replace --force-takeover to move it anyway, or pin it with --host %s. Classes that tolerate this can set \"fence\": \"never\" in tailworks.jsonc",
 				r.Workload, stateWhy, held.Holder, host, host, held.Holder, held.Holder)
 		}
@@ -1041,13 +1049,16 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		detail["service"] = svcName
 	}
 	if takeoverFrom != "" {
-		detail["takeoverFrom"], detail["forced"] = takeoverFrom, true
+		detail["takeoverFrom"], detail["forced"] = takeoverFrom, r.ForceTakeover
 	}
 	if movedFrom != "" {
 		detail["movedFrom"], detail["replace"] = movedFrom, true
 		if fence {
-			detail["forced"] = true
+			detail["forced"] = r.ForceTakeover
 		}
+	}
+	if (takeoverFrom != "" || (movedFrom != "" && fence)) && !r.ForceTakeover {
+		detail["doReplicated"] = true // the DO storage follows from the bucket (dofailover.go)
 	}
 	actx, ai := m.intend(ctx, AuditRecord{TenantID: t.ID, Kind: r.auditKind(), ActingFor: r.By}, r.auditDetail(detail))
 	if err := m.store.CreateDeployment(actx, d); err != nil { // the deploy record commits with it (H22)
@@ -1199,7 +1210,7 @@ func (m *Mgmt) guardTakeover(ctx context.Context, t Tenant, r DeployRequest, hos
 	if !stateful {
 		return "", nil
 	}
-	if r.ForceTakeover {
+	if r.ForceTakeover || m.replicatedMove(ctx, t.ID, r.Workload, old.ID, host) { // dofailover.go
 		return old.ID, nil
 	}
 	seen := "never"

@@ -256,6 +256,8 @@ tw host uncordon h1
   a minute until its objects rejoin).
 - **`--allow-local-state-loss`** moves them anyway, and their objects start
   empty on the new host.
+- **With DO storage replicated to a bucket** ([do-replication.md](do-replication.md)),
+  a drain moves them with their objects, to hosts on the same bucket.
 - **Data that survives a move:** platform stores (KV, D1, the R2 index),
   secrets, and R2 bytes on the `s3` backend live outside the host.
 

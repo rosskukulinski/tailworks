@@ -121,9 +121,11 @@ func (m *Mgmt) DrainHost(ctx context.Context, hostID string, o DrainOptions, by 
 		if len(d.Bundle) > 0 {
 			stateful, _ = BundleStateful(d.Bundle)
 		}
-		if stateful && !o.AllowLocalStateLoss {
+		// Replicated DO storage follows the workload (dofailover.go).
+		replicated := stateful && m.replicatedFeature(ctx, d) != ""
+		if stateful && !replicated && !o.AllowLocalStateLoss {
 			res.Refused = append(res.Refused, DrainRefusal{d.TenantID, workload, "move_unconfirmed",
-				"the workload has Durable Objects whose storage is on this host's disk; it stays (bounce the host in place), or drain with --allow-local-state-loss to move it with empty storage"})
+				"the workload has Durable Objects whose storage is on this host's disk; it stays (bounce the host in place), or drain with --allow-local-state-loss to move it with empty storage. With DO storage replicated to a bucket (docs/do-replication.md) it moves with its objects"})
 			continue
 		}
 		if o.DryRun {
@@ -136,7 +138,7 @@ func (m *Mgmt) DrainHost(ctx context.Context, hostID string, o DrainOptions, by 
 			continue
 		}
 		resp, err := m.Deploy(ctx, DeployRequest{TenantID: d.TenantID, Workload: workload, Bundle: d.Bundle,
-			Namespaces: namespacesIfNoConfig(d), Replace: true, ForceTakeover: stateful && o.AllowLocalStateLoss, By: by})
+			Namespaces: namespacesIfNoConfig(d), Replace: true, ForceTakeover: stateful && !replicated && o.AllowLocalStateLoss, By: by})
 		if err != nil {
 			res.Refused = append(res.Refused, refusalOf(d.TenantID, workload, err))
 			continue
@@ -194,6 +196,7 @@ func (m *Mgmt) dryPlace(ctx context.Context, d Deployment, hostID string) (strin
 	cfg, _ := BundleConfig(d.Bundle)
 	need := placementNeed{Features: features.RequiredByBundle(d.Bundle)}
 	need.Features = serviceHTTPSFeatures(need.Features, workloadService(d.Namespaces), cfg) // servicehttps.go
+	need.Features = m.doBucketNeed(ctx, d.TenantID, d.Workload, false, need.Features)       // dofailover.go
 	dec, _, err := m.place(ctx, t, placementInput{Workload: d.Workload, Replace: true, Config: cfg, Need: need,
 		Exclude: map[string]bool{hostID: true}})
 	if err != nil {

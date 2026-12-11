@@ -259,14 +259,19 @@ it on:
   After an outage shorter than about 20 seconds, objects also wait out the
   rest of the stopped process's lease, as after a crash (below).
   Without a bucket, a stateless Worker keeps serving through outages
-  ([#696](https://github.com/rosskukulinski/tailworks/issues/696)).
+  ([#696](https://github.com/rosskukulinski/tailworks/issues/696)). The
+  fix is a workerd change that keeps the process up without its Durable
+  Objects; a draft is in
+  [design/upstream/](design/upstream/workerd-degrade-on-lease-loss.md).
 - **After a workerd crash, its objects wait about 20 seconds.** hostd
   restarts a crashed workerd at once and its stateless routes answer, but
   the new process can't reclaim the old one's objects until the old
   process's lease in the bucket runs out. workerd has no stable process
   identity to reclaim them with
   ([#697](https://github.com/rosskukulinski/tailworks/issues/697)). A clean
-  stop (deploys, undeploys, fences) has no such wait.
+  stop (deploys, undeploys, fences) has no such wait. The fix is a workerd
+  change for a stable node identity; a draft is in
+  [design/upstream/](design/upstream/workerd-stable-node-id.md).
 - **Every write waits for the bucket.** A write is acknowledged after one
   upload and one read of the object's ownership record. Expect about 10 ms
   per write against a bucket on the same network, and more for a distant

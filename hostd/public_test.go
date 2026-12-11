@@ -258,8 +258,9 @@ func TestPublicIngress(t *testing.T) {
 	if o, _ := e.Host.Object(e.TenantID, "pubprobe", "Room", "via-tw"); o.ID != "" {
 		t.Fatalf("room/via-tw was spawned through the raw platform binding: %+v", o)
 	}
-	// Even over the tailnet, a raw binding cannot create: creation goes
-	// through the handler's env (which admits with the request's ticket).
+	// Even over the tailnet, a raw binding (read outside any request)
+	// cannot create: creation goes through the handler's env or the
+	// imported env in the handler (which admit with the request's ticket).
 	if code, r := s.getJSON("http://" + wl.IP + "/raw/evil3"); code != 403 || r["code"] != "create_not_admitted" {
 		t.Fatalf("tailnet -> raw binding room/evil3: %d %v (want 403 create_not_admitted)", code, r)
 	}
@@ -270,6 +271,16 @@ func TestPublicIngress(t *testing.T) {
 		t.Fatalf("tailnet -> guarded env creates room/carol: %d %v", code, r)
 	}
 	e.WaitObject("pubprobe", "Room", "carol", 30*time.Second)
+	// The imported env (import { env } from "cloudflare:workers") read in
+	// the handler admits with the request's ticket over the tailnet (#355),
+	// and with nothing on a public request.
+	if code, r := s.getJSON("http://" + wl.IP + "/imported/dave"); code != 200 || r["object"] != "dave" {
+		t.Fatalf("tailnet -> imported env creates room/dave: %d %v", code, r)
+	}
+	e.WaitObject("pubprobe", "Room", "dave", 30*time.Second)
+	if code, h, r := pub("GET", "/imported/evil4", nil); code != 403 || h.Get("tw-error") != "create_not_admitted" {
+		t.Fatalf("public -> imported env room/evil4: %d %q %v (want 403 create_not_admitted)", code, h.Get("tw-error"), r)
+	}
 	if code, _ := s.getJSON("http://" + wl.IP + "/cache"); code != 200 {
 		t.Fatalf("cache env: %d", code)
 	}
@@ -277,13 +288,13 @@ func TestPublicIngress(t *testing.T) {
 		t.Fatalf("public -> cached env, existing room/alice: %d %q %v", code, h.Get("tw-error"), r)
 	}
 	time.Sleep(500 * time.Millisecond)
-	for _, n := range []string{"evil", "evil2", "evil3"} {
+	for _, n := range []string{"evil", "evil2", "evil3", "evil4"} {
 		if o, _ := e.Host.Object(e.TenantID, "pubprobe", "Room", n); o.ID != "" {
 			t.Fatalf("room/%s was created through a bypass: %+v", n, o)
 		}
 	}
-	if n := len(e.FM.Objects()); n != before+1 { // carol only
-		t.Fatalf("mgmt objects %d -> %d across the bypass probes (want +1: carol)", before, n)
+	if n := len(e.FM.Objects()); n != before+2 { // carol and dave only
+		t.Fatalf("mgmt objects %d -> %d across the bypass probes (want +2: carol, dave)", before, n)
 	}
 
 	// 4. Body limit.

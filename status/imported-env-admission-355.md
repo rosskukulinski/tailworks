@@ -23,7 +23,7 @@ admits a create with the ticket of the invocation being handled.
 
 - `js/packages/tailnet/src/importedenv.ts`: ticket scope (ALS + workerd
   `withEnv`), live until the handler settles.
-- `runtime.ts`: `ticketScope` around ticketed fetch / cron / queue / service
+- `runtime.ts`: `importedEnvScope` around ticketed fetch / cron / queue / service
   binding RPC handlers (object and WorkerEntrypoint forms); one guarded
   imported env per raw env whose admitter reads the calling scope.
 - `hostd/gen/importedenv.go`: the tenant main module hands `withEnv` to the

@@ -1151,7 +1151,7 @@ function currentScope() {
   const s = als2?.getStore();
   return s && s.live ? s : void 0;
 }
-function inTicketScope(ticket, tw, scopedEnv, fn) {
+function runInEnvScope(ticket, tw, scopedEnv, fn) {
   const w = withEnvImpl;
   if (!w || !als2) return fn();
   const scope = { ticket, tw, live: true };
@@ -1669,9 +1669,9 @@ function guardEnv(env, bindings, mode, adm) {
 function guardTailnetEnv(env, bindings) {
   return guardEnv(env, bindings, "tailnet", admitter(env?.__TW, { workflow: true }));
 }
-function ticketScope(rawEnv, bindings, tw, ticket, fn) {
+function importedEnvScope(rawEnv, bindings, tw, ticket, fn) {
   if (!ticket) return fn();
-  return inTicketScope(ticket, tw, () => importedEnvFor(rawEnv, bindings), fn);
+  return runInEnvScope(ticket, tw, () => importedEnvFor(rawEnv, bindings), fn);
 }
 var importedEnvs = /* @__PURE__ */ new WeakMap();
 function importedEnvFor(rawEnv, bindings) {
@@ -1814,12 +1814,12 @@ function wrapHandler(H, bindings) {
             const flush = spanFlusher(tw, this.ctx);
             this.ctx = sc.ctx;
             const sf = typeof this.scheduled === "function" ? this.scheduled.bind(this) : void 0;
-            return ticketScope(this.__tw_raw, bindings, tw, ticket, () => runTraced(req, () => runScheduled(sf, req, [], sc.drain), flush));
+            return importedEnvScope(this.__tw_raw, bindings, tw, ticket, () => runTraced(req, () => runScheduled(sf, req, [], sc.drain), flush));
           }
           scopeTicket = ticket;
         }
         try {
-          return await ticketScope(this.__tw_raw, bindings, tw, scopeTicket, () => runTraced(req, () => f.call(this, req), spanFlusher(tw, this.ctx)));
+          return await importedEnvScope(this.__tw_raw, bindings, tw, scopeTicket, () => runTraced(req, () => f.call(this, req), spanFlusher(tw, this.ctx)));
         } catch (e) {
           const r = asResponse(e);
           if (r) return r;
@@ -1834,7 +1834,7 @@ function wrapHandler(H, bindings) {
         const q = queueBatch(batch);
         this.env = guardEnv(this.env, bindings, "tailnet", admitter(tw, { ticket: q.ticket }));
         if (tw) define(this.ctx, createTailnetContext(tw, this.env, bindings, void 0, q.ticket));
-        return ticketScope(this.__tw_raw, bindings, tw, q.ticket, () => qf.call(this, q.batch));
+        return importedEnvScope(this.__tw_raw, bindings, tw, q.ticket, () => qf.call(this, q.batch));
       };
     }
     return { [H.name || "Default"]: C }[H.name || "Default"];
@@ -1858,13 +1858,13 @@ function wrapHandler(H, bindings) {
         if (ctx && tw) define(ctx, createTailnetContext(tw, env, bindings, void 0, ticket));
         if (k === "fetch" && isScheduledReq(a)) {
           const sc = scheduledCtx(ctx);
-          return ticketScope(raw, bindings, tw, ticket, () => runTraced(a, () => runScheduled(H.scheduled, a, [env, sc.ctx], sc.drain), spanFlusher(tw, ctx)));
+          return importedEnvScope(raw, bindings, tw, ticket, () => runTraced(a, () => runScheduled(H.scheduled, a, [env, sc.ctx], sc.drain), spanFlusher(tw, ctx)));
         }
         scopeTicket = ticket;
       }
       let r;
       try {
-        r = ticketScope(
+        r = importedEnvScope(
           raw,
           bindings,
           tw,
@@ -1964,7 +1964,7 @@ function bindingDispatcher(T, bindings) {
       if (typeof f !== "function" || HANDLER_METHODS.includes(method) || method === "constructor") {
         throw new TypeError(`The RPC receiver does not implement the method "${method}".`);
       }
-      return await ticketScope(env, bindings, tw, ticket, () => f.apply(inst, args));
+      return await importedEnvScope(env, bindings, tw, ticket, () => f.apply(inst, args));
     }
   };
 }

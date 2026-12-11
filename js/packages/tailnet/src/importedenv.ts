@@ -57,12 +57,12 @@ export function currentScope(): TicketScope | undefined {
 }
 
 /**
- * inTicketScope runs fn in a ticket scope for (ticket, tw), with the
+ * runInEnvScope runs fn in a ticket scope for (ticket, tw), with the
  * imported env replaced by scopedEnv (whose namespaces read currentScope()
  * when called). The scope ends when fn settles. Without withEnv or async
  * context (Node tests, a runtime that lacks them) fn runs as it is.
  */
-export function inTicketScope<T>(ticket: string, tw: any, scopedEnv: () => any, fn: () => T): T {
+export function runInEnvScope<T>(ticket: string, tw: any, scopedEnv: () => any, fn: () => T): T {
   const w = withEnvImpl;
   if (!w || !als) return fn();
   const scope: TicketScope = { ticket, tw, live: true };

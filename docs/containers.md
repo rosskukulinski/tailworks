@@ -169,7 +169,7 @@ a per-container proxy on the host:
 |---|---|---|
 | Linux arm64, KVM (Firecracker) | ✅ verified (Lima, nested KVM) | the stock `cloudflare/sandbox` images are amd64 only, so tailworks swaps in its arm64 rebuilds through the alias map; app code is unchanged. The rebuilds are published to `ghcr.io/rosskukulinski/cloudflare-sandbox` and pinned by digest, so mgmt fetches each one on first use; with `-no-mirror` the operator pushes them instead (see "Public bases" below) |
 | Linux amd64, KVM (Firecracker) | ⚠ built, not verified | stock images run as published (no alias). The amd64 microVM tier passed `make e2e-vm` on a nested KVM test host (2026-11-22), but `make e2e-container` has not run on amd64 yet |
-| macOS, Apple silicon (vz) | ✅ verified | no setup ([INSTALL.md: the macOS microVM tier](INSTALL.md#macos-the-microvm-tier-virtualizationframework)); needs `mkfs.erofs` (`brew install erofs-utils`). With `tw-hostd -vm-rosetta` (a host you add with `tw host add`; `tw up`'s own host doesn't set it) the stock amd64 images run under Rosetta; without it, the arm64 rebuilds |
+| macOS, Apple silicon (vz) | ✅ verified | no setup ([INSTALL.md: the macOS microVM tier](microvm.md#macos-virtualizationframework)); needs `mkfs.erofs` (`brew install erofs-utils`). With `tw-hostd -vm-rosetta` (a host you add with `tw host add`; `tw up`'s own host doesn't set it) the stock amd64 images run under Rosetta; without it, the arm64 rebuilds |
 | no KVM / NAS / process-only hosts | ❌ | they don't offer `containers`; a container bundle is not placed there (`no_host`), and nothing runs it another way (no fallback) |
 
 Every row needs the microVM guest. A release tarball has it; an npm install

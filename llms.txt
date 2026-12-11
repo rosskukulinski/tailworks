@@ -46,6 +46,7 @@ Coding agents: start with the skills. `tw agent setup` installs them for Claude 
 - [Locks and leader election](https://github.com/rosskukulinski/tailworks/blob/master/docs/locks.md): Durable Objects as locks, leases, fencing tokens, the `lock` template, failure guarantees
 - [Per-object egress](https://github.com/rosskukulinski/tailworks/blob/master/docs/egress-modes.md): facet mode vs plain-DO mode
 - [Create admission](https://github.com/rosskukulinski/tailworks/blob/master/docs/create-admission.md): how a new Durable Object gets made
+- [The microVM tier](https://github.com/rosskukulinski/tailworks/blob/master/docs/microvm.md): `"tier": "microvm"`, Firecracker on Linux (`tw host setup --microvm`), Virtualization.framework on macOS
 - [Containers and code sandboxes](https://github.com/rosskukulinski/tailworks/blob/master/docs/containers.md): `ctx.container` on the microVM tier
 - [The Node process tier](https://github.com/rosskukulinski/tailworks/blob/master/docs/node-tier.md): `"runtime": "node"`
 - [Python Workers](https://github.com/rosskukulinski/tailworks/blob/master/docs/python.md): Pyodide, `main = "src/entry.py"`, Python Durable Objects, vendored packages, the `python` template

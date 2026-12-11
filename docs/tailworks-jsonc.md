@@ -55,7 +55,7 @@ schema. `tw init` writes this line for you:
 | `runtime` | `"workerd"` \| `"node"` | `"workerd"` | `"node"` runs a Node.js app on the Node runtime ([node-tier.md](node-tier.md)); then there is no `wrangler.jsonc` |
 | `main` | string | | `runtime: "node"` only: the entry file, e.g. `"src/server.ts"` |
 | `node` | object | | `runtime: "node"` only: `env` (string map), `listen`, `health`, `args` ([node-tier.md](node-tier.md)) |
-| `tier` | `"process"` \| `"microvm"` | the tenant's tier | `"microvm"` runs the workload in a Firecracker VM, on a Linux host with KVM ([INSTALL.md](INSTALL.md#linux-the-microvm-tier-firecracker-kvm)) |
+| `tier` | `"process"` \| `"microvm"` | the tenant's tier | `"microvm"` runs the workload in a Firecracker VM, on a Linux host with KVM ([INSTALL.md](microvm.md#linux-firecracker-kvm)) |
 | `replicas` | integer ≥ 1 | 1 | run a stateless workload on this many hosts; more than 1 gets the Service `svc:<workload>` by default ([services.md](services.md#when-tailworks-adds-a-service-by-default)) |
 | `placement` | object | | which host runs the workload; [below](#placement) |
 | `public` | object | | paths reachable from the public internet over Funnel; [below](#public) |

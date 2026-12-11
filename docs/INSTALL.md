@@ -572,6 +572,23 @@ release directory) removes the whole prefix, the state in it included, and
 What each entry in the state dir is, and which ones a backup holds:
 [What is in ~/.tailworks](#what-is-in-tailworks).
 
+### What is durable where
+
+Where each kind of data lives decides what a lost host takes with it, and
+what a backup has to cover.
+
+| Data | Without a DO bucket | With a DO bucket (`-do-bucket`, [do-replication.md](do-replication.md)) |
+|---|---|---|
+| Durable Objects of your classes, Workflows | The host's disk. A lost host loses them, except what `tw backup` copied. A move starts them empty (`--force-takeover`). | The bucket, before each write is acknowledged. They restore on any host on the same bucket, and mgmt moves the workload when its host is lost. |
+| KV namespaces, D1 databases, R2 bucket indexes | mgmt's journal (its database), sealed. They survive a lost host. | The bucket, once each store hands over (mgmt keeps the retired journal 7 days). Stores of workloads with replicas, or of workloads that stay `local`, keep mgmt's journal. |
+| R2 object bytes | The `-r2-backend`: `fs` on the host's disk, or `s3` in your object store. | The same. |
+| Secrets, leases, audit, queues, metadata | mgmt's database and custody. | The same. |
+
+So without a bucket, back up the state directory (below). With one,
+also back up the bucket: `tw backup` copies each host's local copy of
+its Durable Objects, which can be behind the bucket. A workload on the
+microVM tier keeps its Durable Objects on its host either way.
+
 ### Back up a running install: `tw backup`
 
 ```sh

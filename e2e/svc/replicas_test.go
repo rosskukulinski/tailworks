@@ -322,6 +322,7 @@ func TestE2EReplicas(t *testing.T) {
 				streak, lastErr = 0, err
 			}
 			if streak >= n {
+				t.Logf("%s: client's Service hosts: %s", what, repServiceHosts(ctx, client))
 				return last, time.Since(t0)
 			}
 			time.Sleep(500 * time.Millisecond)
@@ -329,6 +330,14 @@ func TestE2EReplicas(t *testing.T) {
 		t.Logf("%s: client's Service hosts: %s", what, repServiceHosts(ctx, client))
 		for host, sock := range sockOf {
 			t.Logf("%s: host %s workloads: %s", what, host, repHostServices(sock))
+		}
+		// Does it come back at all, and when? (#800: a late recovery is a
+		// slow control update; none is a lost advertisement.)
+		for t1 := time.Now(); time.Since(t1) < 3*time.Minute; time.Sleep(2 * time.Second) {
+			if r, err := served(); err == nil {
+				t.Logf("%s: first answer (%s) %v after the deadline; client's Service hosts: %s", what, r, time.Since(t1).Round(time.Second), repServiceHosts(ctx, client))
+				break
+			}
 		}
 		t.Fatalf("%s: not %d consecutive answers within %v (last err %v)", what, n, d, lastErr)
 		return "", 0

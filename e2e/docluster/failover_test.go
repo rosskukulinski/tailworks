@@ -5,6 +5,7 @@ package docluster
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -35,11 +36,16 @@ func (e *twEnv) latest() twDeployment {
 //   - partition: h1 is cut off from mgmt but keeps running. It fences
 //     itself (ADR-028) and hands its objects back to the bucket; it
 //     isn't resumed when it reconnects.
-//   - kill: h1 (hostd and workerd) gets SIGKILL. Nothing hands off; the
-//     objects come back once workerd's node lease in the bucket runs
+//   - kill: h1's hostd and its workerd get SIGKILL. Nothing hands off;
+//     the objects come back once workerd's node lease in the bucket runs
 //     out, which it has by the time mgmt's lease expires.
+//   - kill-hostd: only hostd gets SIGKILL, so its workerd (a process
+//     group of its own) is orphaned, and nothing restarts hostd to reap it
+//     (#509). The orphan reached the bucket only through the dead hostd's
+//     proxy, so it can't renew its node lease: it leaves the cluster on
+//     its own and can't hold its objects from h2.
 func TestAutoFailover(t *testing.T) {
-	for _, mode := range []string{"partition", "kill"} {
+	for _, mode := range []string{"partition", "kill", "kill-hostd"} {
 		t.Run(mode, func(t *testing.T) { autoFailover(t, mode) })
 	}
 }
@@ -87,14 +93,29 @@ func autoFailover(t *testing.T, mode string) {
 		return len(acked) >= 10
 	})
 
+	wd := e.workerdOf("h1", "kv")
 	t0 := time.Now()
 	switch mode {
 	case "partition":
 		e.proxies["h1"].cut(true)
 	case "kill":
 		e.killHost("h1")
+		syscall.Kill(-wd.PID, syscall.SIGKILL)
+	case "kill-hostd":
+		e.killHost("h1")
+		t.Cleanup(func() { syscall.Kill(-wd.PID, syscall.SIGKILL) })
 	}
-	t.Logf("t0: h1 %s", map[string]string{"partition": "cut off from mgmt", "kill": "killed (SIGKILL)"}[mode])
+	t.Logf("t0: h1 %s", map[string]string{"partition": "cut off from mgmt", "kill": "killed (SIGKILL, hostd and workerd)",
+		"kill-hostd": fmt.Sprintf("hostd killed (SIGKILL), workerd %d orphaned", wd.PID)}[mode])
+	if mode == "kill-hostd" {
+		// Generous: the bound under test is that it goes at all, and
+		// before mgmt's lease (45 s) lets h2 claim the objects.
+		tGone := waitFor(t, e, 40*time.Second, "the orphaned workerd leaves the cluster by itself", func() bool {
+			return syscall.Kill(wd.PID, 0) != nil
+		})
+		b, _ := os.ReadFile(wd.LogFile)
+		t.Logf("orphaned workerd %d exited at t0+%.1fs; its log ends:\n%s", wd.PID, tGone.Seconds(), tail(string(b), 5))
+	}
 
 	// No deploy from here on: mgmt moves it.
 	var d2 twDeployment
@@ -110,6 +131,12 @@ func autoFailover(t *testing.T, mode string) {
 	}
 	d2 = e.waitActive(d2.DeploymentID, 90*time.Second)
 	kv, doWait := e.eventuallyDump(d2.Endpoint.MagicDNS, "p", 90*time.Second)
+	if mode != "partition" && doWait > 20*time.Second {
+		// By now any node lease of h1's workerd has run out (20 s after
+		// its last renewal): only a workerd still renewing it holds the
+		// objects this long.
+		t.Fatalf("the objects answered on h2 only %.1fs after it was active: h1's workerd still held them", doWait.Seconds())
+	}
 	mu.Lock()
 	all := append([]string(nil), acked...)
 	mu.Unlock()
@@ -152,6 +179,23 @@ func autoFailover(t *testing.T, mode string) {
 	}
 }
 
+// workerdOf is host id's workerd for workload (its PID leads its process
+// group) and its log file.
+func (e *twEnv) workerdOf(id, workload string) (w struct {
+	PID     int
+	LogFile string
+}) {
+	e.t.Helper()
+	for _, x := range e.hostStatus(id).Workloads {
+		if x.Workload == workload && x.PID > 1 {
+			w.PID, w.LogFile = x.PID, x.LogFile
+			return w
+		}
+	}
+	e.t.Fatalf("no workerd of %s on %s", workload, id)
+	return w
+}
+
 // waitReplicated is the deployment's DO replication state once its host
 // has reported one (up to 30 s).
 func (e *twEnv) waitReplicated(id string) string {
@@ -168,8 +212,9 @@ func (e *twEnv) waitReplicated(id string) string {
 	}
 }
 
-// killHost kills tw-hostd id and everything in its process group
-// (its workerd instances) with SIGKILL: a host lost without warning.
+// killHost kills tw-hostd id and its process group with SIGKILL. Its
+// workerd instances run in process groups of their own (Setpgid), so they
+// survive it: kill them too (workerdOf) for a host lost without warning.
 func (e *twEnv) killHost(id string) {
 	e.t.Helper()
 	e.mu.Lock()

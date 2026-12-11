@@ -26,3 +26,4 @@ Last update: 2026-12-10 23:45 PT. ADR-060 step 5a: R2 indexes hand over to repli
   `--replace` and after the kill. Pass.
 - `go test ./mgmt -run 'TestStoreRetire|TestR2'`: pass (`TestStoreRetireKinds`:
   R2 and D1 retire, an unknown kind doesn't).
+- `make lint`: pass. `make test`: pass. `make e2e-placement`: pass (incl. the journaled R2 move).

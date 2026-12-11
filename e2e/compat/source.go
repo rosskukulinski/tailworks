@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -79,7 +80,11 @@ func checkout(repo, commit string) (string, error) {
 
 // key identifies a project's prepared copy: everything that changes it.
 func (p *Project) key() string {
-	b, _ := json.Marshal([]any{p.Repo, p.Commit, p.Dir, p.C3, p.Pins, p.AddDeps, p.NpmArgs, p.Build, p.Install, p.Files, prepareVersion})
+	k := []any{p.Repo, p.Commit, p.Dir, p.C3, p.Pins, p.AddDeps, p.NpmArgs, p.Build, p.Install, p.Files, prepareVersion}
+	if p.Main != "" { // only when set, so the other projects' copies stay valid
+		k = append(k, p.Main)
+	}
+	b, _ := json.Marshal(k)
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:6])
 }
@@ -137,6 +142,11 @@ func prepare(p *Project, root string) (string, error) {
 			return "", err
 		}
 	}
+	if p.Main != "" {
+		if err := setMain(filepath.Join(root, "wrangler.jsonc"), p.Main); err != nil {
+			return "", err
+		}
+	}
 	if len(p.Pins) > 0 || len(p.AddDeps) > 0 {
 		if err := pinDeps(filepath.Join(root, "package.json"), p.Pins, p.AddDeps); err != nil {
 			return "", err
@@ -167,6 +177,25 @@ func prepare(p *Project, root string) (string, error) {
 		}
 	}
 	return log.String(), nil
+}
+
+// mainRe is wrangler.jsonc's top-level `main` (the first "main" key: the
+// examples' configs have no nested one).
+var mainRe = regexp.MustCompile(`("main"\s*:\s*)"[^"]*"`)
+
+// setMain points the wrangler config's `main` at entry.
+func setMain(path, entry string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	loc := mainRe.FindIndex(b)
+	if loc == nil {
+		return fmt.Errorf("%s has no \"main\"", path)
+	}
+	v, _ := json.Marshal(entry)
+	out := append(append([]byte{}, b[:loc[0]]...), mainRe.ReplaceAll(b[loc[0]:loc[1]], append([]byte("${1}"), v...))...)
+	return os.WriteFile(path, append(out, b[loc[1]:]...), 0o644)
 }
 
 // deployDir resolves p.DeployDir in root. "redirect" follows the Vite

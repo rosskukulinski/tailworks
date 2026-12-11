@@ -51,6 +51,7 @@ func Projects() []*Project {
 	ps := append(cloudflareProjects(), pythonDeployedOnly()...) // python.go
 	ps = append(ps, upstreamProjects()...)
 	ps = append(ps, upstreamMoreProjects()...) // upstream_more.go
+	ps = append(ps, upstreamAIProjects()...)   // upstream_ai.go
 	return append(ps, pythonProjects()...)
 }
 

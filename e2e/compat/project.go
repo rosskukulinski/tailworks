@@ -150,6 +150,16 @@ type Project struct {
 	// https://<magicDNS> and gives an OriginVar that origin. tw dev
 	// ignores it (loopback http://). List it in Changes too.
 	TailnetHTTPS bool
+
+	// Main, when set, replaces `main` in the project's wrangler.jsonc
+	// (before the build): a Worker entry the suite adds in Files, around
+	// the example's own (aimodel.go). List it in Changes too.
+	Main string
+
+	// ScriptedModel: the example's model is the suite's scripted one
+	// (aimodel.go, or the OpenAI stub). A pass is published as "pass with
+	// change (scripted model)"; Changes says what was substituted.
+	ScriptedModel bool
 }
 
 // ExpectIn is what the suite expects of p in a run mode ("dev" or

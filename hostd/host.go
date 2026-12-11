@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/rosskukulinski/tailworks/hostd/vm/helperapi"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/internal/version"
 	"log/slog"
 	"net"
@@ -563,7 +564,7 @@ func (h *Host) Start(ctx context.Context) error {
 	os.Chmod(h.pushSock, 0o600)
 	// No sandboxed workload may use the push API (Linux: Landlock < ABI 9
 	// can't refuse the connect itself).
-	ln = procsb.Guard(ln, nil)
+	ln = shutconn.Listener(procsb.Guard(ln, nil)) // #784
 	h.pushSrv = &http.Server{Handler: h.pushAPI(), ReadHeaderTimeout: 10 * time.Second}
 	go h.pushSrv.Serve(ln)
 	if h.cfg.PushListener != nil {

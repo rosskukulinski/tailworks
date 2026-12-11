@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/r2"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 )
 
 // Proxy is one workload instance's way to the bucket: an S3 endpoint on
@@ -77,7 +78,7 @@ func Listen(cfg *Config, scope string) (*Proxy, error) {
 			ResponseHeaderTimeout: 2 * time.Minute, // workerd bounds its own requests (20 s and up)
 		}}}
 	p.srv = &http.Server{Handler: p, ReadHeaderTimeout: 30 * time.Second}
-	go p.srv.Serve(ln)
+	go p.srv.Serve(shutconn.Listener(ln)) // #784
 	return p, nil
 }
 

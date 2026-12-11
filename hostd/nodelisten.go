@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 )
 
 // A sandboxed Node app's listener is reachable only through tailworks'
@@ -93,7 +95,7 @@ func (inst *instance) setupNodeListen() error {
 		if err != nil {
 			return err
 		}
-		nl.fwd = fwd
+		nl.fwd = shutconn.Listener(fwd) // #784
 		np.port = fwd.Addr().(*net.TCPAddr).Port
 		np.addr = "127.0.0.1:" + strconv.Itoa(np.port)
 		nl.wg.Add(1)
@@ -197,7 +199,7 @@ func (nl *nodeListener) forward() {
 				close(done)
 			}()
 			io.Copy(c, u)
-			c.(*net.TCPConn).CloseWrite()
+			c.(interface{ CloseWrite() error }).CloseWrite()
 			<-done
 		}()
 	}

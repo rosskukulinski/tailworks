@@ -29,6 +29,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/sandbox"
 	"github.com/rosskukulinski/tailworks/internal/obs"
 	"github.com/rosskukulinski/tailworks/internal/procsb"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/netd"
 )
 
@@ -778,6 +779,7 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 			// Only this instance's own (sandboxed) workerd may use its
 			// egress and host API sockets, not another tenant's.
 			ln = procsb.Guard(ln, inst.ownsPID)
+			ln = shutconn.Listener(ln) // macOS: a forked child may hold the socket (#784)
 			srv := &http.Server{Handler: hd, ReadHeaderTimeout: 30 * time.Second}
 			inst.servers = append(inst.servers, srv)
 			go srv.Serve(ln)

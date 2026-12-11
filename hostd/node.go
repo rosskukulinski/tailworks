@@ -49,6 +49,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
 	"github.com/rosskukulinski/tailworks/internal/obs"
+	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/netd"
 )
 
@@ -173,7 +174,7 @@ func (h *Host) startNodeInstance(w *workload, depID string, app *bundle.App, n i
 	}
 	np.psrv = &http.Server{Handler: h.nodeEgress(inst), ReadHeaderTimeout: 30 * time.Second,
 		ErrorLog: log.New(io.Discard, "", 0)}
-	go np.psrv.Serve(np.proxy)
+	go np.psrv.Serve(shutconn.Listener(np.proxy)) // #784
 	if err := inst.spawn(); err != nil {
 		inst.stop()
 		return nil, err

@@ -1595,7 +1595,7 @@ flags:
   -drain
     	deprecated: same as --force
   -force
-    	kill the host's objects and release its leases first (their data on that host is lost; to move them instead, tw host drain)
+    	kill the host's objects and release its leases first (their data on that host is lost; to move them instead, tw host drain). Workloads whose Durable Objects are replicated to a bucket move to a host on it, as with drain
   -yes
     	skip the confirmation before deleting; needed without a terminal and with --json
 

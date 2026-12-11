@@ -734,7 +734,7 @@ func (a *v1api) DeleteHost(w http.ResponseWriter, r *http.Request, id v1.HostID,
 		writeErr(w, r, err)
 		return
 	}
-	if len(res.Killed) == 0 && len(res.LeasesReleased) == 0 {
+	if len(res.Killed) == 0 && len(res.LeasesReleased) == 0 && len(res.Moved) == 0 {
 		w.WriteHeader(204)
 		return
 	}

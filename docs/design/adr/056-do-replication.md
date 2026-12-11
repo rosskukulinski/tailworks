@@ -312,7 +312,11 @@ nothing more: it isn't a dependency of `tw` or part of a release.
    rely on the bucket's server-side encryption, as R2 blobs on `s3` do
    ([do-replication.md](../../do-replication.md#encryption)). There is no
    per-tenant key.
-5. **No import of existing local DO storage** (Q5).
+5. **No import of existing local DO storage** (Q5). *Decided (#542):* keep
+   it that way. Objects written before the bucket was configured stay on
+   local disk, with state `local`, a reason in `tw status` and a Fix in
+   [do-replication.md](../../do-replication.md#known-limits). An importer
+   would write workerd's experimental bucket format.
 6. **A crash restart waits out a lease** (measured, #690). A restarted
    workerd is a new cluster node, so even on the same disk its objects
    come back only after the dead node's 20 s lease (17.4 s measured). Only
@@ -462,6 +466,28 @@ Still open: an exact restore of `__tw_store`'s D1 object, and the two
 cases that need hostd. Those are the ADR-028 fence lining up with the
 bucket's ownership, and what `tw status` shows during a bucket outage.
 Both are covered by the hostd integration work.
+
+## Decisions on moves and failover (#542)
+
+The maintainer settled the questions phase 3 (automatic failover) left
+open:
+
+- **Encryption:** the bucket's server-side encryption is enough; no
+  per-tenant key (Gap 4).
+- **Stateless workloads are not failed over automatically.** Moving one
+  during a partition would put two copies under one identity, against
+  ADR-028's "stateless keeps serving". Stateless workloads rely on
+  replicas for availability.
+- **Replica groups are skipped by the failover pass.** They rely on their
+  own replicas. An operator still moves a group with `tw deploy --replace`
+  or `tw host drain`.
+- **`tw host rm --force` moves replicated workloads** to a host on the same
+  bucket, through the same code as `tw host drain` (`mgmt/hostrm.go`),
+  instead of killing them; with the host gone, the failover pass would
+  never have seen them again. When one can't move, drain leaves it on the
+  host and reports it refused, so `tw host rm` removes nothing and answers
+  `409 host_workloads_unmoved`.
+- **Pre-replication local DO data stays local** (Gap 5).
 
 ## Recommendation for #38
 

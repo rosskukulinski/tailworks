@@ -142,6 +142,18 @@ registerStoreKind("kv", {
   reset(s) {
     s.sql.exec("DELETE FROM kv_entries");
   },
+  // snapshot: every key as the entry its put wrote (ADR-060 I.13).
+  snapshot(s) {
+    return s.sql
+      .exec("SELECT k, v, m, x FROM kv_entries ORDER BY k")
+      .toArray()
+      .map((r) => {
+        const h = { k: r.k };
+        if (r.x != null) h.x = r.x;
+        if (r.m != null) h.m = r.m;
+        return { ckey: r.k, data: encodeEntry(h, new Uint8Array(r.v)) };
+      });
+  },
   ops: (KV_OPS = {
     async get(s, key, ms) {
       await s.fresh(ms);

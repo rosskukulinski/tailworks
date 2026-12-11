@@ -31,6 +31,10 @@ var hostRoutesNotFaked = map[string]string{
 	"GET /v1/images/public":                       "read by tw deploy, not hostd",
 	"GET /v1/releases/{version}/artifacts/{name}": "hostd self-upgrade only; make e2e-tw-upgrade runs it against the real mgmt",
 	"PUT /v1/hosts/{id}/paths":                    "sent only for assignments with placementTargets, which fakemgmt never sets; make e2e-placement covers it",
+
+	// A journal rebuild runs only for a store handed over to replicated DO
+	// storage, which needs a DO bucket: make e2e-do-cluster covers it.
+	"POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host": "a journal rebuild of a replicated store (needs a DO bucket); make e2e-do-cluster covers it",
 }
 
 // TestRouteDrift checks fakemgmt's route table against api/openapi.yaml

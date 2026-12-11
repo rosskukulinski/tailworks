@@ -38,91 +38,93 @@ func (e Arch) Valid() bool {
 
 // Defines values for AuditKind.
 const (
-	AuditKindAllow               AuditKind = "allow"
-	AuditKindApprovalDecision    AuditKind = "approval_decision"
-	AuditKindApprovalDenied      AuditKind = "approval_denied"
-	AuditKindApprovalRequested   AuditKind = "approval_requested"
-	AuditKindApprovalTimeout     AuditKind = "approval_timeout"
-	AuditKindAuditDropped        AuditKind = "audit_dropped"
-	AuditKindAuditPruned         AuditKind = "audit_pruned"
-	AuditKindContainerRelease    AuditKind = "container_release"
-	AuditKindContainerReserve    AuditKind = "container_reserve"
-	AuditKindContainerStart      AuditKind = "container_start"
-	AuditKindContainerStop       AuditKind = "container_stop"
-	AuditKindCreate              AuditKind = "create"
-	AuditKindCredential          AuditKind = "credential"
-	AuditKindD1Write             AuditKind = "d1_write"
-	AuditKindDeny                AuditKind = "deny"
-	AuditKindDeploy              AuditKind = "deploy"
-	AuditKindDeviceDelete        AuditKind = "device_delete"
-	AuditKindEgress              AuditKind = "egress"
-	AuditKindExposeOff           AuditKind = "expose_off"
-	AuditKindExposeOn            AuditKind = "expose_on"
-	AuditKindHostAdd             AuditKind = "host_add"
-	AuditKindHostCordon          AuditKind = "host_cordon"
-	AuditKindHostDelete          AuditKind = "host_delete"
-	AuditKindHostDrain           AuditKind = "host_drain"
-	AuditKindHostRegister        AuditKind = "host_register"
-	AuditKindHostUncordon        AuditKind = "host_uncordon"
-	AuditKindImagePin            AuditKind = "image_pin"
-	AuditKindImagePublic         AuditKind = "image_public"
-	AuditKindImagePush           AuditKind = "image_push"
-	AuditKindKill                AuditKind = "kill"
-	AuditKindKvDelete            AuditKind = "kv_delete"
-	AuditKindKvPut               AuditKind = "kv_put"
-	AuditKindMint                AuditKind = "mint"
-	AuditKindNotificationDelete  AuditKind = "notification_delete"
-	AuditKindNotificationFailed  AuditKind = "notification_failed"
-	AuditKindNotificationPut     AuditKind = "notification_put"
-	AuditKindNotificationTest    AuditKind = "notification_test"
-	AuditKindObjectUpdate        AuditKind = "object_update"
-	AuditKindOboRoot             AuditKind = "obo_root"
-	AuditKindPolicyApply         AuditKind = "policy_apply"
-	AuditKindPreflight           AuditKind = "preflight"
-	AuditKindPrincipal           AuditKind = "principal"
-	AuditKindPublicNameClaim     AuditKind = "public_name_claim"
-	AuditKindPublicNameRelease   AuditKind = "public_name_release"
-	AuditKindPublicObjectCreated AuditKind = "public_object_created"
-	AuditKindPublicRejected      AuditKind = "public_rejected"
-	AuditKindPublicRequest       AuditKind = "public_request"
-	AuditKindPurge               AuditKind = "purge"
-	AuditKindQueueCreate         AuditKind = "queue_create"
-	AuditKindQueueDelete         AuditKind = "queue_delete"
-	AuditKindQueuePurge          AuditKind = "queue_purge"
-	AuditKindReady               AuditKind = "ready"
-	AuditKindReap                AuditKind = "reap"
-	AuditKindReleaseArtifact     AuditKind = "release_artifact"
-	AuditKindReleaseImport       AuditKind = "release_import"
-	AuditKindRemint              AuditKind = "remint"
-	AuditKindRevoke              AuditKind = "revoke"
-	AuditKindRollback            AuditKind = "rollback"
-	AuditKindSecretDelete        AuditKind = "secret_delete"
-	AuditKindSecretPut           AuditKind = "secret_put"
-	AuditKindSecretRelease       AuditKind = "secret_release"
-	AuditKindSpawn               AuditKind = "spawn"
-	AuditKindStoreCreate         AuditKind = "store_create"
-	AuditKindStoreDelete         AuditKind = "store_delete"
-	AuditKindStoreJournalPurge   AuditKind = "store_journal_purge"
-	AuditKindStoreRecover        AuditKind = "store_recover"
-	AuditKindStoreRepair         AuditKind = "store_repair"
-	AuditKindStoreReplayFailed   AuditKind = "store_replay_failed"
-	AuditKindStoreRetire         AuditKind = "store_retire"
-	AuditKindTelemetryDelete     AuditKind = "telemetry_delete"
-	AuditKindTelemetryPut        AuditKind = "telemetry_put"
-	AuditKindTelemetryRelease    AuditKind = "telemetry_release"
-	AuditKindTenantCreate        AuditKind = "tenant_create"
-	AuditKindTenantDelete        AuditKind = "tenant_delete"
-	AuditKindTenantNote          AuditKind = "tenant_note"
-	AuditKindTenantPurgeHost     AuditKind = "tenant_purge_host"
-	AuditKindTenantUpdate        AuditKind = "tenant_update"
-	AuditKindTransfer            AuditKind = "transfer"
-	AuditKindUndeploy            AuditKind = "undeploy"
-	AuditKindUpgradeAbort        AuditKind = "upgrade_abort"
-	AuditKindUpgradePause        AuditKind = "upgrade_pause"
-	AuditKindUpgradeResume       AuditKind = "upgrade_resume"
-	AuditKindUpgradeStart        AuditKind = "upgrade_start"
-	AuditKindUpgradeStep         AuditKind = "upgrade_step"
-	AuditKindVolumeKey           AuditKind = "volume_key"
+	AuditKindAllow                 AuditKind = "allow"
+	AuditKindApprovalDecision      AuditKind = "approval_decision"
+	AuditKindApprovalDenied        AuditKind = "approval_denied"
+	AuditKindApprovalRequested     AuditKind = "approval_requested"
+	AuditKindApprovalTimeout       AuditKind = "approval_timeout"
+	AuditKindAuditDropped          AuditKind = "audit_dropped"
+	AuditKindAuditPruned           AuditKind = "audit_pruned"
+	AuditKindContainerRelease      AuditKind = "container_release"
+	AuditKindContainerReserve      AuditKind = "container_reserve"
+	AuditKindContainerStart        AuditKind = "container_start"
+	AuditKindContainerStop         AuditKind = "container_stop"
+	AuditKindCreate                AuditKind = "create"
+	AuditKindCredential            AuditKind = "credential"
+	AuditKindD1Write               AuditKind = "d1_write"
+	AuditKindDeny                  AuditKind = "deny"
+	AuditKindDeploy                AuditKind = "deploy"
+	AuditKindDeviceDelete          AuditKind = "device_delete"
+	AuditKindEgress                AuditKind = "egress"
+	AuditKindExposeOff             AuditKind = "expose_off"
+	AuditKindExposeOn              AuditKind = "expose_on"
+	AuditKindHostAdd               AuditKind = "host_add"
+	AuditKindHostCordon            AuditKind = "host_cordon"
+	AuditKindHostDelete            AuditKind = "host_delete"
+	AuditKindHostDrain             AuditKind = "host_drain"
+	AuditKindHostRegister          AuditKind = "host_register"
+	AuditKindHostUncordon          AuditKind = "host_uncordon"
+	AuditKindImagePin              AuditKind = "image_pin"
+	AuditKindImagePublic           AuditKind = "image_public"
+	AuditKindImagePush             AuditKind = "image_push"
+	AuditKindKill                  AuditKind = "kill"
+	AuditKindKvDelete              AuditKind = "kv_delete"
+	AuditKindKvPut                 AuditKind = "kv_put"
+	AuditKindMint                  AuditKind = "mint"
+	AuditKindNotificationDelete    AuditKind = "notification_delete"
+	AuditKindNotificationFailed    AuditKind = "notification_failed"
+	AuditKindNotificationPut       AuditKind = "notification_put"
+	AuditKindNotificationTest      AuditKind = "notification_test"
+	AuditKindObjectUpdate          AuditKind = "object_update"
+	AuditKindOboRoot               AuditKind = "obo_root"
+	AuditKindPolicyApply           AuditKind = "policy_apply"
+	AuditKindPreflight             AuditKind = "preflight"
+	AuditKindPrincipal             AuditKind = "principal"
+	AuditKindPublicNameClaim       AuditKind = "public_name_claim"
+	AuditKindPublicNameRelease     AuditKind = "public_name_release"
+	AuditKindPublicObjectCreated   AuditKind = "public_object_created"
+	AuditKindPublicRejected        AuditKind = "public_rejected"
+	AuditKindPublicRequest         AuditKind = "public_request"
+	AuditKindPurge                 AuditKind = "purge"
+	AuditKindQueueCreate           AuditKind = "queue_create"
+	AuditKindQueueDelete           AuditKind = "queue_delete"
+	AuditKindQueuePurge            AuditKind = "queue_purge"
+	AuditKindReady                 AuditKind = "ready"
+	AuditKindReap                  AuditKind = "reap"
+	AuditKindReleaseArtifact       AuditKind = "release_artifact"
+	AuditKindReleaseImport         AuditKind = "release_import"
+	AuditKindRemint                AuditKind = "remint"
+	AuditKindRevoke                AuditKind = "revoke"
+	AuditKindRollback              AuditKind = "rollback"
+	AuditKindSecretDelete          AuditKind = "secret_delete"
+	AuditKindSecretPut             AuditKind = "secret_put"
+	AuditKindSecretRelease         AuditKind = "secret_release"
+	AuditKindSpawn                 AuditKind = "spawn"
+	AuditKindStoreCreate           AuditKind = "store_create"
+	AuditKindStoreDelete           AuditKind = "store_delete"
+	AuditKindStoreJournalPurge     AuditKind = "store_journal_purge"
+	AuditKindStoreRecover          AuditKind = "store_recover"
+	AuditKindStoreRejournal        AuditKind = "store_rejournal"
+	AuditKindStoreRejournalRelease AuditKind = "store_rejournal_release"
+	AuditKindStoreRepair           AuditKind = "store_repair"
+	AuditKindStoreReplayFailed     AuditKind = "store_replay_failed"
+	AuditKindStoreRetire           AuditKind = "store_retire"
+	AuditKindTelemetryDelete       AuditKind = "telemetry_delete"
+	AuditKindTelemetryPut          AuditKind = "telemetry_put"
+	AuditKindTelemetryRelease      AuditKind = "telemetry_release"
+	AuditKindTenantCreate          AuditKind = "tenant_create"
+	AuditKindTenantDelete          AuditKind = "tenant_delete"
+	AuditKindTenantNote            AuditKind = "tenant_note"
+	AuditKindTenantPurgeHost       AuditKind = "tenant_purge_host"
+	AuditKindTenantUpdate          AuditKind = "tenant_update"
+	AuditKindTransfer              AuditKind = "transfer"
+	AuditKindUndeploy              AuditKind = "undeploy"
+	AuditKindUpgradeAbort          AuditKind = "upgrade_abort"
+	AuditKindUpgradePause          AuditKind = "upgrade_pause"
+	AuditKindUpgradeResume         AuditKind = "upgrade_resume"
+	AuditKindUpgradeStart          AuditKind = "upgrade_start"
+	AuditKindUpgradeStep           AuditKind = "upgrade_step"
+	AuditKindVolumeKey             AuditKind = "volume_key"
 )
 
 // Valid indicates whether the value is a known member of the AuditKind enum.
@@ -259,6 +261,10 @@ func (e AuditKind) Valid() bool {
 	case AuditKindStoreJournalPurge:
 		return true
 	case AuditKindStoreRecover:
+		return true
+	case AuditKindStoreRejournal:
+		return true
+	case AuditKindStoreRejournalRelease:
 		return true
 	case AuditKindStoreRepair:
 		return true
@@ -981,6 +987,27 @@ func (e RequestRecordKind) Valid() bool {
 	}
 }
 
+// Defines values for StoreRejournalHostPhase.
+const (
+	Append StoreRejournalHostPhase = "append"
+	Begin  StoreRejournalHostPhase = "begin"
+	Commit StoreRejournalHostPhase = "commit"
+)
+
+// Valid indicates whether the value is a known member of the StoreRejournalHostPhase enum.
+func (e StoreRejournalHostPhase) Valid() bool {
+	switch e {
+	case Append:
+		return true
+	case Begin:
+		return true
+	case Commit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TelemetrySignal.
 const (
 	Logs    TelemetrySignal = "logs"
@@ -1172,6 +1199,8 @@ type AuditBatch struct {
 // `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
 // `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
 // `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
+// `store_rejournal` (a handed-over store's journal rebuilt from its live copy and pinned, `tw store rejournal`),
+// `store_rejournal_release` (that pin removed, `tw store rejournal --release`),
 // `queue_create` (a queue created, by its first use or an admin),
 // `queue_delete` (a queue, its messages and its data key deleted),
 // `queue_purge` (every message of a queue deleted),
@@ -1284,6 +1313,8 @@ type AuditRecord struct {
 	// `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
 	// `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
 	// `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
+	// `store_rejournal` (a handed-over store's journal rebuilt from its live copy and pinned, `tw store rejournal`),
+	// `store_rejournal_release` (that pin removed, `tw store rejournal --release`),
 	// `queue_create` (a queue created, by its first use or an admin),
 	// `queue_delete` (a queue, its messages and its data key deleted),
 	// `queue_purge` (every message of a queue deleted),
@@ -2609,6 +2640,9 @@ type Store struct {
 	// Incarnation Random per creation: a store deleted and created again has a new one, so a store object holding the old data empties itself.
 	Incarnation string `json:"incarnation"`
 
+	// JournalPinnedAt The journal was rebuilt from the live copy (`tw store rejournal`) and the store stays journaled until released (ms). Absent: not pinned.
+	JournalPinnedAt *int64 `json:"journalPinnedAt,omitempty"`
+
 	// Kind A storage binding type (`kv`, `r2`, `d1`; later `queue`, …).
 	Kind StoreKind `json:"kind"`
 	Name string    `json:"name"`
@@ -2686,6 +2720,25 @@ type StoreJournal struct {
 
 // StoreKind A storage binding type (`kv`, `r2`, `d1`; later `queue`, …).
 type StoreKind = string
+
+// StoreRejournalHost defines model for StoreRejournalHost.
+type StoreRejournalHost struct {
+	Entries *[]StoreEntryIn `json:"entries,omitempty"`
+
+	// Incarnation append, commit: the incarnation begin returned.
+	Incarnation *string                 `json:"incarnation,omitempty"`
+	Phase       StoreRejournalHostPhase `json:"phase"`
+}
+
+// StoreRejournalHostPhase defines model for StoreRejournalHost.Phase.
+type StoreRejournalHostPhase string
+
+// StoreRejournalResult defines model for StoreRejournalResult.
+type StoreRejournalResult struct {
+	// Head The last seq written.
+	Head        int64  `json:"head"`
+	Incarnation string `json:"incarnation"`
+}
 
 // StoreRetire defines model for StoreRetire.
 type StoreRetire struct {
@@ -3279,6 +3332,12 @@ type AppendStoreJournalParams struct {
 	Epoch *StoreEpoch `form:"epoch,omitempty" json:"epoch,omitempty"`
 }
 
+// RejournalStoreHostParams defines parameters for RejournalStoreHost.
+type RejournalStoreHostParams struct {
+	// Epoch Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out.
+	Epoch *StoreEpoch `form:"epoch,omitempty" json:"epoch,omitempty"`
+}
+
 // RetireStoreJournalParams defines parameters for RetireStoreJournal.
 type RetireStoreJournalParams struct {
 	// Epoch Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out.
@@ -3344,6 +3403,9 @@ type R2ReferencedBlobsJSONRequestBody = R2BlobRefsQuery
 
 // AppendStoreJournalJSONRequestBody defines body for AppendStoreJournal for application/json ContentType.
 type AppendStoreJournalJSONRequestBody = StoreAppend
+
+// RejournalStoreHostJSONRequestBody defines body for RejournalStoreHost for application/json ContentType.
+type RejournalStoreHostJSONRequestBody = StoreRejournalHost
 
 // RetireStoreJournalJSONRequestBody defines body for RetireStoreJournal for application/json ContentType.
 type RetireStoreJournalJSONRequestBody = StoreRetire
@@ -4399,6 +4461,34 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `AppendStoreJournal` operationId).
 	AppendStoreJournal(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *AppendStoreJournalParams, body AppendStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RejournalStoreHostWithBody One phase of a store journal rebuild, from its object (ADR-060 I.13)
+	//
+	// The store's object writes its snapshot here during `…/rejournal`:
+	// `begin` (returns the new incarnation), `append` (entries under it,
+	// with the journal append's limits), `commit` (swaps the new journal
+	// in, un-retires and pins the store). A `begin` drops a rebuild left
+	// unfinished. A host must give `epoch` (lease holder at that epoch,
+	// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host (the `RejournalStoreHost` operationId).
+	RejournalStoreHostWithBody(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RejournalStoreHost One phase of a store journal rebuild, from its object (ADR-060 I.13)
+	//
+	// The store's object writes its snapshot here during `…/rejournal`:
+	// `begin` (returns the new incarnation), `append` (entries under it,
+	// with the journal append's limits), `commit` (swaps the new journal
+	// in, un-retires and pins the store). A `begin` drops a rebuild left
+	// unfinished. A host must give `epoch` (lease holder at that epoch,
+	// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host (the `RejournalStoreHost` operationId).
+	RejournalStoreHost(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, body RejournalStoreHostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RetireStoreJournalWithBody Hand a store over from its journal to replicated DO storage (ADR-060)
 	//
@@ -5816,6 +5906,54 @@ func (c *Client) AppendStoreJournalWithBody(ctx context.Context, id TenantID, wo
 // Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `AppendStoreJournal` operationId).
 func (c *Client) AppendStoreJournal(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *AppendStoreJournalParams, body AppendStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAppendStoreJournalRequest(c.Server, id, workload, kind, name, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RejournalStoreHostWithBody One phase of a store journal rebuild, from its object (ADR-060 I.13)
+//
+// The store's object writes its snapshot here during `…/rejournal`:
+// `begin` (returns the new incarnation), `append` (entries under it,
+// with the journal append's limits), `commit` (swaps the new journal
+// in, un-retires and pins the store). A `begin` drops a rebuild left
+// unfinished. A host must give `epoch` (lease holder at that epoch,
+// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host (the `RejournalStoreHost` operationId).
+func (c *Client) RejournalStoreHostWithBody(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRejournalStoreHostRequestWithBody(c.Server, id, workload, kind, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RejournalStoreHost One phase of a store journal rebuild, from its object (ADR-060 I.13)
+//
+// The store's object writes its snapshot here during `…/rejournal`:
+// `begin` (returns the new incarnation), `append` (entries under it,
+// with the journal append's limits), `commit` (swaps the new journal
+// in, un-retires and pins the store). A `begin` drops a rebuild left
+// unfinished. A host must give `epoch` (lease holder at that epoch,
+// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host (the `RejournalStoreHost` operationId).
+func (c *Client) RejournalStoreHost(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, body RejournalStoreHostJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRejournalStoreHostRequest(c.Server, id, workload, kind, name, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7968,6 +8106,101 @@ func NewAppendStoreJournalRequestWithBody(server string, id TenantID, workload W
 	return req, nil
 }
 
+// NewRejournalStoreHostRequest calls the generic RejournalStoreHost builder with application/json body
+func NewRejournalStoreHostRequest(server string, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, body RejournalStoreHostJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRejournalStoreHostRequestWithBody(server, id, workload, kind, name, params, "application/json", bodyReader)
+}
+
+// NewRejournalStoreHostRequestWithBody constructs an http.Request for the RejournalStoreHost method, with any body, and a specified content type
+func NewRejournalStoreHostRequestWithBody(server string, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "workload", workload, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "kind", kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam3 string
+
+	pathParam3, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/tenants/%s/workloads/%s/stores/%s/%s/rejournal-host", pathParam0, pathParam1, pathParam2, pathParam3)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Epoch != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "epoch", *params.Epoch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewRetireStoreJournalRequest calls the generic RetireStoreJournal builder with application/json body
 func NewRetireStoreJournalRequest(server string, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RetireStoreJournalParams, body RetireStoreJournalJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -9207,6 +9440,34 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/journal (the `AppendStoreJournal` operationId).
 	AppendStoreJournalWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *AppendStoreJournalParams, body AppendStoreJournalJSONRequestBody, reqEditors ...RequestEditorFn) (*AppendStoreJournalResponse, error)
+
+	// RejournalStoreHostWithBodyWithResponse One phase of a store journal rebuild, from its object (ADR-060 I.13)
+	//
+	// The store's object writes its snapshot here during `…/rejournal`:
+	// `begin` (returns the new incarnation), `append` (entries under it,
+	// with the journal append's limits), `commit` (swaps the new journal
+	// in, un-retires and pins the store). A `begin` drops a rebuild left
+	// unfinished. A host must give `epoch` (lease holder at that epoch,
+	// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host (the `RejournalStoreHost` operationId).
+	RejournalStoreHostWithBodyWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RejournalStoreHostResponse, error)
+
+	// RejournalStoreHostWithResponse One phase of a store journal rebuild, from its object (ADR-060 I.13)
+	//
+	// The store's object writes its snapshot here during `…/rejournal`:
+	// `begin` (returns the new incarnation), `append` (entries under it,
+	// with the journal append's limits), `commit` (swaps the new journal
+	// in, un-retires and pins the store). A `begin` drops a rebuild left
+	// unfinished. A host must give `epoch` (lease holder at that epoch,
+	// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host (the `RejournalStoreHost` operationId).
+	RejournalStoreHostWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, body RejournalStoreHostJSONRequestBody, reqEditors ...RequestEditorFn) (*RejournalStoreHostResponse, error)
 
 	// RetireStoreJournalWithBodyWithResponse Hand a store over from its journal to replicated DO storage (ADR-060)
 	//
@@ -12477,6 +12738,117 @@ func (r AppendStoreJournalResponse) ContentType() string {
 	return ""
 }
 
+// RejournalStoreHostResponse400Headers the declared response headers of an HTTP 400 response for RejournalStoreHost
+type RejournalStoreHostResponse400Headers struct {
+	TwError *string
+}
+
+// RejournalStoreHostResponse403Headers the declared response headers of an HTTP 403 response for RejournalStoreHost
+type RejournalStoreHostResponse403Headers struct {
+	TwError *string
+}
+
+// RejournalStoreHostResponse404Headers the declared response headers of an HTTP 404 response for RejournalStoreHost
+type RejournalStoreHostResponse404Headers struct {
+	TwError *string
+}
+
+// RejournalStoreHostResponse409Headers the declared response headers of an HTTP 409 response for RejournalStoreHost
+type RejournalStoreHostResponse409Headers struct {
+	TwError *string
+}
+
+// RejournalStoreHostResponseDefaultHeaders the declared response headers of an HTTP default response for RejournalStoreHost
+type RejournalStoreHostResponseDefaultHeaders struct {
+	TwError *string
+}
+
+type RejournalStoreHostResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *StoreRejournalResult
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *StoreConflict
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+	// Headers400 the parsed response headers for an HTTP 400 response
+	Headers400 *RejournalStoreHostResponse400Headers
+	// Headers403 the parsed response headers for an HTTP 403 response
+	Headers403 *RejournalStoreHostResponse403Headers
+	// Headers404 the parsed response headers for an HTTP 404 response
+	Headers404 *RejournalStoreHostResponse404Headers
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *RejournalStoreHostResponse409Headers
+	// HeadersDefault the parsed response headers for an HTTP default response
+	HeadersDefault *RejournalStoreHostResponseDefaultHeaders
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RejournalStoreHostResponse) GetJSON200() *StoreRejournalResult {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r RejournalStoreHostResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r RejournalStoreHostResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r RejournalStoreHostResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r RejournalStoreHostResponse) GetJSON409() *StoreConflict {
+	return r.JSON409
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r RejournalStoreHostResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RejournalStoreHostResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RejournalStoreHostResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RejournalStoreHostResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RejournalStoreHostResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // RetireStoreJournalResponse400Headers the declared response headers of an HTTP 400 response for RetireStoreJournal
 type RetireStoreJournalResponse400Headers struct {
 	TwError *string
@@ -14077,6 +14449,46 @@ func (c *ClientWithResponses) AppendStoreJournalWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseAppendStoreJournalResponse(rsp)
+}
+
+// RejournalStoreHostWithBodyWithResponse One phase of a store journal rebuild, from its object (ADR-060 I.13)
+//
+// The store's object writes its snapshot here during `…/rejournal`:
+// `begin` (returns the new incarnation), `append` (entries under it,
+// with the journal append's limits), `commit` (swaps the new journal
+// in, un-retires and pins the store). A `begin` drops a rebuild left
+// unfinished. A host must give `epoch` (lease holder at that epoch,
+// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host (the `RejournalStoreHost` operationId).
+func (c *ClientWithResponses) RejournalStoreHostWithBodyWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RejournalStoreHostResponse, error) {
+	rsp, err := c.RejournalStoreHostWithBody(ctx, id, workload, kind, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRejournalStoreHostResponse(rsp)
+}
+
+// RejournalStoreHostWithResponse One phase of a store journal rebuild, from its object (ADR-060 I.13)
+//
+// The store's object writes its snapshot here during `…/rejournal`:
+// `begin` (returns the new incarnation), `append` (entries under it,
+// with the journal append's limits), `commit` (swaps the new journal
+// in, un-retires and pins the store). A `begin` drops a rebuild left
+// unfinished. A host must give `epoch` (lease holder at that epoch,
+// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host (the `RejournalStoreHost` operationId).
+func (c *ClientWithResponses) RejournalStoreHostWithResponse(ctx context.Context, id TenantID, workload WorkloadName, kind StoreKind, name StoreName, params *RejournalStoreHostParams, body RejournalStoreHostJSONRequestBody, reqEditors ...RequestEditorFn) (*RejournalStoreHostResponse, error) {
+	rsp, err := c.RejournalStoreHost(ctx, id, workload, kind, name, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRejournalStoreHostResponse(rsp)
 }
 
 // RetireStoreJournalWithBodyWithResponse Hand a store over from its journal to replicated DO storage (ADR-060)
@@ -17437,6 +17849,120 @@ func ParseAppendStoreJournalResponse(rsp *http.Response) (*AppendStoreJournalRes
 		response.Headers409 = &headers
 	case true:
 		var headers AppendStoreJournalResponseDefaultHeaders
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.HeadersDefault = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRejournalStoreHostResponse parses an HTTP response from a RejournalStoreHostWithResponse call
+func ParseRejournalStoreHostResponse(rsp *http.Response) (*RejournalStoreHostResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RejournalStoreHostResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest StoreRejournalResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest StoreConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 400:
+		var headers RejournalStoreHostResponse400Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers400 = &headers
+	case rsp.StatusCode == 403:
+		var headers RejournalStoreHostResponse403Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers403 = &headers
+	case rsp.StatusCode == 404:
+		var headers RejournalStoreHostResponse404Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers404 = &headers
+	case rsp.StatusCode == 409:
+		var headers RejournalStoreHostResponse409Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers409 = &headers
+	case true:
+		var headers RejournalStoreHostResponseDefaultHeaders
 		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

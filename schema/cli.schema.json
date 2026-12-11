@@ -2796,6 +2796,40 @@
         "keys"
       ]
     },
+    "store rejournal": {
+      "type": "object",
+      "description": "tw store rejournal: mgmt's journal of a handed-over KV, D1 or R2 store rebuilt from its live copy and pinned (or, with --release, unpinned) (ADR-060)",
+      "properties": {
+        "workload": {
+          "type": "string"
+        },
+        "tenantID": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "d1",
+            "kv",
+            "r2"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "the store's name"
+        },
+        "store": {
+          "type": "object",
+          "description": "the store's metadata after the rebuild (mgmt's Store)"
+        }
+      },
+      "required": [
+        "workload",
+        "tenantID",
+        "kind",
+        "name"
+      ]
+    },
     "store recover": {
       "type": "object",
       "description": "tw store recover: a KV namespace or D1 database rebuilt from the journal mgmt retired when it handed over to replicated DO storage (ADR-060)",

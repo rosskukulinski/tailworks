@@ -398,6 +398,40 @@ registerStoreKind("d1", {
     }
     if (format !== undefined) s.d1Out.set(e.id, r);
   },
+  // snapshot: the database as journal entries (ADR-060 I.13), the
+  // statements `tw d1 export` writes (schema, then rows as literal
+  // INSERTs; no rows of virtual tables), batched into entries.
+  snapshot(s) {
+    const out = [];
+    let batch = [];
+    let bytes = 0;
+    const flush = () => {
+      if (batch.length) out.push({ data: encodeEntry(crypto.randomUUID(), batch) });
+      batch = [];
+      bytes = 0;
+    };
+    const add = (sql) => {
+      if (batch.length && (batch.length >= 500 || bytes + sql.length > 1 << 20)) flush();
+      batch.push({ sql, params: [], empty: false });
+      bytes += sql.length;
+    };
+    const objs = s.sql
+      .exec(
+        "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' " +
+          "ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'trigger' THEN 2 ELSE 3 END, rowid",
+      )
+      .toArray();
+    for (const o of objs) {
+      add(o.sql);
+      if (o.type !== "table" || /^\s*CREATE\s+VIRTUAL\b/i.test(o.sql)) continue;
+      const cols = s.sql.exec(`PRAGMA table_info(${qi(o.name)})`).toArray().map((c) => c.name);
+      if (!cols.length) continue;
+      const sel = `SELECT ${cols.map((c) => `quote(${qi(c)})`).join(" || ',' || ")} AS v FROM ${qi(o.name)}`;
+      for (const r of s.sql.exec(sel)) add(`INSERT INTO ${qi(o.name)} VALUES(${r.v})`);
+    }
+    flush();
+    return out;
+  },
   reset(s) {
     // The store was deleted (or deleted and created again): drop every
     // tenant object. Views and triggers go with their tables.

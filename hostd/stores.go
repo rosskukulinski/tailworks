@@ -9,6 +9,7 @@ package hostd
 //	POST /v1/store/append {kind, name, after, incarnation, entries} → {incarnation, head}
 //	POST /v1/store/status {kind, name, incarnation, applied, degraded?} → {} (storestatus.go)
 //	POST /v1/store/retire {kind, name, after, incarnation}            → store (ADR-060)
+//	POST /v1/store/rejournal {kind, name, phase, incarnation, entries} → {incarnation, head} (ADR-060)
 //
 // hostd adds what the platform can't vouch for itself: the tenant, the
 // workload and the lease epoch this host holds, so mgmt fences every read
@@ -55,6 +56,9 @@ type storeReq struct {
 
 	// read: a store recovering from its retired journal (ADR-060).
 	Retired bool `json:"retired"`
+
+	// rejournal: the phase of a journal rebuild (ADR-060 I.13).
+	Phase string `json:"phase"`
 }
 
 var storeErrStatus = map[string]int{
@@ -134,6 +138,13 @@ func (h *Host) storeAPI(inst *instance, w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, 200, res)
 	case "status":
 		h.storeStatus(w, r, wl, epoch, req)
+	case "rejournal":
+		res, err := h.mgmt.RejournalStoreHost(ctx, wl.tenantID, wl.name, req.Kind, req.Name, epoch, req.Phase, req.Incarnation, req.Entries)
+		if err != nil {
+			writeStoreError(w, asAPIError(err))
+			return
+		}
+		writeJSON(w, 200, res)
 	case "retire":
 		res, err := h.mgmt.RetireStoreJournal(ctx, wl.tenantID, wl.name, req.Kind, req.Name, epoch, req.After, req.Incarnation)
 		if err != nil {

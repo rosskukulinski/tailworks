@@ -345,6 +345,23 @@ registerStoreKind("r2", {
         throw new Error(`tw r2: unknown index entry op ${JSON.stringify(e.o)} (v${v}): written by a newer tailworks? upgrade tw-hostd`);
     }
   },
+  // snapshot: the index as journal entries (ADR-060 I.13): each object's
+  // put, each unfinished upload and its parts.
+  snapshot(s) {
+    const out = [];
+    for (const r of s.sql.exec("SELECT * FROM r2_objects ORDER BY key")) {
+      const row = decodeRow(r);
+      delete row.key;
+      out.push({ ckey: "o:" + r.key, data: JSON.stringify({ v: R2_ENTRY_V, o: "put", k: r.key, row }) });
+    }
+    for (const u of s.sql.exec("SELECT * FROM r2_uploads ORDER BY id")) {
+      out.push({ ckey: "u:" + u.id, data: JSON.stringify({ v: R2_ENTRY_V, o: "mpu", id: u.id, k: u.key, http: JSON.parse(u.http), custom: JSON.parse(u.custom), created: u.created }) });
+    }
+    for (const p of s.sql.exec("SELECT * FROM r2_parts ORDER BY upload, n")) {
+      out.push({ ckey: "p:" + p.upload + ":" + p.n, data: JSON.stringify({ v: R2_ENTRY_V, o: "part", id: p.upload, n: p.n, blob: p.blob, size: p.size, etag: p.etag, md5: p.md5 }) });
+    }
+    return out;
+  },
   // reset: the bucket's store was deleted (or deleted and created again).
   // The blobs this index pointed to belong to no live bucket: delete them.
   reset(s) {

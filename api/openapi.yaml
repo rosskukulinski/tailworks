@@ -1575,8 +1575,9 @@ paths:
         with the journal append's limits), `commit` (swaps the new journal
         in, un-retires and pins the store). A `begin` drops a rebuild left
         unfinished. A host must give `epoch` (lease holder at that epoch,
-        `409 lease_lost`).
+        `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
       x-tw-role: host
+      x-tw-audit: true
       parameters:
         - $ref: "#/components/parameters/storeEpoch"
       requestBody:

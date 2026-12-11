@@ -244,7 +244,7 @@ What the host agent (tw-hostd) calls: role `host` only, refused to every user. T
 | `POST` | `/v1/objects/{id}/credentials` | host | yes | `CreateObjectCredential` | Mint a single-use auth key for the object's node |
 | `POST` | `/v1/tenants/{id}/workloads/{workload}/secret-grants` | host | yes | `CreateWorkloadSecretGrant` | Release a workload's secret values to the lease holder |
 | `GET` | `/v1/tenants/{id}/workloads/{workload}/service-bindings/{binding}` | host | no | `GetServiceBindingTarget` | Resolve a workload's service binding to its target's entry node |
-| `POST` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host` | host | no | `RejournalStoreHost` | One phase of a store journal rebuild, from its object (ADR-060 I.13) |
+| `POST` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host` | host | yes | `RejournalStoreHost` | One phase of a store journal rebuild, from its object (ADR-060 I.13) |
 | `POST` | `/v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire` | host | yes | `RetireStoreJournal` | Hand a store over from its journal to replicated DO storage (ADR-060) |
 | `POST` | `/v1/tenants/{id}/workloads/{workload}/telemetry-grants` | host | yes | `CreateTelemetryGrant` | Release the tenant's OTLP export config to a workload's lease holder |
 | `POST` | `/v1/volumes/{id}/keys` | host | yes | `CreateVolumeKeyGrant` | Release a volume's dm-crypt data key to the lease holder |
@@ -2297,14 +2297,14 @@ store_rejournal`, `store_rejournal_release`).
 
 ### `POST /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host` — One phase of a store journal rebuild, from its object (ADR-060 I.13) (host protocol)
 
-`RejournalStoreHost` · role **host** · audited: no
+`RejournalStoreHost` · role **host** · audited: yes
 
 The store's object writes its snapshot here during `…/rejournal`:
 `begin` (returns the new incarnation), `append` (entries under it,
 with the journal append's limits), `commit` (swaps the new journal
 in, un-retires and pins the store). A `begin` drops a rebuild left
 unfinished. A host must give `epoch` (lease holder at that epoch,
-`409 lease_lost`).
+`409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

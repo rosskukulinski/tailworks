@@ -4469,7 +4469,7 @@ type ClientInterface interface {
 	// with the journal append's limits), `commit` (swaps the new journal
 	// in, un-retires and pins the store). A `begin` drops a rebuild left
 	// unfinished. A host must give `epoch` (lease holder at that epoch,
-	// `409 lease_lost`).
+	// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -4483,7 +4483,7 @@ type ClientInterface interface {
 	// with the journal append's limits), `commit` (swaps the new journal
 	// in, un-retires and pins the store). A `begin` drops a rebuild left
 	// unfinished. A host must give `epoch` (lease holder at that epoch,
-	// `409 lease_lost`).
+	// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -5923,7 +5923,7 @@ func (c *Client) AppendStoreJournal(ctx context.Context, id TenantID, workload W
 // with the journal append's limits), `commit` (swaps the new journal
 // in, un-retires and pins the store). A `begin` drops a rebuild left
 // unfinished. A host must give `epoch` (lease holder at that epoch,
-// `409 lease_lost`).
+// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 //
 // Takes any type of body and a specified content type.
 //
@@ -5947,7 +5947,7 @@ func (c *Client) RejournalStoreHostWithBody(ctx context.Context, id TenantID, wo
 // with the journal append's limits), `commit` (swaps the new journal
 // in, un-retires and pins the store). A `begin` drops a rebuild left
 // unfinished. A host must give `epoch` (lease holder at that epoch,
-// `409 lease_lost`).
+// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -9448,7 +9448,7 @@ type ClientWithResponsesInterface interface {
 	// with the journal append's limits), `commit` (swaps the new journal
 	// in, un-retires and pins the store). A `begin` drops a rebuild left
 	// unfinished. A host must give `epoch` (lease holder at that epoch,
-	// `409 lease_lost`).
+	// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9462,7 +9462,7 @@ type ClientWithResponsesInterface interface {
 	// with the journal append's limits), `commit` (swaps the new journal
 	// in, un-retires and pins the store). A `begin` drops a rebuild left
 	// unfinished. A host must give `epoch` (lease holder at that epoch,
-	// `409 lease_lost`).
+	// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -14458,7 +14458,7 @@ func (c *ClientWithResponses) AppendStoreJournalWithResponse(ctx context.Context
 // with the journal append's limits), `commit` (swaps the new journal
 // in, un-retires and pins the store). A `begin` drops a rebuild left
 // unfinished. A host must give `epoch` (lease holder at that epoch,
-// `409 lease_lost`).
+// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -14478,7 +14478,7 @@ func (c *ClientWithResponses) RejournalStoreHostWithBodyWithResponse(ctx context
 // with the journal append's limits), `commit` (swaps the new journal
 // in, un-retires and pins the store). A `begin` drops a rebuild left
 // unfinished. A host must give `epoch` (lease holder at that epoch,
-// `409 lease_lost`).
+// `409 lease_lost`). The commit is audited (`kind: store_rejournal`).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

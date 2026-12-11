@@ -152,6 +152,10 @@ type twEnv struct {
 
 	// scheme is the -do-bucket scheme: "" (s3) or "gs" (gcs_test.go).
 	scheme string
+
+	// r2Bucket: hosts started after it is set keep R2 blobs in this RustFS
+	// bucket (-r2-backend s3) instead of on their own disk (stores_test.go).
+	r2Bucket string
 }
 
 // newTwEnv starts mgmt and a tailnet client; hosts come from startHost.
@@ -262,6 +266,11 @@ func (e *twEnv) startHost(id string, noBucket bool) {
 			scheme = e.scheme
 		}
 		args = append(args, "-do-bucket", scheme+"://"+e.bucket+"/tw", "-do-bucket-endpoint", "http://"+e.rf.addr, "-do-bucket-credentials", e.credFile)
+	}
+	if e.r2Bucket != "" {
+		cf := filepath.Join(e.dir, "r2.env")
+		os.WriteFile(cf, []byte("TW_R2_S3_ACCESS_KEY_ID="+e.rf.key+"\nTW_R2_S3_SECRET_ACCESS_KEY="+e.rf.secret+"\n"), 0o600)
+		args = append(args, "-r2-backend", "s3", "-r2-s3-endpoint", "http://"+e.rf.addr, "-r2-s3-bucket", e.r2Bucket, "-r2-s3-credentials-file", cf)
 	}
 	e.start(id, "tw-hostd", args...)
 	for i := 0; ; i++ {

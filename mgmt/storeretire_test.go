@@ -76,17 +76,17 @@ func TestStoreRetire(t *testing.T) {
 	}
 }
 
-// Only KV and D1 move to replicated DO storage: the R2 index stays
-// journaled for the blob sweep (ADR-060 T.26). D1 retires like KV.
+// KV, D1 and (since ADR-060 step 5a) R2 indexes move to replicated DO
+// storage; any other kind keeps its journal.
 func TestStoreRetireKinds(t *testing.T) {
 	t.Parallel()
 	s := newStoreEnv(t)
 	h1 := s.e.asHost("h1")
-	for _, kind := range []string{"r2", "d1"} {
+	for _, kind := range []string{"zz", "r2", "d1"} {
 		var r StoreAppendResult
 		h1.ok("POST", s.storePath(kind, "things", "journal", s.epoch), map[string]any{"after": 0, "entries": []any{entry("", "x")}}, &r)
 		body := map[string]any{"after": r.Head, "incarnation": r.Incarnation}
-		if kind == "r2" {
+		if kind == "zz" {
 			h1.fail("POST", s.storePath(kind, "things", "retire", s.epoch), body, 409, "store_not_replicable")
 			continue
 		}

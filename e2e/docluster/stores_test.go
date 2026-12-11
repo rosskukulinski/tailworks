@@ -27,7 +27,8 @@ func (e *twEnv) storesBundle() string {
 	os.WriteFile(filepath.Join(app, "tailworks.jsonc"), []byte(`{"name": "kv", "tailnet": {"tags": ["tag:ttest"]}}`), 0o644)
 	os.WriteFile(filepath.Join(app, "wrangler.jsonc"), []byte(`{"name": "kv", "main": "src/index.js", "compatibility_date": "2026-04-01",
   "d1_databases": [{"binding": "DB", "database_name": "notes", "database_id": "00000000-0000-4000-8000-0000000000d1"}],
-  "kv_namespaces": [{"binding": "CACHE", "id": "cache"}]}`), 0o644)
+  "kv_namespaces": [{"binding": "CACHE", "id": "cache"}],
+  "r2_buckets": [{"binding": "FILES", "bucket_name": "files"}]}`), 0o644)
 	os.WriteFile(filepath.Join(app, "src", "index.js"), []byte(`export default { async fetch(req, env) {
   const u = new URL(req.url);
   try {
@@ -36,6 +37,10 @@ func (e *twEnv) storesBundle() string {
       const r = await env.DB.prepare("INSERT INTO notes (body) VALUES (?)").bind(u.searchParams.get("body")).run();
       return Response.json({ id: r.meta.last_row_id });
     }
+    if (u.pathname === "/r2put") {
+      await env.FILES.put(u.searchParams.get("k"), u.searchParams.get("v"));
+      return Response.json({ ok: true });
+    }
     if (u.pathname === "/kvput") {
       await env.CACHE.put(u.searchParams.get("k"), u.searchParams.get("v"));
       return Response.json({ ok: true });
@@ -43,7 +48,9 @@ func (e *twEnv) storesBundle() string {
     const { results } = await env.DB.prepare("SELECT id, body, r, at FROM notes ORDER BY id").all();
     const kv = {};
     for (const k of (await env.CACHE.list()).keys) kv[k.name] = await env.CACHE.get(k.name);
-    return Response.json({ notes: results, kv });
+    const r2 = {};
+    for (const o of (await env.FILES.list()).objects) r2[o.key] = await (await env.FILES.get(o.key)).text();
+    return Response.json({ notes: results, kv, r2 });
   } catch (e) { return Response.json({ error: String(e.message) }, { status: 500 }); }
 } };`), 0o644)
 	files, err := hostdtest.Build(app, nil)
@@ -57,6 +64,7 @@ func (e *twEnv) storesBundle() string {
 type storesDump struct {
 	Notes []map[string]any  `json:"notes"`
 	KV    map[string]string `json:"kv"`
+	R2    map[string]string `json:"r2"`
 	Error string            `json:"error"`
 }
 
@@ -122,6 +130,8 @@ func TestStoresReplicated(t *testing.T) {
 	rf := startRustFS(t)
 	rf.bucket(t, "stores")
 	e := newTwEnv(t, rf, "stores")
+	rf.bucket(t, "stores-r2")
+	e.r2Bucket = "stores-r2" // R2 blobs follow the workload between hosts
 	e.startHost("h1", false)
 	e.startHost("h2", false)
 	bundle := e.storesBundle()
@@ -149,9 +159,14 @@ func TestStoresReplicated(t *testing.T) {
 		waitFor(t, e, 30*time.Second, "kv put", func() bool {
 			return e.storesGet(d1.Endpoint.MagicDNS, fmt.Sprintf("/kvput?k=k%02d&v=v%02d", i, i), nil) == nil
 		})
+		if i < 5 {
+			waitFor(t, e, 30*time.Second, "r2 put", func() bool {
+				return e.storesGet(d1.Endpoint.MagicDNS, fmt.Sprintf("/r2put?k=f%02d&v=body%02d", i, i), nil) == nil
+			})
+		}
 	}
 	var want storesDump
-	if err := e.storesGet(d1.Endpoint.MagicDNS, "/dump", &want); err != nil || len(want.Notes) != 20 || len(want.KV) != 20 {
+	if err := e.storesGet(d1.Endpoint.MagicDNS, "/dump", &want); err != nil || len(want.Notes) != 20 || len(want.KV) != 20 || len(want.R2) != 5 {
 		t.Fatalf("dump on h1: %+v %v", want, err)
 	}
 	wantSQL := e.d1Export()
@@ -159,10 +174,10 @@ func TestStoresReplicated(t *testing.T) {
 	// ADR-060 step 3: both stores handed over to replicated DO storage, and
 	// the writes after that never reached mgmt's journal.
 	retired := map[string]storeInfo{}
-	for _, st := range [][2]string{{"d1", "notes"}, {"kv", "cache"}} {
+	for _, st := range [][2]string{{"d1", "notes"}, {"kv", "cache"}, {"r2", "files"}} {
 		var si storeInfo
 		waitFor(t, e, 30*time.Second, st[0]+" store handed over", func() bool { si = e.storeInfo(st[0], st[1]); return si.Retired != nil })
-		if si.Head != si.Retired.Seq || si.Head > 2 {
+		if si.Head != si.Retired.Seq || si.Head > 2 { // the first write journals (it creates the store), then it hands over
 			t.Errorf("%s/%s: journal head %d, retired at %d: the writes after the first went to mgmt's journal", st[0], st[1], si.Head, si.Retired.Seq)
 		}
 		retired[st[0]] = si
@@ -200,6 +215,20 @@ func TestStoresReplicated(t *testing.T) {
 		t.Fatalf("the admin writes went to mgmt's journal: head %d, was %d", si.Head, retired["kv"].Head)
 	}
 	t.Logf("tw kv key list/get/put/delete on the replicated namespace work through its host; mgmt's journal untouched")
+
+	// ADR-060 step 5a: the R2 index handed over too, and mgmt's two readers
+	// of it (tw r2 object ls, the blob sweep's question) ask its host.
+	r2API := "/v1/tenants/" + e.tenant + "/workloads/kv/stores/r2/files"
+	var objs struct{ Items []struct{ Key string } }
+	if code, b := e.do("GET", r2API+"/objects", nil, &objs); code != 200 || len(objs.Items) != 5 || objs.Items[0].Key != "f00" {
+		t.Fatalf("tw r2 object ls on the replicated index: %d %s", code, b)
+	}
+	var refs struct{ Referenced []string }
+	fake := strings.Repeat("0", 32)
+	if code, b := e.do("POST", r2API+"/referenced", map[string]any{"ids": []string{fake}}, &refs); code != 200 || len(refs.Referenced) != 0 {
+		t.Fatalf("referenced blobs on the replicated index: %d %s", code, b)
+	}
+	t.Logf("tw r2 object ls (%d objects) and the sweep's question work through the index's host", len(objs.Items))
 	t.Logf("h1: %d D1 rows, %d KV keys; export %d bytes", len(want.Notes), len(want.KV), len(wantSQL))
 
 	check := func(where string, d twDeployment) {
@@ -210,6 +239,9 @@ func TestStoresReplicated(t *testing.T) {
 		})
 		if !reflect.DeepEqual(got.Notes, want.Notes) {
 			t.Errorf("%s: D1 rows differ from h1's (a rebuild from mgmt's journal re-evaluates random() and the timestamp):\n got %v\nwant %v", where, got.Notes, want.Notes)
+		}
+		if !reflect.DeepEqual(got.R2, want.R2) {
+			t.Errorf("%s: R2 objects differ:\n got %v\nwant %v", where, got.R2, want.R2)
 		}
 		if !reflect.DeepEqual(got.KV, want.KV) {
 			t.Errorf("%s: KV differs:\n got %v\nwant %v", where, got.KV, want.KV)
@@ -237,7 +269,7 @@ func TestStoresReplicated(t *testing.T) {
 	d3 := deployTo("h1", false)
 	check("h1 after h2 was killed", d3)
 	for kind, was := range retired {
-		if now := e.storeInfo(kind, map[string]string{"d1": "notes", "kv": "cache"}[kind]); now.Head != was.Head {
+		if now := e.storeInfo(kind, map[string]string{"d1": "notes", "kv": "cache", "r2": "files"}[kind]); now.Head != was.Head {
 			t.Errorf("%s: journal head moved from %d to %d after hand-over", kind, was.Head, now.Head)
 		}
 	}

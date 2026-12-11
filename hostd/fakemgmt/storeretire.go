@@ -28,7 +28,7 @@ func (s *Server) retireJournal(w http.ResponseWriter, r *http.Request) {
 	if !s.fenceStore(w, r) {
 		return
 	}
-	if k := r.PathValue("kind"); k != "kv" && k != "d1" {
+	if k := r.PathValue("kind"); k != "kv" && k != "d1" && k != "r2" {
 		writeErr(w, 409, "store_not_replicable", k+" stores keep their journal")
 		return
 	}

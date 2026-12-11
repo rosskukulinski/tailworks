@@ -1518,6 +1518,84 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal:
+    parameters:
+      - $ref: "#/components/parameters/tenantID"
+      - $ref: "#/components/parameters/workloadName"
+      - $ref: "#/components/parameters/storeKind"
+      - $ref: "#/components/parameters/storeName"
+    post:
+      tags: [stores]
+      operationId: RejournalStore
+      summary: Rebuild a handed-over store's journal from its live copy (`tw store rejournal`)
+      description: |
+        The way back from replicated DO storage to mgmt's journal (ADR-060
+        I.13), before the DO bucket is turned off: the store's object on
+        the workload's host snapshots its tables as journal entries under
+        a new incarnation, the store is journaled again, and it is pinned
+        (`journalPinnedAt`) so it doesn't hand over again. A host without
+        the bucket then rebuilds the store from mgmt's journal. The
+        workload must be running; its writes to the store wait meanwhile.
+        `{"release": true}` removes the pin, so the store hands over again
+        where its workload's DO storage is replicated. `400 bad_request`
+        for a store that is journaled already. Audited (`kind:
+        store_rejournal`, `store_rejournal_release`).
+      x-tw-role: admin|tenant:data
+      x-tw-audit: true
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StoreRejournal" }
+      responses:
+        "200":
+          description: Rebuilt (or released).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Store" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/rejournal-host:
+    parameters:
+      - $ref: "#/components/parameters/tenantID"
+      - $ref: "#/components/parameters/workloadName"
+      - $ref: "#/components/parameters/storeKind"
+      - $ref: "#/components/parameters/storeName"
+    post:
+      tags: [stores]
+      operationId: RejournalStoreHost
+      summary: One phase of a store journal rebuild, from its object (ADR-060 I.13)
+      description: |
+        The store's object writes its snapshot here during `…/rejournal`:
+        `begin` (returns the new incarnation), `append` (entries under it,
+        with the journal append's limits), `commit` (swaps the new journal
+        in, un-retires and pins the store). A `begin` drops a rebuild left
+        unfinished. A host must give `epoch` (lease holder at that epoch,
+        `409 lease_lost`).
+      x-tw-role: host
+      parameters:
+        - $ref: "#/components/parameters/storeEpoch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StoreRejournalHost" }
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoreRejournalResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/StoreConflict" }
+        default: { $ref: "#/components/responses/Error" }
+
   /v1/tenants/{id}/workloads/{workload}/stores/{kind}/{name}/retire:
     parameters:
       - $ref: "#/components/parameters/tenantID"
@@ -6472,6 +6550,8 @@ components:
         `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host),
         `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`),
         `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over),
+        `store_rejournal` (a handed-over store's journal rebuilt from its live copy and pinned, `tw store rejournal`),
+        `store_rejournal_release` (that pin removed, `tw store rejournal --release`),
         `queue_create` (a queue created, by its first use or an admin),
         `queue_delete` (a queue, its messages and its data key deleted),
         `queue_purge` (every message of a queue deleted),
@@ -6561,6 +6641,8 @@ components:
         - store_retire
         - store_recover
         - store_journal_purge
+        - store_rejournal
+        - store_rejournal_release
         - queue_create
         - queue_delete
         - queue_purge
@@ -6871,6 +6953,7 @@ components:
         updatedAt: { type: integer, format: int64 }
         degraded: { $ref: "#/components/schemas/StoreDegraded" }
         retired: { $ref: "#/components/schemas/StoreRetired" }
+        journalPinnedAt: { type: integer, format: int64, description: "The journal was rebuilt from the live copy (`tw store rejournal`) and the store stays journaled until released (ms). Absent: not pinned." }
     StoreDegraded:
       type: object
       description: "The journal entry a store's object could not apply, as its host last reported it (`store_degraded`). Absent: no host reports the store degraded."
@@ -6890,6 +6973,28 @@ components:
         at: { type: integer, format: int64, description: When it was retired (ms). }
         host: { type: string, description: The host whose store object retired it (empty in local dev). }
         journalPurgedAt: { type: integer, format: int64, description: "When mgmt deleted the retired journal (ms; 7 days after the hand-over). Absent: it is kept, and `…/recover` can use it." }
+    StoreRejournal:
+      type: object
+      properties:
+        release: { type: boolean, description: "Remove the pin instead of rebuilding: the store hands over again where its workload's DO storage is replicated." }
+      additionalProperties: false
+    StoreRejournalHost:
+      type: object
+      required: [phase]
+      properties:
+        phase: { type: string, enum: [begin, append, commit] }
+        incarnation: { type: string, description: "append, commit: the incarnation begin returned." }
+        entries:
+          type: array
+          maxItems: 128
+          items: { $ref: "#/components/schemas/StoreEntryIn" }
+      additionalProperties: false
+    StoreRejournalResult:
+      type: object
+      required: [incarnation, head]
+      properties:
+        incarnation: { type: string }
+        head: { type: integer, format: int64, description: The last seq written. }
     StoreRetire:
       type: object
       required: [after, incarnation]

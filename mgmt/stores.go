@@ -89,6 +89,15 @@ type StoreInfo struct {
 	// Retired: the journal was handed over to replicated DO storage
 	// (storeretire.go, ADR-060); nil while the store is journaled.
 	Retired *StoreRetired `json:"retired,omitempty"`
+
+	// JournalPinnedAt: the journal was rebuilt from the live copy
+	// (`tw store rejournal`, storerejournal.go) and the store stays
+	// journaled until released (unix ms; 0 = not pinned).
+	JournalPinnedAt int64 `json:"journalPinnedAt,omitempty"`
+	// rejournalInc and rejournalHead: a rebuild in progress (its new
+	// incarnation and the last seq written).
+	rejournalInc  string
+	rejournalHead int64
 }
 
 // StoreEntryIn is one entry to append: an optional compaction key and the

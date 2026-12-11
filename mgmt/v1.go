@@ -1543,7 +1543,7 @@ func (s *Server) roleGate(roles map[string]string, mux *http.ServeMux) http.Hand
 			// create, ready) except audit batches, which keep readJSON's limit,
 			// and store journal appends (stores.go), which have their own.
 			limit := int64(hostBodyLimit)
-			if pattern == storeAppendPattern {
+			if pattern == storeAppendPattern || pattern == storeRejournalHostPattern { // storerejournal.go
 				limit = storeAppendBodyLimit
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)

@@ -133,3 +133,31 @@ func (c *Client) RetireStoreJournal(ctx context.Context, tenantID, workload, kin
 	err = result(resp.HTTPResponse, resp.Body, &out)
 	return out, err
 }
+
+// RejournalStoreHost runs one phase ("begin", "append", "commit") of a
+// rebuild of a handed-over store's journal from its live copy (ADR-060
+// I.13), as the lease holder at epoch.
+func (c *Client) RejournalStoreHost(ctx context.Context, tenantID, workload, kind, name string, epoch int64, phase, inc string, entries []StoreEntryIn) (StoreAppendResult, error) {
+	body := v1.StoreRejournalHost{Phase: v1.StoreRejournalHostPhase(phase)}
+	if inc != "" {
+		body.Incarnation = &inc
+	}
+	if len(entries) > 0 {
+		es := make([]v1.StoreEntryIn, len(entries))
+		for i, e := range entries {
+			es[i].Data = e.Data
+			if e.CKey != "" {
+				k := e.CKey
+				es[i].Ckey = &k
+			}
+		}
+		body.Entries = &es
+	}
+	resp, err := c.V1().RejournalStoreHostWithResponse(ctx, tenantID, workload, kind, name, &v1.RejournalStoreHostParams{Epoch: &epoch}, body)
+	if err != nil {
+		return StoreAppendResult{}, err
+	}
+	var out StoreAppendResult
+	err = result(resp.HTTPResponse, resp.Body, &out)
+	return out, err
+}

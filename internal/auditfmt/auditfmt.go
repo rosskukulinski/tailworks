@@ -63,7 +63,11 @@ func Describe(kind, objectID, actingFor, code string, d map[string]any, name fun
 		}
 		return fmt.Sprintf("device %v deleted (%v ms)", d["nodeID"], d["ms"])
 	case "deny":
-		return fmt.Sprintf("%s %v", code, d["message"])
+		// Not every refusal carries a message; never print "<nil>".
+		if m, ok := d["message"]; ok && m != nil && m != "" {
+			return fmt.Sprintf("%s %v", code, m)
+		}
+		return code
 	// Worker secrets: names only, never values.
 	case "secret_put":
 		return fmt.Sprintf("secret %v of %v set by %s", d["name"], d["workload"], orDash(actingFor))

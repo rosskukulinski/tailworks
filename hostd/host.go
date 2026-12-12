@@ -400,6 +400,9 @@ type Host struct {
 	// tenantpurge.go: deleted tenants' local state.
 	tenantPurge tenantPurgeState
 
+	// statusunassigned.go: workloads the last sync found no longer assigned (#835).
+	statusUnassigned map[string]bool
+
 	// workloadpurge.go: forgotten workloads' local state.
 	workloadPurge workloadPurgeState
 }
@@ -910,6 +913,7 @@ func (h *Host) syncAssignments(ctx context.Context) error {
 			go h.applyPublic(w, a.Public)
 		}
 	}
+	h.setStatusUnassigned(want) // statusunassigned.go (#835)
 	h.mu.Lock()
 	var gone []*workload
 	for k, w := range h.workloads {

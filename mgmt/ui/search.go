@@ -35,6 +35,9 @@ type objectsData struct {
 	Page                                int  // 1-based
 	PrevURL, NextURL                    string
 	Errors                              []string
+
+	// Hidden: without ?status= or ?all=1, only live objects (hidden.go).
+	Hidden hideToggle
 }
 
 func (u *ui) objects(w http.ResponseWriter, r *http.Request) {
@@ -56,8 +59,12 @@ func (u *ui) objects(w http.ResponseWriter, r *http.Request) {
 	if d.Workload != "" {
 		api.Set("workload", d.Workload)
 	}
-	if d.State != "" {
+	d.Hidden = newHideToggle(r, "") // hidden.go
+	switch {
+	case d.State != "": // an explicit status wins over the default
 		api.Set("state", d.State)
+	case !d.Hidden.ShowAll:
+		api["state"] = LiveStatuses
 	}
 	if tag := d.Tag; tag != "" {
 		if !strings.HasPrefix(tag, "tag:") {
@@ -91,6 +98,9 @@ func (u *ui) objects(w http.ResponseWriter, r *http.Request) {
 		}
 		if d.Human != "" {
 			v.Set("human", d.Human)
+		}
+		if d.Hidden.ShowAll {
+			v.Set("all", "1")
 		}
 		if p > 1 {
 			v.Set("page", strconv.Itoa(p))

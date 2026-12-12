@@ -35,9 +35,6 @@
 #   microvm-amd64  the Firecracker tier on KVM with the SHIPPED amd64 guest:
 #                  e2e-vm (storage, bindings, isolation, egress, kill,
 #                  redeploy) and e2e-container (Sandbox SDK).
-#   tailnet        the real-tailnet suites, one at a time on the test
-#                  tailnets: e2e-real, e2e-oauth, e2e-public (Funnel),
-#                  e2e-svc, e2e-svc-caps, e2e-mm-svc, e2e-coldid-real.
 #   linux-amd64    e2e-linux's ubuntu24-amd64 row from the linux-amd64
 #                  tarball, natively (Lima + qemu on the runner's KVM).
 #
@@ -53,6 +50,12 @@
 #                  linux-arm64 tarball, three Lima VMs at a time.
 #   mac-linuxvm    real tailnet: e2e-linux-vm and e2e-linux-reboot (the
 #                  microVM tier from the arm64 tarball, host reboots).
+#   tailnet        the real-tailnet suites, one at a time on the test
+#                  tailnets: e2e-real, e2e-oauth, e2e-public (Funnel),
+#                  e2e-svc, e2e-svc-caps, e2e-mm-svc, e2e-coldid-real. Here,
+#                  not hosted, so the shared Let's Encrypt cache
+#                  (~/.cache/tailworks-e2e/acme) persists between runs and
+#                  the fixed-name Service certificates are reused (#831).
 #   mac-cli        real tailnet: e2e-mac, e2e-multi. After `tailnet`: both
 #                  write policy.
 # The Linux jobs run alongside `tailnet` on tailnet 1 (they only read the
@@ -589,27 +592,22 @@ jobs:
   # Real tailnet, one suite at a time (they share the test tailnets). Starts
 # right away, not after gates: the draft needs both anyway, and waiting cost
 # ~20 min of every run.
+  # Self-hosted (#831): the suites share one Let's Encrypt account and certs
+  # dir (~/.cache/tailworks-e2e/acme), which only persists on a machine of
+  # our own. On a fresh hosted runner every run asked for new certificates
+  # for the fixed Service names and hit Let's Encrypt's limit of 5 per name
+  # per week. The keys stay on the runner, never in the Actions cache.
   tailnet:
     needs: setup
     if: github.event.inputs.only == '' || contains(format(',{0},', github.event.inputs.only), ',tailnet,')
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64, tw-release]
     environment: release
     timeout-minutes: 180
-    services:
-      postgres: # e2e-mm-svc's mgmt store
-        image: postgres:17-alpine
-        env:
-          POSTGRES_PASSWORD: twtest
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     env:
       TAILNET1: ${{ secrets.TW_E2E_TAILNET1 }}
-      TW_MM_PG_DSN: postgres://postgres:twtest@127.0.0.1:5432/postgres?sslmode=disable
+      # e2e-mm-svc's mgmt store: a Postgres of this run's own (no service
+      # containers on a macOS runner; other runner instances share Docker).
+      TW_PG_CONTAINER: tw-release-pg-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -617,6 +615,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # Self-hosted: no cache restore into the machine user's own Go module cache.
+          cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -625,6 +625,17 @@ jobs:
           K1: ${{ secrets.TW_E2E_TAILNET1_API_KEY }}
           K2: ${{ secrets.TW_E2E_TAILNET2_API_KEY }}
         run: scripts/ci-ts-creds.sh
+      - name: Postgres for e2e-mm-svc (Docker, a free loopback port)
+        run: |
+          docker run -d --rm --name "$TW_PG_CONTAINER" -e POSTGRES_PASSWORD=twtest -p 127.0.0.1::5432 postgres:17-alpine
+          for _ in $(seq 60); do
+            docker exec "$TW_PG_CONTAINER" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker exec "$TW_PG_CONTAINER" pg_isready -U postgres -h 127.0.0.1
+          port=$(docker port "$TW_PG_CONTAINER" 5432/tcp | sed -n 's/^127\.0\.0\.1:\([0-9]*\)$/\1/p' | head -n 1)
+          [ -n "$port" ] || { echo "::error::no host port for $TW_PG_CONTAINER"; exit 1; }
+          echo "TW_MM_PG_DSN=postgres://postgres:twtest@127.0.0.1:$port/postgres?sslmode=disable" >>"$GITHUB_ENV"
       - name: make deps
         run: make deps
       - name: make e2e-real (identity, egress, kill)
@@ -641,9 +652,11 @@ jobs:
         run: scripts/ci-suite.sh make e2e-mm-svc
       - name: make e2e-coldid-real
         run: scripts/ci-suite.sh make e2e-coldid-real
-      - name: Remove the credential files
+      - name: Remove the credential files and the Postgres container
         if: always()
-        run: rm -rf "$RUNNER_TEMP/ts-creds"
+        run: |
+          rm -rf "$RUNNER_TEMP/ts-creds"
+          docker rm -f "$TW_PG_CONTAINER" >/dev/null 2>&1 || true
 
   # Self-hosted: the vz microVM tier on the SHIPPED vz guest.
   # -o vz-assets: test the artifact, don't rebuild it.

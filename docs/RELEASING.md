@@ -342,15 +342,20 @@ scripts/release-notes.sh v0.1.0 v0.2.0
 
 The vz tier and nested KVM need real Apple silicon, which hosted macOS
 runners don't offer, so the `mac-*` jobs run on a self-hosted runner with
-the labels `self-hosted, macOS, ARM64, tw-release`. The machine needs Go
+the labels `self-hosted, macOS, ARM64, tw-release`. The `tailnet` job runs
+there too: its suites share one Let's Encrypt account and certificate
+directory (`~/.cache/tailworks-e2e/acme`), which must persist between runs
+so the fixed Service names reuse their certificates instead of hitting
+Let's Encrypt's limit of 5 per name per week. Keep that directory when
+cleaning the machine. The machine needs Go
 and Node (the setup actions install them), Docker (OrbStack or Docker
-Desktop, for the sandbox images), `mkfs.erofs` (`brew install
+Desktop, for the sandbox images and `tailnet`'s Postgres), `mkfs.erofs` (`brew install
 erofs-utils`), `jq`, Lima with a running-capable dev VM, and the
 nested-virt VM from `e2e/linuxvm/twl-kvm-u24.yaml`. The Linux distro rows
 of `e2e-linux` are created on demand. Plan for tens of GiB free: the guests,
 sandbox images (cached in `~/tw-ci-cache`) and Lima VMs.
 
-Five `mac-*` jobs run per release, so register two or three runner
+Six self-hosted jobs run per release, so register two or three runner
 instances on a big machine (each its own directory and `./config.sh
 --name <host>-<n>`). The jobs use different Lima VMs and share the image
 cache under a lock. Budget memory for the dev VM (16 GiB), the nested-virt VM

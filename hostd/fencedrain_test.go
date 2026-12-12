@@ -113,15 +113,28 @@ func TestFenceClosesOpenWebSockets(t *testing.T) {
 		t.Fatal(err)
 	}
 	// revoked: when h1 starts stopping the workload (its status turns
-	// "stopped" before anything else in undeploy).
+	// "stopped" before anything else in undeploy). Once the undeploy is
+	// done, h1's next assignment sync no longer lists the workload and its
+	// status leaves it out (#835): if a loaded runner's poll missed the
+	// stopped window, time from when it left the status, a later (looser)
+	// bound.
 	var revoked time.Time
 	for deadline := time.Now().Add(30 * time.Second); revoked.IsZero(); time.Sleep(2 * time.Millisecond) {
+		listed := false
 		for _, w := range e.Host.Status().Workloads {
-			if w.Workload == "wsfence" && w.Status == "stopped" {
+			if w.Workload != "wsfence" {
+				continue
+			}
+			listed = true
+			if w.Status == "stopped" {
 				revoked = time.Now()
 			}
 		}
-		if time.Now().After(deadline) {
+		if !listed {
+			revoked = time.Now()
+			t.Log("the poll missed the stopped status; timing from when the workload left h1's status")
+		}
+		if revoked.IsZero() && time.Now().After(deadline) {
 			t.Fatal("h1 never stopped the workload after the move")
 		}
 	}

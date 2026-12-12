@@ -1167,7 +1167,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "description": "the host's workloads as tw-hostd reports them (Go field names: TenantID, Workload, DeploymentID, Status, Error, ...)"
+            "description": "the host's workloads as tw-hostd reports them, without those it stopped because they are no longer assigned to it (Go field names: TenantID, Workload, DeploymentID, Status, Error, ...)"
           }
         },
         "objectsByStatus": {

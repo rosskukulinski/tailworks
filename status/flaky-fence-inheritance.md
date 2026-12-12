@@ -22,3 +22,4 @@ can fire slightly before FenceAfter measured from the partition (seen at
 - `go test ./hostd -run 'TestContainerFenceInheritance$' -count=20 -v` with
   load average ~80 (other agents' jobs plus one `yes` per CPU): 20/20 pass,
   stop times 983 ms to 1.15 s.
+- `make lint` and `make test` after merging `origin/master`: pass.

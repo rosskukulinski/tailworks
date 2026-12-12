@@ -5087,7 +5087,16 @@ type WorkloadForgotten struct {
 	Hosts []string `json:"hosts"`
 
 	// Objects Killed and failed objects deleted.
-	Objects  int    `json:"objects"`
+	Objects int `json:"objects"`
+
+	// Queues Tenant queues deleted (the ones no other workload declares), with their messages.
+	Queues int `json:"queues"`
+
+	// Secrets Secrets deleted.
+	Secrets int `json:"secrets"`
+
+	// Stores Platform stores (KV, D1, R2) deleted, with their journals and data keys.
+	Stores   int    `json:"stores"`
 	Workload string `json:"workload"`
 }
 

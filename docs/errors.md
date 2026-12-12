@@ -591,7 +591,7 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 409 · mgmt, cli. **When:** `tw deploy` of a workload name that was just forgotten (`tw undeploy --forget`), while a live host that ran it still hasn't deleted its old Durable Object storage. The deploy waits up to 20 s for it first, so the new deployment can't start on the old storage. **Fix:** retry; the hosts purge it at their next heartbeat. `tw host ls` shows whether a host is up; if one stays unreachable, `tw host rm` it.
 
 ### workload_running
-409 · mgmt, cli. **When:** `DELETE /v1/tenants/{id}/workloads/{workload}` (forget) of a workload whose latest deployment is still running, or while a deploy of it holds its lease. **Fix:** `tw undeploy <workload> --forget` undeploys it first, then forgets it.
+409 · mgmt, cli. **When:** `DELETE /v1/tenants/{id}/workloads/{workload}` (forget) of a workload whose latest deployment is still running, or while a deploy of it holds its lease, or while a replica (`<workload>--r<n>`) or preview of it still runs: they run with its stores and secrets, which the forget deletes. **Fix:** `tw undeploy <workload> --forget` undeploys it first, then forgets it; undeploy a running replica or preview it names first.
 
 ### wrangler_required
 1 · cli. **When:** `tw deploy --wrangler` / `tw dev --wrangler` found no wrangler CLI (`$TW_WRANGLER`, the project's `node_modules/.bin/wrangler`, or `wrangler` on PATH). **Fix:** `npm install --save-dev wrangler`, or drop `--wrangler` to bundle with tailworks' built-in esbuild ([wrangler.md](wrangler.md)).

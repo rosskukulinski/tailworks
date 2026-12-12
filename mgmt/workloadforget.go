@@ -30,9 +30,9 @@ import (
 //     (purgeWorkloads), and reports it done (purgedWorkloads). A host
 //     that is offline gets it when it comes back.
 //
-// The workload's stores, secrets, policy and the audit chain stay: they
-// can outlive a deployment and serve a new one under the same name. The
-// lease row stays too (released), so lease epochs stay monotonic.
+// Its stores, queues it alone declared, secrets and volume key go too
+// (workloadforgetdata.go): only the audit chain stays. The lease row stays
+// (released), so lease epochs stay monotonic.
 //
 // A purge must never reach data of a new deployment under the same name.
 // So a deploy of the name waits (briefly) until the live hosts with a
@@ -45,6 +45,11 @@ type WorkloadForgotten struct {
 	Workload    string `json:"workload"`
 	Deployments int64  `json:"deployments"`
 	Objects     int64  `json:"objects"`
+	// Stores, Queues and Secrets count the platform stores, tenant queues
+	// and secrets deleted with it (workloadforgetdata.go).
+	Stores  int64 `json:"stores"`
+	Queues  int64 `json:"queues"`
+	Secrets int64 `json:"secrets"`
 	// Hosts are the hosts asked to delete the workload's local state.
 	Hosts []string `json:"hosts"`
 }
@@ -83,6 +88,14 @@ func (m *Mgmt) ForgetWorkload(ctx context.Context, tenantID, workload, reason, b
 	if !found {
 		return res, errf(404, "unknown_workload", "no deployment of %s for tenant %s", workload, t.ID)
 	}
+	ds, ok := m.store.(workloadDataStore)
+	if !ok {
+		return res, errf(501, "internal", "this mgmt store can't forget workloads")
+	}
+	queues, err := m.forgetPrecheck(ctx, t.ID, workload, latest) // workloadforgetdata.go
+	if err != nil {
+		return res, err
+	}
 	if reason == "" {
 		reason = "forgotten"
 	}
@@ -91,6 +104,14 @@ func (m *Mgmt) ForgetWorkload(ctx context.Context, tenantID, workload, reason, b
 		return res, asAPIError(err)
 	}
 	m.deleteDeadDevices(ctx, dead, "forget") // redeploy.go
+	incs, err := ds.WorkloadDataIncs(ctx, t.ID, workload, queues)
+	if err != nil {
+		return res, asAPIError(err)
+	}
+	secrets, err := m.forgetCustody(ctx, t.ID, workload, incs) // secrets, volume key, data keys: first
+	if err != nil {
+		return res, err
+	}
 	byID := map[string]Object{}
 	ids := make([]string, 0, len(dead))
 	for _, o := range dead {
@@ -100,7 +121,8 @@ func (m *Mgmt) ForgetWorkload(ctx context.Context, tenantID, workload, reason, b
 	l := m.tenantLock(t.ID)
 	l.Lock()
 	gone, err := fs.ForgetWorkload(ctx, workloadForget{TenantID: t.ID, Workload: workload, Objects: ids,
-		PublicTailnet: publicTailnet(t), PublicName: t.Name(workload), Now: m.now().UnixMilli()})
+		PublicTailnet: publicTailnet(t), PublicName: t.Name(workload), Now: m.now().UnixMilli(),
+		Queues: queues})
 	l.Unlock()
 	switch {
 	case errors.Is(err, errWorkloadRunning):
@@ -118,13 +140,22 @@ func (m *Mgmt) ForgetWorkload(ctx context.Context, tenantID, workload, reason, b
 		m.audit(ctx, AuditRecord{TenantID: t.ID, ObjectID: id, Kind: "purge", ActingFor: by},
 			map[string]any{"workload": workload, "namespace": o.Namespace, "name": o.Name, "status": o.Status, "reason": "workload forgotten"})
 	}
+	m.forgetCustodyAfter(ctx, t.ID, incs, gone.Data)
+	m.forgetAuditData(ctx, t.ID, workload, by, gone, secrets)
+	if len(secrets) > 0 {
+		gone.Counts["secrets"] = int64(len(secrets))
+	}
 	res.Deployments = gone.Counts["deployments"]
 	res.Objects = gone.Counts["objects"]
+	res.Stores = gone.Counts["stores"]
+	res.Queues = gone.Counts["queues"]
+	res.Secrets = gone.Counts["secrets"]
 	if gone.Hosts != nil {
 		res.Hosts = gone.Hosts
 	}
 	m.audit(ctx, AuditRecord{TenantID: t.ID, Kind: "workload_forget", ActingFor: by}, map[string]any{"workload": workload,
-		"reason": reason, "by": by, "deployments": res.Deployments, "objects": res.Objects, "hosts": res.Hosts, "removed": gone.Counts})
+		"reason": reason, "by": by, "deployments": res.Deployments, "objects": res.Objects, "stores": res.Stores, "queues": res.Queues,
+		"secrets": res.Secrets, "hosts": res.Hosts, "removed": gone.Counts})
 	return res, nil
 }
 

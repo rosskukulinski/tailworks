@@ -662,7 +662,7 @@ func cmdLogs(args []string) error {
 func cmdUndeploy(args []string) error {
 	f := newFlags("undeploy")
 	reason := f.String("reason", "", "why (recorded in audit)")
-	forget := f.Bool("forget", false, "then delete its Durable Object storage and deployment history, and release its killed names (no undo)")
+	forget := f.Bool("forget", false, "then delete its Durable Object storage, stores, queues only it uses, secrets and deployment history, and release its killed names (no undo)")
 	yes := yesFlag(f)
 	tenantF := tenantFlag(f)
 	pos, err := f.parse(args)

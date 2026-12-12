@@ -17,8 +17,9 @@ import (
 // that ran it, until the host reports it purged (PurgedWorkloads). Purging
 // stops the workload if it somehow still runs here, drops its entry, and
 // removes tenants/<tenant>/workloads/<workload>/ (its Durable Object
-// storage, do/ or do.img, and everything else under it) and, with a DO
-// bucket, the workload's replicated DO storage there. A failure is logged
+// storage, do/ or do.img, and everything else under it), its R2 blobs and
+// request logs (workloadpurge_r2.go) and, with a DO bucket, the workload's
+// replicated DO storage there. A failure is logged
 // and retried at the next heartbeat; the purge is idempotent.
 //
 // mgmt never lists a workload that has been deployed again (its data is
@@ -131,6 +132,14 @@ func (h *Host) purgeWorkload(tenantID, name string) error {
 			return err
 		}
 		keys = n
+	}
+	if err := h.purgeWorkloadR2(tenantID, name); err != nil { // and its request logs: workloadpurge_r2.go
+		h.log.Error("forgotten workload's R2 blobs not removed; retrying at the next heartbeat", "tenant", tenantID, "workload", name, "err", err)
+		return err
+	}
+	if err := h.purgeWorkloadLogs(tenantID, name); err != nil {
+		h.log.Error("forgotten workload's request logs not removed; retrying at the next heartbeat", "tenant", tenantID, "workload", name, "err", err)
+		return err
 	}
 	h.log.Info("forgotten workload purged from this host", "tenant", tenantID, "workload", name, "objects", len(objs), "running", w != nil,
 		"approvals_dropped", dropped, "bucket_keys", keys, "ms", time.Since(st).Milliseconds())

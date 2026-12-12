@@ -22,3 +22,7 @@ No code changes. Nothing here has been rehearsed against a live install yet.
 - `make test`: not run (no code changed).
 - Not docs-only (`.html` and `.png` files), so the full gates apply; no
   extra suites apply, since no code changed.
+- Slide 6 reworded: the SSRF guard always applies; what can be turned off
+  is internet egress (`tailnet.egress.internet`). `png/slide-06.png`
+  re-rendered with headless Chrome at 1440×810; `make lint` not rerun
+  (HTML and PNG only).

@@ -23,7 +23,7 @@ func TestMacMicroVMRow(t *testing.T) {
 		st, detail, fixHas string
 	}{
 		{"npm install without the guest", with(func(p *macVMProbe) {
-			p.NPMWhy, p.NPMFix = "this npm install (@tailworks/cli-darwin-arm64) has no microVM guest", "npm install -g @tailworks/vm-darwin-arm64@0.7.0   then tw down && tw up"
+			p.NPMWhy, p.NPMFix = "this npm install (@tailworks/cli-darwin-arm64) has no microVM guest", "npm install -g @tailworks/vm-darwin-arm64@0.7.0 && tw down && tw up"
 		}), "warn", "has no microVM guest: microvm deployments and containers are refused", "npm install -g @tailworks/vm-darwin-arm64@0.7.0"},
 		{"no guest in share/tailworks/vm", with(func(p *macVMProbe) { p.HaveKernel = false }), "warn", "/p/share/tailworks/vm/vmlinux missing", "release tarball"},
 		{"no rootfs", with(func(p *macVMProbe) { p.HaveRootfs = false }), "warn", "rootfs.ext4 missing", "release tarball"},

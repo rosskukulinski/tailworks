@@ -42,10 +42,10 @@ func npmGuestProblem() (reason, fix string, ok bool) {
 	switch {
 	case !found:
 		return "this npm install (" + in.Package + ") has no microVM guest: the guest is a separate npm package, " + in.VMPackage() + " (about 90 MB to download)",
-			in.VMInstallCommand() + "   then tw down && tw up", false
+			in.VMInstallCommand() + " && tw down && tw up", false
 	case v.Version != in.Version:
 		return "the microVM guest package " + v.Package + " is " + v.Version + " (in " + v.Dir + "), not this tailworks' " + in.Version + ", so tw doesn't use it",
-			in.VMInstallCommand() + "   then tw down && tw up", false
+			in.VMInstallCommand() + " && tw down && tw up", false
 	}
 	return "", "", true
 }

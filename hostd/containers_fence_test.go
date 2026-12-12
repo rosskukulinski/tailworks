@@ -81,8 +81,18 @@ func TestContainerFenceInheritance(t *testing.T) {
 
 	e.FM.SetHeartbeatsDown(true)
 	defer e.FM.SetHeartbeatsDown(false)
+	// The fence stops a real (fake-runtime) process, so the timing here is
+	// wall-clock and a loaded runner stretches it: unloaded it takes about
+	// FenceAfter plus one heartbeat interval plus the kill, but it has been
+	// seen at 3.5 s with other heavy jobs on the machine (#842). What this
+	// test proves is that the fence fires and that the "fence": "never"
+	// workload is spared, not how fast the kill lands, so the bound is
+	// generous and the poll deadline sits above it. No lower bound either:
+	// the fence counts from the last successful heartbeat, which a starved
+	// heartbeat loop can leave well before the partition began.
+	const fenceBound = fenceAfter + 10*time.Second
 	t0 := time.Now()
-	for ctrOf("fenced").State == "running" && time.Since(t0) < 10*time.Second {
+	for ctrOf("fenced").State == "running" && time.Since(t0) < fenceBound+20*time.Second {
 		time.Sleep(20 * time.Millisecond)
 	}
 	d := time.Since(t0)
@@ -90,9 +100,8 @@ func TestContainerFenceInheritance(t *testing.T) {
 	if c.State != "stopped" || !strings.Contains(c.ExitReason, "heartbeat lost") {
 		t.Fatalf("fenced workload's container after %v: %+v", d, c)
 	}
-	// FenceAfter, plus one heartbeat interval to notice, plus the kill.
-	if d > fenceAfter+time.Second {
-		t.Fatalf("fenced container stopped %v after the partition (FenceAfter %v)", d, fenceAfter)
+	if d > fenceBound {
+		t.Fatalf("fenced container stopped %v after the partition (FenceAfter %v, bound %v)", d, fenceAfter, fenceBound)
 	}
 	t.Logf("fenced container stopped %v after the partition began (FenceAfter %v)", d.Round(time.Millisecond), fenceAfter)
 	time.Sleep(3 * fenceAfter)

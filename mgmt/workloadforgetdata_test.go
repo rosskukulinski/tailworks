@@ -29,12 +29,12 @@ func forgetDataAudit(t *testing.T, e *testEnv, tenant, kind, field string) []str
 	return out
 }
 
-// TestForgetWorkloadData (#840 follow-up): forgetting a workload also
+// TestForgetWorkloadDataAPI (#840 follow-up): forgetting a workload also
 // deletes its stores (rows, journal, data key), the queues only it declared
 // (rows, messages, data key), its secrets and its volume key; a queue
 // another workload declares stays; only the audit remembers them; and a
 // fresh deploy of the name starts empty.
-func TestForgetWorkloadData(t *testing.T) {
+func TestForgetWorkloadDataAPI(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	q := newQueueEnv(t) // tenant, host h1, workload support declaring jobs, fragile, pulled (+ jobs-dlq)
@@ -147,11 +147,11 @@ func TestForgetWorkloadData(t *testing.T) {
 	}
 }
 
-// TestForgetWorkloadReplicaData: a replica group's stores and secrets are
+// TestForgetWorkloadReplicaDataAPI: a replica group's stores and secrets are
 // the base workload's. The base isn't forgotten while a replica runs;
 // forgetting a replica (by name) keeps them; forgetting the base deletes
 // them.
-func TestForgetWorkloadReplicaData(t *testing.T) {
+func TestForgetWorkloadReplicaDataAPI(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	e := newTestEnv(t)

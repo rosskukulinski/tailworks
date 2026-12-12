@@ -275,10 +275,23 @@ func TestRealHostd(t *testing.T) {
 		}
 		qc := client.HTTPClient(5 * time.Second)
 		rs := time.Now()
-		_, err = qc.Get("http://" + o.IP + "/")
+		// A new request must not reach the object: either the connection
+		// fails (node gone) or the node's tombstone answers 410
+		// object_killed (docs/errors.md#object_killed; it answers for a
+		// while after the kill). Anything else means the object served it.
+		nr, err := qc.Get("http://" + o.IP + "/")
 		res.num("kill_new_request_fail_ms", msOf(time.Since(rs)))
-		res.Notes = append(res.Notes, "new request after kill: "+fmt.Sprint(err))
-		res.check("kill_new_request_fails", err != nil, "succeeded")
+		outcome, refused := fmt.Sprint(err), err != nil
+		if err == nil {
+			b, _ := io.ReadAll(io.LimitReader(nr.Body, 4096))
+			nr.Body.Close()
+			var body map[string]any
+			_ = json.Unmarshal(b, &body)
+			outcome = fmt.Sprint(nr.StatusCode, " ", strings.TrimSpace(string(b)))
+			refused = nr.StatusCode == 410 && body["code"] == "object_killed"
+		}
+		res.Notes = append(res.Notes, "new request after kill: "+outcome)
+		res.check("kill_new_request_fails", refused, "reached the object: "+outcome)
 		code, r, _ := getJSON("http://" + probe.IP + "/probe/c/")
 		res.check("kill_via_workload_typed_killed", code == 410 && r["code"] == "killed", fmt.Sprint(code, r))
 	})

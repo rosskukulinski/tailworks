@@ -510,6 +510,10 @@ func homelabUpgrade(f *flags, s *state, want, from, prefixFlag string, planOnly,
 		return fail("upgrade_failed", "install.sh failed: "+err.Error(), lastLinesOf(string(out), 5)...)
 	}
 	say("✓ installed tw %s (tw %s kept as %s)", meta.Version, cur, filepath.Join(prefix, "bin.prev"))
+	os.RemoveAll(stage) // installed: the extracted release needs no writeback (upgrade_flush.go)
+	if err := upgradeFlush(prefix, s.Dir); err != nil {
+		say("! flushing the install to disk: %v", err)
+	}
 	if err := startTw(s, prefix, wasService, wasRunning, "--apply-policy=false"); err != nil {
 		say("! start failed: %v", err)
 	}
@@ -960,12 +964,12 @@ func waitHealthy(s0 *state, want string, timeout time.Duration, before deploymen
 		return waitJoinedHealthy(s0, timeout) // up_join_status.go: no mgmt here
 	}
 	deadline := time.Now().Add(timeout)
-	last := "not answering"
+	var why upgradeHealthWhy // upgrade_healthwhy.go
 	for time.Now().Before(deadline) {
 		time.Sleep(2 * time.Second)
 		s, err := openState(s0.Dir)
 		if err != nil {
-			last = err.Error()
+			why.noAnswer(err.Error())
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -976,24 +980,28 @@ func waitHealthy(s0 *state, want string, timeout time.Duration, before deploymen
 		err = s.mgmt().Do(ctx, "GET", "/v1/status", nil, &st)
 		cancel()
 		if err != nil {
-			last = "mgmt: " + err.Error()
+			why.noAnswer("mgmt: " + err.Error())
 			continue
 		}
-		if why := versionsAt(st.Versions, want); why != "" {
-			last = why
+		if v := versionsAt(st.Versions, want); v != "" {
+			why.answer(v)
 			continue
 		}
 		if !st.OK {
-			last = "GET /v1/status is not ok"
+			why.answer("GET /v1/status is not ok")
 			continue
 		}
-		if why := deploymentsActive(s, before); why != "" {
-			last = why
+		if d, answered := deploymentsActive(s, before); d != "" {
+			if answered {
+				why.answer(d)
+			} else {
+				why.noAnswer(d)
+			}
 			continue
 		}
 		return nil
 	}
-	return fmt.Errorf("%s after %v", last, timeout)
+	return fmt.Errorf("%s after %v", why, timeout)
 }
 
 func versionsAt(vs mgmt.VersionStatus, want string) string {

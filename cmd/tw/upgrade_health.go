@@ -103,13 +103,14 @@ func gateDeployments(before deploymentsSnapshot, after []upgradeDeployment) stri
 	return ""
 }
 
-// deploymentsActive is the gate against the live deployments.
-func deploymentsActive(s *state, before deploymentsSnapshot) string {
+// deploymentsActive is the gate against the live deployments; answered is
+// false when mgmt didn't answer the listing.
+func deploymentsActive(s *state, before deploymentsSnapshot) (why string, answered bool) {
 	ds, err := listDeployments(s)
 	if err != nil {
-		return "deployments: " + err.Error()
+		return "deployments: " + err.Error(), false
 	}
-	return gateDeployments(before, ds)
+	return gateDeployments(before, ds), true
 }
 
 // notActiveWarnings are the plan warnings for deployments that aren't

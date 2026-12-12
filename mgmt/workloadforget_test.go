@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/rosskukulinski/tailworks/internal/features"
 )
 
 // TestForgetWorkloadAPI (issue #840): deploy, kill an object, undeploy, then
@@ -20,7 +22,7 @@ func TestForgetWorkloadAPI(t *testing.T) {
 	c, h1 := e.c, e.asHost("h1")
 	var tn struct{ TenantID string }
 	c.ok("POST", "/v1/tenants", map[string]any{"tailnet": "t.ts.net", "mintMode": "oauth", "oauthClientFile": e.keyFile}, &tn)
-	h1.ok("PUT", "/v1/hosts/h1", map[string]any{"capacityNodes": 10, "tiers": []string{"process"}}, nil)
+	h1.ok("PUT", "/v1/hosts/h1", map[string]any{"capacityNodes": 10, "tiers": []string{"process"}, "features": []string{features.WorkloadPurge}}, nil)
 	deploy := func(workload string) DeployResponse {
 		t.Helper()
 		var dep DeployResponse
@@ -151,6 +153,24 @@ func TestForgetWorkloadAPI(t *testing.T) {
 	}
 	if left, _ := e.store.PendingWorkloadPurges(ctx, tn.TenantID, "demo"); len(left) != 0 {
 		t.Fatalf("dropped purge left: %v", left)
+	}
+
+	// A deploy of a just-forgotten name waits until the live host has
+	// purged the old storage (it acks 500 ms later here; the lower bound is
+	// the behaviour under test, the deploy has no upper one but the 20 s cap).
+	c.ok("DELETE", "/v1/deployments/"+dep2.DeploymentID, nil, nil)
+	c.ok("DELETE", forget("demo"), nil, nil)
+	acked := make(chan time.Time, 1)
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		at := time.Now() // before the ack, so a deploy that waited for it returns after
+		e.store.AckWorkloadPurge(ctx, "h1", tn.TenantID, "demo")
+		acked <- at
+	}()
+	deploy("demo")
+	deployed := time.Now()
+	if at := <-acked; deployed.Before(at) {
+		t.Fatal("the deploy didn't wait for the purge")
 	}
 
 	// A purge pending on a host that isn't live doesn't hold a deploy up.

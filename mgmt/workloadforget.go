@@ -3,8 +3,11 @@ package mgmt
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/rosskukulinski/tailworks/internal/features"
 )
 
 // Forgetting a workload (issue #840): `tw undeploy <w> --forget`,
@@ -170,7 +173,9 @@ func (m *Mgmt) workloadPurgesFor(ctx context.Context, hostID string, done []work
 // every live host with a purge of it pending has done it (it gets the purge
 // at its next heartbeat), so the new deployment can't start on the old DO
 // storage, nor a late purge delete the new one's. 409 workload_purging
-// after workloadPurgeWait. Hosts that aren't live don't hold it up.
+// after workloadPurgeWait. Hosts that aren't live don't hold it up, nor
+// do hosts too old to purge (no features.WorkloadPurge): they ignore the
+// purge until they are upgraded.
 func (m *Mgmt) awaitWorkloadPurges(ctx context.Context, tenantID, workload string) error {
 	fs, ok := m.store.(workloadForgetStore)
 	if !ok {
@@ -184,7 +189,7 @@ func (m *Mgmt) awaitWorkloadPurges(ctx context.Context, tenantID, workload strin
 		}
 		var live []string
 		for _, id := range hosts {
-			if h, err := m.store.GetHost(ctx, id); err == nil && h.Live(m.now()) {
+			if h, err := m.store.GetHost(ctx, id); err == nil && h.Live(m.now()) && slices.Contains(h.Features, features.WorkloadPurge) {
 				live = append(live, id)
 			}
 		}

@@ -646,6 +646,11 @@ jobs:
         run: scripts/ci-suite.sh make e2e-public
       - name: make e2e-svc (Tailscale Services)
         run: scripts/ci-suite.sh make e2e-svc
+        env:
+          # TestRealServiceHTTPS is off while Let's Encrypt's weekly limit for
+          # the Service name blocks it; turn it back on with #853.
+          TW_E2E_SKIP_SVC_HTTPS: "1"
+          TW_CI_ALLOW_SKIP: "TestRealServiceHTTPS"
       - name: make e2e-svc-caps (tailnet 2)
         run: scripts/ci-suite.sh make e2e-svc-caps
       - name: make e2e-mm-svc (two mgmt replicas on Postgres)

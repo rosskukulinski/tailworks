@@ -7,6 +7,82 @@ work and what may break: [docs/RELEASING.md](docs/RELEASING.md#versions).
 What may run together, and how to upgrade:
 [docs/upgrading.md](docs/upgrading.md).
 
+## v0.8.0 (2026-12-12)
+
+workerd 1.20261208.1.
+
+### Features
+
+#### undeploy-forget
+
+`tw undeploy <workload> --forget` removes a workload you're done with
+(issue #840). It undeploys the workload if it still runs, asks first
+(`--yes` skips the prompt, and is required without a terminal), then
+deletes its deployment history and its killed and failed objects, releases
+every name it had, and has every host that ran it delete its Durable
+Object storage (`tenants/<tenant>/workloads/<workload>/`, and its
+replicated DO storage in the bucket with `-do-bucket`). A host that is
+offline does it when it comes back. Its data goes too: its D1, KV and R2
+stores (journals, data keys and R2 blobs), the queues it declared that no
+other workload declares (with their messages), its secrets and its DO
+volume key. A replica group's stores are the base workload's, so
+forgetting a replica (`<w>--r<n>`) keeps them. Only the audit log stays,
+with a `store_delete`, `queue_delete` and `secret_delete` record for each.
+The API is `DELETE /v1/tenants/{id}/workloads/{workload}`
+(`409 workload_running` while it, or a replica or preview of it, runs),
+audited `workload_forget`. A deploy of a just-forgotten
+name waits until the live hosts have deleted the old storage
+(`409 workload_purging` after 20 s).
+
+Operator action: none. Upgrade mgmt first, as always. A host from before
+this release ignores the purge until it is upgraded; it doesn't hold up a
+new deploy of the name.
+
+### Fixes
+
+#### fix-doctor-npm-vm-hint
+
+`tw doctor`'s fix for a missing or mismatched npm microVM guest package now
+prints one shell line (`npm install -g @tailworks/vm-<platform>@<version> &&
+tw down && tw up`). It used to print `… then tw down && tw up`; pasting
+that made npm also install the unrelated `tw` package from the registry,
+which failed with `EEXIST` on the `tw` binary.
+
+#### fix-launchd-up-after-down
+
+On macOS, `tw up` after `tw down` failed with `service_failed`
+(`launchctl bootstrap … failed: Bootstrap failed: 5: Input/output error`).
+`tw down` stops the login service but leaves it loaded, and `tw up` tried
+to load it again. `tw up` now starts the loaded service instead.
+
+#### fix-twupgrade-health-flake
+
+`tw upgrade` on a `tw up` machine now flushes the installed release and the
+backup to disk (and drops the extracted release) before it starts the new
+release. On a slow disk the new tw-mgmt's first store writes used to wait
+behind that writeback, so mgmt didn't answer during the health check and the
+upgrade was rolled back with only a timeout as the reason. A failed health
+check now also reports what mgmt last said (for example that it runs the
+wrong version) when a later check got no answer.
+
+#### status-hide-unassigned
+
+`tw status` no longer lists an undeployed workload as failed
+(`✗ … stopped · lease revoked`) until the host agent restarts. Workloads the
+host stopped because they are no longer assigned to it (undeployed, or moved
+to another host) are left out of the text output and of `workloads` in
+`tw status --json`. A workload that is stopped but still assigned, such as
+one fenced after the host lost contact with mgmt, is still listed.
+
+#### ui-hide-stopped
+
+The mgmt console (`/ui/`) now lists what `tw ls` lists: the overview, tenant
+and objects pages hide stopped (undeployed) deployments and objects that are
+no longer live, and say how many they hid. "Show stopped and killed" (`?all=1`)
+lists them all. On the objects page an explicit status filter still wins, so
+`status=killed` lists the killed objects. A deployment's or object's own page
+is unchanged.
+
 ## v0.7.0 (2026-12-12)
 
 workerd 1.20261208.1.

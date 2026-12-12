@@ -1,0 +1,58 @@
+{
+  "version": "0.8.0",
+  "date": "2026-12-12",
+  "workerd": "1.20261208.1",
+  "schema": "202612121200_workload_purges",
+  "protocols": {
+    "cliJSON": 1,
+    "guest": 1,
+    "helper": 2,
+    "push": 1,
+    "rest": 1,
+    "vz": 1
+  },
+  "upgrade": [
+    "cli-json",
+    "protocol",
+    "schema-expand"
+  ],
+  "notes": [
+    {
+      "kind": "fix",
+      "source": "fix-doctor-npm-vm-hint.md",
+      "text": "`tw doctor`'s fix for a missing or mismatched npm microVM guest package now\nprints one shell line (`npm install -g @tailworks/vm-\u003cplatform\u003e@\u003cversion\u003e \u0026\u0026\ntw down \u0026\u0026 tw up`). It used to print `… then tw down \u0026\u0026 tw up`; pasting\nthat made npm also install the unrelated `tw` package from the registry,\nwhich failed with `EEXIST` on the `tw` binary."
+    },
+    {
+      "kind": "fix",
+      "source": "fix-launchd-up-after-down.md",
+      "text": "On macOS, `tw up` after `tw down` failed with `service_failed`\n(`launchctl bootstrap … failed: Bootstrap failed: 5: Input/output error`).\n`tw down` stops the login service but leaves it loaded, and `tw up` tried\nto load it again. `tw up` now starts the loaded service instead."
+    },
+    {
+      "kind": "fix",
+      "source": "fix-twupgrade-health-flake.md",
+      "text": "`tw upgrade` on a `tw up` machine now flushes the installed release and the\nbackup to disk (and drops the extracted release) before it starts the new\nrelease. On a slow disk the new tw-mgmt's first store writes used to wait\nbehind that writeback, so mgmt didn't answer during the health check and the\nupgrade was rolled back with only a timeout as the reason. A failed health\ncheck now also reports what mgmt last said (for example that it runs the\nwrong version) when a later check got no answer."
+    },
+    {
+      "kind": "fix",
+      "upgrade": [
+        "cli-json"
+      ],
+      "source": "status-hide-unassigned.md",
+      "text": "`tw status` no longer lists an undeployed workload as failed\n(`✗ … stopped · lease revoked`) until the host agent restarts. Workloads the\nhost stopped because they are no longer assigned to it (undeployed, or moved\nto another host) are left out of the text output and of `workloads` in\n`tw status --json`. A workload that is stopped but still assigned, such as\none fenced after the host lost contact with mgmt, is still listed."
+    },
+    {
+      "kind": "fix",
+      "source": "ui-hide-stopped.md",
+      "text": "The mgmt console (`/ui/`) now lists what `tw ls` lists: the overview, tenant\nand objects pages hide stopped (undeployed) deployments and objects that are\nno longer live, and say how many they hid. \"Show stopped and killed\" (`?all=1`)\nlists them all. On the objects page an explicit status filter still wins, so\n`status=killed` lists the killed objects. A deployment's or object's own page\nis unchanged."
+    },
+    {
+      "kind": "feature",
+      "upgrade": [
+        "schema-expand",
+        "protocol"
+      ],
+      "source": "undeploy-forget.md",
+      "text": "`tw undeploy \u003cworkload\u003e --forget` removes a workload you're done with\n(issue #840). It undeploys the workload if it still runs, asks first\n(`--yes` skips the prompt, and is required without a terminal), then\ndeletes its deployment history and its killed and failed objects, releases\nevery name it had, and has every host that ran it delete its Durable\nObject storage (`tenants/\u003ctenant\u003e/workloads/\u003cworkload\u003e/`, and its\nreplicated DO storage in the bucket with `-do-bucket`). A host that is\noffline does it when it comes back. Its data goes too: its D1, KV and R2\nstores (journals, data keys and R2 blobs), the queues it declared that no\nother workload declares (with their messages), its secrets and its DO\nvolume key. A replica group's stores are the base workload's, so\nforgetting a replica (`\u003cw\u003e--r\u003cn\u003e`) keeps them. Only the audit log stays,\nwith a `store_delete`, `queue_delete` and `secret_delete` record for each.\nThe API is `DELETE /v1/tenants/{id}/workloads/{workload}`\n(`409 workload_running` while it, or a replica or preview of it, runs),\naudited `workload_forget`. A deploy of a just-forgotten\nname waits until the live hosts have deleted the old storage\n(`409 workload_purging` after 20 s).\n\nOperator action: none. Upgrade mgmt first, as always. A host from before\nthis release ignores the purge until it is upgraded; it doesn't hold up a\nnew deploy of the name."
+    }
+  ]
+}

@@ -100,8 +100,9 @@ Each container is a VM with the type's whole vCPUs rounded up (at least 1)
 and its memory as guest RAM. A fractional vCPU is a CPU quota: `cpu.max` on
 the VMM's cgroup on Firecracker, `cpu.max` on the guest's container cgroup on
 vz. The disk is a fresh sparse scratch disk (the overlay's writable layer),
-gone when the VM stops. `pids.max` applies in the guest (and to the VMM on
-Firecracker). Container processes hold at most Docker's default capability
+gone when the VM stops. `pids.max` (4 per MiB of memory, at most 4096, so
+1024 for `lite`) applies in the guest (and to the VMM on Firecracker): it
+stops a fork bomb before the bomb fills guest memory. Container processes hold at most Docker's default capability
 set minus `CAP_MKNOD`, so root in an image can't lift these limits.
 
 Admission at `start()`, in order: the host's capacity vector (VMs, memory,

@@ -302,7 +302,7 @@ func (m *ctrManager) start(ctx context.Context, inst *instance, k ctrKey, cc *co
 	canary := newCanary()
 	st := time.Now()
 	vm, err := m.backend.BootContainer(ctx, sandbox.ContainerSpec{ID: id, Image: img.Path, ScratchMiB: scratch, VCPUs: vcpus, CPUMax: cpuMax,
-		MemMiB: memMiB, Pids: 4096, Argv: argv, Env: env, Cwd: ic.WorkingDir, User: ic.User, Hostname: "sandbox",
+		MemMiB: memMiB, Pids: sandbox.ContainerPids(memMiB), Argv: argv, Env: env, Cwd: ic.WorkingDir, User: ic.User, Hostname: "sandbox",
 		EnableInternet: r.EnableInternet, Net: pn, CACert: pn.CACertPEM(), Canary: canary,
 		Log: m.h.log.With("container", k.String())})
 	if err != nil {

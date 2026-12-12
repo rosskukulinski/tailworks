@@ -1,3 +1,5 @@
+//go:build pysnapbench
+
 package vm
 
 // TestPySnapBench measures a Python Worker's cold start in a microVM with
@@ -11,7 +13,10 @@ package vm
 // workerd's RSS, and per boot source (cold, or a warm-pool VM's load) the
 // time to deliver the bundle. TW_PYSNAP_CASES is
 // name=cfgdir[:snapshot][@path],... (paths relative to TW_PYSNAP_ROOT).
-// Skipped unless TW_PYSNAP_* and the backend's TW_VM_* are set.
+// Skipped unless TW_PYSNAP_* and the backend's TW_VM_* are set. It is a
+// manual benchmark, so it builds only with -tags pysnapbench (the release
+// suites refuse a top-level skip): go test -tags pysnapbench -run
+// TestPySnapBench ./hostd/vm
 
 import (
 	"context"

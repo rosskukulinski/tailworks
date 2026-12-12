@@ -559,13 +559,17 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · -
 stop a workload and release its lease
 
 ```text
-tw undeploy: stop a workload: kill its objects (cascade), release its lease
+tw undeploy: stop a workload: kill its objects (cascade), release its lease; --forget then deletes its Durable Object storage on every host that ran it and its deployment history, and releases its killed names (its stores, secrets and policy stay)
 
-usage: tw undeploy <workload> [--reason <text>]
+usage: tw undeploy <workload> [--reason <text>] [--forget [--yes]]
 
 flags:
+  -forget
+    	then delete its Durable Object storage and deployment history, and release its killed names (no undo)
   -reason string
     	why (recorded in audit)
+  -yes
+    	skip the confirmation before deleting; needed without a terminal and with --json
 
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json · --tenant <tailnet|id> (default: the tw up tenant)
 ```

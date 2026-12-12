@@ -211,6 +211,17 @@ type HeartbeatRequest struct {
 	// PurgedTenants are deleted tenants (from PurgeTenants) whose local
 	// state this host has removed.
 	PurgedTenants []string `json:"purgedTenants,omitempty"`
+
+	// PurgedWorkloads are forgotten workloads (from PurgeWorkloads) whose
+	// local state this host has removed.
+	PurgedWorkloads []WorkloadPurge `json:"purgedWorkloads,omitempty"`
+}
+
+// WorkloadPurge is a forgotten workload (`tw undeploy --forget`) whose
+// local state a host must remove.
+type WorkloadPurge struct {
+	TenantID string `json:"tenantID"`
+	Workload string `json:"workload"`
 }
 
 type KillOrder struct {
@@ -232,6 +243,11 @@ type HeartbeatResponse struct {
 	// PurgeTenants are deleted tenants whose local state (tenants/<id>/,
 	// R2 blobs) this host must remove; repeated until reported purged.
 	PurgeTenants []string `json:"purgeTenants,omitempty"`
+
+	// PurgeWorkloads are forgotten workloads whose local state
+	// (tenants/<tenant>/workloads/<workload>/, DO replication data in the
+	// bucket) this host must remove; repeated until reported purged.
+	PurgeWorkloads []WorkloadPurge `json:"purgeWorkloads,omitempty"`
 }
 
 type DeployRequest struct {

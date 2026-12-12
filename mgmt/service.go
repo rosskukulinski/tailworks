@@ -648,6 +648,10 @@ type HeartbeatResponse struct {
 	// PurgeTenants are deleted tenants whose local state this host must
 	// remove (tenantpurge.go); listed until the host reports them done.
 	PurgeTenants []string `json:"purgeTenants,omitempty"`
+
+	// PurgeWorkloads are forgotten workloads whose local state this host
+	// must remove (workloadforget.go); listed until the host reports them.
+	PurgeWorkloads []workloadPurge `json:"purgeWorkloads,omitempty"`
 }
 
 func (m *Mgmt) Heartbeat(ctx context.Context, hostID string, liveNodes int, leases []HeartbeatLease, deps ...DeploymentStatus) (HeartbeatResponse, error) {
@@ -668,6 +672,10 @@ type HostReport struct {
 	// PurgedTenants are the deleted tenants whose local state this host
 	// removed (the heartbeat reply's PurgeTenants; tenantpurge.go).
 	PurgedTenants []string `json:"purgedTenants"`
+
+	// PurgedWorkloads are the forgotten workloads whose local state this
+	// host removed (the heartbeat reply's PurgeWorkloads; workloadforget.go).
+	PurgedWorkloads []workloadPurge `json:"purgedWorkloads"`
 }
 
 // ReportHostStatus is a heartbeat: host liveness and usage, lease renewals,
@@ -704,6 +712,8 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 	}
 	resp.RevokeObjects = append(resp.RevokeObjects, objs...)
 	resp.PurgeTenants = m.tenantPurgesFor(ctx, hostID, rep.PurgedTenants) // tenantpurge.go
+
+	resp.PurgeWorkloads = m.workloadPurgesFor(ctx, hostID, rep.PurgedWorkloads) // workloadforget.go
 	return resp, nil
 }
 
@@ -991,6 +1001,9 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 	}
 	takeoverFrom, err := m.guardTakeover(ctx, t, r, host)
 	if err != nil {
+		return resp, err
+	}
+	if err := m.awaitWorkloadPurges(ctx, t.ID, r.Workload); err != nil { // workloadforget.go (#840)
 		return resp, err
 	}
 	fence := true // no bundle (namespaces given directly): assume stateful

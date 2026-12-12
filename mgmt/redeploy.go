@@ -56,29 +56,7 @@ func (m *Mgmt) releaseUndeployedNames(ctx context.Context, tenantID, workload st
 	if len(dead) == 0 {
 		return nil
 	}
-	// Their devices go first, in parallel: a new node of the same hostname
-	// must not join while the old device still holds the name.
-	var wg sync.WaitGroup
-	for _, o := range dead {
-		if o.DeviceDeleteAt <= 0 {
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			m.mu.Lock()
-			pd := m.pending[o.ID]
-			delete(m.pending, o.ID)
-			m.mu.Unlock()
-			if pd != nil {
-				pd.timer.Stop()
-			}
-			if _, err := m.deleteDeviceClaimed(ctx, o, true); err != nil {
-				m.log.Warn("redeploy: device delete of an undeployed object failed", "object", o.ID, "err", err)
-			}
-		}()
-	}
-	wg.Wait()
+	m.deleteDeadDevices(ctx, dead, "redeploy")
 	l := m.tenantLock(tenantID)
 	var gone []string
 	for _, o := range dead {
@@ -97,4 +75,31 @@ func (m *Mgmt) releaseUndeployedNames(ctx context.Context, tenantID, workload st
 			map[string]any{"workload": workload, "namespace": o.Namespace, "name": o.Name, "status": o.Status, "reason": "workload deployed again after undeploy"})
 	}
 	return gone
+}
+
+// deleteDeadDevices runs the pending device deletes of dead objects about
+// to be forgotten, in parallel: a new node of the same hostname must not
+// join while the old device still holds the name. what prefixes the log.
+func (m *Mgmt) deleteDeadDevices(ctx context.Context, dead []Object, what string) {
+	var wg sync.WaitGroup
+	for _, o := range dead {
+		if o.DeviceDeleteAt <= 0 {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m.mu.Lock()
+			pd := m.pending[o.ID]
+			delete(m.pending, o.ID)
+			m.mu.Unlock()
+			if pd != nil {
+				pd.timer.Stop()
+			}
+			if _, err := m.deleteDeviceClaimed(ctx, o, true); err != nil {
+				m.log.Warn(what+": device delete of a dead object failed", "object", o.ID, "err", err)
+			}
+		}()
+	}
+	wg.Wait()
 }

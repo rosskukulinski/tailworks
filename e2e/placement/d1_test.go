@@ -293,4 +293,5 @@ func TestD1SurvivesRestartAndMove(t *testing.T) {
 		t.Fatalf("h1 kept its DO storage from before the move away: %v", err)
 	}
 	t.Logf("MOVE BACK: h1 discarded its old DO storage; the database was rebuilt from the journal")
+	forgetPurgesEveryHost(t, e, l, tn.TenantID, "notes", a3.DeploymentID, deploy) // forget_test.go (#840)
 }

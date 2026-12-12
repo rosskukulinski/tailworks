@@ -861,6 +861,7 @@ func (h *Host) Status() StatusView {
 	if h.cfg.Images != nil {
 		v.ImageCacheBytes = h.cfg.Images.CacheBytes()
 	}
+	v.Workloads = h.dropStatusUnassigned(v.Workloads) // statusunassigned.go (#835)
 	sort.Slice(v.Workloads, func(i, j int) bool { return v.Workloads[i].Workload < v.Workloads[j].Workload })
 	return v
 }

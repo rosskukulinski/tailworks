@@ -402,6 +402,9 @@ type Host struct {
 
 	// statusunassigned.go: workloads the last sync found no longer assigned (#835).
 	statusUnassigned map[string]bool
+
+	// workloadpurge.go: forgotten workloads' local state.
+	workloadPurge workloadPurgeState
 }
 
 // DefaultFenceAfter rides out typical mgmt restarts and database failovers;
@@ -764,6 +767,7 @@ func (h *Host) heartbeat(ctx context.Context) error {
 		go h.killLocal(id, "revoked by mgmt")
 	}
 	h.purgeTenants(resp.PurgeTenants) // tenantpurge.go
+	h.purgeWorkloads(resp.PurgeWorkloads)
 	if len(resp.Revoke) > 0 {
 		h.revoke(resp.Revoke)
 	}
@@ -776,6 +780,7 @@ func (h *Host) heartbeatRequest() mgmtapi.HeartbeatRequest {
 	usage := h.usage()
 	req := mgmtapi.HeartbeatRequest{Leases: []mgmtapi.Lease{}, Usage: &usage, Containers: h.containers.running()}
 	req.PurgedTenants = h.tenantPurge.done() // tenantpurge.go
+	req.PurgedWorkloads = h.workloadPurge.done()
 	h.mu.Lock()
 	for _, o := range h.objects {
 		if o.Status == statusReady {

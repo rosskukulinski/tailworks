@@ -658,9 +658,12 @@ func cmdLogs(args []string) error {
 // cmdUndeploy is `tw undeploy <workload> [--tenant …] [--reason …]`:
 // DELETE /v1/deployments/{id} of the workload's latest deployment: its
 // objects are killed (cascade), the lease released, the deployment stopped.
+// --forget then forgets it (undeployforget.go).
 func cmdUndeploy(args []string) error {
 	f := newFlags("undeploy")
 	reason := f.String("reason", "", "why (recorded in audit)")
+	forget := f.Bool("forget", false, "then delete its Durable Object storage and deployment history, and release its killed names (no undo)")
+	yes := yesFlag(f)
 	tenantF := tenantFlag(f)
 	pos, err := f.parse(args)
 	if err != nil {
@@ -668,6 +671,11 @@ func cmdUndeploy(args []string) error {
 	}
 	if len(pos) != 1 {
 		return fail("bad_request", "tw undeploy needs one workload", "usage: tw "+usageOf("undeploy"))
+	}
+	if *forget {
+		if err := confirmForget(f, *yes, pos[0]); err != nil {
+			return err
+		}
 	}
 	s, err := openState(*f.stateDir)
 	if err != nil {
@@ -690,6 +698,9 @@ func cmdUndeploy(args []string) error {
 		return fail("unknown_workload", "no deployment of "+pos[0]+" for tenant "+tn.Tailnet).withFix("tw ls")
 	}
 	d := deps[len(deps)-1]
+	if d.Status == "stopped" && *forget {
+		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, "", 0, time.Now())
+	}
 	if d.Status == "stopped" {
 		return fail("already_stopped", pos[0]+" is already undeployed ("+d.DeploymentID+")")
 	}
@@ -705,6 +716,9 @@ func cmdUndeploy(args []string) error {
 	var kr mgmt.KillResult
 	if err := s.mgmt().DoHeaders(ctx, "DELETE", u, nil, &kr, map[string]string{"Tw-Actor": actor()}); err != nil {
 		return err
+	}
+	if *forget {
+		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, d.DeploymentID, len(kr.Killed), t0)
 	}
 	res := map[string]any{"workload": pos[0], "deploymentID": d.DeploymentID, "result": kr, "timingsMs": map[string]float64{"total": ms(time.Since(t0))}}
 	emit(f, res, func() {

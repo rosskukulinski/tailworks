@@ -126,6 +126,7 @@ var tenantPurgeDeletes = []struct {
 	{"publicNames", "DELETE FROM public_names WHERE tenant_id=?"},
 	{"containerReservations", "DELETE FROM container_reservations WHERE tenant_id=?"},
 	{"warmKeys", "DELETE FROM warm_keys WHERE tenant_id=?"},
+	{"workloadPurges", "DELETE FROM workload_purges WHERE tenant_id=?"}, // the tenant purge covers them (#840)
 	{"hostPaths", "DELETE FROM host_paths WHERE tenant_id=?"},
 	{"throttle", "DELETE FROM tenant_throttle WHERE tenant_id=?"},
 	{"custodyNames", "DELETE FROM custody_names WHERE tenant_id=?"},

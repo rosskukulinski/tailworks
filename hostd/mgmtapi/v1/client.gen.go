@@ -125,6 +125,7 @@ const (
 	AuditKindUpgradeStart          AuditKind = "upgrade_start"
 	AuditKindUpgradeStep           AuditKind = "upgrade_step"
 	AuditKindVolumeKey             AuditKind = "volume_key"
+	AuditKindWorkloadForget        AuditKind = "workload_forget"
 )
 
 // Valid indicates whether the value is a known member of the AuditKind enum.
@@ -303,6 +304,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindUpgradeStep:
 		return true
 	case AuditKindVolumeKey:
+		return true
+	case AuditKindWorkloadForget:
 		return true
 	default:
 		return false
@@ -522,6 +525,8 @@ const (
 	ErrorCodeUpgradeBlocked          ErrorCode = "upgrade_blocked"
 	ErrorCodeUpgradeState            ErrorCode = "upgrade_state"
 	ErrorCodeVersionSkew             ErrorCode = "version_skew"
+	ErrorCodeWorkloadPurging         ErrorCode = "workload_purging"
+	ErrorCodeWorkloadRunning         ErrorCode = "workload_running"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -720,6 +725,10 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeUpgradeState:
 		return true
 	case ErrorCodeVersionSkew:
+		return true
+	case ErrorCodeWorkloadPurging:
+		return true
+	case ErrorCodeWorkloadRunning:
 		return true
 	default:
 		return false
@@ -1180,6 +1189,7 @@ type AuditBatch struct {
 // `upgrade_abort`,
 // `deploy`,
 // `undeploy`,
+// `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
 // `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
 // `create`,
 // `mint`,
@@ -1294,6 +1304,7 @@ type AuditRecord struct {
 	// `upgrade_abort`,
 	// `deploy`,
 	// `undeploy`,
+	// `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
 	// `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
 	// `create`,
 	// `mint`,
@@ -1663,6 +1674,8 @@ type Error struct {
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
+	// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+	// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
 	// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -1771,6 +1784,8 @@ type Error struct {
 // | `identity_conflict` | 409 | object ID collision across identities |
 // | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 // | `superseded` | 409 | undeploy of a non-latest deployment |
+// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
 // | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 // | `host_holds_leases` | 409 | host delete without `drain` |
 // | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -1966,6 +1981,9 @@ type HostStatus struct {
 	// PurgedTenants Deleted tenants (from `purgeTenants`) whose local state this host has removed.
 	PurgedTenants *[]string `json:"purgedTenants,omitempty"`
 
+	// PurgedWorkloads Forgotten workloads (from `purgeWorkloads`) whose local state this host has removed.
+	PurgedWorkloads *[]WorkloadPurge `json:"purgedWorkloads,omitempty"`
+
 	// Usage Live usage against `HostCapacity`, reported with every heartbeat. `containers` is the running containers (a subset of `vms`).
 	Usage *HostUsage `json:"usage,omitempty"`
 }
@@ -1982,6 +2000,12 @@ type HostStatusResponse struct {
 	// (`tenants/<id>/`, R2 blobs); repeated until the host reports them
 	// in `purgedTenants`.
 	PurgeTenants *[]string `json:"purgeTenants,omitempty"`
+
+	// PurgeWorkloads Forgotten workloads (`tw undeploy --forget`) whose local state
+	// this host must remove: `tenants/<tenant>/workloads/<workload>/`
+	// and the workload's DO replication data in the bucket; repeated
+	// until the host reports them in `purgedWorkloads`.
+	PurgeWorkloads *[]WorkloadPurge `json:"purgeWorkloads,omitempty"`
 
 	// Revoke Lease entries that are no longer held.
 	Revoke []string `json:"revoke"`
@@ -2987,6 +3011,8 @@ type TombstoneError struct {
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
+	// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+	// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
 	// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -3040,6 +3066,12 @@ type VolumeKeyGrant struct {
 	Key      string `json:"key"`
 	TenantID string `json:"tenantID"`
 	VolumeID string `json:"volumeID"`
+	Workload string `json:"workload"`
+}
+
+// WorkloadPurge A forgotten workload whose local state a host must remove.
+type WorkloadPurge struct {
+	TenantID string `json:"tenantID"`
 	Workload string `json:"workload"`
 }
 

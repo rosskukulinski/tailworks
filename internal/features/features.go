@@ -71,6 +71,11 @@ const (
 	// host; an older host keeps the ID-derived name. Placement doesn't
 	// gate on it.
 	WorkloadNodeName = "workload-node-name"
+	// WorkloadPurge is a hostd that deletes a forgotten workload's local
+	// state when the heartbeat reply lists it (purgeWorkloads, issue #840).
+	// mgmt holds a deploy of a forgotten name only for such hosts; an
+	// older host ignores the list. Placement doesn't gate on it.
+	WorkloadPurge = "workload-purge"
 )
 
 // Host is what this build's hostd offers: every registered platform store
@@ -87,6 +92,7 @@ func Host() []string {
 		WorkerInternet,
 		Workflows,
 		WorkloadNodeName,
+		WorkloadPurge,
 	}
 	out = append(out, bundle.StoreKindNames()...)
 	slices.Sort(out)

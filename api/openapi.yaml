@@ -442,6 +442,51 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         default: { $ref: "#/components/responses/Error" }
 
+  /v1/tenants/{id}/workloads/{workload}:
+    parameters:
+      - $ref: "#/components/parameters/tenantID"
+      - $ref: "#/components/parameters/workloadName"
+    delete:
+      tags: [tenants, deployments]
+      operationId: ForgetWorkload
+      summary: Forget a stopped workload (`tw undeploy --forget`)
+      description: |
+        Issue #840. Removes what an undeploy keeps of a workload: every
+        deployment record (so `tw deployments` and rollbacks have nothing
+        left for it), its killed and failed objects with their kill
+        revocations (pending device deletes run first; each is audited
+        `kind: purge`, reason `workload forgotten`), so every name it had
+        can be created again, and its cron last-run, exposure and
+        public-name rows. Every host a deployment ran on is then asked, at
+        its next heartbeat (`purgeWorkloads`), to delete
+        `tenants/<tenant>/workloads/<workload>/` (its Durable Object
+        storage) and its DO replication data in the bucket; a host that is
+        offline gets it when it comes back. The workload's stores, secrets,
+        policy and the audit log stay. Can't be undone.
+
+        `409 workload_running` while the workload's latest deployment is
+        running (undeploy it first); `404 unknown_workload` when the tenant
+        has no deployment of it. A deploy of the same name waits until the
+        live hosts have deleted the old storage (`409 workload_purging`
+        if they don't within 20 s). Audited once (`kind: workload_forget`)
+        with the counts.
+      x-tw-role: admin|tenant:deploy
+      x-tw-audit: true
+      parameters:
+        - name: reason
+          in: query
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Forgotten; the hosts delete their local state at their next heartbeat.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkloadForgotten" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
   /v1/tenants/{id}/workloads/{workload}/logs:
     parameters:
       - $ref: "#/components/parameters/tenantID"
@@ -4828,6 +4873,8 @@ components:
         | `identity_conflict` | 409 | object ID collision across identities |
         | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
         | `superseded` | 409 | undeploy of a non-latest deployment |
+        | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+        | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
         | `tenant_has_live_objects` | 409 | tenant delete without `force` |
         | `host_holds_leases` | 409 | host delete without `drain` |
         | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -4951,6 +4998,8 @@ components:
         - public_name_owned
         - public_name_in_use
         - unknown_workload
+        - workload_purging
+        - workload_running
         - audit_key_required
         - audit_object_foreign
         - bad_host_sig
@@ -5331,6 +5380,25 @@ components:
         and setting `deny` later makes hosts close every public listener.
         `tw up` (single-tenant) creates its tenant with `allow`.
       enum: [allow, deny]
+    WorkloadForgotten:
+      type: object
+      description: What `DELETE /v1/tenants/{id}/workloads/{workload}` removed.
+      required: [workload, deployments, objects, hosts]
+      properties:
+        workload: { type: string }
+        deployments: { type: integer, description: Deployment records deleted. }
+        objects: { type: integer, description: Killed and failed objects deleted. }
+        hosts:
+          type: array
+          description: The hosts asked to delete the workload's local state (every host a deployment ran on).
+          items: { type: string }
+    WorkloadPurge:
+      type: object
+      description: A forgotten workload whose local state a host must remove.
+      required: [tenantID, workload]
+      properties:
+        tenantID: { type: string }
+        workload: { type: string }
     WorkloadPublic:
       type: object
       required: [tenantID, workload, exposed]
@@ -5882,6 +5950,10 @@ components:
           type: array
           description: Deleted tenants (from `purgeTenants`) whose local state this host has removed.
           items: { type: string }
+        purgedWorkloads:
+          type: array
+          description: Forgotten workloads (from `purgeWorkloads`) whose local state this host has removed.
+          items: { $ref: "#/components/schemas/WorkloadPurge" }
       additionalProperties: false
     HostStatusResponse:
       type: object
@@ -5897,6 +5969,14 @@ components:
             (`tenants/<id>/`, R2 blobs); repeated until the host reports them
             in `purgedTenants`.
           items: { type: string }
+        purgeWorkloads:
+          type: array
+          description: |
+            Forgotten workloads (`tw undeploy --forget`) whose local state
+            this host must remove: `tenants/<tenant>/workloads/<workload>/`
+            and the workload's DO replication data in the bucket; repeated
+            until the host reports them in `purgedWorkloads`.
+          items: { $ref: "#/components/schemas/WorkloadPurge" }
     HostDeleteResult:
       type: object
       required: [hostID, killed, leasesReleased]
@@ -6532,6 +6612,7 @@ components:
         `upgrade_abort`,
         `deploy`,
         `undeploy`,
+        `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
         `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
         `create`,
         `mint`,
@@ -6624,6 +6705,7 @@ components:
         - upgrade_abort
         - deploy
         - undeploy
+        - workload_forget
         - rollback
         - create
         - mint

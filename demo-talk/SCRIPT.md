@@ -60,6 +60,12 @@ scripts/demo.sh --tailnet <tailnet> --cleanup   # tagOwners stay, so the live ru
 In tab 4, scroll the policy to the `tag:tw-wl-helpdesk` → Aperture grant:
 Act 4 comments it out live.
 
+Every command to type on stage is also in the deck, on slides 13–17 after the
+talk (press **R** to jump there): one slide per act, plus the bonus and
+cleanup. Click a command to copy it. Type your tailnet name once on slide 13;
+the browser keeps it and fills it into every command. A command with the
+`<tailnet>` placeholder won't copy until it's set.
+
 Have these open before you start:
 
 - Terminal: large font, about 120×35, `cd ~/demo`.
@@ -333,7 +339,7 @@ Press Enter at each step and say:
 
 ## 9:15 Close (about 0:30)
 
-Go back to the slides, last slide (12).
+Go back to the slides, slide 12 ("Try it"; the command slides come after it).
 
 **Say:** "To recap: Cloudflare's programming model on your own hardware, with
 your tailnet as the identity and policy layer. You saw an AI app with no login,

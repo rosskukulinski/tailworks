@@ -11,8 +11,9 @@ A 10-minute talk track for presenting tailworks live, in `demo-talk/`:
 - `slides.html`: a 12-slide self-contained deck (arrow keys, N for notes,
   F for full screen), with diagrams of hosts and nodes, a request's path in
   and out, and the isolation tiers, plus background slides on Workers,
-  Durable Objects and workerd.
-- `png/`: the slides rendered at 1440×810.
+  Durable Objects and workerd. Then 5 command slides for the stage (click
+  to copy, R jumps there).
+- `png/`: slides 1–12 rendered at 1440×810.
 
 No code changes. Nothing here has been rehearsed against a live install yet.
 
@@ -31,3 +32,9 @@ No code changes. Nothing here has been rehearsed against a live install yet.
 - `SCRIPT.md` brought in line with the slides: slides 1, 6, 8, 9 and 10 in
   the slide-by-slide list, and Act 3 now says Workers AI, Vectorize and
   Browser Rendering are "not supported yet", as slide 9's table does.
+- Slides 13–17: the on-stage commands from `SCRIPT.md`, one slide per act
+  plus bonus and cleanup; click to copy, a saved tailnet name fills
+  `<tailnet>` (an unfilled one won't copy), R jumps there. Tested in
+  Playwright Chromium at 1440×810: arrows/Home/End/R, typing in the tailnet
+  box doesn't navigate, copy succeeds, nothing overflows. No PNGs for these
+  (they're interactive).

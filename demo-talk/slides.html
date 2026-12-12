@@ -85,6 +85,24 @@
     background: #222838; margin: .15em .15em 0 0; }
   ul.small li { font-size: 1.3vw; margin: .2em 0; }
   .legend { font-size: 1.1vw; color: var(--muted); margin-top: 1.4vh; }
+
+  /* runbook slides (after the talk): click a command to copy it */
+  .slide.runbook { justify-content: flex-start; padding-top: 7vh; }
+  .rb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 2vw; }
+  .rb-head h2 { font-size: 2.4vw; margin-bottom: .9em; }
+  .rb-tn { font-family: var(--mono); font-size: 1.2vw; color: var(--muted); white-space: nowrap; }
+  .rb-tn input { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid #2f3542;
+    border-radius: 6px; padding: .2em .5em; width: 14em; text-align: right; }
+  .rb { display: flex; flex-direction: column; gap: .9vh; }
+  .rb .cue { font-size: 1.2vw; color: var(--muted); margin: .6vh 0 0; }
+  .rb .cue code { font-size: .95em; }
+  pre.cmd { font-size: 1.3vw; padding: .55em 1em; border-radius: 8px; cursor: copy; white-space: pre;
+    overflow-x: auto; position: relative; }
+  pre.cmd:hover { border-color: var(--accent); }
+  pre.cmd::after { content: attr(data-state); position: absolute; right: 1em; color: var(--muted); font-size: .8em; }
+  pre.cmd.ok::after { color: var(--accent2); }
+  pre.cmd.err::after { color: var(--bad); }
+  .tn.unset { color: var(--warn); }
 </style>
 </head>
 <body>
@@ -474,6 +492,77 @@ tw init hello && cd hello && tw deploy</pre>
   </div>
 </section>
 
+<!-- Runbook (after the talk): the commands to copy on stage. Click a command to copy it. -->
+<section class="slide runbook">
+  <div class="rb-head"><h2>Run · Act 1: deploy and identity</h2>
+    <label class="rb-tn">tailnet <input id="tailnet" placeholder="your-tailnet" spellcheck="false" autocomplete="off">.ts.net</label></div>
+  <div class="rb">
+    <p class="cue">in <code>~/demo</code></p>
+    <pre class="cmd">tw status</pre>
+    <pre class="cmd">tw init hello &amp;&amp; cd hello</pre>
+    <pre class="cmd">sed -n '10,14p' src/index.ts</pre>
+    <p class="cue">"getCaller asks WireGuard who sent this packet."</p>
+    <pre class="cmd">tw deploy</pre>
+    <pre class="cmd">curl -s http://tw-hello.<span class="tn">&lt;tailnet&gt;</span>.ts.net/ | jq</pre>
+    <p class="cue">point at <code>"hello"</code>, then <code>caller.node</code> and <code>caller.tags</code>; optional: the same curl from your phone</p>
+    <pre class="cmd">tw logs hello -n 5</pre>
+  </div>
+  <div class="notes">Click a command to copy it. Set the tailnet above once; it's saved in this browser. R jumps here from anywhere.</div>
+</section>
+
+<section class="slide runbook">
+  <div class="rb-head"><h2>Run · Act 2: static site</h2></div>
+  <div class="rb">
+    <pre class="cmd">cd ~/demo</pre>
+    <pre class="cmd">tw init site --template static-site &amp;&amp; cd site</pre>
+    <pre class="cmd">ls public</pre>
+    <pre class="cmd">tw deploy</pre>
+    <p class="cue">browser: the greeting, then <code>/team/</code> (people only, no SSO)</p>
+    <pre class="cmd">http://tw-site.<span class="tn">&lt;tailnet&gt;</span>.ts.net/</pre>
+    <pre class="cmd">http://tw-site.<span class="tn">&lt;tailnet&gt;</span>.ts.net/team/</pre>
+    <p class="cue">optional, 10 s: files are served as files</p>
+    <pre class="cmd">curl -sI http://tw-site.<span class="tn">&lt;tailnet&gt;</span>.ts.net/style.css | grep -iE 'etag|content-type|x-content'</pre>
+  </div>
+</section>
+
+<section class="slide runbook">
+  <div class="rb-head"><h2>Run · Act 3: compat</h2></div>
+  <div class="rb">
+    <pre class="cmd">cd ~/demo/cf-templates/to-do-list-kv-template</pre>
+    <pre class="cmd">ls</pre>
+    <p class="cue"><code>wrangler.json</code>, no <code>tailworks.jsonc</code></p>
+    <pre class="cmd">tw deploy</pre>
+    <p class="cue">browser: add two items and reload</p>
+    <pre class="cmd">http://tw-to-do-list-kv-template.<span class="tn">&lt;tailnet&gt;</span>.ts.net/</pre>
+  </div>
+</section>
+
+<section class="slide runbook">
+  <div class="rb-head"><h2>Run · Act 4: helpdesk on Aperture</h2></div>
+  <div class="rb">
+    <p class="cue">browser: the helpdesk tab; point at your login and the model name</p>
+    <pre class="cmd">http://tw-helpdesk.<span class="tn">&lt;tailnet&gt;</span>.ts.net/</pre>
+    <pre class="cmd">cd ~/demo/helpdesk</pre>
+    <pre class="cmd">grep -n LLM_ wrangler.jsonc</pre>
+    <p class="cue">✨ Generate → open "Charged twice this month" → Triage → point at the trace</p>
+    <p class="cue">policy: comment out the <code>tag:tw-wl-helpdesk</code> → Aperture grant, Save, Triage another ticket → <code>peer_not_visible</code>; put it back, Save, Triage again</p>
+    <pre class="cmd">tw logs helpdesk -n 8</pre>
+  </div>
+</section>
+
+<section class="slide runbook">
+  <div class="rb-head"><h2>Run · bonus and cleanup</h2></div>
+  <div class="rb">
+    <p class="cue">bonus (or the backup): MCP, agents and kill; Enter at each step</p>
+    <pre class="cmd">cd ~/dev/tailworks</pre>
+    <pre class="cmd">scripts/demo.sh --tailnet <span class="tn">&lt;tailnet&gt;</span></pre>
+    <p class="cue">afterwards</p>
+    <pre class="cmd">tw undeploy hello &amp;&amp; tw undeploy site &amp;&amp; tw undeploy to-do-list-kv-template</pre>
+    <pre class="cmd">tw undeploy helpdesk</pre>
+    <pre class="cmd">scripts/demo.sh --tailnet <span class="tn">&lt;tailnet&gt;</span> --cleanup</pre>
+  </div>
+</section>
+
 <div class="footer"><span>tailworks</span><span id="pg"></span></div>
 
 <script>
@@ -485,7 +574,46 @@ tw init hello && cd hello && tw deploy</pre>
     document.getElementById('pg').textContent = (i + 1) + ' / ' + slides.length;
     history.replaceState(null, '', '#' + (i + 1));
   }
+  // Runbook: the tailnet name fills every <tailnet>, saved in this browser.
+  const tnInput = document.getElementById('tailnet');
+  function fillTailnet() {
+    const v = tnInput.value.trim().replace(/\.ts\.net$/, '');
+    localStorage.setItem('tw-demo-tailnet', v);
+    document.querySelectorAll('.tn').forEach(el => {
+      el.textContent = v || '<tailnet>';
+      el.classList.toggle('unset', !v);
+    });
+  }
+  tnInput.value = localStorage.getItem('tw-demo-tailnet') || '';
+  tnInput.addEventListener('input', fillTailnet);
+  tnInput.addEventListener('change', () => { tnInput.value = localStorage.getItem('tw-demo-tailnet'); });
+  fillTailnet();
+
+  function flash(el, state, cls) {
+    el.dataset.state = state;
+    el.classList.remove('ok', 'err');
+    el.classList.add(cls);
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.dataset.state = ''; el.classList.remove(cls); }, 1500);
+  }
+  async function copyCmd(el) {
+    const text = el.textContent.trim();
+    // An unfilled <tailnet> would paste as a shell redirect: don't copy it.
+    if (text.includes('<tailnet>')) { flash(el, 'set the tailnet first (Act 1 slide)', 'err'); return; }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = Object.assign(document.createElement('textarea'), { value: text });
+      document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
+    }
+    flash(el, 'copied', 'ok');
+  }
+  document.querySelectorAll('pre.cmd').forEach(el => el.addEventListener('click', () => copyCmd(el)));
+  const firstRunbook = slides.findIndex(s => s.classList.contains('runbook'));
+
   document.addEventListener('keydown', e => {
+    if (e.target instanceof HTMLInputElement) { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; }
+    if (e.key === 'r' || e.key === 'R') return show(firstRunbook);
     if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) show(i + 1);
     else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) show(i - 1);
     else if (e.key === 'Home') show(0);
@@ -493,7 +621,7 @@ tw init hello && cd hello && tw deploy</pre>
     else if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('show-notes');
     else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   });
-  document.addEventListener('click', e => { if (!e.target.closest('.notes')) show(i + (e.clientX < innerWidth / 3 ? -1 : 1)); });
+  document.addEventListener('click', e => { if (!e.target.closest('.notes, .cmd, .rb-tn')) show(i + (e.clientX < innerWidth / 3 ? -1 : 1)); });
   addEventListener('hashchange', () => show((parseInt(location.hash.slice(1)) || 1) - 1));
   show(i);
 </script>

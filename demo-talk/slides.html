@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tailworks</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --fg: #e8eaed; --muted: #9aa0a6;
+    --accent: #7aa2ff; --accent2: #5fd3a5; --warn: #f2c14e; --bad: #ef6b6b;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+  .slide { position: absolute; inset: 0; display: none; padding: 6vh 7vw;
+    flex-direction: column; justify-content: center; }
+  .slide.active { display: flex; }
+  h1 { font-size: 6vw; margin: 0 0 .2em; letter-spacing: -.02em; }
+  h2 { font-size: 3.2vw; margin: 0 0 .8em; letter-spacing: -.01em; }
+  p, li { font-size: 1.9vw; line-height: 1.45; }
+  ul { margin: 0; padding-left: 1.2em; }
+  li { margin: .35em 0; }
+  .lead { font-size: 2.4vw; color: var(--muted); max-width: 60ch; }
+  .muted { color: var(--muted); }
+  .small { font-size: 1.3vw; }
+  .accent { color: var(--accent); } .green { color: var(--accent2); }
+  code, pre { font-family: var(--mono); }
+  code { background: var(--panel); padding: .1em .35em; border-radius: 6px; font-size: .9em; }
+  pre { background: var(--panel); padding: 1.2em 1.4em; border-radius: 12px;
+    font-size: 1.5vw; line-height: 1.5; overflow: hidden; border: 1px solid #262a33; margin: 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; align-items: start; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2vw; }
+  .card { background: var(--panel); border: 1px solid #262a33; border-radius: 14px; padding: 1.4vw 1.6vw; }
+  .card h3 { margin: 0 0 .4em; font-size: 1.8vw; color: var(--accent); }
+  .card p { font-size: 1.45vw; margin: 0; color: #cfd3d8; }
+  .tag { display: inline-block; font-family: var(--mono); font-size: 1.2vw; padding: .15em .6em;
+    border-radius: 999px; background: #1f2a44; color: var(--accent); margin: .15em .2em 0 0; }
+  .big-num { font-size: 4.5vw; font-weight: 700; color: var(--accent2); line-height: 1; }
+  .footer { position: fixed; bottom: 2.2vh; left: 7vw; right: 7vw; display: flex;
+    justify-content: space-between; font-size: 1.1vw; color: #5f6670; pointer-events: none; }
+  .notes { display: none; position: fixed; left: 0; right: 0; bottom: 0; max-height: 34vh; overflow: auto;
+    background: #0b0c10ee; border-top: 2px solid var(--accent); padding: 1.2em 7vw; font-size: 1.25vw;
+    line-height: 1.5; color: #d6d9de; }
+  body.show-notes .slide.active .notes { display: block; }
+  /* architecture diagram */
+  .arch { display: grid; grid-template-columns: 1fr auto 1.6fr; gap: 2vw; align-items: center; }
+  .box { border: 1.5px solid #2f3542; border-radius: 12px; padding: 1vw 1.2vw; background: var(--panel);
+    font-size: 1.4vw; }
+  .box b { color: var(--accent); }
+  .nodes { display: grid; grid-template-columns: 1fr 1fr; gap: .8vw; }
+  .node { border: 1.5px dashed var(--accent2); border-radius: 10px; padding: .6vw .8vw; font-family: var(--mono);
+    font-size: 1.15vw; }
+  .node small { display: block; color: var(--muted); font-family: inherit; }
+  .arrow { font-size: 3vw; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 1.5vw; }
+  td, th { padding: .45em .7em; border-bottom: 1px solid #262a33; text-align: left; }
+  th { color: var(--muted); font-weight: 500; }
+  .native { grid-template-columns: 1fr 1fr; gap: 2.5vw; }
+  .native li { font-size: 1.6vw; }
+  .native pre { font-size: 1.2vw; }
+  code { white-space: nowrap; }
+
+  /* diagrams */
+  .dg { font-size: 1.25vw; line-height: 1.35; }
+  .dg .b { border: 1.5px solid #2f3542; border-radius: 10px; padding: .55vw .8vw; background: var(--panel); }
+  .dg .b.host { border-color: #3d4a66; background: #131722; }
+  .dg .b.proc { border-color: #4b5568; }
+  .dg .b.sbx { border: 2px dashed var(--warn); background: #1b1a14; }
+  .dg .b.vm { border: 2px solid var(--bad); background: #1d1416; }
+  .dg .b.tn { border: 1.5px dashed var(--accent2); background: #12201b; }
+  .dg .b.key { border-color: var(--accent); background: #141b2e; }
+  .dg .lbl { font-weight: 600; color: var(--accent); margin-bottom: .35vw; }
+  .dg .lbl.w { color: var(--warn); } .dg .lbl.r { color: var(--bad); } .dg .lbl.g { color: var(--accent2); }
+  .dg .sub { color: var(--muted); font-size: .9em; }
+  .dg .mono { font-family: var(--mono); font-size: .92em; white-space: nowrap; }
+  .row { display: flex; gap: .6vw; align-items: stretch; }
+  .col { display: flex; flex-direction: column; gap: .6vw; }
+  .grow { flex: 1; }
+  .arr { color: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 1.6vw; padding: 0 .2vw; }
+  .arr small { display: block; font-size: .6em; text-align: center; }
+  .pill { display: inline-block; font-family: var(--mono); font-size: .85em; padding: .1em .5em; border-radius: 999px;
+    border: 1px dashed var(--accent2); color: var(--accent2); margin: .15em .15em 0 0; background: #12201b; }
+  .iso { display: inline-block; font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-radius: 6px;
+    background: #222838; margin: .15em .15em 0 0; }
+  ul.small li { font-size: 1.3vw; margin: .2em 0; }
+  .legend { font-size: 1.1vw; color: var(--muted); margin-top: 1.4vh; }
+</style>
+</head>
+<body>
+
+<!-- 1. Title -->
+<section class="slide">
+  <h1>tail<span class="accent">works</span></h1>
+  <p class="lead">Cloudflare-style Workers and Durable Objects on your own machines,
+    where every app and every object is a node on your tailnet.</p>
+  <p class="muted small" style="margin-top:4vh">A community project. Not affiliated with or endorsed by Tailscale Inc.
+    &nbsp;·&nbsp; github.com/rosskukulinski/tailworks &nbsp;·&nbsp; v0.7.0</p>
+  <div class="notes">
+    One sentence: tailworks runs the Workers/Durable Objects programming model on hardware you own, and puts
+    every workload and every Durable Object instance on your tailnet as its own node.
+    Say the disclaimer out loud: this is a personal project.
+  </div>
+</section>
+
+<!-- B1. Background: Workers and DOs -->
+<section class="slide">
+  <h2>Background: Cloudflare Workers and Durable Objects</h2>
+  <div class="grid2 native">
+    <div>
+      <div class="card" style="margin-bottom:2vh"><h3>Workers</h3>
+        <p>A function with a <code>fetch(request, env)</code> handler, in JS/TS, Wasm or Python. It runs as a
+          <b>V8 isolate</b>, not a container: it starts in milliseconds and thousands fit in one process.
+          <b>Bindings</b> on <code>env</code> give it KV, D1 (SQLite), R2 (objects), Queues, Workflows and other Workers.</p></div>
+      <div class="card"><h3>Durable Objects</h3>
+        <p>A class plus a name gives you <b>exactly one live instance</b>, anywhere. It's single-threaded and has its own
+          transactional storage (SQLite), alarms, and WebSockets that hibernate. It's the natural home for a
+          user, a room, a game or an <b>agent</b>. The Agents SDK makes every agent a Durable Object.</p></div>
+    </div>
+<pre><span class="muted">// a Worker routes to one object per name</span>
+<span class="accent">export default</span> {
+  <span class="accent">fetch</span>(req, env) {
+    <span class="accent">const</span> room = env.ROOMS.getByName(<span class="green">"lobby"</span>);
+    <span class="accent">return</span> room.fetch(req);
+  }
+};
+
+<span class="muted">// one instance per name, with its own SQLite</span>
+<span class="accent">export class</span> Room <span class="accent">extends</span> DurableObject {
+  <span class="accent">async fetch</span>(req) {
+    <span class="accent">this</span>.ctx.storage.sql.exec(
+      <span class="green">"INSERT INTO msgs VALUES (?)"</span>, <span class="accent">await</span> req.text());
+    <span class="accent">return new</span> Response(<span class="green">"ok"</span>);
+  }
+}</pre>
+  </div>
+  <div class="notes">
+    For the folks who haven't used Cloudflare. Workers are small request handlers running in V8 isolates, which is
+    why they're cheap and fast to start. Durable Objects are the stateful half: name an object and you always
+    reach the same single instance, with its own storage. That one-instance-per-name property is exactly what you
+    want for an AI agent: its memory, its schedule and its WebSocket connections all live in one place.
+  </div>
+</section>
+
+<!-- B2. Background: workerd -->
+<section class="slide">
+  <h2>workerd: the open-source runtime under Workers</h2>
+  <div class="dg">
+    <div class="row">
+      <div class="b grow" style="border-color:#5a3d1e;background:#1d1711">
+        <div class="lbl w">On Cloudflare (not open source)</div>
+        global network and anycast · placement · control plane · DO replication (Storage Relay)
+        · Access / API tokens · Workers AI, Vectorize, Browser Rendering
+      </div>
+      <div class="b grow key">
+        <div class="lbl">tailworks adds</div>
+        a control plane (<span class="mono">mgmt</span>) · hosts, placement and leases · <b>a tailnet node per app and object</b>
+        · identity and policy · OS sandbox / microVM · KV, D1, R2 and Queues backends · the <span class="mono">tw</span> CLI
+      </div>
+    </div>
+    <div class="arr" style="padding:.6vh 0">▼ both run on ▼</div>
+    <div class="b" style="border-color:var(--accent2);background:#12201b;text-align:center;padding:1.4vw">
+      <div class="lbl g" style="font-size:1.6vw">workerd (Apache-2.0, open source since 2022)</div>
+      the same runtime Cloudflare runs: V8 isolates · the Workers APIs · Durable Objects with SQLite storage · alarms ·
+      hibernation · the built-in Workflows engine
+      <div class="sub" style="margin-top:.5vw">and an experimental <b>cluster mode</b> that ships each DO's SQLite WAL to a bucket and holds the response
+        until it's stored, which tailworks uses for opt-in DO replication and failover</div>
+    </div>
+  </div>
+  <ul style="margin-top:3vh">
+    <li>On its own, workerd is <b>one process on one machine</b>, with no control plane, no identity and no fleet.</li>
+    <li>tailworks runs <b>stock workerd</b> (pinned, unmodified) and builds the platform around it.</li>
+  </ul>
+  <div class="notes">
+    Cloudflare open-sourced workerd in 2022. It's what wrangler dev uses locally. It's genuinely the same runtime,
+    but everything that makes it a platform (deploys, routing, identity, storage durability, the network) is
+    Cloudflare's proprietary edge. tailworks is that missing platform layer, except the network is your tailnet.
+    Cluster mode is a recent experimental workerd feature: it replicates Durable Object storage to S3, R2 or GCS
+    with an output gate, so an acknowledged write is never lost. tailworks turns it on only when you bring a bucket.
+  </div>
+</section>
+
+<!-- 2. The idea -->
+<section class="slide">
+  <h2>The idea</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Workers &amp; Durable Objects</h3>
+      <p>A great programming model: small functions, a stateful object per user, agent or room, with storage,
+        alarms and WebSockets.</p>
+      <p style="margin-top:1em" class="muted">The security model is public URLs, tokens and API keys.</p>
+    </div>
+    <div class="card">
+      <h3>A tailnet</h3>
+      <p>Every connection already carries a verified identity (a user or a tagged node), and one policy file
+        says who can reach what.</p>
+      <p style="margin-top:1em" class="muted">That's private by default, with nothing extra to log in to.</p>
+    </div>
+  </div>
+  <p style="margin-top:4vh">Put them together: <b>your tailnet is the identity and authorization layer for your
+    Workers.</b></p>
+  <div class="notes">
+    Agents especially: an agent is a long-lived, stateful thing that calls tools. You want to know which agent
+    called, decide in policy what it may call, and be able to cut off one agent without touching the rest.
+    Tokens make that hard, but a tailnet does it by default.
+  </div>
+</section>
+
+<!-- A1. Hosts and nodes -->
+<section class="slide">
+  <h2>How it works: hosts and nodes</h2>
+  <div class="dg row" style="gap:1.2vw">
+    <div class="col" style="width:17%">
+      <div class="lbl g">Your tailnet</div>
+      <div class="b tn">💻 you@ laptop</div>
+      <div class="b tn">📱 you@ phone</div>
+      <div class="b tn"><span class="mono">tag:ci</span> runner</div>
+      <div class="b tn">Aperture <span class="sub">LLM gateway</span></div>
+      <div class="b tn">pg-prod, MCP servers…</div>
+    </div>
+    <div class="arr"><div>⇄<small>WireGuard<br>+ your<br>policy</small></div></div>
+    <div class="b host grow">
+      <div class="lbl">Host 1: <span class="mono">tw up</span> <span class="sub">(a Mac or a Linux box, one process)</span></div>
+      <div class="row">
+        <div class="b proc" style="width:38%">
+          <div class="lbl">mgmt</div>
+          control plane, leases, <b>mints node keys</b>, audit, admin UI
+          <div class="sub">SQLite (or Postgres for replicas)</div>
+        </div>
+        <div class="b proc grow">
+          <div class="lbl">hostd + netd <span class="sub">(holds every node's key)</span></div>
+          one tsnet node per app and per object:<br>
+          <span class="pill">tw-mgmt</span><span class="pill">tw-hello</span><span class="pill">tw-helpdesk</span><span class="pill">agent-alice</span><span class="pill">agent-bob</span><span class="pill">_pool</span>
+        </div>
+      </div>
+      <div class="row" style="margin-top:.6vw">
+        <div class="b sbx grow"><span class="mono">workerd</span> · hello</div>
+        <div class="b sbx grow"><span class="mono">workerd</span> · helpdesk</div>
+        <div class="b sbx grow"><span class="mono">workerd</span> · agent <span class="sub">(DOs alice, bob)</span></div>
+      </div>
+      <div class="sub" style="margin-top:.4vw">one sandboxed workerd process per app; nodes live in hostd, never inside your code</div>
+    </div>
+    <div class="col" style="width:20%">
+      <div class="b host">
+        <div class="lbl">Host 2…N</div>
+        <span class="mono">tw host add</span> → <span class="mono">tw up --join</span>
+        <div class="sub">a hostd on its own <span class="mono">tag:tw-host</span> node, running more apps</div>
+      </div>
+      <div class="b" style="border-color:#5a3d1e">
+        <div class="lbl w">Tailscale / Headscale</div>
+        an OAuth client scoped to <span class="mono">tag:tw</span> mints a single-use key for every node
+      </div>
+    </div>
+  </div>
+  <div class="legend">Your machine's own Tailscale is never used. Nodes run in-process (tsnet). Pooled nodes and warm keys bring a new object's node up in about 0.2 s.</div>
+  <div class="notes">
+    One tw up gives you one process: mgmt, the control plane, and the host agent. hostd holds the tailnet nodes, one
+    per workload and one per Durable Object of a class with tags, and it runs each app as its own sandboxed workerd
+    process. The app never sees a node key. Add machines with tw host add; mgmt places workloads on them by
+    tailnet path. Every node is a real device in your admin console, with the tags your app declares.
+  </div>
+</section>
+
+<!-- A2. Request path -->
+<section class="slide">
+  <h2>A request, in and out</h2>
+  <div class="dg">
+    <div class="lbl g">In</div>
+    <div class="row">
+      <div class="b tn" style="width:15%">💻 you@ laptop<div class="sub">curl tw-helpdesk/</div></div>
+      <div class="arr">→<small>WireGuard</small></div>
+      <div class="b key grow"><div class="lbl">netd (node <span class="mono">tw-helpdesk</span>)</div>
+        your <b>policy</b> already decided this packet may arrive · <b>WhoIs</b> → login, node, tags, caps · kill list ·
+        strips spoofed identity headers</div>
+      <div class="arr">→</div>
+      <div class="b sbx grow"><div class="lbl w">workerd</div>
+        the platform wrapper puts the caller on <span class="mono">request.cf</span> →
+        your Worker or DO: <span class="mono">getCaller(req)</span></div>
+    </div>
+    <div class="lbl g" style="margin-top:2.2vh">Out</div>
+    <div class="row">
+      <div class="b sbx grow"><div class="lbl w">your code</div>
+        <span class="mono">fetch("http://aperture/v1/messages")</span>
+        <div class="sub">no API key, no tunnel config</div></div>
+      <div class="arr">→</div>
+      <div class="b key grow"><div class="lbl">netd egress</div>
+        leaves <b>as the app's or the object's own node</b>; MagicDNS names from its netmap.
+        Internet: from the host's network, through an SSRF guard (can be turned off)</div>
+      <div class="arr">→<small>WireGuard</small></div>
+      <div class="b tn" style="width:17%">Aperture sees <span class="mono">tag:tw-wl-helpdesk</span>
+        <div class="sub">and attributes the usage to that app</div></div>
+    </div>
+  </div>
+  <p style="margin-top:3vh">Authorization is in <b>one place</b>, your tailnet policy, in both directions. Change a grant and both sides see it at once, with no redeploy.</p>
+  <div class="notes">
+    In: your policy decides whether the packet arrives at all. netd asks WhoIs who sent it and hands the verified
+    identity to the app. The app can't be fooled by a header, because netd strips them. Out: the app's fetch leaves
+    from its own node (or, in facet mode, the Durable Object's own node), so whatever it calls sees which app or
+    which agent is calling. That's the Act 4 demo: delete the grant and the app can't even see Aperture.
+  </div>
+</section>
+
+<!-- A3. Isolation -->
+<section class="slide">
+  <h2>Isolation tiers</h2>
+  <div class="dg row" style="gap:2vw">
+    <div class="b host grow">
+      <div class="lbl">Process tier <span class="sub">(default; macOS and Linux)</span></div>
+      <div class="row">
+        <div class="b key" style="width:30%"><div class="lbl">hostd</div>node keys<br>egress proxy<div class="sub">(outside the sandbox)</div></div>
+        <div class="b sbx grow"><div class="lbl w">OS sandbox, per app</div>
+          <span class="sub">Seatbelt on macOS · Landlock + seccomp on Linux</span>
+          <div class="b proc" style="margin-top:.5vw"><span class="mono">workerd</span> process
+            <div><span class="iso">Worker</span><span class="iso">DO alice</span><span class="iso">DO bob</span></div>
+            <div class="sub">V8 isolates</div></div>
+        </div>
+      </div>
+      <ul class="small" style="margin-top:.8vw">
+        <li>own directories only; no home dir, no tailworks state, no other apps</li>
+        <li>no Unix sockets (not even tailscaled), only the loopback ports hostd assigns</li>
+        <li>can't signal hostd, mgmt or other apps; seccomp blocks ptrace, mount, bpf…</li>
+        <li><b>It confines a buggy app. It's not a VM boundary.</b></li>
+      </ul>
+    </div>
+    <div class="b host grow">
+      <div class="lbl">microVM tier <span class="sub">(<span class="mono">"tier": "microvm"</span>)</span></div>
+      <div class="row">
+        <div class="b key" style="width:30%"><div class="lbl">hostd</div>node keys<br><b>never enter the guest</b></div>
+        <div class="b vm grow"><div class="lbl r">a VM per app</div>
+          <span class="sub">Firecracker + jailer (Linux, KVM) · Virtualization.framework (macOS)</span>
+          <div class="b proc" style="margin-top:.5vw"><span class="mono">tw-guestd</span> + <span class="mono">workerd</span>
+            <div><span class="iso">Worker</span><span class="iso">DO alice</span><span class="iso">DO bob</span></div></div>
+        </div>
+      </div>
+      <ul class="small" style="margin-top:.8vw">
+        <li>for code you don't fully trust</li>
+        <li>Linux: own chroot, uid, network namespace and cgroup; DO storage on an <b>encrypted volume</b> whose key mgmt releases only to the lease holder</li>
+        <li>Containers / the Sandbox SDK: one microVM per container</li>
+      </ul>
+    </div>
+  </div>
+  <p class="small" style="margin-top:2vh"><b>The rule: one app (workload) is one trust domain.</b> Objects that must not trust each other belong in separate apps,
+    which are separate processes or VMs. Isolates stop JavaScript, not CPU side channels.</p>
+  <div class="notes">
+    Two tiers. The default is a sandboxed workerd process per app, which is cheap and fast; Seatbelt on Mac, Landlock and
+    seccomp on Linux, with no root needed. tw doctor checks it's actually enforcing. That confines your own buggy code,
+    but it's not a VM boundary. For untrusted code, set tier microvm and every app gets its own Firecracker or
+    Virtualization.framework VM. In both tiers the tailnet node keys stay in hostd, so even fully compromised app
+    code can't steal an identity or move to another node.
+  </div>
+</section>
+
+<!-- 4. Core -->
+<section class="slide">
+  <h2>Core functionality</h2>
+  <div class="grid3">
+    <div class="card"><h3>Runtime</h3><p>Stock workerd, with <code>fetch</code>, WebSockets, <code>connect()</code>,
+      Wasm and <code>nodejs_compat</code>. Python Workers and a Node.js tier too.</p></div>
+    <div class="card"><h3>Durable Objects</h3><p>SQLite and KV storage, alarms, hibernation and RPC, with
+      a tailnet node per object.</p></div>
+    <div class="card"><h3>Bindings</h3><p>KV, D1 (with migrations), R2 (on disk or your own S3), Queues,
+      Workflows, Cron, secrets and assets.</p></div>
+    <div class="card"><h3>Isolation</h3><p>An OS sandbox per app (Seatbelt, or Landlock + seccomp), and
+      an opt-in <b>microVM</b> tier (Firecracker / Virtualization.framework).</p></div>
+    <div class="card"><h3>Operate</h3><p><code>tw logs</code>, Prometheus and OTLP, traces, previews,
+      rollback, <code>tw host add</code>, backup and restore.</p></div>
+    <div class="card"><h3>Developer loop</h3><p><code>tw dev</code> runs with no tailnet. Plus
+      <code>tw types</code>, vitest, <code>--json</code> everywhere, and an MCP server for coding agents.</p></div>
+  </div>
+  <div class="notes">
+    Don't read the slide. The point is that it's a whole platform, not a toy. Mention tw dev: you can try it
+    with npx and no tailnet at all.
+  </div>
+</section>
+
+<!-- 5. Compat -->
+<section class="slide">
+  <h2>Compatibility: measured, not claimed</h2>
+  <div class="grid2">
+    <div>
+      <ul>
+        <li>Every row in <code>COMPAT.md</code> names its tests, and <b>lint fails</b> if a test is missing.</li>
+        <li><b>30 of Cloudflare's own projects</b> are deployed <b>unmodified</b> to a real tailnet.</li>
+        <li>Every upstream example from the <b>Agents SDK</b>, <b>Vercel AI SDK</b> and <b>mcp-handler</b> runs
+          at a pinned commit, with the results published, <i>failures included</i>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <table>
+        <tr><th>Surface</th><th></th></tr>
+        <tr><td>Agents SDK core, <code>AgentWorkflow</code></td><td class="green">runs unmodified</td></tr>
+        <tr><td>MCP servers</td><td class="green">✓, with tools gated by grants</td></tr>
+        <tr><td>wrangler config, envs, bundling</td><td class="green">✓</td></tr>
+        <tr><td>Static assets, Pages</td><td style="color:var(--warn)">partial</td></tr>
+        <tr><td>Workers AI, Vectorize, Browser</td><td style="color:var(--bad)">not yet (use an LLM gateway)</td></tr>
+        <tr><td>Access JWTs, API tokens</td><td class="muted">no, by design</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="notes">
+    Agents SDK upstream examples: 69 examples, 22 pass, 12 pass with a change, 1 fails, 34 not run (most of those need
+    Workers AI or a third-party service). The live demo will deploy Cloudflare's to-do list template with no
+    tailworks files.
+  </div>
+</section>
+
+<!-- 6. Tailscale native -->
+<section class="slide">
+  <h2>Tailscale-native, not just reached over Tailscale</h2>
+  <div class="grid2 native">
+    <div>
+      <ul>
+        <li><b>Identity from WireGuard</b>: <code>getCaller(req)</code> returns the user, the node and its tags,
+          with no tokens.</li>
+        <li><b>Authorization in grants</b>: who may call an app, what it may reach, and app capabilities (which MCP tools, how many dollars).</li>
+        <li><b>No secrets for tailnet services</b>: an app calls an LLM gateway like Aperture as its own tagged node.</li>
+        <li><b>A node per Durable Object</b>: each agent has its own name, tags and egress.</li>
+        <li><b><code>tw kill</code></b> removes one object from the tailnet, and the rest keep running.</li>
+        
+      </ul>
+    </div>
+<pre><span class="muted">// tailnet policy: who may use the helpdesk</span>
+{ <span class="accent">"src"</span>: [<span class="green">"autogroup:member"</span>],
+  <span class="accent">"dst"</span>: [<span class="green">"tag:tw-wl-helpdesk"</span>],
+  <span class="accent">"ip"</span>:  [<span class="green">"tcp:80"</span>] },
+
+<span class="muted">// what the helpdesk may reach: the LLM gateway</span>
+{ <span class="accent">"src"</span>: [<span class="green">"tag:tw-wl-helpdesk"</span>],
+  <span class="accent">"dst"</span>: [<span class="green">"tag:aperture"</span>],
+  <span class="accent">"ip"</span>:  [<span class="green">"tcp:80"</span>] }
+
+<span class="muted">// no API key, no login: identity is the node</span></pre>
+  </div>
+  <div class="notes">
+    These two grants are Act 3. The first is the whole auth story for the helpdesk's users. The second is how
+    the app reaches Aperture: from its own node, so Aperture sees the app's tag and the app holds no key. In the
+    demo I comment out the second one, and the app can no longer see the gateway. Caps on grants go further: the
+    MCP demo grants specific tools with a dollar limit. Also: Services (svc: names), Funnel for opt-in public
+    routes, and everything is audited. It works on Headscale too.
+  </div>
+</section>
+
+<!-- 7. Demo agenda -->
+<section class="slide">
+  <h2>Demo</h2>
+  <div class="grid3" style="grid-template-columns: repeat(4, 1fr)">
+    <div class="card"><div class="big-num">1</div><h3 style="margin-top:.4em">Deploy and identity</h3>
+      <p><code>tw init</code> → <code>tw deploy</code> → <code>curl</code>. The app knows who you are.</p></div>
+    <div class="card"><div class="big-num">2</div><h3 style="margin-top:.4em">Static site</h3>
+      <p>A site and a Worker. It greets you by name, and a people-only folder needs no SSO.</p></div>
+    <div class="card"><div class="big-num">3</div><h3 style="margin-top:.4em">Compat</h3>
+      <p>Cloudflare's to-do list template, unmodified, with KV on my laptop.</p></div>
+    <div class="card"><div class="big-num">4</div><h3 style="margin-top:.4em">Helpdesk on Aperture</h3>
+      <p>An LLM agent triages support tickets, with no login and no API key. Then one policy edit cuts off its model.</p></div>
+  </div>
+  <div class="notes">Switch to the terminal now.</div>
+</section>
+
+<!-- 8. Close -->
+<section class="slide">
+  <h2>Try it</h2>
+<pre><span class="muted"># no tailnet, no install</span>
+npx tailworks init hello && cd hello && npx tailworks dev
+
+<span class="muted"># on your tailnet</span>
+npm install -g tailworks
+tw up
+tw init hello && cd hello && tw deploy</pre>
+  <p style="margin-top:4vh">You get Cloudflare's programming model on your own hardware, with your tailnet as the identity and policy layer.</p>
+  <p class="muted small">macOS 14+ (Apple silicon) or Linux · Tailscale or Headscale · github.com/rosskukulinski/tailworks</p>
+  <div class="notes">
+    Recap: Workers and Durable Objects on your own hardware, and every app and object is a node you can grant,
+    restrict, watch and kill. Take questions (likely ones are at the end of SCRIPT.md).
+  </div>
+</section>
+
+<div class="footer"><span>tailworks</span><span id="pg"></span></div>
+
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  let i = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1)) || 1) - 1));
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle('active', k === i));
+    document.getElementById('pg').textContent = (i + 1) + ' / ' + slides.length;
+    history.replaceState(null, '', '#' + (i + 1));
+  }
+  document.addEventListener('keydown', e => {
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) show(i + 1);
+    else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) show(i - 1);
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'n' || e.key === 'N') document.body.classList.toggle('show-notes');
+    else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.notes')) show(i + (e.clientX < innerWidth / 3 ? -1 : 1)); });
+  addEventListener('hashchange', () => show((parseInt(location.hash.slice(1)) || 1) - 1));
+  show(i);
+</script>
+</body>
+</html>

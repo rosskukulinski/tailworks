@@ -1,0 +1,24 @@
+# demo-script-slide-deck: demo talk (script + slides)
+
+A 10-minute talk track for presenting tailworks live, in `demo-talk/`:
+
+- `SCRIPT.md`: what to say and type, act by act, with day-before setup,
+  fallbacks, cleanup and likely questions. Four live acts: deploy and
+  identity (`hello`), static site (`static-site`), compat (Cloudflare's
+  to-do-list-kv template, unmodified), and the `triage-desk` helpdesk on an
+  LLM gateway on the tailnet, ending with a grant edit that cuts the app off
+  from the gateway. `scripts/demo.sh` is the optional bonus and the backup.
+- `slides.html`: a 12-slide self-contained deck (arrow keys, N for notes,
+  F for full screen), with diagrams of hosts and nodes, a request's path in
+  and out, and the isolation tiers, plus background slides on Workers,
+  Durable Objects and workerd.
+- `png/`: the slides rendered at 1440×810.
+
+No code changes. Nothing here has been rehearsed against a live install yet.
+
+## Checks
+
+- `make lint`: passed (after merging origin/master at 1a019576).
+- `make test`: not run (no code changed).
+- Not docs-only (`.html` and `.png` files), so the full gates apply; no
+  extra suites apply, since no code changed.

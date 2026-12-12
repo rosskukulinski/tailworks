@@ -279,22 +279,48 @@ func probeNextSchedules(r *Run) error {
 		return fmt.Errorf("create cron: %v %s", err, res)
 	}
 	// The alarm delivers the one-shot reminder; the callback records it.
+	// Match on schedule IDs in the parsed state, not on the body text: the
+	// pending one-shot's payload carries the same message, and the cron
+	// fires on every minute boundary, so its ID can show up in "delivered".
+	var st nextSchedulesState
 	if err := Eventually(40*time.Second, func() error {
-		return r.Get(base).Want(200, `"message":"compat reminder"`, `"deliveredBy":"compat-`)
+		if err := getJSON(r, base, &st); err != nil {
+			return err
+		}
+		for _, d := range st.Delivered {
+			if d.ScheduleID == created.Created.ID && strings.HasPrefix(d.DeliveredBy, "compat-") {
+				return nil
+			}
+		}
+		return fmt.Errorf("reminder %s not delivered yet: %+v", created.Created.ID, st)
 	}); err != nil {
 		return err
 	}
 	if err := r.Do("DELETE", base+"/reminders/"+cron.Created.ID, nil).Want(200, `"cancelled":true`); err != nil {
 		return err
 	}
-	res = r.Get(base)
-	if err := res.Want(200); err != nil {
+	if err := getJSON(r, base, &st); err != nil {
 		return err
 	}
-	if strings.Contains(res.Body, cron.Created.ID) {
-		return fmt.Errorf("the cancelled cron schedule is still pending: %s", res)
+	for _, p := range st.Pending {
+		if p.ID == cron.Created.ID {
+			return fmt.Errorf("the cancelled cron schedule is still pending: %+v", st.Pending)
+		}
 	}
 	return nil
+}
+
+// nextSchedulesState is GET /agents/reminder-object/<name> in next/schedules.
+type nextSchedulesState struct {
+	Pending []struct {
+		ID       string
+		Callback string
+	}
+	Delivered []struct {
+		ScheduleID  string
+		Message     string
+		DeliveredBy string
+	}
 }
 
 func probeNextQueue(r *Run) error {

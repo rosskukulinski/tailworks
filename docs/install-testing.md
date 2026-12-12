@@ -195,7 +195,7 @@ before each step, are in
   Mac-built tarball without the microVM guest. `make release` now builds
   the guest through Lima on a Mac, or warns, and the GitHub release
   workflow refuses to publish without it (see
-  [INSTALL.md](INSTALL.md#linux-the-microvm-tier-firecracker-kvm)).
+  [INSTALL.md](microvm.md#linux-firecracker-kvm)).
 
 ## Safety rules for the real-tailnet suites
 

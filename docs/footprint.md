@@ -106,5 +106,5 @@ command, `sudo ~/.tailworks/bin/tw host setup --microvm`, which adds:
 
 `sudo ~/.tailworks/bin/tw host setup --undo` removes all of it. The full
 list, with the capability set:
-[One-time setup](INSTALL.md#one-time-setup-the-only-sudo). On macOS the
+[One-time setup](microvm.md#one-time-setup-the-only-sudo). On macOS the
 microVM tier needs no setup.

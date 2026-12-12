@@ -77,6 +77,7 @@ design records (`design/`) don't; read them here on GitHub.
   [mcp-public.md](mcp-public.md)
 - Give a workload a stable name, or replicas: [services.md](services.md)
 - Run one job at a time (locks, leader election): [locks.md](locks.md)
+- Run each app in its own VM (the microVM tier): [microvm.md](microvm.md)
 - Run a container or code sandbox: [containers.md](containers.md)
 - Run a Node.js app: [node-tier.md](node-tier.md)
 - Run a Python Worker: [python.md](python.md)

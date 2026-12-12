@@ -93,7 +93,7 @@ own code, not a VM boundary: see
 Each workload in its own virtual machine: Firecracker on Linux with KVM,
 Virtualization.framework on macOS. Set `"tier": "microvm"` in `tailworks.jsonc`.
 On Linux it needs a one-time `sudo tw host setup --microvm`
-([INSTALL.md](INSTALL.md#linux-the-microvm-tier-firecracker-kvm)).
+([INSTALL.md](microvm.md#linux-firecracker-kvm)).
 
 ### Facet mode and plain-DO mode
 Two ways a Durable Object class can run, set per class with `"egress"`.

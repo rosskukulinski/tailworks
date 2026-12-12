@@ -14,5 +14,5 @@ func doctorSideChannels(_ *state) (string, string, string) {
 		osn = "macOS"
 	}
 	return "skip", "the CPU side-channel posture (kernel mitigations, SMT, page merging) can't be read on " + osn + ", so a " + osn + " host is development-grade for tenants that don't trust each other; " + sideChannelMatters,
-		"for tenants that don't trust each other, use a Linux host with its kernel mitigations on and SMT off (docs/INSTALL.md, the microVM tier)"
+		"for tenants that don't trust each other, use a Linux host with its kernel mitigations on and SMT off (docs/microvm.md)"
 }

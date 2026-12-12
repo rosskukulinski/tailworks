@@ -7,6 +7,781 @@ work and what may break: [docs/RELEASING.md](docs/RELEASING.md#versions).
 What may run together, and how to upgrade:
 [docs/upgrading.md](docs/upgrading.md).
 
+## v0.7.0 (2026-12-12)
+
+workerd 1.20261208.1.
+
+### Breaking
+
+#### daemon-flags-489
+
+`tw-hostd` and `tw-mgmt` now run with the timing `tw up` has always used,
+so hosts added with `tw host add` and mgmt replicas run the tested values:
+the host heartbeat is 1 s (was 3 s), a killed node answers object_killed
+for 12 s (was 10 s), and `tw-mgmt` deletes a killed object's device 8 s
+after the kill (was at once). A kill through a `tw-mgmt` you run yourself
+now returns the devices still to be deleted in `devicesDeleting`, and each
+host sends three times as many heartbeats (well within the default
+per-host API limit). `tw up` is unchanged.
+
+Removed daemon flags that nothing set: `tw-hostd -vm-kernel`, `-vm-rootfs`,
+`-vm-helper`, `-firecracker`, `-jailer`, `-vz-vmm`,
+`-vm-container-kernel`, `-container-image-cache` and `-install-prefix`,
+and `tw-mgmt -version`. For one release they are still accepted, hidden
+from `-help` and ignored with a warning; `tw up` no longer passes
+`-version`. The microVM paths take their defaults (the release's guest
+assets, the tw-vmhelper socket, `/usr/local/bin/firecracker` and `jailer`),
+or the environment variables `TW_VM_KERNEL`, `TW_VM_ROOTFS`,
+`TW_VM_HELPER`, `TW_VM_CONTAINER_KERNEL`, `TW_VZ_VMM`, `TW_VM_FIRECRACKER`
+and `TW_VM_JAILER` in `tw-hostd`'s environment. `-self-upgrade` upgrades
+the install.sh prefix `tw-hostd` runs from.
+
+`tw-hostd -help` and `tw-mgmt -help` list their flags in sections
+(Identity and topology, Timing, Security, …, Development and test). A
+missing control URL now names the value to pass.
+
+Operator action: remove the flags above from service units before the
+next release. To keep the old timing, pass `tw-hostd -heartbeat 3s
+-kill-tombstone 10s` and `tw-mgmt -device-delete-delay 0`.
+
+#### rm-object-cert-route-520
+
+`GET /v1/objects/{id}/certificate` is removed. It was deprecated in 0.6.0 and
+returned the same node certificate as
+`GET /v1/certificates/{stableNodeID}?tenant=`, the route hostd and the admin
+UI use. It now answers 404, and the `not_ready` error code, which only this
+route sent, is gone. This removal skips ADR-041's two-release wait, by
+maintainer decision (#520).
+
+Operator action: scripts that still call `GET /v1/objects/{id}/certificate`
+must read the object's `stableNodeID` and `tenantID` (`GET /v1/objects/{id}`)
+and call `GET /v1/certificates/{stableNodeID}?tenant=<tenantID>` instead.
+
+### Upgrade actions
+
+#### approve-lists-533
+
+`tw approve` now lists too: with no instance (`tw approve`,
+`tw approve <workload>`) it shows the Workflow approvals waiting for a
+decision, and `--decided` adds the decided and timed-out ones. With
+`<workload> <instance>` it decides, as before. `tw approvals` still works
+as a hidden alias that only lists (and still takes `--all`); given a
+second positional it is refused with `bad_request`, so it can never
+decide. `--reject`, `--comment`, `--workflow` or `--step` without
+`<workload> <instance>`, and `--decided` with one, are `bad_request`.
+The list's `--json` schema is now `$defs/approve.list` (was
+`$defs/approvals`); the document itself is unchanged. The `openapi.yaml`
+change is description text only.
+
+#### daemon-flags-489
+
+`tw-hostd` and `tw-mgmt` now run with the timing `tw up` has always used,
+so hosts added with `tw host add` and mgmt replicas run the tested values:
+the host heartbeat is 1 s (was 3 s), a killed node answers object_killed
+for 12 s (was 10 s), and `tw-mgmt` deletes a killed object's device 8 s
+after the kill (was at once). A kill through a `tw-mgmt` you run yourself
+now returns the devices still to be deleted in `devicesDeleting`, and each
+host sends three times as many heartbeats (well within the default
+per-host API limit). `tw up` is unchanged.
+
+Removed daemon flags that nothing set: `tw-hostd -vm-kernel`, `-vm-rootfs`,
+`-vm-helper`, `-firecracker`, `-jailer`, `-vz-vmm`,
+`-vm-container-kernel`, `-container-image-cache` and `-install-prefix`,
+and `tw-mgmt -version`. For one release they are still accepted, hidden
+from `-help` and ignored with a warning; `tw up` no longer passes
+`-version`. The microVM paths take their defaults (the release's guest
+assets, the tw-vmhelper socket, `/usr/local/bin/firecracker` and `jailer`),
+or the environment variables `TW_VM_KERNEL`, `TW_VM_ROOTFS`,
+`TW_VM_HELPER`, `TW_VM_CONTAINER_KERNEL`, `TW_VZ_VMM`, `TW_VM_FIRECRACKER`
+and `TW_VM_JAILER` in `tw-hostd`'s environment. `-self-upgrade` upgrades
+the install.sh prefix `tw-hostd` runs from.
+
+`tw-hostd -help` and `tw-mgmt -help` list their flags in sections
+(Identity and topology, Timing, Security, …, Development and test). A
+missing control URL now names the value to pass.
+
+Operator action: remove the flags above from service units before the
+next release. To keep the old timing, pass `tw-hostd -heartbeat 3s
+-kill-tombstone 10s` and `tw-mgmt -device-delete-delay 0`.
+
+#### do-bucket-probe
+
+Replicated Durable Object storage now checks your bucket before relying on
+it. `tw up --do-bucket` checks a new or changed bucket and refuses one that
+can't keep two hosts from owning the same object. That includes a bucket
+that ignores `If-None-Match` or `If-Match`, lets racing conditional writes
+both succeed, or answers with weak ETags. The new error codes are
+`do_bucket_unsupported`, `do_bucket_denied` and `do_bucket_unreachable`.
+`tw doctor` runs the same check (`do_bucket`), and `tw-hostd -do-bucket`
+runs it at startup. workerd's own check sends one write at a time, so it
+misses races. The host inside a single-process `tw up` runs it at startup too.
+docs/do-replication.md now has a "Which buckets work" section, with setup
+steps for R2, AWS S3 and Google Cloud Storage. Garage doesn't work.
+
+Google Cloud Storage works as `--do-bucket gs://bucket/prefix`, with an
+HMAC key in `--do-bucket-credentials`. Cloud Storage ignores `If-Match` and
+`If-None-Match` on a PUT, so tw-hostd's bucket proxy turns them into
+generation preconditions and reports generations as versions, as workerd's
+own Cloud Storage client does. Given as `s3://`, Cloud Storage fails the
+check.
+
+Operator action: a host with a DO bucket (`tw-hostd -do-bucket`, or
+`tw up --do-bucket`) whose bucket fails the check, or refuses its
+credentials, no longer starts. Run `tw doctor` before you
+upgrade.
+
+#### fix-forkbomb-exec-hang
+
+A container's process limit (`pids.max`) now scales with its memory: 4 per
+MiB, at most 4096. Containers of 1 GiB or more keep 4096; a `lite` (256 MiB)
+container now gets 1024 instead of 4096. With 4096, a fork bomb in a small
+container ran its guest out of memory before it reached the limit, so the
+runaway exec could hang until the caller's timeout, or the container died.
+Now `timeout` and similar ends such an exec on time. Neighbours were never
+affected.
+
+#### py-dedicated-snap-768
+
+Python Workers whose compatibility date is 2025-10-16 or later, or that
+set `python_dedicated_snapshot`, now start from a dedicated Pyodide
+snapshot, as on Cloudflare. The snapshot is taken after the app's top
+level (its imports and globals) has run, so the top level runs once per
+deployment instead of at every cold start. With the FastAPI example, a
+cold start answers in about 0.4 s instead of 1.1 s on the process tier.
+
+- **When it's made:** hostd makes the snapshot at the deployment's first
+  start on each host, which adds about a second to that start. It runs the
+  app's top level once in a one-off sandboxed workerd that can write only
+  its work directory and has no network.
+- **What the top level can do:** read `env` values and compute, as on
+  Cloudflare. No I/O is allowed at the top level.
+- **Where it's kept:** in the workload's own state directory, bound to the
+  workload, deployment, code, vars, secrets and workerd build. It is
+  checked before every start and readable only by that workload's workerd.
+  A redeploy replaces it, and an undeploy removes it.
+- **In a microVM:** it travels in the VM's bundle, like the baseline.
+- **Fallback:** if the run fails, the deployment starts from the baseline
+  and the reason is logged.
+
+Apps that set `disable_python_dedicated_snapshot`, or are dated earlier,
+keep the baseline, and so does every app under `tw dev`.
+
+#### py-snapshots-426
+
+Python Workers start about 0.6 s faster. hostd restores Pyodide from a
+baseline memory snapshot instead of starting it from scratch, on the
+process tier (including `tw dev`) and in a microVM (FastAPI example on the
+process tier: first response after about 0.9 s instead of 1.5 s).
+
+- **What it holds:** Pyodide's memory right after start-up, with none of
+  the app's code or data.
+- **How it's made:** hostd produces it once per workerd version and
+  compatibility date/flags, under the host's sandbox, and checks its
+  SHA-256 before every start.
+- **Where it lives:** in `<pyodide dir>/snapshots/`, which workerd can read
+  but not write.
+- **In a microVM:** hostd sends the snapshot in the VM's bundle with its
+  SHA-256, and guestd checks it before the guest's workerd loads it. hostd
+  sends it only when the guest image's workerd is the host's build;
+  otherwise the VM starts without one. A microVM host now fetches the
+  pinned Pyodide bundles once (about 53 MB) to make the snapshot.
+
+The Python worker now always runs with `disable_python_dedicated_snapshot`,
+so it accepts the baseline. Apps whose compatibility date (2025-10-16 or
+later) or flags select dedicated snapshots therefore run their top-level
+code at every cold start, not once at deploy as on Cloudflare. Dedicated
+snapshots are #768.
+
+Operator action: install the guest image from this release; an older guest
+ignores the snapshot.
+
+#### readme-quickstart-483
+
+The README quick start is now three steps: install, `tw up` (which
+prints the one policy line to paste and the OAuth client to create), and
+`tw init hello && cd hello && tw deploy`. Every next-step hint agrees with
+it: `install.sh` ends with `Next: tw doctor   then   tw up`; `tw up`,
+`tw link` and the `not_up` error suggest `tw init hello && cd hello && tw
+deploy` and plain `tw up`; `tw init` and `npm create tailworks` print `cd
+<dir> && tw deploy` (it asks before writing the policy lines, so
+`--apply-policy` is no longer needed on a terminal), then `tw dev` to try
+it first. The whole policy snippet for pasting by hand moved to
+docs/INSTALL.md.
+
+#### rm-object-cert-route-520
+
+`GET /v1/objects/{id}/certificate` is removed. It was deprecated in 0.6.0 and
+returned the same node certificate as
+`GET /v1/certificates/{stableNodeID}?tenant=`, the route hostd and the admin
+UI use. It now answers 404, and the `not_ready` error code, which only this
+route sent, is gone. This removal skips ADR-041's two-release wait, by
+maintainer decision (#520).
+
+Operator action: scripts that still call `GET /v1/objects/{id}/certificate`
+must read the object's `stableNodeID` and `tenantID` (`GET /v1/objects/{id}`)
+and call `GET /v1/certificates/{stableNodeID}?tenant=<tenantID>` instead.
+
+#### stable-workload-name
+
+A workload's node is now named after the workload: `tw-<workload>` (with
+the tenant's name prefix, and your `--hostname-prefix` in place of `tw-`),
+instead of `tw-<workload>-<id>`. Other apps on the tailnet can call it as
+`http://tw-<workload>/`, and the name stays across redeploys, `tw undeploy`
+and deploy, and `tw down --purge`. Object nodes keep their ID-based names.
+A workload that declares `"public"` routes keeps the old name, since its
+public node already uses the workload's name for the public URL, and so
+does a workload named like tailworks' own nodes (`mgmt`, `host…`).
+
+Existing workload nodes are renamed in place at their next deploy, once
+their host runs this release (hosts advertise the `workload-node-name`
+feature). Anything that called a workload by its old
+`tw-<workload>-<id>` name must switch to `tw-<workload>`; `tw ls` shows
+the new name.
+
+Operator action: upgrade the hosts, then redeploy a workload to move it to
+its new name.
+
+#### svc-default-750
+
+A workload with `"replicas"` > 1 now gets the Tailscale Service
+`svc:<workload>` by default when its `tailworks.jsonc` has no
+`tailnet.service`: a Service is how several replicas share one name and
+address. `"tailnet": { "service": false }` opts out; `true` or a name work
+as before. `tw deploy` marks the Service line "(default for replicas > 1;
+`tailnet.service: false` turns it off)", and when the Services scope or
+the `autoApprovers.services` entry is missing, the deploy fails as it does
+for an explicit Service, with `"service": false` added to the fix. On
+Headscale the default doesn't apply. Single-instance workloads are
+unchanged.
+
+The `mcp` template now hosts a Service (`"service": true`), so other apps
+call it at a stable `http://<app>/`; its policy comment grants the app cap
+on `svc:<app>`. On a Headscale `tw`, `tw init --template mcp` leaves the
+line out. The `ai-agent` template's grant stays on `tag:tw-wl-mcp`: its
+service binding dials the workload node.
+
+Operator action: existing workloads with `replicas` > 1 and no
+`tailnet.service` get a Service at their next deploy. They need an OAuth
+client with Services › Write and the `autoApprovers.services` entry
+(`tw policy --apply` writes it), or `"tailnet": { "service": false }`.
+
+#### svc-https-749
+
+A workload with both `tailnet.service` and `tailnet.https` is now served on
+`https://<service>.<tailnet>.ts.net/` too, with a certificate for the
+Service's own name. tailworks terminates the TLS itself (not Tailscale's
+serve), so the Worker still sees the real caller, and an `https://`
+`request.url`. The Service definition lists `tcp:443` next to `tcp:80`
+while `https` is on; `tw deploy` prints the `https://` Service URL, the
+caller grant it and `tw policy` print for the `svc:` name covers both
+ports, and the preflight warns about a caller whose grant to the Service
+covers `tcp:80` but not `tcp:443`.
+
+Such a workload is placed only on hosts that offer the new
+`service-https` feature.
+
+Operator action: upgrade the hosts before deploying a workload with both
+settings, and add `"tcp:443"` to the `ip` of your callers' grants to the
+`svc:` name.
+
+#### tw-up-join-744
+
+`tw up --join <file>` adds a machine as a host: run `tw host add <host-id>` where mgmt runs, install tw on the new machine, copy the join file there and run `tw up --join <host-id>.join.env`. That machine runs only the host agent (no mgmt, no OAuth client) under the same supervisor and login service as any `tw up`, and `tw status`, `tw doctor`, `tw logs --component hostd`, `tw down` and `tw upgrade` work there. `tw.json` records it as mode `joined`, so a plain `tw up` brings the same host back. `tw host add` now prints `tw up --join` as the step on the new machine; `tw-hostd -join-token-file` stays the low-level path for containers and hand-written units. `tw up --json` and `tw status --json` on a joined host carry `joinedTo` (mgmt's URL).
+
+### Features
+
+#### approve-lists-533
+
+`tw approve` now lists too: with no instance (`tw approve`,
+`tw approve <workload>`) it shows the Workflow approvals waiting for a
+decision, and `--decided` adds the decided and timed-out ones. With
+`<workload> <instance>` it decides, as before. `tw approvals` still works
+as a hidden alias that only lists (and still takes `--all`); given a
+second positional it is refused with `bad_request`, so it can never
+decide. `--reject`, `--comment`, `--workflow` or `--step` without
+`<workload> <instance>`, and `--decided` with one, are `bad_request`.
+The list's `--json` schema is now `$defs/approve.list` (was
+`$defs/approvals`); the document itself is unchanged. The `openapi.yaml`
+change is description text only.
+
+#### approve-warn
+
+`tw deploy` warns when an app has Workflows but no
+`github.com/rosskukulinski/tailworks/cap/approve` grant lets anyone
+approve them yet, and prints a grant to paste (with `src` for you to fill
+in). The deploy still succeeds. `tw policy` adds an optional approvers
+section with both grants (the app's page and `tw approve`); `--apply`
+never writes it. The deploy preflight reports `unapprovedWorkflows`, and
+`tw policy --json` has `approverGrants`.
+
+#### do-auto-failover-542
+
+Workloads whose Durable Objects are replicated to a bucket now move with
+their objects, and fail over by themselves. When a host stops
+heartbeating, mgmt waits for the workload's lease to expire (the host has
+fenced itself by then), then redeploys it on another host that uses the
+same bucket. Its objects come back from the bucket with every acknowledged
+write. The deploy is audited as `tw-failover`. `tw deploy --replace` and
+`tw host drain` move such workloads without `--force-takeover` or
+`--allow-local-state-loss`.
+
+Each host with `-do-bucket` now advertises a fingerprint of its bucket,
+prefix and endpoint (a `do-bucket:…` feature). A replicated workload is
+placed only on hosts with the same one, so give every host the same
+`-do-bucket` and `-do-bucket-endpoint`. Workloads that keep DO storage on
+local disk keep the guarded moves of ADR-028. Until a host runs this
+version, its workloads keep them too. See docs/do-replication.md, "Moves
+and automatic failover".
+
+#### do-bucket-probe
+
+Replicated Durable Object storage now checks your bucket before relying on
+it. `tw up --do-bucket` checks a new or changed bucket and refuses one that
+can't keep two hosts from owning the same object. That includes a bucket
+that ignores `If-None-Match` or `If-Match`, lets racing conditional writes
+both succeed, or answers with weak ETags. The new error codes are
+`do_bucket_unsupported`, `do_bucket_denied` and `do_bucket_unreachable`.
+`tw doctor` runs the same check (`do_bucket`), and `tw-hostd -do-bucket`
+runs it at startup. workerd's own check sends one write at a time, so it
+misses races. The host inside a single-process `tw up` runs it at startup too.
+docs/do-replication.md now has a "Which buckets work" section, with setup
+steps for R2, AWS S3 and Google Cloud Storage. Garage doesn't work.
+
+Google Cloud Storage works as `--do-bucket gs://bucket/prefix`, with an
+HMAC key in `--do-bucket-credentials`. Cloud Storage ignores `If-Match` and
+`If-None-Match` on a PUT, so tw-hostd's bucket proxy turns them into
+generation preconditions and reports generations as versions, as workerd's
+own Cloud Storage client does. Given as `s3://`, Cloud Storage fails the
+check.
+
+Operator action: a host with a DO bucket (`tw-hostd -do-bucket`, or
+`tw up --do-bucket`) whose bucket fails the check, or refuses its
+credentials, no longer starts. Run `tw doctor` before you
+upgrade.
+
+#### join-self-upgrade-751
+
+A host joined with `tw up --join` takes fleet upgrade runs again, as a
+hand-run `tw-hostd -self-upgrade` did before `tw up --join` existed. When
+tw runs from a release tarball (install.sh prefix), the supervisor starts
+the host agent with `-self-upgrade`; once an upgrade run has installed the
+new release there (exit status 75), the supervisor restarts itself in
+place from the new `tw`, which starts the new host agent. An npm install
+doesn't upgrade itself, because npm owns its binaries: the run shows that
+host as an operator step and waits until it is upgraded there with npm and
+`tw up`. On the joined host, `tw status` (an `upgrades` line, and
+`selfUpgrade` in `--json`) and `tw doctor`'s transport row say which
+applies.
+
+Fixed: a fleet upgrade run never got past the push to a host that upgrades
+itself. mgmt read the host's answer into nothing, counted that as a failed
+push, pushed the release again every few seconds while the host kept
+installing it, and paused the run after `--settle`.
+
+#### kv-admin-holder-step4
+
+`tw kv key get`, `list`, `put` and `rm` work on a KV namespace that was
+handed over to replicated Durable Object storage (ADR-060): they now go to
+the namespace's Store object on the workload's host, as `tw d1` commands
+do, so the workload has to be running. Journaled namespaces are read and
+written through mgmt as before.
+
+#### macos-microvm-docs-760
+
+`tw doctor` on macOS has a `microvm_tier` row, like Linux: it names why the
+microVM tier is off (an npm install without its guest package, no guest in
+`share/tailworks/vm`, no `tw-vz` or one that can't configure a VM, or a
+tw-hostd that started without the tier) and the one fix. The `containers`
+row now gives that reason instead of only "the microVM tier is off", on
+macOS and Linux. tw-hostd finds `mkfs.erofs` in `/opt/homebrew/bin` when it
+isn't on PATH, so containers work under `tw up --service` on Apple silicon
+with Homebrew's erofs-utils. docs/INSTALL.md has a section on the macOS
+microVM tier, and docs/containers.md now says what `ctx.container.start()`
+does on a host without containers: it returns, and `monitor()` and `exec()`
+reject with `tier_unavailable`.
+
+#### npm-vm-guest-759
+
+An npm install of tailworks can now run the microVM tier and containers.
+The microVM guest (the guest kernel and image, and on Linux Firecracker and
+the jailer) ships as an opt-in npm package per platform,
+`@tailworks/vm-darwin-arm64`, `@tailworks/vm-linux-arm64` or
+`@tailworks/vm-linux-amd64`, made from the same signed release tarball and
+published at the same version:
+`npm install -g tailworks@<version> @tailworks/vm-<os>-<arch>@<version>`,
+then `tw down && tw up`. On Linux, `tw host setup --microvm` (run with
+sudo as `tw doctor` prints it) installs Firecracker and the jailer from it. tw uses the guest
+only at its own version; `tw doctor` names the package to add (or the
+version to install) when it is missing or stale, including in the
+`containers` row, and the npm upgrade and uninstall commands include it
+when it is installed.
+
+#### py-dedicated-snap-768
+
+Python Workers whose compatibility date is 2025-10-16 or later, or that
+set `python_dedicated_snapshot`, now start from a dedicated Pyodide
+snapshot, as on Cloudflare. The snapshot is taken after the app's top
+level (its imports and globals) has run, so the top level runs once per
+deployment instead of at every cold start. With the FastAPI example, a
+cold start answers in about 0.4 s instead of 1.1 s on the process tier.
+
+- **When it's made:** hostd makes the snapshot at the deployment's first
+  start on each host, which adds about a second to that start. It runs the
+  app's top level once in a one-off sandboxed workerd that can write only
+  its work directory and has no network.
+- **What the top level can do:** read `env` values and compute, as on
+  Cloudflare. No I/O is allowed at the top level.
+- **Where it's kept:** in the workload's own state directory, bound to the
+  workload, deployment, code, vars, secrets and workerd build. It is
+  checked before every start and readable only by that workload's workerd.
+  A redeploy replaces it, and an undeploy removes it.
+- **In a microVM:** it travels in the VM's bundle, like the baseline.
+- **Fallback:** if the run fails, the deployment starts from the baseline
+  and the reason is logged.
+
+Apps that set `disable_python_dedicated_snapshot`, or are dated earlier,
+keep the baseline, and so does every app under `tw dev`.
+
+#### py-do-node-425
+
+Python Durable Objects can have a tailnet node of their own. List a Python
+class in `tailnet.objects` with tags and each object gets a node, reachable
+at its own MagicDNS name with the verified caller. Its egress leaves as the
+workload node (plain-DO mode; `"egress": "object"` and `public` are refused
+for Python). Create admission applies as for JavaScript: Python code
+creates, spawns and kills objects through `tailnet()` in the python
+template's `tailworks.py`, and `tw kill` refuses every later call
+(`killed`), deletes the object's alarm and closes its WebSockets. The Python
+side of a Python Worker with such a class runs with `disable_ctx_exports`
+(`enable_ctx_exports` is refused for it). See
+docs/python.md#objects-with-a-node.
+
+#### py-snapshots-426
+
+Python Workers start about 0.6 s faster. hostd restores Pyodide from a
+baseline memory snapshot instead of starting it from scratch, on the
+process tier (including `tw dev`) and in a microVM (FastAPI example on the
+process tier: first response after about 0.9 s instead of 1.5 s).
+
+- **What it holds:** Pyodide's memory right after start-up, with none of
+  the app's code or data.
+- **How it's made:** hostd produces it once per workerd version and
+  compatibility date/flags, under the host's sandbox, and checks its
+  SHA-256 before every start.
+- **Where it lives:** in `<pyodide dir>/snapshots/`, which workerd can read
+  but not write.
+- **In a microVM:** hostd sends the snapshot in the VM's bundle with its
+  SHA-256, and guestd checks it before the guest's workerd loads it. hostd
+  sends it only when the guest image's workerd is the host's build;
+  otherwise the VM starts without one. A microVM host now fetches the
+  pinned Pyodide bundles once (about 53 MB) to make the snapshot.
+
+The Python worker now always runs with `disable_python_dedicated_snapshot`,
+so it accepts the baseline. Apps whose compatibility date (2025-10-16 or
+later) or flags select dedicated snapshots therefore run their top-level
+code at every cold start, not once at deploy as on Cloudflare. Dedicated
+snapshots are #768.
+
+Operator action: install the guest image from this release; an older guest
+ignores the snapshot.
+
+#### py-workflows-424
+
+Python Workflows run on tailworks (#424): a `WorkflowEntrypoint` subclass in
+a Python Worker, bound under `workflows` in wrangler config, deploys with
+`tw deploy` and runs under `tw dev` instead of being refused. `step.do`
+(with `depends`, `concurrent` and retries), `step.sleep`, `step.sleep_until`
+and `step.wait_for_event` run on the same built-in engine as JavaScript
+Workflows, on both isolation tiers, and instances survive a hostd restart.
+Approvals work as for JavaScript: a Python Workflow's approval wait is
+listed by `tw approve` and decided only by a tailnet identity with the
+approve grant, and app code can't send an approval event. Cloudflare's
+python-workers-examples `workflows` example runs unmodified. See
+docs/python.md#workflows.
+
+#### r2-index-replicated-5a
+
+R2 bucket indexes now hand over to replicated Durable Object storage too,
+like KV namespaces and D1 databases (ADR-060). `tw r2 object ls` and the
+`fs` backend's blob sweep ask the index on the workload's host once it has
+handed over; a sweep whose question can't be answered deletes nothing.
+R2 object bytes stay on the configured `-r2-backend`.
+
+#### sandbox-digests-494
+
+`cloudflare/sandbox` containers on arm64 hosts no longer need a manual
+build and push. tailworks' arm64 rebuilds of sandbox 0.12.14, 1.0.0 and
+1.0.1 are published to `ghcr.io/rosskukulinski/cloudflare-sandbox`, pinned by
+digest in the default alias map, and mgmt fetches each one into its registry
+on first use (verified against the digest, shared by every tenant).
+
+Operator action: none, unless tw-mgmt runs with `-no-mirror`. Then build the
+rebuilds with `guest/images/build-sandbox-images.sh` and push them with
+`tw image push`, as before.
+
+#### sdk-tailnet-mcp-536
+
+The MCP helpers moved into the Workers SDK: import `withTailnet`,
+`caller`, `requester`, `authorizeTool`, `budget`, `mcpFetch` and
+`introspectionVerifier` from `@tailworks/tailnet/mcp`, and `TwBudget` from
+`@tailworks/tailnet/mcp/budget-do` (issue #536). The `mcp` and `ai-agent`
+templates now depend on `@tailworks/tailnet` only.
+
+`@tailworks/mcp` is deprecated. It is now a re-export of
+`@tailworks/tailnet/mcp`, kept for this release so existing apps build
+unchanged, and will be retired in a later release. To migrate, change
+`@tailworks/mcp` to `@tailworks/tailnet/mcp` and `@tailworks/mcp/budget-do`
+to `@tailworks/tailnet/mcp/budget-do`, then drop `@tailworks/mcp` from
+`package.json`. The API, the `TwBudget` class name and its Durable Object
+storage are unchanged.
+
+#### stable-workload-name
+
+A workload's node is now named after the workload: `tw-<workload>` (with
+the tenant's name prefix, and your `--hostname-prefix` in place of `tw-`),
+instead of `tw-<workload>-<id>`. Other apps on the tailnet can call it as
+`http://tw-<workload>/`, and the name stays across redeploys, `tw undeploy`
+and deploy, and `tw down --purge`. Object nodes keep their ID-based names.
+A workload that declares `"public"` routes keeps the old name, since its
+public node already uses the workload's name for the public URL, and so
+does a workload named like tailworks' own nodes (`mgmt`, `host…`).
+
+Existing workload nodes are renamed in place at their next deploy, once
+their host runs this release (hosts advertise the `workload-node-name`
+feature). Anything that called a workload by its old
+`tw-<workload>-<id>` name must switch to `tw-<workload>`; `tw ls` shows
+the new name.
+
+Operator action: upgrade the hosts, then redeploy a workload to move it to
+its new name.
+
+#### store-recover-5
+
+`tw store recover <d1|kv> <name> --from-journal` rebuilds a KV namespace or
+D1 database that handed over to replicated Durable Object storage from the
+journal mgmt retired at the hand-over, for a store whose copy in the bucket
+is lost or wrong (ADR-060). The store then holds what it held at the
+hand-over. mgmt keeps a retired journal for 7 days, then deletes it (audited
+as `store_journal_purge`); after that, recover answers
+`store_journal_gone`.
+
+Forcing a replicated workload onto a host without the DO bucket now says
+in the placement message and in `--force-takeover`'s help that its
+handed-over stores refuse service there.
+
+#### store-rejournal-5b
+
+`tw store rejournal <d1|kv|r2> <name>` rebuilds mgmt's journal of a store
+that handed over to replicated Durable Object storage from its live copy,
+and pins the store to journaling (ADR-060). It is the way back before
+turning a DO bucket off: a host without the bucket then serves the store
+from mgmt's journal instead of refusing it. `--release` removes the pin, so
+the store hands over again. Audited as `store_rejournal` and
+`store_rejournal_release`.
+
+#### store-replicated-step3
+
+KV namespaces and D1 databases in a workload whose Durable Object storage
+is replicated to a bucket (`-do-bucket`) now leave mgmt's journal
+(ADR-060). Each store hands over once: it catches up with the journal,
+retires it, and from then on commits only to its own Durable Object
+storage, which is in the bucket before a write is acknowledged. mgmt is off
+their write and read path, and a D1 write runs once instead of a trial run
+plus an apply. Without a bucket nothing changes.
+
+R2 bucket indexes, stores of workloads with replicas, and stores in
+workloads that stay on local disk keep journaling. `tw kv key get/list/put`
+don't work on a handed-over namespace yet (`store_replicated`); `tw d1`
+commands do. See docs/do-replication.md, "KV namespaces and D1 databases".
+
+#### store-retire-step2
+
+mgmt can now retire a platform store's journal: the groundwork for KV
+namespaces and D1 databases living in replicated Durable Object storage
+when the operator brings a DO bucket (ADR-060). Nothing retires a journal
+yet; the store object that will do it comes in a later release.
+
+A retired store's journal answers `store_replicated` to reads and appends,
+from hosts and admins, and a host that meets it refuses the store's reads
+and writes instead of serving its local copy. Only KV and D1 stores of a
+workload without replicas can retire (`store_not_replicable` otherwise).
+The first retire raises the database's minimum tw-mgmt version, so an
+older tw-mgmt refuses to start rather than serve a retired journal, and a
+retire is refused while an older tw-mgmt replica is live. `GET …/stores`
+shows `retired`. New audit kind `store_retire`.
+
+#### svc-default-750
+
+A workload with `"replicas"` > 1 now gets the Tailscale Service
+`svc:<workload>` by default when its `tailworks.jsonc` has no
+`tailnet.service`: a Service is how several replicas share one name and
+address. `"tailnet": { "service": false }` opts out; `true` or a name work
+as before. `tw deploy` marks the Service line "(default for replicas > 1;
+`tailnet.service: false` turns it off)", and when the Services scope or
+the `autoApprovers.services` entry is missing, the deploy fails as it does
+for an explicit Service, with `"service": false` added to the fix. On
+Headscale the default doesn't apply. Single-instance workloads are
+unchanged.
+
+The `mcp` template now hosts a Service (`"service": true`), so other apps
+call it at a stable `http://<app>/`; its policy comment grants the app cap
+on `svc:<app>`. On a Headscale `tw`, `tw init --template mcp` leaves the
+line out. The `ai-agent` template's grant stays on `tag:tw-wl-mcp`: its
+service binding dials the workload node.
+
+Operator action: existing workloads with `replicas` > 1 and no
+`tailnet.service` get a Service at their next deploy. They need an OAuth
+client with Services › Write and the `autoApprovers.services` entry
+(`tw policy --apply` writes it), or `"tailnet": { "service": false }`.
+
+#### svc-https-749
+
+A workload with both `tailnet.service` and `tailnet.https` is now served on
+`https://<service>.<tailnet>.ts.net/` too, with a certificate for the
+Service's own name. tailworks terminates the TLS itself (not Tailscale's
+serve), so the Worker still sees the real caller, and an `https://`
+`request.url`. The Service definition lists `tcp:443` next to `tcp:80`
+while `https` is on; `tw deploy` prints the `https://` Service URL, the
+caller grant it and `tw policy` print for the `svc:` name covers both
+ports, and the preflight warns about a caller whose grant to the Service
+covers `tcp:80` but not `tcp:443`.
+
+Such a workload is placed only on hosts that offer the new
+`service-https` feature.
+
+Operator action: upgrade the hosts before deploying a workload with both
+settings, and add `"tcp:443"` to the `ip` of your callers' grants to the
+`svc:` name.
+
+#### triage-desk-template
+
+A new template, `tw init <dir> --template triage-desk`: a support inbox
+where an LLM agent triages tickets with tools and only proposes replies,
+refunds and escalations, and a person on the tailnet approves, edits or
+rejects each one. Decisions are recorded by tailnet identity, tagged nodes
+can file tickets but not decide, and refund limits are checked in code.
+Tickets, the agent's trace and the proposals live in D1 (the first template
+that uses it), with migrations for the schema and demo data. The model is
+an LLM gateway on the tailnet that speaks the Anthropic Messages API, such
+as Aperture, when `vars.LLM_URL` is set; otherwise a scripted mock, so it
+runs under `tw dev` and in its tests with no gateway.
+
+#### tw-up-join-744
+
+`tw up --join <file>` adds a machine as a host: run `tw host add <host-id>` where mgmt runs, install tw on the new machine, copy the join file there and run `tw up --join <host-id>.join.env`. That machine runs only the host agent (no mgmt, no OAuth client) under the same supervisor and login service as any `tw up`, and `tw status`, `tw doctor`, `tw logs --component hostd`, `tw down` and `tw upgrade` work there. `tw.json` records it as mode `joined`, so a plain `tw up` brings the same host back. `tw host add` now prints `tw up --join` as the step on the new machine; `tw-hostd -join-token-file` stays the low-level path for containers and hand-written units. `tw up --json` and `tw status --json` on a joined host carry `joinedTo` (mgmt's URL).
+
+### Fixes
+
+#### agents-tailnet-mcp-807
+
+Cloudflare Agents SDK 0.35.0 and later refuse `addMcpServer` to an IP
+literal in a private range, and every tailnet IP is in `100.64.0.0/10`, so
+an agent that names its MCP server as `http://100.x.y.z/mcp` now fails with
+"Blocked URL … is a private or local address". Name the server instead:
+its MagicDNS name, the first label of it, or a Tailscale Service name
+(`http://mcp/mcp`). The SDK checks only the host string, and tailworks
+resolves the name in the agent's netmap, so the SDK's protection for
+public routes stays on. The templates still pin agents 0.34.0, and none
+of them uses an IP literal. `docs/COMPAT.md` lists it.
+
+#### ai-agent-mcp-binding
+
+The `ai-agent` template reaches its MCP server through a service binding
+(`services: [{ "binding": "MCP", "service": "mcp" }]`) instead of the URL
+`http://tw-mcp/mcp`, which never resolved: the `mcp` workload's node is not
+named `tw-mcp`. Following the template's README now works with no `--var`.
+`MCP_URL` is still there, empty by default, for an MCP server that isn't a
+workload of your tenant. Under `tw dev` the agent now answers
+`service_not_found` (there is no `mcp` workload) instead of
+`peer_not_visible`. Apps made from the template before this release keep
+their `MCP_URL` and need `--var MCP_URL=http://<mcp node from tw ls>/mcp`,
+or the same `services` entry and code change.
+
+#### approve-snippet
+
+An app page's `GET /_tw/approvals` from someone with no
+`github.com/rosskukulinski/tailworks/cap/approve` grant now returns the
+grant to add (`snippet`), not only `cap_missing`. Every approvals
+`snippet` is now a complete grant: the caller's identity as `src`, and the
+node's real tags and ports (or `tag:tw-mgmt` for `tw approve` and the
+admin UI) as `dst`, instead of a placeholder. The `refund-approval`
+template's page shows it, with a link to docs/approvals.md.
+
+#### do-ha-hostrm-542
+
+`tw host rm --force` no longer kills a workload whose Durable Objects are
+replicated to a bucket. It moves it to another host on the same bucket
+first, the way `tw host drain` does, and reports it as moved. Before, the
+workload stopped and, with its host gone, automatic failover never picked
+it up again. If it can't move (no other live host on that bucket, or a
+silent host's lease hasn't expired yet), nothing is removed: the command
+fails with `host_workloads_unmoved` and the host stays cordoned.
+`DELETE /v1/hosts/{id}?drain=true` gains `moved` in its result and the
+`host_workloads_unmoved` error code.
+
+#### fix-forkbomb-exec-hang
+
+A container's process limit (`pids.max`) now scales with its memory: 4 per
+MiB, at most 4096. Containers of 1 GiB or more keep 4096; a `lite` (256 MiB)
+container now gets 1024 instead of 4096. With 4096, a fork bomb in a small
+container ran its guest out of memory before it reached the limit, so the
+runaway exec could hang until the caller's timeout, or the container died.
+Now `timeout` and similar ends such an exec on time. Neighbours were never
+affected.
+
+#### headscale-mixed-clients-738
+
+Known issue, now in docs/headscale.md: on Headscale v0.29.7, Tailscale
+clients of different minor versions can't open connections to each other
+(`tailscale ping` works, TCP doesn't). It's a Headscale bug and happens
+without tailworks, but it means a 1.104 client can't reach tailworks nodes,
+which are on the 1.106 line. On Headscale v0.29.7, run Tailscale 1.106 or
+later on the machines that call your workloads. Tailscale tailnets aren't
+affected.
+
+#### imported-env-admission-355
+
+A Worker that reaches its Durable Objects through
+`import { env } from "cloudflare:workers"` (as the Agents SDK examples
+`cross-domain` and `mcp-elicitation` do) can now create a new object of a
+class listed in `tailnet.objects`, instead of getting
+`403 create_not_admitted`. The imported `env` admits with the create ticket
+of the request (or cron run, queue batch or service binding call) being
+handled, read at the call, and only until its handler returns. At module
+init, in an alarm, on a public or ticket-less request, or from a timer
+still running after the handler returned, it still creates nothing
+(docs/create-admission.md, "The imported env").
+
+#### readme-quickstart-483
+
+The README quick start is now three steps: install, `tw up` (which
+prints the one policy line to paste and the OAuth client to create), and
+`tw init hello && cd hello && tw deploy`. Every next-step hint agrees with
+it: `install.sh` ends with `Next: tw doctor   then   tw up`; `tw up`,
+`tw link` and the `not_up` error suggest `tw init hello && cd hello && tw
+deploy` and plain `tw up`; `tw init` and `npm create tailworks` print `cd
+<dir> && tw deploy` (it asks before writing the policy lines, so
+`--apply-policy` is no longer needed on a terminal), then `tw dev` to try
+it first. The whole policy snippet for pasting by hand moved to
+docs/INSTALL.md.
+
+#### status-list-errors
+
+`tw status` on a linked machine no longer reports a list mgmt didn't
+answer as empty. When the tenants, hosts or a tenant's deployments list
+fails (for example a 503 `store_unavailable`), that line reads "unknown"
+with the error, status is unhealthy and exits non-zero, and `--json` has
+the error in `tenantsError`, `hostsError` or the tenant's
+`deploymentsError` with `healthy: false`. Before, a failed request printed
+"healthy · 0 deployments". mgmt's `GET /v1/deployments` likewise returns
+the store error instead of leaving out a deployment it couldn't read.
+
+#### upgrade-prerelease-711
+
+`tw upgrade <version>` and `tw upgrade fleet <version>` keep a prerelease
+suffix: `tw upgrade 0.6.0-rc.1 --plan` now plans 0.6.0-rc.1 (on an npm
+install, `npm install -g tailworks@0.6.0-rc.1`) instead of 0.6.0.
+
 ## v0.6.0 (2026-12-09)
 
 workerd 1.20261208.1.

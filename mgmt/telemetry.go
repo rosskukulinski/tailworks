@@ -261,7 +261,8 @@ func (m *Mgmt) ReleaseTelemetry(ctx context.Context, tenantID, workload, hostID 
 	}
 	if l.Epoch != epoch || (hostID != "" && l.Holder != hostID) || l.ExpiresAt < m.now().UnixMilli() {
 		m.audit(ctx, AuditRecord{TenantID: tenantID, Kind: "deny", Code: "lease_lost"},
-			map[string]any{"host": hostID, "epoch": epoch, "telemetry": workload})
+			map[string]any{"host": hostID, "epoch": epoch, "telemetry": workload,
+				"message": fmt.Sprintf("telemetry config refused: lease not held at epoch %d", epoch)})
 		return nil, errf(409, "lease_lost", "the lease on %s/%s is not held by %q at epoch %d", tenantID, workload, hostID, epoch)
 	}
 	e, err := m.loadTelemetry(ctx, tenantID)

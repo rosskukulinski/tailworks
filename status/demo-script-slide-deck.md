@@ -26,3 +26,5 @@ No code changes. Nothing here has been rehearsed against a live install yet.
   is internet egress (`tailnet.egress.internet`). `png/slide-06.png`
   re-rendered with headless Chrome at 1440×810; `make lint` not rerun
   (HTML and PNG only).
+- Slide 9 retitled "Current compatibility with Cloudflare";
+  `png/slide-09.png` re-rendered the same way.

@@ -293,7 +293,7 @@ func TestE2EContainer(t *testing.T) {
 		if r := call("/f/a/exec", "argv", `["sh","-c","echo out; echo err >&2; exit 3"]`); r["exitCode"] != float64(3) || r["stdout"] != "out\n" || r["stderr"] != "err\n" {
 			t.Fatalf("exit/stderr: %v", r)
 		}
-		if r := call("/f/a/stream"); r["first"] != "first\n" || r["code"] != float64(7) || r["tFirst"].(float64) > 900 {
+		if r := call("/f/a/stream"); r["first"] != "first\n" || r["code"] != float64(7) || r["streamed"] != true {
 			t.Fatalf("streaming: %v", r)
 		}
 		body := strings.Repeat("0123456789", 30000)

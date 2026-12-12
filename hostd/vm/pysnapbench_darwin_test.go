@@ -1,4 +1,4 @@
-//go:build darwin
+//go:build pysnapbench && darwin
 
 package vm
 

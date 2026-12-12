@@ -38,6 +38,8 @@
 </body>
 </html>{{end}}
 
+{{define "hidetoggle"}}{{/* . is a hideToggle (hidden.go): the right side of a sect-head */}}<p class="hint toggle">{{if .ShowAll}}<a href="{{.HideURL}}">Hide stopped and killed</a>{{else}}{{if .Hidden}}{{.Hidden}} · {{end}}<a href="{{.ShowURL}}">Show stopped and killed</a>{{end}}</p>{{end}}
+
 {{define "status"}}<span class="badge {{badge .}}">{{.}}</span>{{end}}
 
 {{define "objrows"}}{{/* . is []object (tree order, Level set) */}}

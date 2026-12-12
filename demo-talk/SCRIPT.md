@@ -85,8 +85,8 @@ Slide by slide, in short:
 
 1. **Title.** "tailworks runs Cloudflare-style Workers and Durable Objects on
    your own machines, and makes every one of them a node on your tailnet."
-   Say the disclaimer: it's a personal community project, not a Tailscale
-   product.
+   Say the disclaimer: it's a personal community project, not affiliated
+   with or endorsed by Tailscale.
 2. **Background: Workers and Durable Objects** *(skippable)*. Workers are
    request handlers in V8 isolates. A Durable Object is exactly one live
    instance per name, with its own SQLite: the natural home for an agent.
@@ -101,19 +101,29 @@ Slide by slide, in short:
    process. hostd holds a tailnet node per app and per object; each app is its
    own sandboxed workerd process; `tw host add` adds machines.
 6. **A request, in and out** (diagram, *skippable*). In: policy, then WhoIs,
-   then `getCaller`. Out: `fetch()` leaves as the app's own node, so Aperture
-   sees `tag:tw-wl-helpdesk`. This sets up the Act 4 grant edit.
+   then `getCaller`. Out: `fetch()` leaves as the app's (or the object's) own
+   node, so Aperture sees `tag:tw-wl-helpdesk`. Authorization is in one place,
+   your policy, in both directions. This sets up the Act 4 grant edit.
 7. **Isolation tiers** (diagram). Process tier: Seatbelt, or Landlock +
    seccomp; it confines a buggy app but isn't a VM boundary. microVM tier:
    Firecracker or Virtualization.framework. Node keys never enter the app in
    either tier.
-8. **Core.** Workers, Durable Objects, KV, D1, R2, Queues, Workflows, Cron,
-   Python, Node.
-9. **Compat.** It's measured, not claimed: Cloudflare's own example projects
-   are deployed unmodified on every run.
-10. **Tailscale-native.** Identity from WireGuard; grants as authorization;
-    a node per object; kill; audit.
-11. **Demo agenda.** Switch to the terminal.
+8. **Core functionality.** Don't read the slide. The point: it's a whole
+   platform (runtime, Durable Objects, bindings, isolation, operations, the
+   developer loop), not a toy. Mention `tw dev`: you can try it with npx and
+   no tailnet.
+9. **Current compatibility with Cloudflare.** Every row in `COMPAT.md` names
+   its tests. 30 of Cloudflare's own projects deploy unmodified to a real
+   tailnet, and the Agents SDK, Vercel AI SDK and mcp-handler examples run at
+   pinned commits, with the results published, failures included. Walk the
+   table: what runs, what's partial (static assets, Pages), what's not there
+   yet (Workers AI, Vectorize, Browser), and what's out by design (Access
+   JWTs, API tokens).
+10. **Tailscale-native.** Identity from WireGuard; authorization in grants,
+    including app capabilities; no secrets for tailnet services; a node per
+    Durable Object; `tw kill` for one object. Point at the two grants: they're
+    the Act 4 policy beat.
+11. **Demo.** The four acts. Switch to the terminal.
 
 ---
 
@@ -226,8 +236,8 @@ tw deploy
 Cloudflare's example projects and every example in the Agents SDK, the Vercel
 AI SDK and mcp-handler, at pinned commits, and publishes the results,
 failures included. Agents SDK core, `AgentWorkflow` and MCP servers run
-unmodified. Workers AI, Vectorize and Browser Rendering don't run at all:
-bring your own LLM gateway on the tailnet."
+unmodified. Workers AI, Vectorize and Browser Rendering aren't supported
+yet: bring your own LLM gateway on the tailnet."
 
 ---
 

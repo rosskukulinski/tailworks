@@ -28,3 +28,6 @@ No code changes. Nothing here has been rehearsed against a live install yet.
   (HTML and PNG only).
 - Slide 9 retitled "Current compatibility with Cloudflare";
   `png/slide-09.png` re-rendered the same way.
+- `SCRIPT.md` brought in line with the slides: slides 1, 6, 8, 9 and 10 in
+  the slide-by-slide list, and Act 3 now says Workers AI, Vectorize and
+  Browser Rendering are "not supported yet", as slide 9's table does.

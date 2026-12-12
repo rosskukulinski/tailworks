@@ -11,10 +11,8 @@ the revision are kept as the record of what was weighed.
 **Built (2026-12-11):** steps 1–6 of REC.11/REC.11a except 3a: V.10 (#801),
 retire (#811), the replicated store path (#813), KV admin through the
 holder (#815), the R2 index (#818), recover and 7-day retention (#819),
-rejournal (#820), and the durability docs. Step 3a (automatic
-failover of KV/D1-only workloads) is held: such workloads aren't
-self-fenced (ADR-028 §3), so a partitioned old host would keep serving,
-against ADR-056's decision that stateless workloads aren't failed over.
+rejournal (#820), and the durability docs (#821). Step 3a (automatic
+failover of KV/D1-only workloads) is dropped (Q.19 below, revised).
 
 **Revised 2026-12-10 (Option I).** Since this draft, ADR-056 was accepted
 and built: workerd's cluster mode replicates a workload's whole DO
@@ -1795,7 +1793,16 @@ XL.
 - **Q.17:** yes, the bucket's server-side encryption, as for tenant DOs
   and R2 blobs (I.15).
 - **Q.18:** yes, delete no longer crypto-shreds replicated stores (I.15).
-- **Q.19:** yes, fail over KV/D1-only workloads automatically too
+- **Q.19, revised 2026-12-11 (Ross): no.** A KV/D1-only workload isn't
+  self-fenced (ADR-028 §3 counts only tenant DO classes), so a partitioned
+  old host would keep serving, and keep owning its stores in the bucket,
+  next to an automatically moved copy. That goes against ADR-056's decision
+  that stateless workloads aren't failed over automatically. Fencing such
+  workloads would cost them availability during an mgmt outage, so they
+  keep ADR-056's rule: an operator moves them (`tw deploy --replace`,
+  `tw host drain`), and their stores follow through the bucket. REC.11a
+  step 3a is dropped. The first answer was: yes, fail over KV/D1-only
+  workloads automatically too
   (REC.11a step 3a).
 - **Q.20:** yes, move the R2 index next (REC.11a step 5a).
 - **Q.21:** first answer "a day", revised the same day to **7 days while

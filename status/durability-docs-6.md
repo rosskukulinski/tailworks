@@ -6,6 +6,6 @@ Last update: 2026-12-11 01:00 PT. ADR-060 step 6 / #542 phase 5: what is durable
 - `docs/design/RFC.md` As built: the `stord` and async-backup rows now say
   what replaced them (ADR-056, ADR-060).
 - ADR-012 amended (2026-12-11); ADR-060 records what's built and that step
-  3a is held for a fencing decision.
+  3a was held for a fencing decision, then dropped (ADR-060 Q.19, revised 2026-12-11).
 
 Tests: `make test-docs`, `make lint`.

@@ -60,6 +60,12 @@ func launchdActive() (installed, active bool) {
 	return true, false
 }
 
+// launchdLoaded: launchd knows the agent (bootstrapped), running or not.
+func launchdLoaded() bool {
+	_, err := launchctl("print", launchdDomain()+"/"+launchdLabel)
+	return err == nil
+}
+
 // plistFor renders the LaunchAgent for this state dir.
 func plistFor(s *state, exe string) string {
 	esc := func(v string) string {
@@ -147,8 +153,13 @@ func launchdInstall(s *state) (changed bool, err error) {
 		}
 	}
 	if _, running := launchdActive(); !running {
-		if out, err := launchctl("bootstrap", launchdDomain(), p); err != nil && !strings.Contains(out, "already") {
-			return false, fail("service_failed", "launchctl bootstrap "+p+" failed", out).withFix("launchctl print " + launchdDomain() + "/" + launchdLabel)
+		// `tw down` (launchdStop) leaves the agent loaded but not running.
+		// Bootstrapping a loaded agent fails, and recent macOS says only
+		// "Bootstrap failed: 5: Input/output error", so kickstart it instead.
+		if !launchdLoaded() {
+			if out, err := launchctl("bootstrap", launchdDomain(), p); err != nil && !strings.Contains(out, "already") {
+				return false, fail("service_failed", "launchctl bootstrap "+p+" failed", out).withFix("launchctl print " + launchdDomain() + "/" + launchdLabel)
+			}
 		}
 		if _, running := launchdActive(); !running {
 			if out, err := launchctl("kickstart", launchdDomain()+"/"+launchdLabel); err != nil {

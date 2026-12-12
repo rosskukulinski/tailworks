@@ -29,8 +29,8 @@
   </div>
 </div>
 
-<section data-live="deployments">
-  <div class="sect-head"><div><h2>Deployments <span class="count">{{len .Deployments}}</span></h2></div></div>
+<section id="deployments" data-live="deployments">
+  <div class="sect-head"><div><h2>Deployments <span class="count">{{len .Deployments}}</span></h2></div>{{template "hidetoggle" .DepsHidden}}</div>
   <div class="tbl">
   <table>
     <thead><tr><th>Workload</th><th>Status</th><th>Address</th><th>Host</th><th>Deployed by</th><th>Deployed</th><th>Deployment ID</th></tr></thead>
@@ -42,17 +42,17 @@
       <td>{{or .DeployedBy "—"}}</td>
       <td class="small">{{since .CreatedAt}}</td>
       <td class="mono muted">{{.DeploymentID}}</td>
-    </tr>{{else}}<tr><td colspan="7" class="empty">This tenant has no deployments.</td></tr>{{end}}</tbody>
+    </tr>{{else}}<tr><td colspan="7" class="empty">{{if .DepsHidden.Hidden}}No deployments are running ({{.DepsHidden.Hidden}}).{{else}}This tenant has no deployments.{{end}}</td></tr>{{end}}</tbody>
   </table>
   </div>
 </section>
 
-<section data-live="objects">
-  <div class="sect-head"><div><h2>Objects <span class="count">{{len .Objects}}</span></h2></div></div>
+<section id="objects" data-live="objects">
+  <div class="sect-head"><div><h2>Objects <span class="count">{{len .Objects}}</span></h2></div>{{template "hidetoggle" .ObjsHidden}}</div>
   <div class="tbl">
   <table class="objects">
     <thead>{{template "objhead"}}</thead>
-    <tbody>{{template "objrows" .Objects}}{{if not .Objects}}<tr><td colspan="9" class="empty">This tenant has no objects.</td></tr>{{end}}</tbody>
+    <tbody>{{template "objrows" .Objects}}{{if not .Objects}}<tr><td colspan="9" class="empty">{{if .ObjsHidden.Hidden}}No objects are live ({{.ObjsHidden.Hidden}}).{{else}}This tenant has no objects.{{end}}</td></tr>{{end}}</tbody>
   </table>
   </div>
 </section>

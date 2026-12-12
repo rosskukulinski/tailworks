@@ -336,6 +336,10 @@ type overviewData struct {
 
 	// DegradedStores (stores.go): operators only.
 	DegradedStores []degradedStore
+
+	// Stopped deployments and dead objects, hidden without ?all=1 (hidden.go).
+	DepsHidden hideToggle
+	ObjsHidden hideToggle
 }
 
 func (u *ui) overview(w http.ResponseWriter, r *http.Request) {
@@ -363,11 +367,13 @@ func (u *ui) overview(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(d.MintModes)
 	d.Deployments, err = listAll[deployment](u, r, "/v1/deployments?latest=true&limit=500", 2000)
 	note("deployments", err)
+	d.Deployments, d.DepsHidden = hideStoppedDeployments(d.Deployments, newHideToggle(r, "deployments")) // hidden.go
 	objs, err := listAll[object](u, r, "/v1/objects?limit=500", 4000)
 	note("objects", err)
 	for _, o := range objs {
 		d.Names[o.ObjectID] = o.NodeName()
 	}
+	objs, d.ObjsHidden = hideDeadObjects(objs, newHideToggle(r, "objects"))
 	d.Objects = buildTree(objs)
 	d.Audit, err = u.recentAudit(r, 25)
 	note("audit", err)
@@ -544,6 +550,10 @@ type tenantData struct {
 	Names       map[string]string
 	Live        int
 	Counts      map[string]int
+
+	// Stopped deployments and dead objects, hidden without ?all=1 (hidden.go).
+	DepsHidden hideToggle
+	ObjsHidden hideToggle
 }
 
 func (u *ui) tenant(w http.ResponseWriter, r *http.Request) {
@@ -554,6 +564,7 @@ func (u *ui) tenant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Deployments, _ = listAll[deployment](u, r, "/v1/deployments?latest=true&limit=500&tenant="+url.QueryEscape(id), 2000)
+	d.Deployments, d.DepsHidden = hideStoppedDeployments(d.Deployments, newHideToggle(r, "deployments")) // hidden.go
 	objs, _ := listAll[object](u, r, "/v1/objects?limit=500&tenant="+url.QueryEscape(id), 4000)
 	for _, o := range objs {
 		d.Names[o.ObjectID] = o.NodeName()
@@ -562,6 +573,7 @@ func (u *ui) tenant(w http.ResponseWriter, r *http.Request) {
 			d.Live++
 		}
 	}
+	objs, d.ObjsHidden = hideDeadObjects(objs, newHideToggle(r, "objects"))
 	d.Objects = buildTree(objs)
 	u.render(w, 200, "tenant", d)
 }

@@ -72,6 +72,7 @@ h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); font-weight: 600;
 
 section { margin: 0 0 32px; }
 .sect-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.sect-head .toggle { white-space: nowrap; }
 
 /* ---- summary tiles (overview) ---- */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 32px; }

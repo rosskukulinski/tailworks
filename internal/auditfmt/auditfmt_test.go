@@ -33,9 +33,16 @@ func TestDescribe(t *testing.T) {
 		{"notification_failed", map[string]any{"event": "approval_requested", "workload": "refunds", "instance": "i1", "origin": "https://x", "error": "webhook answered 500"},
 			"approval_requested notification for refunds/i1 NOT delivered to https://x: webhook answered 500"},
 		{"notification_test", map[string]any{"origin": "https://x", "delivered": true}, "test notification delivered to https://x (by -)"},
+		// A deny without a message is just its code, never "<nil>" (#838).
+		{"deny", map[string]any{"host": "h1", "epoch": 2, "telemetry": "w"}, "lease_lost"},
+		{"deny", map[string]any{"message": "lease not held"}, "lease_lost lease not held"},
 	} {
-		got := Describe(c.kind, "o1", "", "", c.d, nil)
-		if got != c.want || strings.Contains(got, "%!") {
+		code := ""
+		if c.kind == "deny" {
+			code = "lease_lost"
+		}
+		got := Describe(c.kind, "o1", "", code, c.d, nil)
+		if got != c.want || strings.Contains(got, "%!") || strings.Contains(got, "<nil>") {
 			t.Errorf("%s %v: got %q, want %q", c.kind, c.d, got, c.want)
 		}
 	}

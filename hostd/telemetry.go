@@ -889,6 +889,14 @@ func (e *exporter) refresh() {
 		if epoch <= 0 {
 			return // not deployed here (yet)
 		}
+		if !e.w.telemetryLive() {
+			// Stopped (undeployed, lease revoked, fenced) keeps its old
+			// epoch; asking with it only gets a lease_lost deny audited
+			// every minute (#838). A redeploy makes it live again at a new
+			// epoch and fetches (workloadStarted).
+			e.set(nil)
+			return
+		}
 		ctx, cancel := context.WithTimeout(e.t.h.ctxOrBackground(), 15*time.Second)
 		defer cancel()
 		cfg, err := e.t.h.mgmt.TelemetryGrant(ctx, e.w.tenantID, e.w.name, epoch)
@@ -902,6 +910,15 @@ func (e *exporter) refresh() {
 		}
 		e.set(cfg)
 	}()
+}
+
+// telemetryLive reports whether w runs here, so its export config is
+// worth asking for: a live status, or an instance still serving (a failed
+// redeploy keeps the previous one).
+func (w *workload) telemetryLive() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return liveStatus(w.status) || w.active != nil
 }
 
 func (e *exporter) set(cfg *mgmtapi.OTLPExport) {

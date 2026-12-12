@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/rosskukulinski/tailworks/internal/auditfmt"
 )
 
 const otlpToken = "Bearer otlp-s3cret-0123456789"
@@ -121,6 +123,15 @@ func TestTelemetryRelease(t *testing.T) {
 	deny, _ := e.store.ListAudit(context.Background(), AuditFilter{TenantID: tn.TenantID, Kinds: []string{"deny"}})
 	if len(deny) != 2 { // stale epoch, another host (no lease at all: nothing to audit, as for secrets)
 		t.Fatalf("refusals audited: %d", len(deny))
+	}
+	// Each refusal reads as text, never "lease_lost <nil>" (#838).
+	for _, r := range deny {
+		var d map[string]any
+		_ = json.Unmarshal(r.Detail, &d)
+		s := auditfmt.Describe(r.Kind, r.ObjectID, r.ActingFor, r.Code, d, nil)
+		if r.Code != "lease_lost" || strings.Contains(s, "<nil>") || !strings.Contains(s, "telemetry config refused: lease not held at epoch") {
+			t.Fatalf("deny record text: %q (%s)", s, r.Detail)
+		}
 	}
 	assertNoValue(t, e, "otlp-s3cret")
 }

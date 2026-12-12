@@ -599,16 +599,26 @@ can be created again, and its cron last-run, exposure and
 public-name rows. Every host a deployment ran on is then asked, at
 its next heartbeat (`purgeWorkloads`), to delete
 `tenants/<tenant>/workloads/<workload>/` (its Durable Object
-storage) and its DO replication data in the bucket; a host that is
-offline gets it when it comes back. The workload's stores, secrets,
-policy and the audit log stay. Can't be undone.
+storage), its R2 blobs and request logs, and its DO replication
+data in the bucket; a host that is offline gets it when it comes
+back.
+
+Its data goes too: its platform stores (KV, D1, R2 indexes) with
+their journals and data keys (each audited `kind: store_delete`),
+the tenant queues it declared that no other workload's latest
+deployment declares, with their messages and data keys (`kind:
+queue_delete`), its secrets (`kind: secret_delete`) and its DO
+volume key. A replica group's stores and queues are the base
+workload's: forgetting a replica (`<w>--r<n>`) deletes none of
+them. Only the audit log stays. Can't be undone.
 
 `409 workload_running` while the workload's latest deployment is
-running (undeploy it first); `404 unknown_workload` when the tenant
-has no deployment of it. A deploy of the same name waits until the
-live hosts have deleted the old storage (`409 workload_purging`
-if they don't within 20 s). Audited once (`kind: workload_forget`)
-with the counts.
+running (undeploy it first), or while a replica or preview of it,
+which runs with its stores and secrets, still runs; `404
+unknown_workload` when the tenant has no deployment of it. A
+deploy of the same name waits until the live hosts have deleted
+the old storage (`409 workload_purging` if they don't within
+20 s). Audited once (`kind: workload_forget`) with the counts.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -5828,6 +5838,9 @@ What `DELETE /v1/tenants/{id}/workloads/{workload}` removed.
 | `deployments` | integer | yes | Deployment records deleted. |
 | `hosts` | array of string | yes | The hosts asked to delete the workload's local state (every host a deployment ran on). |
 | `objects` | integer | yes | Killed and failed objects deleted. |
+| `queues` | integer | yes | Tenant queues deleted (the ones no other workload declares), with their messages. |
+| `secrets` | integer | yes | Secrets deleted. |
+| `stores` | integer | yes | Platform stores (KV, D1, R2) deleted, with their journals and data keys. |
 | `workload` | string | yes |  |
 
 #### `WorkloadPublic`

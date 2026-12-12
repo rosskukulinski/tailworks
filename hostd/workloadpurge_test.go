@@ -15,6 +15,7 @@ import (
 
 	"github.com/rosskukulinski/tailworks/hostd/dobucket"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
+	"github.com/rosskukulinski/tailworks/hostd/r2"
 )
 
 // workloadPurgeBucket is a minimal S3 bucket: list and delete, or 503 for
@@ -74,7 +75,7 @@ func TestPurgeForgottenWorkload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Host{cfg: Config{DataDir: dir, DOBucket: bucket}, log: slog.New(slog.DiscardHandler), ctx: ctx,
+	h := &Host{cfg: Config{DataDir: dir, DOBucket: bucket, R2: &r2.FS{Root: filepath.Join(dir, "r2")}}, log: slog.New(slog.DiscardHandler), ctx: ctx,
 		tenants: map[string]*tenant{}, workloads: map[string]*workload{}, objects: map[string]*object{}}
 	h.ctr = newCtrManager(h)
 	h.workloads["tn/gone"] = &workload{h: h, tenantID: "tn", name: "gone", status: "stopped"}
@@ -83,14 +84,18 @@ func TestPurgeForgottenWorkload(t *testing.T) {
 		return []string{
 			filepath.Join(h.tenantDir("tn"), "workloads", w, "do", "Room", "db.sqlite"),
 			filepath.Join(h.tenantDir("tn"), "workloads", w, "do.epoch"),
+			filepath.Join(dir, "r2", "t", "tn", "w", w, "b", "bkt", r2.NewID()), // its R2 blobs (workloadpurge_r2.go)
+			h.RequestLogPath("tn", w),
+			h.RequestLogPath("tn", w) + ".1",
 		}
 	}
-	for _, w := range []string{"gone", "kept"} {
-		for _, f := range files(w) {
+	goneFiles, keptFiles := files("gone"), files("kept")
+	for _, fs := range [][]string{goneFiles, keptFiles} {
+		for _, f := range fs {
 			if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(f, []byte("data of "+w), 0o600); err != nil {
+			if err := os.WriteFile(f, []byte("data"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -114,7 +119,12 @@ func TestPurgeForgottenWorkload(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(h.tenantDir("tn"), "workloads", "gone")); !os.IsNotExist(err) {
 		t.Errorf("workload dir left: %v", err)
 	}
-	for _, f := range files("kept") {
+	for _, f := range goneFiles {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("forgotten workload's file left: %s (%v)", f, err)
+		}
+	}
+	for _, f := range keptFiles {
 		if _, err := os.Stat(f); err != nil {
 			t.Errorf("another workload's file went: %s (%v)", f, err)
 		}
@@ -135,5 +145,11 @@ func TestPurgeForgottenWorkload(t *testing.T) {
 	h.purgeWorkloads(nil)
 	if got := h.workloadPurge.done(); len(got) != 0 {
 		t.Fatalf("reported after the ack: %v", got)
+	}
+	// A replica's purge leaves its group's R2 blobs: they are the group's.
+	h.purgeWorkloads([]mgmtapi.WorkloadPurge{{TenantID: "tn", Workload: "kept--r2"}})
+	h.wg.Wait()
+	if _, err := os.Stat(keptFiles[2]); err != nil {
+		t.Errorf("a replica's purge removed its group's R2 blob: %v", err)
 	}
 }

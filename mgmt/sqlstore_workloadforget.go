@@ -8,8 +8,9 @@ import (
 
 // ---- workload forget (issue #840) ----
 //
-// ForgetWorkload removes a stopped workload's deployment history and its
-// dead objects in one transaction, and queues a workload_purges row for
+// ForgetWorkload removes a stopped workload's deployment history, its
+// dead objects, its stores and the queues only it declared in one
+// transaction, and queues a workload_purges row for
 // every host that ran it (migrations/202612121200_workload_purges.sql).
 
 // errWorkloadRunning: the workload still has a running deployment, or a
@@ -27,6 +28,10 @@ type workloadForget struct {
 	PublicTailnet string
 	PublicName    string
 	Now           int64
+
+	// Queues are the tenant queues to delete with the workload: the ones
+	// only it declared (workloadforgetdata.go).
+	Queues []string
 }
 
 // workloadForgotten is what ForgetWorkload removed.
@@ -34,6 +39,12 @@ type workloadForgotten struct {
 	Counts  map[string]int64
 	Hosts   []string // every host a deployment ran on: each has a purge queued
 	Objects []string // the objects deleted
+
+	// Stores ("kind/name") and Queues are the ones deleted, Data their
+	// incarnations (sqlstore_workloadforgetdata.go).
+	Stores []string
+	Queues []string
+	Data   workloadDataIncs
 }
 
 // workloadPurge is one pending purge of a forgotten workload on a host.
@@ -46,7 +57,8 @@ type workloadPurge struct {
 type workloadForgetStore interface {
 	// ForgetWorkload deletes the workload's deployments (ErrNotFound if it
 	// has none), the listed dead objects and their revocations, and its
-	// cron, exposure and public-name rows, and queues a workload purge for
+	// cron, exposure and public-name rows, its stores and the queues
+	// f.Queues with their entries and messages, and queues a workload purge for
 	// every host a deployment ran on. errWorkloadRunning if its latest
 	// deployment is not stopped, a live object remains, or its lease is held.
 	ForgetWorkload(ctx context.Context, f workloadForget) (workloadForgotten, error)
@@ -130,6 +142,9 @@ func (s *SQLStore) ForgetWorkload(ctx context.Context, f workloadForget) (worklo
 			if n, _ := res.RowsAffected(); n > 0 {
 				out.Counts[d.key] = n
 			}
+		}
+		if err := s.forgetWorkloadDataTx(ctx, tx, f, &out); err != nil { // its stores and queues
+			return err
 		}
 		// The lease row stays (released): epochs stay monotonic, which
 		// hosts' DO storage records and fencing rely on (ReleaseLease).

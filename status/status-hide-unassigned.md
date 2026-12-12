@@ -15,3 +15,16 @@ until hostd restarted.
 - Tests: `TestStatusLeavesOutUndeployed` (real mgmt: deploy two, undeploy one,
   it leaves the status; heartbeat loss fences the other, still listed as
   stopped · heartbeat lost; fails without the fix), `TestDropStatusUnassigned`.
+- `hostd/fencedrain_test.go`: `TestFenceClosesOpenWebSockets` waited for the
+  moved workload's "stopped" status; once it leaves the status the poll could
+  miss that window on a loaded runner (seen once). It now falls back to the
+  time the workload left h1's status (a looser bound, logged).
+
+## Tests run
+
+- `make lint`: pass.
+- `make test` (local, mbp unreachable): only timing-bound flakes under load
+  from parallel agents (TestContainerFenceInheritance, TestContainerTimers,
+  TestWorkersKV, TestPublicIngress); each passes on rerun with -race.
+- `go test -race ./hostd/ -run 'TestStatusLeavesOutUndeployed|TestFenceClosesOpenWebSockets|…'` x3: pass.
+- `make demo-test` (local Docker): PASS.

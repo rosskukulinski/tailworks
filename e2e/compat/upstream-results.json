@@ -1,8 +1,8 @@
 {
   "dev": {
     "date": "2026-12-11",
-    "commit": "71b7c2f5aad1e029322da77cec0bf652147ce927",
-    "platform": "darwin/arm64",
+    "commit": "9dc7869725b2a63f8a330276a8094faa4a0c3ca0",
+    "platform": "linux/amd64",
     "results": {
       "ag-a2a": {
         "outcome": "PASS",
@@ -132,7 +132,7 @@
       "ag-think-submissions": {
         "outcome": "PASS",
         "source": "cloudflare/agents/examples/think-submissions@95dacf84dcdf",
-        "steps": 6
+        "steps": 5
       },
       "ag-think-workflows": {
         "outcome": "XFAIL",

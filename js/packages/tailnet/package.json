@@ -1,6 +1,6 @@
 {
   "name": "@tailworks/tailnet",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Verified tailnet caller identity and per-object egress for tailworks Workers and Durable Objects",
   "keywords": [
     "tw",

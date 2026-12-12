@@ -8,7 +8,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@tailworks/tailnet": "^0.6.0",
+    "@tailworks/tailnet": "^0.7.0",
     "agents": "0.34.0",
     "@modelcontextprotocol/server": "2.4.0",
     "zod": "^4.6.7"

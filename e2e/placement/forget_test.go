@@ -15,7 +15,8 @@ import (
 // forgetPurgesEveryHost (issue #840): the workload ran on h1 and h2 (it
 // moved); after an undeploy, forgetting it makes both hosts delete its
 // workload dir (DO storage included) at their next heartbeats and report
-// it, and the name deploys again on a fresh entry node.
+// it, its D1 store is deleted, and the name deploys again on a fresh entry
+// node.
 func forgetPurgesEveryHost(t *testing.T, e *env, st *mgmt.SQLStore, tenantID, workload, depID string, deploy func(map[string]any) deployment) {
 	t.Helper()
 	dirs := map[string]string{}
@@ -28,8 +29,12 @@ func forgetPurgesEveryHost(t *testing.T, e *env, st *mgmt.SQLStore, tenantID, wo
 	e.must("DELETE", "/v1/deployments/"+depID, nil, nil)
 	var res mgmt.WorkloadForgotten
 	e.must("DELETE", "/v1/tenants/"+tenantID+"/workloads/"+workload+"?reason=e2e", nil, &res)
-	if len(res.Hosts) != 2 || res.Deployments < 3 {
+	if len(res.Hosts) != 2 || res.Deployments < 3 || res.Stores < 1 {
 		t.Fatalf("forget: %+v", res)
+	}
+	// Its D1 store went with it (#840: only the audit stays).
+	if sts, err := st.ListStores(context.Background(), tenantID, workload, "", mgmt.Page{}); err != nil || len(sts) != 0 {
+		t.Fatalf("stores left after the forget: %+v %v", sts, err)
 	}
 	start := time.Now()
 	for i := 0; ; i++ {

@@ -14,12 +14,13 @@ import (
 // it still runs, then forget it (DELETE /v1/tenants/{id}/workloads/{w}):
 // its deployment history, killed objects, stores (KV, D1, R2), the queues
 // only it declared, and secrets are deleted, and every host that ran it
-// deletes its Durable Object storage. Only the audit log stays.
+// deletes its Durable Object storage. Only the audit log (and the tailnet
+// policy entries tw policy --apply added, #850) stays.
 
 // confirmForget asks before forgetting workload (confirm.go): it can't be
 // undone.
 func confirmForget(f *flags, yes bool, workload string) error {
-	return confirmDestroy(f, yes, "forgetting workload "+workload+" deletes its Durable Object data, its KV, D1 and R2 stores, the queues only it uses, its secrets and its deployment history (only the audit log stays)", workload,
+	return confirmDestroy(f, yes, "forgetting workload "+workload+" deletes its Durable Object data, its KV, D1 and R2 stores, the queues only it uses, its secrets and its deployment history (only the audit log and its tailnet policy entries stay)", workload,
 		"tw undeploy "+workload+" --forget")
 }
 

@@ -39,7 +39,7 @@ import (
 // secrets, so it isn't forgotten while one runs (409 workload_running).
 // Tailnet policy entries that `tw policy --apply` added stay: tailworks
 // only ever adds to the tenant's policy (RT-06), and the tags they name
-// can be shared by other workloads.
+// can be shared by other workloads (#850).
 
 // forgetPrecheck refuses a forget its transaction would refuse (a live
 // object, a held lease) or that would pull data from under a running

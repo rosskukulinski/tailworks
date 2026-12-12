@@ -228,6 +228,13 @@ func Search(query string, limit int) []Hit {
 					score += 25
 				}
 			}
+			// CHANGELOG.md's entries are headed by branch names
+			// ("readme-quickstart-483") and mention every topic once per
+			// release: rank them below the guides unless the query is
+			// about the changelog itself.
+			if score > 0 && path.Base(d.Path) == "CHANGELOG.md" && !strings.Contains(docName, stem(terms[0])) {
+				score /= 4
+			}
 			if score > 0 {
 				hits = append(hits, Hit{Section: s, Score: score, Excerpt: excerpt(s.Text, terms)})
 			}

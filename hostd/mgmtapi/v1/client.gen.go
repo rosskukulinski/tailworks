@@ -471,6 +471,7 @@ const (
 	ErrorCodeBadObjectName           ErrorCode = "bad_object_name"
 	ErrorCodeBadRequest              ErrorCode = "bad_request"
 	ErrorCodeBootstrapFailed         ErrorCode = "bootstrap_failed"
+	ErrorCodeBundlePruned            ErrorCode = "bundle_pruned"
 	ErrorCodeCapMissing              ErrorCode = "cap_missing"
 	ErrorCodeContainerQuotaExceeded  ErrorCode = "container_quota_exceeded"
 	ErrorCodeD1Error                 ErrorCode = "d1_error"
@@ -506,6 +507,7 @@ const (
 	ErrorCodeNoHost                  ErrorCode = "no_host"
 	ErrorCodeNoIdentity              ErrorCode = "no_identity"
 	ErrorCodeNoLogs                  ErrorCode = "no_logs"
+	ErrorCodeNoRollbackTarget        ErrorCode = "no_rollback_target"
 	ErrorCodeNotAdmin                ErrorCode = "not_admin"
 	ErrorCodeNotFound                ErrorCode = "not_found"
 	ErrorCodeObjectQuotaExceeded     ErrorCode = "object_quota_exceeded"
@@ -586,6 +588,8 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeBootstrapFailed:
 		return true
+	case ErrorCodeBundlePruned:
+		return true
 	case ErrorCodeCapMissing:
 		return true
 	case ErrorCodeContainerQuotaExceeded:
@@ -655,6 +659,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeNoIdentity:
 		return true
 	case ErrorCodeNoLogs:
+		return true
+	case ErrorCodeNoRollbackTarget:
 		return true
 	case ErrorCodeNotAdmin:
 		return true
@@ -1731,11 +1737,15 @@ type Error struct {
 	// | `experimental_flag` | 403 | the bundle's `compatibility_flags` list flags workerd marks experimental (`unsafe_module`, `rtti_api`, `precise_timers`, …) and no host allows them (`tw-hostd -allow-experimental-flags`); the deploy and its dry run |
 	// | `host_not_registered` | 403 | `tag:tw-host` node that never did `PUT /v1/hosts/{id}`, or a `PUT` for a host ID the admin never created |
 	// | `host_identity_mismatch` | 403 | host ID bound to another node; `registrationSecret` missing or wrong; `auditPubKey` differs from the pinned one |
+	// | `audit_key_required` | 403 | a host appends audit records but registered without an `auditPubKey`, or with one that is not an Ed25519 public key |
+	// | `audit_object_foreign` | 403 | a host's audit record names an object of a workload that host has never been assigned |
+	// | `bad_host_sig` | 400 | a host's audit record's `hostSig` does not verify under the host's registered `auditPubKey` |
 	// | `delegation_invalid` | 403 | child tag not owned by the parent's, parent unknown (404) or dead (410) |
 	// | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 	// | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 	// | `not_found` | 404 | — |
 	// | `unknown_tenant` | 404 | — |
+	// | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 	// | `unknown_namespace` | 404 | `(workload, class)` not declared |
 	// | `no_logs` | 404 | the workload's host has no log file for it yet |
 	// | `unknown_secret` | 404 | the workload has no secret of that name |
@@ -1763,6 +1773,7 @@ type Error struct {
 	// | `service_conflict` | 409 | `tailnet.service` names a Service that exists and isn't managed by tailworks for this tenant and workload |
 	// | `service_api_failed` | 502 | mgmt can't read or create the Service definition (an OAuth client needs Services › Write) |
 	// | `profile_unsupported` | 400 | the tenant's control-plane profile can't serve the request: on the Headscale profile (ADR-015), `tailnet.service` (no Tailscale Services), public routes or `publicIngress: allow` (no Funnel) |
+	// | `public_ingress_not_allowed` | 403 | a deploy declares public routes, or a host asks for a workload's public node, and the tenant does not allow public ingress (`publicIngress`) |
 	// | `public_name_owned` | 409 | a deploy declares public routes under a workload name another tenant on the same tailnet owns as its public name (red-team H10) |
 	// | `public_name_in_use` | 409 | release of a public name the workload still serves: its latest deployment declares public routes, or its public node is live |
 	// | `move_unconfirmed` | 409 | `replace` would move a stateful workload off its live host, leaving its DO storage behind; confirm with `forceTakeover` |
@@ -1772,6 +1783,8 @@ type Error struct {
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
+	// | `no_rollback_target` | 409 | a rollback finds no earlier deployment that ran with a bundle different from the current one's, or names the current deployment or one deployed without a bundle |
+	// | `bundle_pruned` | 409 | a rollback's target bundle was pruned (mgmt keeps the bundles of each workload's newest deployments, `tw-mgmt -bundle-retention`) |
 	// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 	// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
 	// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
@@ -1842,11 +1855,15 @@ type Error struct {
 // | `experimental_flag` | 403 | the bundle's `compatibility_flags` list flags workerd marks experimental (`unsafe_module`, `rtti_api`, `precise_timers`, …) and no host allows them (`tw-hostd -allow-experimental-flags`); the deploy and its dry run |
 // | `host_not_registered` | 403 | `tag:tw-host` node that never did `PUT /v1/hosts/{id}`, or a `PUT` for a host ID the admin never created |
 // | `host_identity_mismatch` | 403 | host ID bound to another node; `registrationSecret` missing or wrong; `auditPubKey` differs from the pinned one |
+// | `audit_key_required` | 403 | a host appends audit records but registered without an `auditPubKey`, or with one that is not an Ed25519 public key |
+// | `audit_object_foreign` | 403 | a host's audit record names an object of a workload that host has never been assigned |
+// | `bad_host_sig` | 400 | a host's audit record's `hostSig` does not verify under the host's registered `auditPubKey` |
 // | `delegation_invalid` | 403 | child tag not owned by the parent's, parent unknown (404) or dead (410) |
 // | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 // | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 // | `not_found` | 404 | — |
 // | `unknown_tenant` | 404 | — |
+// | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 // | `unknown_namespace` | 404 | `(workload, class)` not declared |
 // | `no_logs` | 404 | the workload's host has no log file for it yet |
 // | `unknown_secret` | 404 | the workload has no secret of that name |
@@ -1874,6 +1891,7 @@ type Error struct {
 // | `service_conflict` | 409 | `tailnet.service` names a Service that exists and isn't managed by tailworks for this tenant and workload |
 // | `service_api_failed` | 502 | mgmt can't read or create the Service definition (an OAuth client needs Services › Write) |
 // | `profile_unsupported` | 400 | the tenant's control-plane profile can't serve the request: on the Headscale profile (ADR-015), `tailnet.service` (no Tailscale Services), public routes or `publicIngress: allow` (no Funnel) |
+// | `public_ingress_not_allowed` | 403 | a deploy declares public routes, or a host asks for a workload's public node, and the tenant does not allow public ingress (`publicIngress`) |
 // | `public_name_owned` | 409 | a deploy declares public routes under a workload name another tenant on the same tailnet owns as its public name (red-team H10) |
 // | `public_name_in_use` | 409 | release of a public name the workload still serves: its latest deployment declares public routes, or its public node is live |
 // | `move_unconfirmed` | 409 | `replace` would move a stateful workload off its live host, leaving its DO storage behind; confirm with `forceTakeover` |
@@ -1883,6 +1901,8 @@ type Error struct {
 // | `identity_conflict` | 409 | object ID collision across identities |
 // | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 // | `superseded` | 409 | undeploy of a non-latest deployment |
+// | `no_rollback_target` | 409 | a rollback finds no earlier deployment that ran with a bundle different from the current one's, or names the current deployment or one deployed without a bundle |
+// | `bundle_pruned` | 409 | a rollback's target bundle was pruned (mgmt keeps the bundles of each workload's newest deployments, `tw-mgmt -bundle-retention`) |
 // | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 // | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
 // | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
@@ -3110,11 +3130,15 @@ type TombstoneError struct {
 	// | `experimental_flag` | 403 | the bundle's `compatibility_flags` list flags workerd marks experimental (`unsafe_module`, `rtti_api`, `precise_timers`, …) and no host allows them (`tw-hostd -allow-experimental-flags`); the deploy and its dry run |
 	// | `host_not_registered` | 403 | `tag:tw-host` node that never did `PUT /v1/hosts/{id}`, or a `PUT` for a host ID the admin never created |
 	// | `host_identity_mismatch` | 403 | host ID bound to another node; `registrationSecret` missing or wrong; `auditPubKey` differs from the pinned one |
+	// | `audit_key_required` | 403 | a host appends audit records but registered without an `auditPubKey`, or with one that is not an Ed25519 public key |
+	// | `audit_object_foreign` | 403 | a host's audit record names an object of a workload that host has never been assigned |
+	// | `bad_host_sig` | 400 | a host's audit record's `hostSig` does not verify under the host's registered `auditPubKey` |
 	// | `delegation_invalid` | 403 | child tag not owned by the parent's, parent unknown (404) or dead (410) |
 	// | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 	// | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 	// | `not_found` | 404 | — |
 	// | `unknown_tenant` | 404 | — |
+	// | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 	// | `unknown_namespace` | 404 | `(workload, class)` not declared |
 	// | `no_logs` | 404 | the workload's host has no log file for it yet |
 	// | `unknown_secret` | 404 | the workload has no secret of that name |
@@ -3142,6 +3166,7 @@ type TombstoneError struct {
 	// | `service_conflict` | 409 | `tailnet.service` names a Service that exists and isn't managed by tailworks for this tenant and workload |
 	// | `service_api_failed` | 502 | mgmt can't read or create the Service definition (an OAuth client needs Services › Write) |
 	// | `profile_unsupported` | 400 | the tenant's control-plane profile can't serve the request: on the Headscale profile (ADR-015), `tailnet.service` (no Tailscale Services), public routes or `publicIngress: allow` (no Funnel) |
+	// | `public_ingress_not_allowed` | 403 | a deploy declares public routes, or a host asks for a workload's public node, and the tenant does not allow public ingress (`publicIngress`) |
 	// | `public_name_owned` | 409 | a deploy declares public routes under a workload name another tenant on the same tailnet owns as its public name (red-team H10) |
 	// | `public_name_in_use` | 409 | release of a public name the workload still serves: its latest deployment declares public routes, or its public node is live |
 	// | `move_unconfirmed` | 409 | `replace` would move a stateful workload off its live host, leaving its DO storage behind; confirm with `forceTakeover` |
@@ -3151,6 +3176,8 @@ type TombstoneError struct {
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
+	// | `no_rollback_target` | 409 | a rollback finds no earlier deployment that ran with a bundle different from the current one's, or names the current deployment or one deployed without a bundle |
+	// | `bundle_pruned` | 409 | a rollback's target bundle was pruned (mgmt keeps the bundles of each workload's newest deployments, `tw-mgmt -bundle-retention`) |
 	// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 	// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
 	// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
@@ -4109,7 +4136,9 @@ type ClientInterface interface {
 	//   `missing: {src, dst, cap, field}`), every child tag owned by the
 	//   parent's (`tagOwners`), and the spawn budget (`maxLive`,
 	//   `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-	//   an ephemeral key.
+	//   an ephemeral key. An unknown parent is `404 delegation_invalid`,
+	//   one that is no longer live `410 delegation_invalid` (no
+	//   `tombstone`).
 	// - The mint is queued behind the tenant throttle
 	//   (`registrationsPerMinute`) and quota (`maxObjects`;
 	//   `429 object_quota_exceeded`).
@@ -4147,7 +4176,9 @@ type ClientInterface interface {
 	//   `missing: {src, dst, cap, field}`), every child tag owned by the
 	//   parent's (`tagOwners`), and the spawn budget (`maxLive`,
 	//   `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-	//   an ephemeral key.
+	//   an ephemeral key. An unknown parent is `404 delegation_invalid`,
+	//   one that is no longer live `410 delegation_invalid` (no
+	//   `tombstone`).
 	// - The mint is queued behind the tenant throttle
 	//   (`registrationsPerMinute`) and quota (`maxObjects`;
 	//   `429 object_quota_exceeded`).
@@ -5295,7 +5326,9 @@ func (c *Client) ReportHostStatus(ctx context.Context, id HostID, body ReportHos
 //     `missing: {src, dst, cap, field}`), every child tag owned by the
 //     parent's (`tagOwners`), and the spawn budget (`maxLive`,
 //     `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-//     an ephemeral key.
+//     an ephemeral key. An unknown parent is `404 delegation_invalid`,
+//     one that is no longer live `410 delegation_invalid` (no
+//     `tombstone`).
 //   - The mint is queued behind the tenant throttle
 //     (`registrationsPerMinute`) and quota (`maxObjects`;
 //     `429 object_quota_exceeded`).
@@ -5344,7 +5377,9 @@ func (c *Client) CreateObjectWithBody(ctx context.Context, contentType string, b
 //     `missing: {src, dst, cap, field}`), every child tag owned by the
 //     parent's (`tagOwners`), and the spawn budget (`maxLive`,
 //     `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-//     an ephemeral key.
+//     an ephemeral key. An unknown parent is `404 delegation_invalid`,
+//     one that is no longer live `410 delegation_invalid` (no
+//     `tombstone`).
 //   - The mint is queued behind the tenant throttle
 //     (`registrationsPerMinute`) and quota (`maxObjects`;
 //     `429 object_quota_exceeded`).
@@ -9112,7 +9147,9 @@ type ClientWithResponsesInterface interface {
 	//   `missing: {src, dst, cap, field}`), every child tag owned by the
 	//   parent's (`tagOwners`), and the spawn budget (`maxLive`,
 	//   `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-	//   an ephemeral key.
+	//   an ephemeral key. An unknown parent is `404 delegation_invalid`,
+	//   one that is no longer live `410 delegation_invalid` (no
+	//   `tombstone`).
 	// - The mint is queued behind the tenant throttle
 	//   (`registrationsPerMinute`) and quota (`maxObjects`;
 	//   `429 object_quota_exceeded`).
@@ -9150,7 +9187,9 @@ type ClientWithResponsesInterface interface {
 	//   `missing: {src, dst, cap, field}`), every child tag owned by the
 	//   parent's (`tagOwners`), and the spawn budget (`maxLive`,
 	//   `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-	//   an ephemeral key.
+	//   an ephemeral key. An unknown parent is `404 delegation_invalid`,
+	//   one that is no longer live `410 delegation_invalid` (no
+	//   `tombstone`).
 	// - The mint is queued behind the tenant throttle
 	//   (`registrationsPerMinute`) and quota (`maxObjects`;
 	//   `429 object_quota_exceeded`).
@@ -10844,7 +10883,7 @@ type CreateObjectResponse struct {
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *Error
 	// JSON410 the response for an HTTP 410 `application/json` response
-	JSON410 *Gone
+	JSON410 *TombstoneError
 	// JSON429 the response for an HTTP 429 `application/json` response
 	JSON429 *Error
 	// JSONDefault the response for an HTTP default `application/json` response
@@ -10892,7 +10931,7 @@ func (r CreateObjectResponse) GetJSON409() *Error {
 }
 
 // GetJSON410 returns the response for an HTTP 410 `application/json` response
-func (r CreateObjectResponse) GetJSON410() *Gone {
+func (r CreateObjectResponse) GetJSON410() *TombstoneError {
 	return r.JSON410
 }
 
@@ -13984,7 +14023,9 @@ func (c *ClientWithResponses) ReportHostStatusWithResponse(ctx context.Context, 
 //     `missing: {src, dst, cap, field}`), every child tag owned by the
 //     parent's (`tagOwners`), and the spawn budget (`maxLive`,
 //     `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-//     an ephemeral key.
+//     an ephemeral key. An unknown parent is `404 delegation_invalid`,
+//     one that is no longer live `410 delegation_invalid` (no
+//     `tombstone`).
 //   - The mint is queued behind the tenant throttle
 //     (`registrationsPerMinute`) and quota (`maxObjects`;
 //     `429 object_quota_exceeded`).
@@ -14029,7 +14070,9 @@ func (c *ClientWithResponses) CreateObjectWithBodyWithResponse(ctx context.Conte
 //     `missing: {src, dst, cap, field}`), every child tag owned by the
 //     parent's (`tagOwners`), and the spawn budget (`maxLive`,
 //     `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-//     an ephemeral key.
+//     an ephemeral key. An unknown parent is `404 delegation_invalid`,
+//     one that is no longer live `410 delegation_invalid` (no
+//     `tombstone`).
 //   - The mint is queued behind the tenant throttle
 //     (`registrationsPerMinute`) and quota (`maxObjects`;
 //     `429 object_quota_exceeded`).
@@ -15944,7 +15987,7 @@ func ParseCreateObjectResponse(rsp *http.Response) (*CreateObjectResponse, error
 		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 410:
-		var dest Gone
+		var dest TombstoneError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

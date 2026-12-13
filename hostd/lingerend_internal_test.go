@@ -275,3 +275,52 @@ func TestDropStaleObjectResetsCallerAfterLostRST(t *testing.T) {
 		t.Fatal("no RST from the node was lost: this did not test a lost RST")
 	}
 }
+
+// TestDropStaleObjectLeavesNewerNodeOfSameID (#1111): old was killed during
+// its own reconfirm and mgmt made the identity again under the same ID, so
+// create replaced old with a newer object on the same node ID. killLocal
+// leaves old.live set, so dropStaleObject(old) took its live branch: it
+// killed the newer object's node by that ID and removed its state dir. It
+// must not call netd for a node ID another object owns.
+func TestDropStaleObjectLeavesNewerNodeOfSameID(t *testing.T) {
+	t.Parallel()
+	e := lingerHost(t, "o-same", func(c *Config) { c.KillTombstone = time.Minute })
+	old := e.entry(t)
+	if err := e.h.killLocal(old.ID, "undeployed"); err != nil {
+		t.Fatal(err)
+	}
+	e.h.mu.Lock()
+	live, terminal := old.live, old.terminal()
+	e.h.mu.Unlock()
+	if !live || !terminal {
+		t.Fatalf("after killLocal old is live=%v terminal=%v: this needs the stale object killLocal leaves (live and killed)", live, terminal)
+	}
+	newer := e.entry(t) // mgmt answers with the same ID: create replaces old
+	e.h.mu.Lock()
+	replaced := newer != old && newer.NetdID == old.NetdID && e.h.objects[old.ID] == newer && e.h.byNetd[old.NetdID] == newer
+	e.h.mu.Unlock()
+	if !replaced {
+		t.Fatal("create did not replace old with a newer object on the same ID and node ID")
+	}
+	no := e.reg.Get(newer.NetdID)
+	dir := filepath.Join(e.dir, "nodes", newer.NetdID)
+	if no == nil || no.State() != netd.StateReady {
+		t.Fatal("the newer object's node is not ready")
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("the newer object's state dir: %v", err)
+	}
+
+	e.h.dropStaleObject(old)
+	if got := e.reg.Get(newer.NetdID); got != no || no.State() != netd.StateReady {
+		t.Fatalf("dropStaleObject(old) reached the newer object's node: %s", no.State())
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("dropStaleObject(old) removed the newer object's state dir: %v", err)
+	}
+	e.h.mu.Lock()
+	defer e.h.mu.Unlock()
+	if !newer.live || e.h.objects[newer.ID] != newer || e.h.byNetd[newer.NetdID] != newer {
+		t.Fatal("dropStaleObject(old) changed the newer object")
+	}
+}

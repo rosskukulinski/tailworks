@@ -101,13 +101,17 @@ func reconfirmFallsBack(err error) bool {
 // whose flows the kill resets lingers, as a fenced one does (fenceLinger,
 // #1101), so a caller whose RST was lost is reset by its next segment. The
 // new object came with another object ID from mgmt, so its node has
-// another ID and state dir, which the linger can't touch.
+// another ID and state dir, which the linger can't touch. One exception:
+// old was killed during its reconfirm (killLocal leaves live set) and mgmt
+// made the identity again under the same ID, so create replaced old. The
+// node ID is the newer object's then, and netd isn't called for it.
 func (h *Host) dropStaleObject(old *object) {
 	h.mu.Lock()
 	if h.objects[old.ID] == old {
 		h.forgetLocked(old)
 	}
 	live := old.live
+	owner := h.byNetd[old.NetdID] // a newer object, if create replaced old under the same ID
 	old.live, old.Status = false, statusKilled
 	old.bumpNodeGenLocked() // an awaitNode in flight leaves it alone
 	ch := old.readyCh
@@ -117,6 +121,10 @@ func (h *Host) dropStaleObject(old *object) {
 		closeOnce(ch)
 	}
 	h.saveObjects()
+	if owner != nil && owner != old {
+		h.log.Info("stale object's node is a newer object's now; left alone", "object", old.ID, "node", old.NetdID)
+		return
+	}
 	if t == nil || t.reg == nil {
 		return
 	}

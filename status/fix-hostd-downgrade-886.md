@@ -117,6 +117,18 @@ known bug and the host would install it.
 | `make e2e-tw-upgrade` | `join_test.go:171: ✓ fleet upgrade run up_9af9c20a4f11eb7a to 0.8.1 done in 18s` / `--- PASS: TestJoinedHostFleetUpgrade (72.19s)` (a joined host stamped 0.8.0 takes the pushed 0.8.1 through the new guard: an upgrade, no mark needed) / `--- PASS: TestTwUpgradeSingleMachine (113.18s)` / `--- PASS: TestUpDownBudget (11.10s)` / `PASS` / `ok github.com/rosskukulinski/tailworks/e2e/twupgrade 196.736s`; exit 0 |
 | `make test-pg` | not run: no store method or migration changed |
 
+### After merging `origin/master` (7069d53e, before the PR; #1052, #1056–#1059 had landed)
+
+The merge was clean (`api/openapi.yaml`, `docs/errors.md` and the two
+generated files auto-merged); `make api` and `make cli-docs` on the merged
+tree changed nothing, so the generated files match the merged spec.
+
+| Command | Result |
+| --- | --- |
+| `make lint` | exit 0; `check-secrets-test: ok (11 fixtures)` / `check-secrets: ok`; `No vulnerabilities found.` |
+| `go test -count=1 -timeout 30m ./hostd/ ./mgmt/ ./cmd/tw/` | `ok github.com/rosskukulinski/tailworks/hostd 366.500s` / `ok github.com/rosskukulinski/tailworks/mgmt 36.778s` / `ok github.com/rosskukulinski/tailworks/cmd/tw 176.444s`; exit 0 (the lock flake didn't recur) |
+| `make e2e-upgrade`, `make e2e-tw-upgrade` | not rerun after the merge: the merged commits (kv journal, gzipped bundles, Node cron, guest image donor, repo docs) touch no upgrade, push or release path |
+
 ## Not done / follow-ups
 
 - Generalising "a host's 4xx is final" to every push refusal (a host

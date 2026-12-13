@@ -278,14 +278,12 @@ func Dial(sock string) (*Conn, error) {
 func (cn *Conn) read() {
 	defer cn.once.Do(func() { close(cn.closed) })
 	buf := make([]byte, maxPacket)
-	oob := make([]byte, syscall.CmsgSpace(16*4))
 	for {
-		n, oobn, _, _, err := cn.c.ReadMsgUnix(buf, oob)
-		if err != nil || n == 0 {
+		n, fds, err := readPacket(cn.c, buf) // recv.go: an error leaves no fd open
+		if err != nil {
 			cn.err = err
 			return
 		}
-		fds := ParseRights(oob[:oobn])
 		var r Response
 		if json.Unmarshal(buf[:n], &r) != nil {
 			closeFDs(fds)
@@ -395,6 +393,13 @@ func ParseRights(oob []byte) []int {
 	}
 	var fds []int
 	for _, m := range msgs {
+		// A rights message holds whole descriptors, 4 bytes each. The
+		// kernel never writes another length, and on one ParseUnixRights
+		// would index past its data (issue #1013): skip it, so the parser
+		// returns on any bytes and never panics.
+		if len(m.Data)%4 != 0 {
+			continue
+		}
 		if f, err := syscall.ParseUnixRights(&m); err == nil {
 			for _, fd := range f {
 				// Never leak a passed fd (a volume's lock, a vsock
@@ -427,18 +432,14 @@ func WriteResponse(c *net.UnixConn, r Response, fds ...int) error {
 	return err
 }
 
-// ReadRequest reads one request and its fds (helper side).
+// ReadRequest reads one request and its fds (helper side). On an error,
+// EOF included, no descriptor is left open (readPacket).
 func ReadRequest(c *net.UnixConn) (Request, []int, error) {
 	buf := make([]byte, maxPacket)
-	oob := make([]byte, syscall.CmsgSpace(16*4))
-	n, oobn, _, _, err := c.ReadMsgUnix(buf, oob)
+	n, fds, err := readPacket(c, buf) // recv.go
 	if err != nil {
 		return Request{}, nil, err
 	}
-	if n == 0 {
-		return Request{}, nil, errors.New("EOF")
-	}
-	fds := ParseRights(oob[:oobn])
 	var r Request
 	if err := json.Unmarshal(buf[:n], &r); err != nil {
 		closeFDs(fds)

@@ -11,18 +11,17 @@ package hostd
 // obs.MaxFieldBytes, #1010) and renders through Record.Text to a string a
 // terminal would not interpret; the metrics the events feed are valid
 // Prometheus text, one series per distinct label set (the series key is
-// injective, #1011). The seeds unbounded-outcome and nul-label-collision
-// are the inputs that found #1010 and #1011, fixed by #1015 and #1018.
-// Gated (issue #1036, seed time-year-out-of-range): a tenant timestamp
-// past the year 9999 makes the record refuse to marshal, and emit drops
-// it silently.
+// injective, #1011); every record marshals to one JSON line, with every
+// time in it within tenantTimeWindow of the host's clock (#1036). The
+// seeds unbounded-outcome, nul-label-collision and time-year-out-of-range
+// are the inputs that found #1010, #1011 and #1036, fixed by #1015, #1018
+// and the tenantTime bound.
 
 import (
 	"bytes"
 	"encoding/json"
 	"io"
 	"log/slog"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -32,17 +31,6 @@ import (
 	"github.com/rosskukulinski/tailworks/internal/obs"
 	"github.com/rosskukulinski/tailworks/internal/termsafe"
 )
-
-// miss records an oracle miss: logged by default so the seed run stays
-// green, fatal under TW_FUZZ_STRICT=1 (the audit's convention; the seed
-// under testdata/fuzz documents the open finding).
-func miss(t *testing.T, format string, args ...any) {
-	t.Helper()
-	if os.Getenv("TW_FUZZ_STRICT") != "" {
-		t.Fatalf(format, args...)
-	}
-	t.Logf(format, args...)
-}
 
 // tailBody is the shape hostAPI decodes.
 type tailBody struct {
@@ -176,13 +164,30 @@ func FuzzTailBody(f *testing.F) {
 	})
 }
 
-// checkTailRecord: the record is the workload's, and after Bound (what
-// emit applies before writing) it is within the record limits and renders
-// to a terminal-safe Text.
+// checkTailRecord: the record is the workload's; every time in it is
+// within tenantTimeWindow of the host's clock; and after Bound (what emit
+// applies before writing) it is within the record limits, renders to a
+// terminal-safe Text and marshals to one JSON line.
 func checkTailRecord(t *testing.T, w *workload, rec *obs.Record) {
 	t.Helper()
 	if rec.Tenant != w.tenantID || rec.Workload != w.name || rec.Kind != obs.KindInvocation {
 		t.Fatalf("record attributed to %s/%s kind %q, want %s/%s invocation", rec.Tenant, rec.Workload, rec.Kind, w.tenantID, w.name)
+	}
+	// The tenant's timestamps count only within tenantTimeWindow of the
+	// host's clock (#1036): the record marshals (below), and its times mean
+	// something to `tw logs`.
+	now := time.Now()
+	within := func(what string, tm time.Time) {
+		if d := tm.Sub(now); d < -tenantTimeWindow-time.Minute || d > tenantTimeWindow+time.Minute {
+			t.Fatalf("%s time %v is %v from the host's clock", what, tm, d)
+		}
+	}
+	within("record", rec.Time)
+	for _, l := range rec.Logs {
+		within("log line", l.Time)
+	}
+	for _, e := range rec.Exceptions {
+		within("exception", e.Time)
 	}
 	rec.Bound()
 	if len(rec.Logs) > obs.MaxLogLines || len(rec.Exceptions) > obs.MaxExceptions || len(rec.Path) > 2048 {
@@ -216,11 +221,7 @@ func checkTailRecord(t *testing.T, w *workload, rec *obs.Record) {
 	if safe := termsafe.Text(out); safe != out {
 		t.Fatalf("Text renders something a terminal would interpret:\n%q\n%q", out, safe)
 	}
-	b, err := json.Marshal(rec)
-	switch {
-	case err != nil && strings.Contains(err.Error(), "year outside of range"):
-		miss(t, "the record does not marshal, so emit drops it without a trace: %v (issue #1036)", err)
-	case err != nil || bytes.IndexByte(b, '\n') >= 0:
+	if b, err := json.Marshal(rec); err != nil || bytes.IndexByte(b, '\n') >= 0 {
 		t.Fatalf("record is not one JSON line: %v %q", err, b)
 	}
 }

@@ -58,6 +58,9 @@ func (e *InternetEgress) UnmarshalJSON(b []byte) error {
 		hosts = []string{}
 	}
 	for _, h := range hosts {
+		if strings.Contains(h, "%") {
+			return fmt.Errorf("tailnet.egress.internet: %q: an IPv6 address may not carry a zone (%%)", h)
+		}
 		if !publicip.EntryPortOK(h) {
 			return fmt.Errorf("tailnet.egress.internet: %q: a host may be followed by \":<port>\" (1-65535), as in \"smtp.example.com:25\"", h)
 		}

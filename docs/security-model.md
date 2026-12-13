@@ -358,10 +358,11 @@ limit is `429 rate_limited` ([limits.md](limits.md#management-api)).
   afterwards.
 - **The SSRF guard always applies.** netd refuses loopback, private
   (RFC 1918, ULA), link-local (including `169.254.169.254` and other cloud
-  metadata), CGNAT `100.64.0.0/10` and the tailnet ranges, the host's own
-  addresses, and translated forms of these (IPv4-mapped, NAT64, 6to4,
-  Teredo), with `forbidden_destination`. It checks the address it actually
-  dials, after DNS: a name with **any** forbidden answer is refused (no DNS
+  metadata), Azure's wire server `168.63.129.16`, CGNAT `100.64.0.0/10`
+  and the tailnet ranges, the host's own addresses, and translated forms
+  of these (IPv4-mapped, NAT64, 6to4, Teredo), with
+  `forbidden_destination`. It checks the address it actually dials, after
+  DNS: a name with **any** forbidden answer is refused (no DNS
   rebinding), and names under special-use suffixes (`.internal`, `.local`,
   `.localhost`, `.lan`, …) are refused without being looked up.
 - **What host DNS sees.** An internet name that the workload's setting

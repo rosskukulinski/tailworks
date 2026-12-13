@@ -29,3 +29,15 @@ func TestInternetEgressPorts(t *testing.T) {
 		}
 	}
 }
+
+// TestInternetEgressZone: a deploy refuses an IPv6 literal with a zone
+// ("fe80::1%eth0"), which the allowlist could only match without its zone.
+func TestInternetEgressZone(t *testing.T) {
+	var tc twConfig
+	for _, bad := range []string{`"fe80::1%eth0"`, `"[fe80::1%eth0]:443"`} {
+		err := UnmarshalJSONC([]byte(`{"tailnet": {"egress": {"internet": [`+bad+`]}}}`), &tc)
+		if err == nil || !strings.Contains(err.Error(), "tailnet.egress.internet") || !strings.Contains(err.Error(), "zone") {
+			t.Errorf("%s: err = %v, want a tailnet.egress.internet zone error", bad, err)
+		}
+	}
+}

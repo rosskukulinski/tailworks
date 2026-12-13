@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/e2e/cliflow"
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/compatdoc"
 	"github.com/rosskukulinski/tailworks/internal/policy"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
@@ -124,7 +125,7 @@ func TestE2ECompat(t *testing.T) {
 	if keyFile == "" || tailnet == "" {
 		t.Skip("TW_E2E_API_KEY_FILE / TW_E2E_TAILNET not set")
 	}
-	if !allowedTailnets[tailnet] {
+	if !allowedTailnets[tailnet] && !acmecache.CertTailnet(tailnet) { // tailnet 3 (#1060)
 		t.Fatalf("refusing to run against tailnet %q (not in the allow list)", tailnet)
 	}
 	if _, err := exec.LookPath("npm"); err != nil {
@@ -312,6 +313,9 @@ func TestE2ECompat(t *testing.T) {
 			pr := prs[p.ID]
 			t.Run(p.ID, func(t *testing.T) {
 				t.Parallel()
+				if p.TailnetHTTPS { // only the weekly certificate run gets certificates (#1060)
+					acmecache.SkipWithoutCerts(t)
+				}
 				sem <- struct{}{}
 				defer func() { <-sem }()
 				r := runProject(t, pr, tw, client)

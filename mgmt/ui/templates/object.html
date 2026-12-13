@@ -1,10 +1,18 @@
 {{define "content"}}
-<h1><span class="mono">{{if .Obj.NodeName}}{{.Obj.NodeName}}{{else}}{{.Obj.ObjectID}}{{end}}</span> {{template "status" .Obj.Status}}</h1>
-<p class="crumbs">
-  {{.Obj.DisplayNS}} · tenant <a class="mono" href="/ui/tenants/{{.Obj.TenantID}}">{{.Obj.TenantID}}</a>
-  {{if .Obj.DeploymentID}} · deployment <a class="mono" href="/ui/deployments/{{.Obj.DeploymentID}}">{{.Obj.DeploymentID}}</a>{{end}}
-  {{if .Obj.Workload}} · <a href="/ui/objects/{{.Obj.ObjectID}}/logs"><b>Logs</b></a>{{end}}
-</p>
+{{template "crumbs" (crumbs "Objects" "/ui/objects" (or .Obj.NodeName (short .Obj.ObjectID)))}}
+<div class="page-head">
+  <div>
+    <h1><span class="mono">{{if .Obj.NodeName}}{{.Obj.NodeName}}{{else}}{{.Obj.ObjectID}}{{end}}</span> {{template "status" .Obj.Status}}</h1>
+    <p class="meta">
+      {{.Obj.DisplayNS}} · tenant <a class="mono" href="/ui/tenants/{{.Obj.TenantID}}">{{.Obj.TenantID}}</a>
+      {{if .Obj.DeploymentID}} · deployment <a class="mono" href="/ui/deployments/{{.Obj.DeploymentID}}">{{.Obj.DeploymentID}}</a>{{end}}
+    </p>
+  </div>
+  <div class="actions">
+    {{if .Obj.Workload}}<a class="btn" href="/ui/objects/{{.Obj.ObjectID}}/logs">Logs</a>{{end}}
+    {{if and .Obj.MagicDNS (not .Killed)}}<a class="btn" href="http://{{.Obj.MagicDNS}}/" rel="noreferrer">Open</a>{{end}}
+  </div>
+</div>
 
 {{if .Killed}}
 <section class="card tomb">

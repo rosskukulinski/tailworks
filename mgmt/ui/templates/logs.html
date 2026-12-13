@@ -1,14 +1,16 @@
 {{define "content"}}
 {{if .Node}}
+{{template "crumbs" (crumbs "Objects" "/ui/objects" .Node.NodeName (printf "/ui/objects/%s" .Node.ObjectID) "Logs")}}
 <h1><span class="mono">{{.Node.NodeName}}</span> logs {{template "status" .Node.Status}}</h1>
-<p class="crumbs">
+<p class="meta">
   Node <a class="mono" href="/ui/objects/{{.Node.ObjectID}}">{{.Node.ObjectID}}</a>
   {{if .Workload}} · workload <a class="mono" href="{{.WorkloadPage}}">{{.Workload}}</a>{{end}}
   · tenant <a class="mono" href="/ui/tenants/{{.TenantID}}">{{if .Tenant.Tailnet}}{{.Tenant.Tailnet}}{{else}}{{.TenantID}}{{end}}</a>
 </p>
 {{else}}
+{{template "crumbs" (crumbs "Deployments" "/ui/deployments" .Workload (or (and .DeploymentID (printf "/ui/deployments/%s" .DeploymentID)) "") "Logs")}}
 <h1><span class="mono">{{.Workload}}</span> logs</h1>
-<p class="crumbs">
+<p class="meta">
   Workload {{if .DeploymentID}}<a class="mono" href="/ui/deployments/{{.DeploymentID}}">{{.Workload}}</a>{{else}}<span class="mono">{{.Workload}}</span>{{end}}
   · tenant <a class="mono" href="/ui/tenants/{{.TenantID}}">{{if .Tenant.Tailnet}}{{.Tenant.Tailnet}}{{else}}{{.TenantID}}{{end}}</a>
 </p>
@@ -33,8 +35,8 @@
     <label>Trace <input type="text" name="trace" class="mono" value="{{.Trace}}" placeholder="trace ID"></label>
     <label class="check"><input type="checkbox" name="errors" value="1"{{if .Errors}} checked{{end}}> Errors only</label>
     {{end}}
-    <button type="submit">{{if eq .Source "console"}}Show{{else}}Filter{{end}}</button>
-    {{if .Filtered}}<a href="{{.Self}}">Clear</a>{{end}}
+    <button type="submit" class="primary">{{if eq .Source "console"}}Show{{else}}Filter{{end}}</button>
+    {{if .Filtered}}<a class="btn ghost" href="{{.Self}}">Clear</a>{{end}}
   </form>
   <p class="small muted">{{if eq .Source "console"}}The workload's raw output (workerd's stdout, the node tier's app.log or the microVM console), oldest first.{{else}}One record per request or invocation, newest first, with the code's <span class="mono">console.*</span> lines and exceptions. Filtered on the host.{{end}} Read from the host that runs the workload; this page refreshes every 5 s.</p>
 </section>

@@ -198,6 +198,16 @@ one delivered; any other, including one sent at the same moment by
 another approver, gets `409 approval_not_pending`
 (`hostd:TestDecideApprovalOnce`).
 
+A decision for a workload with no running instance on its host gets
+`503 upstream_unavailable`, and the approval stays pending; send it again
+once `tw ls` shows the workload running. `tw approve` and the admin UI
+show only the host answers mgmt passes on: `cap_missing`, `no_identity`,
+`approval_not_pending`, `upstream_unavailable`, `bad_request` (the
+instance waits for several approvals and the decision names no
+`--step`) and `not_found`. Any other answer from the host is
+`502 host_unavailable`, naming the host's status and code but not its
+text (`mgmt:TestDecideApprovalHostCodes`).
+
 The Workflow can add its own rules on top, on tailworks' verified identity. The
 template refuses an approval by the person who asked for the refund:
 

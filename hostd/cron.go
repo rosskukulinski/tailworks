@@ -221,6 +221,9 @@ func (h *Host) invokeCron(ctx context.Context, w *workload, cronExpr string, at 
 	}
 	ctx, cancel = context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if inst.node != nil {
+		return h.invokeNodeCron(ctx, w, inst, cronExpr, at, timeout) // nodecron.go
+	}
 	trace := newTraceID()
 	blob, _ := json.Marshal(map[string]any{
 		// The ticket lets scheduled() create objects through its guarded env.

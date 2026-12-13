@@ -1,10 +1,18 @@
-# Alert rules for tailworks' platform metrics (docs/observability.md). They
-# show in Grafana under Alerting → Alert rules (data source Prometheus). To
-# be paged, point Prometheus at an Alertmanager or recreate them as
-# Grafana-managed rules with a contact point.
+# Alert rules for tailworks' platform metrics. docs/observability.md
+# "Alert rules" has one row per rule: what it means, the threshold and why,
+# what to do. They show in Grafana under Alerting → Alert rules (data source
+# Prometheus). To be paged, point Prometheus at an Alertmanager or recreate
+# them as Grafana-managed rules with a contact point.
+#
+# Thresholds follow the platform's timing constants (ADR-028 "Timing
+# relations", docs/limits.md); each rule's comment names the constant.
+# alerts_test.go keeps every expression on metrics the mgmt and hostd
+# registries export and every rule in the docs table.
 groups:
   - name: tailworks
     rules:
+      # Four scrapes at the stack's 30 s scrape_interval (prometheus.yaml);
+      # a hostd or mgmt restart (tw upgrade) is shorter.
       - alert: TailworksTargetDown
         expr: up{job="tailworks"} == 0
         for: 2m
@@ -12,52 +20,129 @@ groups:
         annotations:
           summary: "{{ $labels.instance }} doesn't answer /metrics"
           description: "Prometheus can't scrape it: the node is down, or the tailnet policy no longer lets tag:otel reach tcp:9464."
+
+      # A host is stale after HostLeaseTTL (10 s) without a heartbeat. 1 m is
+      # past NamespaceLeaseTTL (45 s): its leases have expired and its
+      # stateful workloads, fenced since DefaultFenceAfter (30 s), can be
+      # moved. max, not sum: every mgmt replica reports the same table.
       - alert: TailworksHostStale
-        expr: sum(tw_platform_hosts{tw_host_status="stale"}) > 0
-        for: 2m
+        expr: max(tw_platform_hosts{tw_host_status="stale"}) > 0
+        for: 1m
         labels: {severity: critical}
         annotations:
           summary: "{{ $value }} host(s) stopped heartbeating"
-          description: "tw host ls shows them stale. Their stateful workloads fence after 30 s."
+          description: "tw host ls shows them stale. Their stateful workloads fenced 30 s after their last answered heartbeat and their leases have expired: a replicated workload fails over on its own, another needs tw deploy --force-takeover."
+
+      # The host fences at DefaultFenceAfter (30 s) after its last answered
+      # heartbeat left (ADR-028 §3). 1 m is past NamespaceLeaseTTL (45 s):
+      # the fence has outlived the host's leases, so mgmt may move the
+      # workloads.
       - alert: TailworksHostFenced
         expr: tw_platform_host_fenced == 1
         for: 1m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.instance }} fenced its stateful workloads"
-          description: "The host hasn't had a heartbeat answered for over 30 s (ADR-028 §3); its Durable Objects refuse requests until mgmt answers."
+          description: "The host hasn't had a heartbeat answered for over 30 s (ADR-028 §3): mgmt, the store or the tailnet between them is down. Its Durable Objects refuse requests until mgmt answers; stateless workloads keep serving."
+
+      # The window is a release-line rule (ADR-041 §7: N−1 ≤ host ≤ N), not a
+      # timing one, and an orderly upgrade (mgmt first, then the hosts) never
+      # leaves it, so there is no transient to wait out. The counter keeps a
+      # refused registration visible for 10 m.
+      - alert: TailworksVersionSkew
+        expr: max(tw_platform_hosts_skewed) > 0 or sum(increase(tw_platform_api_errors_total{tw_error_code="version_skew"}[10m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "hosts outside tw-mgmt's version window"
+          description: "tw status lists the registered hosts placement skips (versions.skewed); a host refused at registration (409 version_skew: newer than mgmt, or more than one release line behind) can't join at all. Upgrade mgmt first, then the hosts (docs/upgrading.md)."
+
+      # tw_platform_clock_ok is tw status's check: offset within
+      # MaxClockOffset (2 s) and a sample within MaxClockSyncAge (30 s),
+      # sampled every dbClockSyncEvery (5 s). 1 m is two stale windows: a
+      # store that answers again inside one (a Postgres failover) resolves
+      # before it pages; a real offset is steady and does.
       - alert: TailworksClockSkew
         expr: tw_platform_clock_ok == 0
-        for: 2m
+        for: 1m
         labels: {severity: warning}
         annotations:
           summary: "{{ $labels.instance }}'s clock is off the store clock"
-          description: "Offset over 2 s or no sample in 30 s (tw status's clock check). Leases and expiry depend on it."
+          description: "Offset over 2 s or no sample in 30 s (tw status's clock check). Lease and expiry decisions use the store clock, so nothing is unsafe; fix NTP on the replica (or the store's reachability) so tw status and the logs tell the time."
+
+      # A stopped replica leaves the live count after ReplicaLiveTTL (30 s),
+      # so a rolling upgrade disagrees for the roll's length; 5 m (10 ×
+      # ReplicaLiveTTL) outlasts one.
       - alert: TailworksReplicasDisagree
         expr: tw_platform_replicas_ok == 0
         for: 5m
         labels: {severity: warning}
         annotations:
           summary: "mgmt replicas disagree on custody or version"
-          description: "Usually an upgrade half done. tw status lists the replicas."
+          description: "Usually an upgrade half done. tw status lists the replicas and their versions: finish the roll, or stop the replica that doesn't belong."
+
+      # A lease is lost when its host missed heartbeats for NamespaceLeaseTTL
+      # (45 s), when the workload moved, or when the store failed the
+      # renewal. The event is instantaneous; the 5 m window keeps it visible.
       - alert: TailworksLeaseRenewFailures
         expr: increase(tw_platform_lease_renew_failures_total[5m]) > 0
         labels: {severity: warning}
         annotations:
           summary: "namespace leases failed to renew"
-          description: "Hosts were told to revoke the leases; the workloads stop on them."
+          description: "Hosts were told to revoke the leases; the workloads on them stopped. One at a move or undeploy is the heartbeat racing the release; a stream means hosts are losing heartbeats (see the stale and fenced alerts) or the store is failing (tw_platform_store_errors_total)."
+
+      # A verdict, not a rate: the last verification of the chain on that
+      # replica failed. Host chains are verified every time the host sends
+      # records; the mgmt chain when asked (tw audit, GET
+      # /v1/audit/verification, the console).
+      - alert: TailworksAuditChainBroken
+        expr: tw_platform_audit_chain_ok == 0
+        labels: {severity: critical}
+        annotations:
+          summary: "audit chain {{ $labels.tw_audit_chain }} failed verification"
+          description: "The last verification on {{ $labels.instance }} found a modified, removed or reordered record, or couldn't read the chain. tw audit reports BROKEN at the first bad seq (GET /v1/audit/verification covers every chain): the records before it are intact, nothing after it is trustworthy. Compare with a backup, and treat the store as tampered with until explained."
+
+      # The outbox gauge is sampled every reaper tick (DefaultReapInterval,
+      # 10 s) and counts intents older than the 3 s drain delay that the
+      # request path left behind, so a store blip reads > 0 once and 10 m
+      # means appends keep failing. On a host, one auditFlushBatch (1000) is
+      # what a heartbeat can send: more than that waiting for 10 m means
+      # POST /v1/audit fails or can't keep up (at maxPendingAudit, 10 000,
+      # records spill to disk and tenant notes are refused).
       - alert: TailworksAuditBacklog
-        expr: tw_platform_audit_outbox > 0 or tw_platform_host_audit_pending > 100
+        expr: tw_platform_audit_outbox > 0 or tw_platform_host_audit_pending > 1000
         for: 10m
         labels: {severity: warning}
         annotations:
           summary: "audit records aren't reaching the chain on {{ $labels.instance }}"
+          description: "On mgmt, tw_platform_audit_drain_failures_total says why the outbox doesn't drain (usually the store). On a host, mgmt is refusing or not answering POST /v1/audit (the hostd log says which)."
+
+      # hostd's own verdict: two exits in a row within restartResetAfter
+      # (30 s) make the deployment crashloop until a restart answers its
+      # health check. Held for restartCap (5 min, the longest wait between
+      # restarts) so the alert spans the short active gaps of a loop that
+      # keeps crashing, and clears 5 min after the last one.
       - alert: TailworksCrashLoop
-        expr: increase(tw_platform_host_restarts_total[10m]) > 3
+        expr: max_over_time(tw_workloads{tw_workload_status="crashloop"}[5m]) > 0
         labels: {severity: warning}
         annotations:
-          summary: "{{ $labels.tw_workload }}'s {{ $labels.tw_process }} restarted {{ $value | humanize }} times in 10 min"
-          description: "tw ls shows the deployment as crashloop; tw logs {{ $labels.tw_workload }} --console has the process's output."
+          summary: "{{ $value }} workload(s) of tenant {{ $labels.tw_tenant_id }} crash-looping on {{ $labels.instance }}"
+          description: "tw ls shows the deployment as crashloop with the attempt count and the process's last lines; tw logs <workload> --console has its output. It is active again on its own once a restart serves."
+
+      # startupRestarts (3) is how many restarts hostd grants a deploy before
+      # failing it. A workload that has served and needs more than that in
+      # an hour fails between runs longer than restartResetAfter (30 s),
+      # which the crashloop status doesn't flag; a loop at the restartCap
+      # (5 min) restarts 12 times an hour, so this covers it too.
+      - alert: TailworksRestarts
+        expr: increase(tw_platform_host_restarts_total[1h]) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.tw_workload }}'s {{ $labels.tw_process }} restarted {{ $value | humanize }} times in an hour"
+          description: "tw ls shows the deployment; tw logs {{ $labels.tw_workload }} --console has the process's output around each exit."
+
+      # The export queue is 4096 items per signal and workload, sent every 2 s
+      # (ExportEvery; metrics every 30 s). The event is instantaneous; the
+      # 10 m window keeps it visible.
       - alert: TailworksTelemetryDropped
         expr: sum by (tw_workload, tw_signal) (increase(tw_telemetry_export_dropped_total[10m])) > 0
         labels: {severity: info}

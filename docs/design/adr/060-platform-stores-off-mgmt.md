@@ -84,7 +84,9 @@ original ones in both files, so `§4` or `B.14` still resolve.
   therefore made durable twice (T.21). Ross's direction on #542
   (2026-12-10): two modes.
 - The bucketless D1 mode's replay question (Q.15: refuse, warn or document
-  non-deterministic defaults) is still open: [#915](https://github.com/rosskukulinski/tailworks/issues/915).
+  non-deterministic defaults) was decided 2026-12-13
+  ([#915](https://github.com/rosskukulinski/tailworks/issues/915)): warn at
+  deploy and document, recorded in ADR-038 as amended and under §9 below.
 
 ### 2. Goals, non-goals and constraints
 
@@ -568,8 +570,11 @@ the numbered claims, and the comparison table are in
   than serve a frozen journal.
 - **The journaled mode is not legacy.** Replica groups, microVM-tier and
   pre-cluster workloads keep the journal (REC.10, I.16, T.23), and so does
-  every install without a bucket, with D1's inexact replay still open
-  (Q.15, [#915](https://github.com/rosskukulinski/tailworks/issues/915)).
+  every install without a bucket, where D1's replay stays inexact: `tw
+  deploy` warns when a migration uses non-deterministic SQL and the
+  database stays in the journal, and docs/d1.md says a rebuild re-evaluates
+  it (Q.15, decided 2026-12-13,
+  [#915](https://github.com/rosskukulinski/tailworks/issues/915)).
 - **Dropped:** step 3a, automatic failover of KV/D1-only workloads (Q.19,
   revised 2026-12-11). Such a workload is not self-fenced (ADR-028 §3 counts
   only tenant DO classes), so an operator moves it (`tw deploy --replace`,
@@ -660,6 +665,16 @@ the numbered claims, and the comparison table are in
 - **Q.21:** first answer "a day", revised the same day to **7 days while
   cluster mode is experimental, then a day**, with a recovery command and
   a downgrade guard (REC.16a, I.13a, REC.17).
+- **Q.15 (decided 2026-12-13, [#915](https://github.com/rosskukulinski/tailworks/issues/915)): (b), warn and document.**
+  `tw deploy` warns, once per database, when a D1 migration uses SQL that
+  SQLite evaluates at run time (`CURRENT_TIMESTAMP`, `random()`,
+  `datetime('now')`, …) and the workload's host has no DO bucket, so the
+  database stays in mgmt's journal; `docs/d1.md` states that a rebuild
+  re-evaluates such SQL. Refusing (a) would break wrangler projects whose
+  schemas use `DEFAULT CURRENT_TIMESTAMP`; documenting alone (c) leaves the
+  operator to find out at the first rebuild. With a bucket the question
+  does not arise: replicated DO storage is restored page by page (I.18).
+  Recorded in [ADR-038](038-d1-databases.md) as amended.
 
 ## 10. To verify before accepting
 

@@ -70,7 +70,7 @@ func TestStoresDegraded(t *testing.T) {
 	c.fail("POST", base+"/repair", map[string]any{"skip": 3}, 409, "store_not_degraded")
 	before := st
 	st = StoreInfo{}
-	if c.ok("POST", base+"/repair", map[string]any{"skip": 2}, &st); st.Degraded != nil || st.Head != 3 || st.Entries != before.Entries-1 || st.Bytes != before.Bytes-int64(len("poison")) {
+	if c.ok("POST", base+"/repair", map[string]any{"skip": 2}, &st); st.Degraded != nil || st.Head != 3 || st.Entries != before.Entries-1 || st.Bytes != before.Bytes-int64(entryLen("", "poison")) {
 		t.Fatalf("repaired: %+v (before %+v)", st, before)
 	}
 	p = StoreJournalPage{}

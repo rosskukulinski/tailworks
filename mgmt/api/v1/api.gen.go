@@ -2302,7 +2302,7 @@ type Deployment struct {
 
 // DeploymentCreate defines model for DeploymentCreate.
 type DeploymentCreate struct {
-	// Bundle tar (optionally gzipped) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`.
+	// Bundle Plain tar (never gzipped: a gzipped upload is `400 bad_bundle`) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`.
 	Bundle []byte `json:"bundle"`
 
 	// ContainerImages Images `tw deploy` built and pushed, by class: `{"<Class>": {"image": ref, "images": {name: ref}}}`
@@ -3167,6 +3167,9 @@ type KVKeyPage struct {
 	Cursor       *string `json:"cursor,omitempty"`
 	Keys         []KVKey `json:"keys"`
 	ListComplete bool    `json:"listComplete"`
+
+	// Unreadable Journal entries of the namespace that are not KV entries a reader can name (a key or metadata KV's rules refuse) and are left out of every page; absent when there are none.
+	Unreadable *int `json:"unreadable,omitempty"`
 }
 
 // KVPut defines model for KVPut.
@@ -13111,30 +13114,6 @@ type GetDeploymentBundleResponseObject interface {
 
 type GetDeploymentBundle200ResponseHeaders struct {
 	ETag *string
-}
-
-type GetDeploymentBundle200ApplicationGzipResponse struct {
-	Body          io.Reader
-	Headers       GetDeploymentBundle200ResponseHeaders
-	ContentLength int64
-}
-
-func (response GetDeploymentBundle200ApplicationGzipResponse) VisitGetDeploymentBundleResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", "application/gzip")
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
-	}
-	if response.Headers.ETag != nil {
-		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
-	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
-	}
-	_, err := io.Copy(w, response.Body)
-	return err
 }
 
 type GetDeploymentBundle200ApplicationXTarResponse struct {

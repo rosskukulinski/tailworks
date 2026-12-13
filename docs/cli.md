@@ -1330,7 +1330,7 @@ Same flags as [tw image public ls](#tw-image-public-ls).
 back up mgmt's store, custody and DO storage, online
 
 ```text
-tw backup: back up this install while it runs: mgmt's store (a consistent SQLite copy), custody, the ID secret, mgmt's node state and tw.json, and this host's Durable Object storage (each database a consistent copy) and fs R2 bytes, into a new directory (tw restore puts it back); --hostd=false copies the control plane only
+tw backup: back up this machine while it runs: mgmt's store (a consistent SQLite copy), custody, the ID secret, mgmt's node state and tw.json, and this host's Durable Object storage (each database a consistent copy) and fs R2 bytes, into a new directory (tw restore puts it back); other hosts take their own tw backup; --hostd=false copies the control plane only
 
 usage: tw backup [--out <dir>] [--hostd=false]
 

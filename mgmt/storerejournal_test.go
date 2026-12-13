@@ -56,7 +56,7 @@ func TestStoreRejournal(t *testing.T) {
 	h1.ok("GET", s.journal(s.epoch, ""), nil, &p)
 	got := ""
 	for _, e := range p.Entries {
-		got += string(e.Data)
+		got += entryValue(t, e.Data)
 	}
 	if got != "ABC" {
 		t.Fatalf("rebuilt journal: %q, want ABC (the old and the stale entries gone)", got)

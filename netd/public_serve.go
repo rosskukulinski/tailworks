@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/internal/publicspec"
+	"golang.org/x/net/http/httpguts"
 	"tailscale.com/ipn"
 	"tailscale.com/tsnet"
 )
@@ -575,18 +576,15 @@ func headerSize(r *http.Request) int {
 	return n
 }
 
+// isUpgrade reports whether the request is a protocol upgrade by RFC 7230
+// §6.7, the test the proxy (httputil.ReverseProxy's upgradeType) and the
+// upstream apply: the Connection header carries the "upgrade" token (ASCII
+// case and whitespace) and the Upgrade header is non-empty. Either alone is
+// not an upgrade: the proxy deletes both as hop-by-hop and the upstream
+// gets a plain request, so netd treats it as one too (the request Timeout
+// applies, and it passes off an Upgrade route) (#1032, FZ-14).
 func isUpgrade(r *http.Request) bool {
-	if r.Header.Get("Upgrade") != "" {
-		return true
-	}
-	for _, v := range r.Header.Values("Connection") {
-		for t := range strings.SplitSeq(v, ",") {
-			if strings.EqualFold(strings.TrimSpace(t), "upgrade") {
-				return true
-			}
-		}
-	}
-	return false
+	return httpguts.HeaderValuesContainsToken(r.Header["Connection"], "Upgrade") && r.Header.Get("Upgrade") != ""
 }
 
 func (o *Object) servePublic(w http.ResponseWriter, req *http.Request) {

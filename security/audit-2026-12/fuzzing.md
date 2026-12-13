@@ -3,7 +3,7 @@
 Status: first wave landed 2026-12-12. 27 new fuzz targets in 13 new test
 files, every seed-only run green, every target fuzzed for its budget;
 12 findings (1 Medium, 7 Low, 4 Info), none withheld, plus FZ-13 and
-FZ-14 (both Low) from the #951 property test on the public ingress.
+FZ-14 (both Low, fixed in #1047) from the #951 property test on the public ingress.
 Nothing in production code was changed: each finding is written up here
 with its fix.
 
@@ -618,7 +618,7 @@ is withheld. Verdicts: CONFIRMED = reproduced by a seed or a saved input.
   `TestString`; then the raw-TAB gate and the CheckName branch in the
   harness go.
 
-### FZ-13 · Low · CONFIRMED · B8 — a client Connection token deletes netd's stamped identity headers before hostd
+### FZ-13 · Low · FIXED (#1047) · B8 — a client Connection token deletes netd's stamped identity headers before hostd
 
 - Evidence: `netd/public_serve.go` `servePublic` strips the client's identity
   headers and stamps `CF-Connecting-IP`, `X-Forwarded-For`,
@@ -644,8 +644,11 @@ is withheld. Verdicts: CONFIRMED = reproduced by a seed or a saved input.
   `Rewrite` copies `HeaderCF`, `HeaderObject` and `CF-Connecting-IP` from
   `pr.In` (always netd's value, set after the client's copies are
   stripped) to `pr.Out`; then the gate in the harness goes. Issue #1031.
+- Fixed in #1047 (2026-12-13), as proposed: `KeepIdentity` in
+  `netd/ingress_identity.go`, called from `UnixUpstream`'s `Rewrite`; the
+  harness gate is gone, the regression cases stay.
 
-### FZ-14 · Low · CONFIRMED · B8 — isUpgrade is broader than RFC 7230, so plain requests get the upgrade treatment or a 403
+### FZ-14 · Low · FIXED (#1047) · B8 — isUpgrade is broader than RFC 7230, so plain requests get the upgrade treatment or a 403
 
 - Evidence: `netd/public_serve.go` `isUpgrade` is true for any non-empty
   `Upgrade:` header or any `Connection` token that `strings.TrimSpace` +
@@ -668,6 +671,10 @@ is withheld. Verdicts: CONFIRMED = reproduced by a seed or a saved input.
   (`httpguts.HeaderValuesContainsToken(Connection, "Upgrade") && Upgrade !=
   ""`) and update the CONTRACT line in `netd/public.go`; then the two gates
   in the harness go. Issue #1032.
+- Fixed in #1047 (2026-12-13), as proposed: `isUpgrade` is
+  `httpguts.HeaderValuesContainsToken(Connection, "Upgrade") && Upgrade != ""`;
+  the CONTRACT line and `docs/public-ingress.md` state the rule; both
+  harness gates are gone, the regression cases stay.
 
 Observations, not findings:
 

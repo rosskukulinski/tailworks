@@ -48,3 +48,15 @@ stack → demo → export → load → check).
 - Linux Docker host (only OrbStack on macOS).
 - Alert rules are validated by promtool and load in Prometheus; none was
   driven to firing.
+
+## Tests run (2026-12-12, mini)
+
+- `make lint`: pass.
+- `make test`: pass (includes `deploy/observability`'s dashboard/alert
+  drift tests and the new `Plain` wakeups assertion; that assertion fails
+  without the runtime fix).
+- `make e2e-observability`: pass.
+- `make templates-typecheck test-sdk` (js/packages/tailnet changed): pass.
+- `promtool check rules alerts.yaml`: 9 rules, pass.
+- `deploy/observability/sandbox.sh up` + `check`: all four signals in 81 s;
+  both dashboards inspected in a browser.

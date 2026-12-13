@@ -330,7 +330,7 @@ const testHeaders = `/*
 // run_worker_first paths.
 func TestAssetsRedirects(t *testing.T) {
 	c := startAssetsWith(t, assetsWorker, map[string]any{"directory": "public", "binding": "ASSETS", "run_worker_first": []string{"/api/*"}},
-		map[string]string{"_redirects": testRedirects + "/api/x /never\n"})
+		map[string]string{"_redirects": testRedirects + "/api/x /never\n/strip/* /:splat 302\n"})
 	cases := []struct {
 		path, loc string
 		code      int
@@ -342,6 +342,9 @@ func TestAssetsRedirects(t *testing.T) {
 		{"/u/42/card?x=1", "/people/42?tab=card", 302},
 		{"/ext/a/b", "https://example.com/a/b", 302},
 		{"/about", "/never", 301},
+		// A splat over an empty segment must not make //host (#1007).
+		{"/strip//evil.example/x", "/evil.example/x", 302},
+		{"/strip//evil.example/x?q=1", "/evil.example/x?q=1", 302},
 	}
 	for _, k := range cases {
 		if r := c.get(k.path); r.code != k.code || r.h.Get("location") != k.loc {

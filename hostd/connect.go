@@ -204,6 +204,7 @@ func (h *Host) serveConnect(w http.ResponseWriter, r *http.Request, inst *instan
 		return
 	}
 	go func() {
+		defer h.recoverPanic(roleEgressTunnel, inst.w.tenantID, inst.w.name) // panicguard.go (#896)
 		out, in := spliceCount(c, brw.Reader, up)
 		inst.flows.remove(f)
 		sp.end(out, in, "")

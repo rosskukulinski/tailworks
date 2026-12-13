@@ -38,7 +38,7 @@ import (
 //     release back by hand.
 
 const upgradeUsage = "upgrade [<version>] [--from <tarball|dir>] [--plan] [--yes] [--allow-unsigned] | " +
-	"upgrade fleet [<version>] [--plan] [--yes] [--hosts <host>,…] [--canary <host>] [--soak <d>] [--settle <d>] [--no-wait] | " +
+	"upgrade fleet [<version>] [--plan] [--yes] [--hosts <host>,…] [--canary <host>] [--soak <d>] [--settle <d>] [--no-wait] [--downgrade] | " +
 	"upgrade fleet status|pause|resume|abort [<run-id>] | " +
 	"upgrade import <tarball>…|<version> [--platform <os>-<arch>,…] | " +
 	"upgrade releases | " +
@@ -168,7 +168,8 @@ func fleetUpgrade(f *flags, s *state, req mgmt.UpgradeRequest, planOnly, yes, no
 	if !yes && !*f.json && isTerminal() {
 		printFleetPlan(plan)
 	}
-	if err := askYes(f, "Start the upgrade run to "+req.To+"?", yes, "tw upgrade fleet would start a fleet upgrade run to "+req.To, "tw upgrade fleet --plan "+req.To); err != nil {
+	kind := fleetRunKind(req.Downgrade) // upgrade_downgrade.go
+	if err := askYes(f, "Start the "+kind+" run to "+req.To+"?", yes, "tw upgrade fleet would start a fleet "+kind+" run to "+req.To, "tw upgrade fleet --plan "+req.To); err != nil {
 		return err
 	}
 	req.DryRun = false
@@ -186,7 +187,7 @@ func fleetUpgrade(f *flags, s *state, req mgmt.UpgradeRequest, planOnly, yes, no
 }
 
 func printFleetPlan(p mgmt.UpgradePlan) {
-	fmt.Printf("Upgrade to tailworks %s\n", p.To)
+	fmt.Println(fleetPlanTitle(p)) // upgrade_downgrade.go
 	fmt.Printf("  mgmt replicas run: %s\n", strings.Join(orNone(p.From.Mgmt), ", "))
 	for _, st := range p.Steps {
 		line := "  · " + st.Kind

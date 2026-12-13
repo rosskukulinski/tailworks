@@ -961,6 +961,7 @@ func (inst *instance) bootVM() error {
 	inst.vm, inst.exited, inst.started = vm, ex, time.Now()
 	inst.mu.Unlock()
 	go func() {
+		defer inst.h.recoverPanic(roleSupervisor, inst.w.tenantID, inst.w.name) // panicguard.go (#896)
 		<-vm.Done()
 		inst.mu.Lock()
 		if inst.vm == vm {
@@ -1013,6 +1014,7 @@ func (inst *instance) spawn() error {
 	inst.cmd, inst.exited, inst.started = cmd, ex, time.Now()
 	inst.mu.Unlock()
 	go func() {
+		defer inst.h.recoverPanic(roleSupervisor, inst.w.tenantID, inst.w.name) // panicguard.go (#896)
 		cmd.Wait()
 		logf.Close()
 		// Nothing of the old workerd may outlive it (restart.go, #43).

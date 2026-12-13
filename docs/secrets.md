@@ -178,6 +178,65 @@ a deployed workload has.
 - **Never logged or audited.** The audit records `secret_put`,
   `secret_delete` and `secret_release` carry names only.
 
+## Rotating the custody key
+
+File custody (the default) seals every entry under one key,
+`<state>/mgmt/custody/custody.key`. Whoever has a copy of that file and of
+the sealed entries next to it reads every secret, store data key and
+volume key the install has, and keeps reading what is sealed later for as
+long as the key stays in use. `tw custody rotate` ends that:
+
+```sh
+tw down
+tw custody rotate --dry-run   # maps every entry; writes nothing
+tw custody rotate
+tw up
+```
+
+Run it:
+
+- **after a state-directory exposure**: a backup that leaked, a disk
+  image or a machine that left your hands, a host you registered but
+  don't control (before the fix in #959 a registered host could read
+  mgmt's files);
+- **when `tw doctor` says the key is old**: its `custody_key` check warns
+  past 365 days. The key's age is the time since `custody.key` was
+  written: the install, or the last rotation.
+
+What it does: it generates a new 32-byte key, re-seals every entry under
+it (an entry's name is bound as additional data, so the entries are first
+mapped to their names the way `tw custody migrate` maps them, and an entry
+no name maps to is refused with `custody_unmapped` before anything is
+written), reads every entry back under the new key, and only then replaces
+`custody.key`. The old key is gone from the install, and reading an entry
+with a copy of it fails. The rotation is recorded on the mgmt audit chain
+as `custody_rotate` (counts only).
+
+What it does not do:
+
+- **It doesn't change any value.** A secret the old key could have
+  decrypted is still that secret: change the values that matter
+  (`tw secret put`), and rotate the tenant's mint credential
+  ([INSTALL.md](INSTALL.md#the-oauth-client), "To rotate or upgrade the
+  client"). Store data keys, volume keys and OBO root keys are re-sealed,
+  not regenerated.
+- **It doesn't touch your backups.** Every `tw backup` and every
+  `<state>/backups/` entry made before the rotation holds the old key and
+  the entries it sealed: delete them, or keep them where you keep the
+  state directory ([INSTALL.md](INSTALL.md#back-up-and-restore)).
+- **Setec custody has no key here to rotate.** `tw custody rotate` says
+  so and exits 0: setec seals its own store and manages that key.
+
+It needs tailworks stopped, like `tw custody migrate` (`already_running`
+otherwise): tw-mgmt binds the key when it opens custody, so a running mgmt
+would keep sealing new entries under the retired key and fail to read the
+re-sealed ones. A run interrupted part way (a crash, a full disk) leaves
+the new key beside the old one as `custody.key.new`, with some entries
+sealed under each. tw-mgmt refuses to start on that
+(`custody: a key rotation was interrupted`), `tw doctor` fails its
+`custody_key` check, and running `tw custody rotate` again finishes the
+job: each entry's authentication tag says which key it is under.
+
 ## Tests
 
 The guarantees above are checked under faults by the data-plane chaos

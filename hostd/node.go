@@ -279,6 +279,7 @@ func (inst *instance) spawnNode() error {
 	inst.h.log.Info("node process started", "workload", inst.w.name, "pid", cmd.Process.Pid)
 	inst.h.children.add(cmd.Process.Pid, "node "+inst.w.name) // childreap.go
 	go func() {
+		defer inst.h.recoverPanic(roleSupervisor, inst.w.tenantID, inst.w.name) // panicguard.go (#896)
 		err := cmd.Wait()
 		logf.Close()
 		np.mu.Lock()
@@ -336,7 +337,7 @@ func (inst *instance) onNodeExit() {
 	}
 	if err := inst.spawnNode(); err != nil {
 		inst.h.log.Error("node restart failed", "workload", inst.w.name, "err", err)
-		go inst.onNodeExit()
+		go inst.h.guard(roleSupervisor, inst.w.tenantID, inst.w.name, inst.onNodeExit) // panicguard.go (#896)
 	}
 }
 
@@ -449,7 +450,7 @@ func (h *Host) nodeIngress(inst *instance, tr http.RoundTripper) http.Handler {
 // which dials from the workload node under ADR-019. CONNECT is tunnelled
 // (env proxies use it even for http:// targets).
 func (h *Host) nodeEgress(inst *instance) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return h.guardHandler(roleEgress, instIDs(inst), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // panicguard.go (#896)
 		_, token := inst.node.secrets()
 		user, pass, ok := parseProxyAuth(r.Header.Get("Proxy-Authorization"))
 		if !ok || token == "" || user != "tw" || subtle.ConstantTimeCompare([]byte(pass), []byte(token)) != 1 {
@@ -472,7 +473,7 @@ func (h *Host) nodeEgress(inst *instance) http.Handler {
 			return
 		}
 		h.serveEgress(w, r, inst, wl)
-	})
+	}))
 }
 
 func parseProxyAuth(v string) (user, pass string, ok bool) {

@@ -106,6 +106,10 @@ var envDebugVars = []envVar{
 		Name: "TW_TEST_LINK_NAME",
 		What: " is the name `tw link` discovers instead of `tw-mgmt`, for hermetic tests.",
 	},
+	{
+		Name: "TW_TEST_PANIC_HOSTD",
+		What: " is TestPanicIsolation's fault injector: `<tenantID>/<role>` makes hostd's guarded goroutine for that tenant and role panic. Read only by a `-tags twtestpanic` test build; a release build never reads it.",
+	},
 }
 
 // envReference is docs/cli.md's `## Environment` section.

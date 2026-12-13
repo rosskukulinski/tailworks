@@ -306,6 +306,17 @@ func (m *Mgmt) adoptWarmKey(ctx context.Context, t Tenant, o Object, sp *mintSpa
 		x.Status, x.KeyID, x.KeyExpires, x.UpdatedAt = StatusMinted, wk.KeyID, exp, m.now().UnixMilli()
 		return nil
 	})
+	if err != nil {
+		landed, known := m.mintLanded(ctx, o.ID, wk.KeyID)
+		switch {
+		case landed:
+			err = nil // the commit landed; only its acknowledgement was lost
+		case !known:
+			// As mintOne (#1053): settled later, on a context of its own.
+			m.reconcileMint(m.adoptAttempt(t, o, wk, own), err)
+			return true, err
+		}
+	}
 	if err != nil || killed {
 		m.custody.Delete(ctx, own)
 		discard("object changed", err)

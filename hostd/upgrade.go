@@ -37,6 +37,10 @@ type UpgradeOrder struct {
 	Name    string `json:"name"`
 	URL     string `json:"url"`
 	SHA256  string `json:"sha256"`
+	// Downgrade says the operator asked for a release older than the one
+	// this host runs (tw upgrade fleet --downgrade); without it such an
+	// order is refused (upgrade_downgrade.go).
+	Downgrade bool `json:"downgrade,omitempty"`
 }
 
 var (
@@ -67,6 +71,11 @@ func (h *Host) upgradeHandler(w http.ResponseWriter, r *http.Request) {
 	case !artifactNameRE.MatchString(o.Name) || !sha256RE.MatchString(o.SHA256) ||
 		!strings.Contains(o.Name, "-"+o.Version+"-"):
 		writeAPIError(w, &apiError{Code: "bad_request", Detail: "name, version and sha256 are required and must agree"})
+		return
+	}
+	if e := downgradeRefusal(h.version(), o); e != nil { // upgrade_downgrade.go (#886)
+		h.log.Warn("upgrade order refused", "code", e.Code, "version", o.Version, "running", h.version(), "run", o.RunID)
+		writeAPIError(w, e)
 		return
 	}
 	h.upg.mu.Lock()

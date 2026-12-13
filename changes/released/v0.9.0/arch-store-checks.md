@@ -20,4 +20,4 @@ mgmt's store is checked before it is served (issues #906, #907).
 
 Operator action: none. The check reads the whole database once per
 start; a store that fails it was already damaged, so restore a backup
-([errors.md](errors.md#store_corrupt)).
+([docs/errors.md](docs/errors.md#store_corrupt)).

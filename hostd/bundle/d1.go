@@ -68,7 +68,7 @@ func D1Databases(wranglerJSONC []byte) ([]D1Database, error) {
 	var top struct {
 		D1 json.RawMessage `json:"d1_databases"`
 	}
-	if err := json.Unmarshal(StripJSONC(wranglerJSONC), &top); err != nil {
+	if err := UnmarshalJSONC(wranglerJSONC, &top); err != nil {
 		return nil, fmt.Errorf("wrangler.jsonc: %w", err)
 	}
 	if len(top.D1) == 0 || string(top.D1) == "null" {

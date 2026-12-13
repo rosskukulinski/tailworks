@@ -106,6 +106,10 @@ type Options struct {
 	// Workerd is the workerd binary hostd runs ("": nettest.WorkerdBinary).
 	// A test can wrap the real one (kvclock_test.go skews its clock).
 	Workerd string
+
+	// Logger is hostd's logger (and fakemgmt's), for a test that reads the
+	// host's log lines (nil: discarded, or stderr with Verbose).
+	Logger *slog.Logger
 }
 
 // Env is fakemgmt (on a unix socket) plus one running tw-hostd.
@@ -151,6 +155,10 @@ func Start(t testing.TB, o Options) *Env {
 	var log *slog.Logger
 	if o.Verbose || os.Getenv("TW_TEST_LOG") != "" {
 		log = slog.New(netd.NewRedactingHandler(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		o.Fake.Logger = log
+	}
+	if o.Logger != nil {
+		log = o.Logger
 		o.Fake.Logger = log
 	}
 	if o.Backend == BackendReal {

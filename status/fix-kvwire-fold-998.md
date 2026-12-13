@@ -1,6 +1,6 @@
 # fix-kvwire-fold-998
 
-Last update: . `kvwire.Fold` skips and counts entries whose key or metadata KV refuses; hostd checks kv appends at its host API (issue #998, options 1 and 3 of the maintainer's decision).
+Last update: 2026-12-12 22:44 PT. `kvwire.Fold` skips and counts entries whose key or metadata KV refuses; hostd checks kv appends at its host API (issue #998, options 1 and 3 of the maintainer's decision).
 
 ## What changed
 

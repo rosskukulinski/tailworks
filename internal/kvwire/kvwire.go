@@ -112,6 +112,11 @@ func CheckMetadata(m string) error {
 	if m != "" && !json.Valid([]byte(m)) {
 		return errors.New("metadata must be JSON")
 	}
+	if !utf8.ValidString(m) {
+		// json.Valid does not check the encoding; Encode would rewrite
+		// invalid bytes to U+FFFD, storing what was not checked.
+		return errors.New("metadata must be UTF-8")
+	}
 	return nil
 }
 

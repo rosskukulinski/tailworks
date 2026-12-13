@@ -129,14 +129,14 @@ func printPublic(p *mgmt.DeploymentPublicView) {
 	if p == nil {
 		return
 	}
-	routes := strings.Join(p.Routes, " ")
+	u, routes := tsafe(p.URL), strings.Join(tsafeAll(p.Routes), " ") // I5 (#887)
 	switch {
 	case !p.Allowed:
-		fmt.Printf("› public     %s declared (%s) but NOT served: the tenant's publicIngress is not allow\n", p.URL, routes)
+		fmt.Printf("› public     %s declared (%s) but NOT served: the tenant's publicIngress is not allow\n", u, routes)
 	case !p.Exposed:
-		fmt.Printf("› public     %s (%s) is unexposed (tw expose off); undo: tw expose on\n", p.URL, routes)
+		fmt.Printf("› public     %s (%s) is unexposed (tw expose off); undo: tw expose on\n", u, routes)
 	default:
-		fmt.Printf("✓ public     %s  routes %s  (%s)\n", p.URL, routes, publicCertNote)
+		fmt.Printf("✓ public     %s  routes %s  (%s)\n", u, routes, publicCertNote)
 	}
 }
 
@@ -303,13 +303,13 @@ func doctorPublic(run func(string, func() (string, string, string)), s *state) {
 			p := d.Public
 			switch {
 			case !p.Allowed:
-				return "skip", p.URL + " is not served (tenant gate)", ""
+				return "skip", tsafe(p.URL) + " is not served (tenant gate)", ""
 			case !p.Exposed:
-				return "skip", p.URL + " is unexposed (tw expose off)", ""
+				return "skip", tsafe(p.URL) + " is unexposed (tw expose off)", ""
 			}
 			u, err := url.Parse(p.URL)
 			if err != nil {
-				return "fail", "bad public URL " + p.URL, ""
+				return "fail", "bad public URL " + tsafe(p.URL), ""
 			}
 			pr := probePublicHost(ctx, u.Hostname())
 			switch pr.Status {

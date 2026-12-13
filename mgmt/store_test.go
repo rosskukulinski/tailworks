@@ -14,7 +14,7 @@ import (
 
 // storesUnderTest returns SQLite always, plus Postgres when
 // TW_TEST_POSTGRES_DSN is set (`make test-pg` starts one in OrbStack).
-func storesUnderTest(t *testing.T) map[string]*SQLStore {
+func storesUnderTest(t testing.TB) map[string]*SQLStore {
 	t.Helper()
 	ctx := context.Background()
 	out := map[string]*SQLStore{}

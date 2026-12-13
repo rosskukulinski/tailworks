@@ -1,6 +1,9 @@
 {{define "content"}}
-<h1><span class="mono">{{.Host.HostID}}</span> {{template "status" .Host.Status}}</h1>
-<p class="crumbs"><a href="/ui/#hosts">← All hosts</a>{{if .Host.DNSName}} · <span class="mono">{{.Host.DNSName}}</span>{{end}}</p>
+{{template "crumbs" (crumbs "Hosts" "/ui/hosts" .Host.HostID)}}
+<div class="page-head"><div>
+  <h1><span class="mono">{{.Host.HostID}}</span> {{template "status" .Host.Status}}{{if .Host.Cordoned}} <span class="badge warn">cordoned</span>{{end}}</h1>
+  {{if .Host.DNSName}}<p class="meta mono">{{.Host.DNSName}}</p>{{end}}
+</div></div>
 
 <div class="grid">
   <div class="card">

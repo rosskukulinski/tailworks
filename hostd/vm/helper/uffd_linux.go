@@ -88,7 +88,7 @@ func listenUffd(path string, uid int, memFile string, nonzero []uint64) (*uffdSe
 		unix.Munmap(mem)
 		return nil, err
 	}
-	os.Chown(path, uid, uid)
+	os.Lchown(path, uid, uid)
 	os.Chmod(path, 0o600)
 	u := &uffdServer{ln: ln, mem: mem, done: make(chan struct{}), stop: make(chan struct{}), nonzero: nonzero}
 	go u.serve()

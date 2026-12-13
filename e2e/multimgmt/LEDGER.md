@@ -66,7 +66,7 @@ FIX_MODE: fix
 ## Fix queue (fix mode: these come before open hypotheses, in order)
 
 The model these F-rows add up to, with the invariants and their tests,
-is [ADR-mgmt-replicas](../../docs/design/adr/mgmt-replicas.md); its
+is [ADR-068](../../docs/design/adr/068-mgmt-replicas.md); its
 Decision section cites each F-row by ID. F15–F22 are under Findings
 below.
 
@@ -241,7 +241,7 @@ would go wrong, and which invariant it threatens.
 ## Findings
 
 The fixes below (F1–F22) are consolidated in
-[ADR-mgmt-replicas](../../docs/design/adr/mgmt-replicas.md).
+[ADR-068](../../docs/design/adr/068-mgmt-replicas.md).
 
 ### H02: CONFIRMED (P0). A double mint destroys the object's credential.
 

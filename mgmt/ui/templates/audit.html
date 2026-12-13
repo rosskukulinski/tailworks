@@ -1,6 +1,8 @@
 {{define "content"}}
+<div class="page-head"><div>
 <h1>Audit log</h1>
 <p class="hint">Who did what, when and why: every deploy, kill, approval and change tailworks made, newest first.</p>
+</div></div>
 
 {{if .Who.Admin}}<div data-live="verification">{{if not .Verification.OK}}{{template "integrity" .Verification}}{{end}}</div>{{end}}
 
@@ -19,8 +21,8 @@
     <label>Object <input type="text" name="object" class="mono" value="{{.Object}}" placeholder="object ID"></label>
     <label>Trace <input type="text" name="trace" class="mono" value="{{.Trace}}" placeholder="trace ID"></label>
     <label>Per page <input type="number" name="limit" min="1" max="500" value="{{.Limit}}"></label>
-    <button type="submit">Filter</button>
-    <a href="/ui/audit">Clear</a>
+    <button type="submit" class="primary">Filter</button>
+    <a class="btn ghost" href="/ui/audit">Clear</a>
   </form>
   <p class="small muted">Filters combine. They are applied by the API (<span class="mono">GET /v1/audit</span>).</p>
 </section>

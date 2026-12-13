@@ -248,6 +248,12 @@ func IsCode(err error, code string) bool {
 
 const maxPacket = 1 << 20
 
+// MaxRequest bounds a request packet: the helper reads a request into a
+// buffer of this size, not the megabyte a response may be. Requests are a
+// few KiB (a start carries at most 1 KiB of boot args); the kernel
+// truncates a larger packet and the helper refuses it as a bad request.
+const MaxRequest = 64 << 10
+
 // Conn is a client connection (one VM).
 type Conn struct {
 	c      *net.UnixConn
@@ -432,10 +438,15 @@ func WriteResponse(c *net.UnixConn, r Response, fds ...int) error {
 	return err
 }
 
-// ReadRequest reads one request and its fds (helper side). On an error,
-// EOF included, no descriptor is left open (readPacket).
+// ReadRequest reads one request and its fds (helper side). It waits for
+// the packet without a buffer, then reads it into one of MaxRequest bytes
+// (readPacket refuses a larger one as malformed). On an error, EOF
+// included, no descriptor is left open.
 func ReadRequest(c *net.UnixConn) (Request, []int, error) {
-	buf := make([]byte, maxPacket)
+	if err := waitPacket(c); err != nil {
+		return Request{}, nil, err
+	}
+	buf := make([]byte, MaxRequest)
 	n, fds, err := readPacket(c, buf) // recv.go
 	if err != nil {
 		return Request{}, nil, err
@@ -446,4 +457,21 @@ func ReadRequest(c *net.UnixConn) (Request, []int, error) {
 		return Request{}, nil, fmt.Errorf("bad request: %w", err)
 	}
 	return r, fds, nil
+}
+
+// waitPacket blocks until c has a packet to read, its peer has hung up, or
+// the read deadline passes. It peeks at one byte and holds no buffer, so a
+// connection that waits (a VM's, for the VM's lifetime; a peer's first
+// packet) costs the helper its goroutine and nothing else. The peek
+// installs none of the packet's fds (no control buffer is given).
+func waitPacket(c *net.UnixConn) error {
+	rc, err := c.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var b [1]byte
+	return rc.Read(func(fd uintptr) bool {
+		_, _, err := syscall.Recvfrom(int(fd), b[:], syscall.MSG_PEEK|syscall.MSG_DONTWAIT)
+		return err != syscall.EAGAIN
+	})
 }

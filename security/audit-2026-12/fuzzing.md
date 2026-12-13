@@ -2,8 +2,10 @@
 
 Status: first wave landed 2026-12-12. 27 new fuzz targets in 13 new test
 files, every seed-only run green, every target fuzzed for its budget;
-12 findings (1 Medium, 7 Low, 4 Info), none withheld. Nothing in production
-code was changed: each finding is written up here with its fix.
+12 findings (1 Medium, 7 Low, 4 Info), none withheld, plus FZ-13 and
+FZ-14 (both Low) from the #951 property test on the public ingress.
+Nothing in production code was changed: each finding is written up here
+with its fix.
 
 This report is the fuzzing programme for tailworks: what parses untrusted
 bytes (§1), how fuzzing should run here for good (§2), what the first wave
@@ -82,7 +84,7 @@ differential against another implementation), – = not worth a harness.
 | 18 | `bundle.ParseRedirects`, `ParseHeaders`, `compilePattern` (hostd/bundle/assetrules.go:108, 166, 52) | tenant `_redirects`, `_headers`, B4 | text → regex | hostd → router worker; rule compiled to a regex that behaves differently in JS | 19 | FuzzParseRedirects, FuzzParseHeaders (new) | 6 | 1 |
 | 19 | `publicip.Blocked`, `SpecialName`, `ParseAllowlist` (netd/publicip/publicip.go:38, 72, 114; ports.go:36, 72); `internetRoute`, `internetBlocked` (netd/internet.go:79, 115) | resolver answers steered by the tenant; its allowlist, B11 | IPs, names | hostd; SSRF to metadata or the tailnet | 3; 33 | FuzzBlocked, FuzzAllowlistEntry, FuzzSpecialName (new) | 6 | 1 |
 | 20 | `obs.ParseTraceparent`, `ParseFilter`; `/v1/tail` decode (internal/obs/trace.go:46; record.go:205; hostd/telemetry.go:505, 4 MiB) | tenant events and headers, B1 | text; JSON | hostd; panic, log forgery | 3; 138 | none | 6 | 2 |
-| 21 | `isUpgrade`, hop-by-hop and WebSocket paths (netd/public_serve.go:560, 654; public_conns.go; upstream_early.go) | internet requests, B8 | HTTP | netd; request smuggling class | 33 | none | 6 | 3 |
+| 21 | `isUpgrade`, hop-by-hop and WebSocket paths (netd/public_serve.go:560, 654; public_conns.go; upstream_early.go) | internet requests, B8 | HTTP | netd; request smuggling class | 33 | TestPublicIngressProps (new, #951: a property test through the real listener and proxy, not testing.F) | 6 | 3 |
 | 22 | hostd host API decoders `apiReq`, `storeReq`, `queueAPIReq` (hostd/http.go, stores.go, queues.go; 1 MiB) | tenant workerd → hostd, B1 | typed JSON | hostd; the semantic checks (row 3) are the real target | 138 | none | 4.5 | – |
 | 23 | mgmt `/v1` decoding `readJSON` (mgmt/server.go:189, 64 MiB; 14 uses in mgmt/v1.go); kin-openapi validation is **test-only** (mgmt/api/v1/validate.go) | tenants, admins, agents, B6/B7 | typed JSON | mgmt; handlers are the only validator in production | 126 | none | 4.5 | 3 |
 | 24 | `/mcp` `rpcRequest` (mgmt/mcp.go:229, 256) | agents, B7 | JSON-RPC | mgmt | 126 | none | 4.5 | 3 |
@@ -616,7 +618,64 @@ is withheld. Verdicts: CONFIRMED = reproduced by a seed or a saved input.
   `TestString`; then the raw-TAB gate and the CheckName branch in the
   harness go.
 
+### FZ-13 · Low · CONFIRMED · B8 — a client Connection token deletes netd's stamped identity headers before hostd
+
+- Evidence: `netd/public_serve.go` `servePublic` strips the client's identity
+  headers and stamps `CF-Connecting-IP`, `X-Forwarded-For`,
+  `X-Forwarded-Proto`, `x-tw-cf` and `x-tw-object` (CONTRACT steps 3–4),
+  then hands the request to `UnixUpstream` (`netd/ingress.go`), an
+  `httputil.ReverseProxy`. Its `removeHopByHopHeaders` (Go 1.27.5
+  `net/http/httputil/reverseproxy.go:662`) deletes every header the
+  client's `Connection` header names (RFC 7230 §6.1), after the stamping,
+  and `KeepForwarded` restores only `X-Forwarded-*`. `go test -run
+  '^TestPublicIngressProps$' -v ./netd/` logs gap
+  `connection-token-deletes-stamped` on 85 of 417 cases (regression cases
+  `conn-names-cf`, `conn-names-object`, `conn-names-client-ip`,
+  `ws-conn-names-cf`); `TW_FUZZ_STRICT=1` fails on it.
+- Impact: `Connection: x-tw-cf` (or `x-tw-object`, or `CF-Connecting-IP`)
+  reaches hostd without that header. hostd refuses the first two
+  (`no_identity`, `unknown_object`: self-inflicted failures);
+  `CF-Connecting-IP` has no such check, so the workload sees a public
+  request without the Cloudflare-compatible client-IP header
+  (`X-Forwarded-For` and `cf.tailscale.requester.ip` still carry it). The
+  tailnet path shares the proxy, so a caller can drop its own cf blob.
+  Nothing can be injected, only removed: Low.
+- Fix: a `KeepIdentity(pr)` beside `KeepForwarded` in `UnixUpstream`'s
+  `Rewrite` copies `HeaderCF`, `HeaderObject` and `CF-Connecting-IP` from
+  `pr.In` (always netd's value, set after the client's copies are
+  stripped) to `pr.Out`; then the gate in the harness goes. Issue #1031.
+
+### FZ-14 · Low · CONFIRMED · B8 — isUpgrade is broader than RFC 7230, so plain requests get the upgrade treatment or a 403
+
+- Evidence: `netd/public_serve.go` `isUpgrade` is true for any non-empty
+  `Upgrade:` header or any `Connection` token that `strings.TrimSpace` +
+  `strings.EqualFold` reads as `upgrade`. The proxy (`httputil.upgradeType`,
+  `reverseproxy.go:815`) and the upstream need the `Connection: upgrade`
+  token (ASCII whitespace and case) and the `Upgrade` header both, and
+  otherwise delete them as hop-by-hop, so the upstream gets a plain
+  request. Gap `upgrade-decision` on 129 of 417 cases (regression cases
+  `upgrade-no-connection`, `upgrade-no-connection-plain`,
+  `connection-upgrade-no-upgrade`, `connection-upgrade-empty-upgrade`,
+  `nbsp-upgrade`, the last with a U+00A0-padded token); `TW_FUZZ_STRICT=1`
+  fails on it.
+- Impact: on an Upgrade route such a request is forwarded as plain but
+  without the request `Timeout`, bounded only by `UpgradeLifetime`
+  (3600 s default); off an Upgrade route it is refused 403
+  `upgrade_not_allowed` though it could never have upgraded. The
+  disagreement is one-way (netd is the stricter side), so no upgrade
+  reaches the upstream unpoliced. Low.
+- Fix: make `isUpgrade` the RFC 7230 test the proxy uses
+  (`httpguts.HeaderValuesContainsToken(Connection, "Upgrade") && Upgrade !=
+  ""`) and update the CONTRACT line in `netd/public.go`; then the two gates
+  in the harness go. Issue #1032.
+
 Observations, not findings:
+
+- The #951 property test also sends chunked bodies with trailers named like
+  identity headers: an announced trailer *name* reaches the upstream (the
+  proxy clones `req.Trailer` before the body is read) but never the
+  client's value, and `TE: trailers` is forwarded on purpose (Go issue
+  21096). Neither is a finding.
 
 - `mgmtapi.ChainHash` (`hostd/mgmtapi/client.go:595`) returns `""` when
   canonicalization fails; mgmt then refuses the record ("kind and hash are

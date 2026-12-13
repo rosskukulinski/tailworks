@@ -1,6 +1,8 @@
 {{define "content"}}
+<div class="page-head"><div>
 <h1>Objects</h1>
 <p class="hint">Tailnet nodes tailworks has created, newest first: the live ones unless you pick a status or show them all. Filter by tenant, app, status, tag or the person an object acts for.</p>
+</div></div>
 
 <section class="card toolbar">
   <form method="get" action="/ui/objects" class="filters">
@@ -20,8 +22,8 @@
     <label>Tag <input type="text" name="tag" class="mono" value="{{.Tag}}" placeholder="tag:agent"></label>
     <label>Acting for <input type="text" name="human" value="{{.Human}}" placeholder="login the objects act for"></label>
     {{if .Hidden.ShowAll}}<input type="hidden" name="all" value="1">{{end}}
-    <button type="submit">Filter</button>
-    <a href="/ui/objects">Clear</a>
+    <button type="submit" class="primary">Filter</button>
+    <a class="btn ghost" href="/ui/objects">Clear</a>
   </form>
   {{if .Truncated}}<p class="small muted">Showing the newest of the first 5000 matches: narrow the filters for a complete answer.</p>{{end}}
 </section>
@@ -37,7 +39,7 @@
   <table class="objects">
     <thead><tr><th>Node</th><th>App</th><th>Class / name</th><th>Status</th><th>Tags</th><th>Acting for</th><th>Tenant</th><th>Created</th></tr></thead>
     <tbody>{{range .Objects}}<tr class="{{if not .Live}}dim{{end}}">
-      <td class="mono"><a href="/ui/objects/{{.ObjectID}}" title="{{.ObjectID}}">{{if .NodeName}}{{.NodeName}}{{else}}{{short .ObjectID}}{{end}}</a>{{if .Parent}}<div class="sub-line">child of <a href="/ui/objects/{{.Parent}}">{{short .Parent}}</a></div>{{end}}</td>
+      <td class="mono"><a class="primary" href="/ui/objects/{{.ObjectID}}" title="{{.ObjectID}}">{{if .NodeName}}{{.NodeName}}{{else}}{{short .ObjectID}}{{end}}</a>{{if .Parent}}<div class="sub-line">child of <a href="/ui/objects/{{.Parent}}">{{short .Parent}}</a></div>{{end}}</td>
       <td class="mono">{{.Workload}}</td>
       <td>{{.DisplayNS}}</td>
       <td>{{template "status" .Status}}</td>

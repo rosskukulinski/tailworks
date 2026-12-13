@@ -1,0 +1,6 @@
+go test fuzz v1
+string("CreateObject")
+int(2)
+string("")
+string("")
+[]byte("{\"tenantID\":\"{tenant}\",\"namespace\":\"SupportAgent\",\"objectName\":\"fz\",\"bogus\":1}")

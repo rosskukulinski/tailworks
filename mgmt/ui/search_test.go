@@ -66,7 +66,7 @@ func TestAuditFilters(t *testing.T) {
 	if !api.called("order=desc") || !api.called("kind=kill") || !api.called("tenant=tn_1") || !api.called("human=alice%40x") || !api.called("workload=nope") {
 		t.Fatalf("filters not sent: %v", api.calls)
 	}
-	if strings.Contains(body, "hid") || !strings.Contains(body, "Older →") || !strings.Contains(body, "cursor=c2") ||
+	if strings.Contains(body, "Show them") || !strings.Contains(body, "Older →") || !strings.Contains(body, "cursor=c2") ||
 		!strings.Contains(body, "workload=nope") || strings.Contains(body, "← Newest") {
 		t.Fatalf("audit page: %s", body)
 	}

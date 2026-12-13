@@ -129,6 +129,16 @@ type NodeApp struct {
 	Listen string            // "tcp" (PORT on 127.0.0.1, default) or "unix" (TW_SOCKET)
 	Health string            // health path (default "/"): any HTTP response means up
 	Args   []string          // extra node CLI flags (node.args)
+
+	// CronPaths maps each cron schedule in App.Crons to the path hostd
+	// GETs on that schedule (node.crons, Vercel-style path crons).
+	CronPaths map[string]string
+}
+
+// NodeCron is one tailworks.jsonc node.crons entry.
+type NodeCron struct {
+	Path     string `json:"path"`
+	Schedule string `json:"schedule"`
 }
 
 // Isolation tiers.
@@ -193,6 +203,8 @@ type twConfig struct {
 		Listen string            `json:"listen"`
 		Health string            `json:"health"`
 		Args   []string          `json:"args"`
+
+		Crons []NodeCron `json:"crons"`
 	} `json:"node"`
 	// Containers is parsed by internal/container (only its presence here):
 	// an array like wrangler's, or {"<Class>": {"image", "images"}},
@@ -245,7 +257,7 @@ func Parse(files map[string][]byte) (*App, error) {
 				if err != nil {
 					return nil, err
 				}
-				return nil, errors.New("bundle: triggers.crons: cron triggers need the workerd runtime (a scheduled() handler); runtime \"node\" does not support them")
+				return nil, errors.New("bundle: triggers.crons: runtime \"node\" has no scheduled() handler; declare path crons in tailworks.jsonc node.crons instead ([{\"path\": \"/api/cron\", \"schedule\": \"0 * * * *\"}])")
 			}
 			if err := refuseNodeQueues(files); err != nil {
 				return nil, err
@@ -527,8 +539,13 @@ func parseNode(files map[string][]byte, t *twConfig) (*App, error) {
 	if !strings.HasPrefix(h, "/") {
 		return nil, errors.New("bundle: node.health must be a path")
 	}
+	crons, paths, err := NodeCrons(t.Node.Crons) // nodecron.go
+	if err != nil {
+		return nil, err
+	}
 	a.Main = main
-	a.Node = &NodeApp{Main: main, Files: files, Env: t.Node.Env, Listen: t.Node.Listen, Health: h, Args: t.Node.Args}
+	a.Crons = crons
+	a.Node = &NodeApp{Main: main, Files: files, Env: t.Node.Env, Listen: t.Node.Listen, Health: h, Args: t.Node.Args, CronPaths: paths}
 	return a, nil
 }
 

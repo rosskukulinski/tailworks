@@ -23,7 +23,7 @@ func TestTenantStoreQuota(t *testing.T) {
 		t.Fatalf("default quotas: %+v", tn)
 	}
 	var r StoreAppendResult
-	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry("a", strings.Repeat("x", 60))}}, &r)
+	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{sizedEntry("a", 'x', 60)}}, &r)
 
 	c.ok("PATCH", tp, map[string]any{"maxStoreBytes": 100}, &tn)
 	if tn.MaxStoreBytes != 100 {
@@ -33,19 +33,19 @@ func TestTenantStoreQuota(t *testing.T) {
 	// A second store (an admin append to another KV namespace) counts too.
 	other := strings.Replace(s.journal(0, ""), "/kv/sessions/", "/kv/other/", 1)
 	var r2 StoreAppendResult
-	c.ok("POST", other, map[string]any{"after": 0, "entries": []any{entry("k", strings.Repeat("y", 30))}}, &r2)
+	c.ok("POST", other, map[string]any{"after": 0, "entries": []any{sizedEntry("k", 'y', 30)}}, &r2)
 
 	// 60 + 30 kept; 20 more is over 100.
-	body := h1.fail("POST", s.journal(s.epoch, ""), map[string]any{"after": r.Head, "incarnation": r.Incarnation, "entries": []any{entry("b", strings.Repeat("z", 20))}},
+	body := h1.fail("POST", s.journal(s.epoch, ""), map[string]any{"after": r.Head, "incarnation": r.Incarnation, "entries": []any{sizedEntry("b", 'z', 20)}},
 		429, "storage_quota_exceeded")
 	miss, _ := body["missing"].(map[string]any)
 	if miss["quota"] != "maxStoreBytes" || miss["limit"] != float64(100) || miss["used"] != float64(90) || miss["requested"] != float64(20) {
 		t.Fatalf("missing: %v", body)
 	}
 	// Overwriting a with less shrinks the store: allowed at the quota.
-	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": r.Head, "incarnation": r.Incarnation, "entries": []any{entry("a", strings.Repeat("x", 40))}}, &r)
+	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": r.Head, "incarnation": r.Incarnation, "entries": []any{sizedEntry("a", 'x', 40)}}, &r)
 	// Now 40 + 30: 20 more fits.
-	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": r.Head, "incarnation": r.Incarnation, "entries": []any{entry("b", strings.Repeat("z", 20))}}, &r)
+	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": r.Head, "incarnation": r.Incarnation, "entries": []any{sizedEntry("b", 'z', 20)}}, &r)
 
 	var u TenantUsage
 	c.ok("GET", tp+"/usage", nil, &u)
@@ -64,7 +64,7 @@ func TestTenantStoreQuota(t *testing.T) {
 	if tn.MaxStoreBytes != 0 {
 		t.Fatalf("cleared: %+v", tn)
 	}
-	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": r.Head, "incarnation": r.Incarnation, "entries": []any{entry("c", strings.Repeat("w", 500))}}, &r)
+	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": r.Head, "incarnation": r.Incarnation, "entries": []any{sizedEntry("c", 'w', 500)}}, &r)
 }
 
 // TestTenantMaxStores (#120): maxStores refuses a new store, not writes

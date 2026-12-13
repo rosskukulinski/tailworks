@@ -54,10 +54,58 @@ expression. A schedule that can never fire (e.g. `0 0 30 2 *`) is rejected.
 Validation happens when you upload: `tw deploy` fails with `400 bad_bundle`
 and names the bad expression. The host checks again before it runs anything.
 
-The `node` runtime has no `scheduled()` handler, so it does not support cron
-triggers. A Node bundle that declares them is rejected. Vercel-style path
-crons for the Node runtime are not built yet
-([#973](https://github.com/rosskukulinski/tailworks/issues/973)).
+## Node runtime: path crons
+
+The `node` runtime has no `scheduled()` handler, so a Node app declares
+**path crons** instead, as on Vercel: on each schedule the host sends
+`GET <path>` to the app. They go in `tailworks.jsonc`, not
+`wrangler.jsonc` (a Node bundle with `triggers.crons` is rejected):
+
+```jsonc
+// tailworks.jsonc
+{
+  "runtime": "node",
+  "node": {
+    "crons": [
+      { "path": "/api/cron/nightly", "schedule": "0 3 * * *" },
+      { "path": "/api/cron?job=sync", "schedule": "*/15 * * * *" }
+    ]
+  }
+}
+```
+
+```ts
+import { getCron } from "@tailworks/node";
+
+// in your request handler, for /api/cron/nightly:
+const run = getCron(req); // { schedule, path, scheduledTime } or null
+if (!run) return res.writeHead(401).end(); // not the scheduler
+await nightly(run.scheduledTime);
+res.writeHead(200).end();
+```
+
+- A cron path is an ordinary route, so a tailnet caller can reach it too.
+  The run carries a signed `x-tw-caller` header with `kind: "cron"` and no
+  caller; `getCron(req)` verifies it (`requireCaller` refuses it, so a cron
+  run is never taken for a tailnet caller). netd strips `x-tw-*` from
+  tailnet requests, so a caller can't present one. Check `getCron` before
+  doing the work. The `User-Agent` is `tailworks-cron/1`.
+- **Outcome:** a `2xx` answer is `ok`; any other status is logged as
+  `exception` with the status and the start of the body. There are no
+  retries.
+- **Run length:** a run lasts until the response body ends, so an app can
+  answer when the job is done, or stream while it works. The time limit
+  (15 minutes) cancels the request.
+- `path` is an absolute path with an optional query string (no `#`, no
+  spaces, at most 512 bytes). The [syntax](#syntax) and limits are the
+  same as above (10 per workload, each valid); a schedule may appear only
+  once, because a run is identified by its schedule. To run two jobs on
+  one schedule, call both from one path.
+- Everything under [Delivery](#delivery) applies unchanged: the heartbeat
+  rule, at most once per minute, no overlap on a host, draining, and the
+  hand-over across a move.
+- `tw dev --test-scheduled` runs one now:
+  `curl "http://127.0.0.1:8787/__scheduled?cron=0+3+*+*+*"`.
 
 ## Delivery
 

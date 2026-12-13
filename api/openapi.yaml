@@ -2991,10 +2991,10 @@ paths:
       operationId: CreateDeployment
       summary: Deploy a workload (async), or preflight it with dryRun
       description: |
-        mgmt reads `tailworks.jsonc` from the bundle (a tar, optionally gzipped;
-        the `tailworks.jsonc` at its root, the one hosts read; a tar hosts
-        refuse to unpack, such as one with an escaping path or a symlink, is
-        `400 bad_bundle`): `tailnet.tags` (the `_workload` entry
+        mgmt reads `tailworks.jsonc` from the bundle (a plain tar, never
+        gzipped; the `tailworks.jsonc` at its root, the one hosts read; a tar
+        hosts refuse to unpack, such as a gzipped one or one with an escaping
+        path or a symlink, is `400 bad_bundle`): `tailnet.tags` (the `_workload` entry
         node), `tailnet.objects.<Class>.{tags, ttl, node}`,
         `tailnet.spawn.{maxLive ≤ 64, maxDepth ≤ 3}`, `tailnet.connects`,
         `tier`, `runtime`, `placement.{mode, targets, aggregate}` (or
@@ -3207,13 +3207,11 @@ paths:
       x-tw-role: admin|host|tenant:read
       responses:
         "200":
-          description: The bundle bytes (tar, optionally gzipped) exactly as uploaded.
+          description: The bundle bytes (a plain tar) exactly as uploaded.
           headers:
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/x-tar:
-              schema: { type: string, format: binary }
-            application/gzip:
               schema: { type: string, format: binary }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -6270,7 +6268,7 @@ components:
       properties:
         tenantID: { type: string }
         workload: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
-        bundle: { type: string, contentEncoding: base64, description: tar (optionally gzipped) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`. }
+        bundle: { type: string, contentEncoding: base64, description: "Plain tar (never gzipped: a gzipped upload is `400 bad_bundle`) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`." }
         host: { type: string, description: Pin a host. }
         forceTakeover:
           type: boolean

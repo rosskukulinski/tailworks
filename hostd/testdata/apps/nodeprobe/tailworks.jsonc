@@ -3,6 +3,13 @@
   "name": "nodeprobe",
   "runtime": "node",
   "main": "src/server.mjs",
-  "node": { "env": { "PROBE_GREETING": "hi" } },
+  "node": {
+    "env": { "PROBE_GREETING": "hi" },
+    // Schedules that don't come due in a test run; tests use RunCron.
+    "crons": [
+      { "path": "/cron/tick", "schedule": "0 0 1 1 *" },
+      { "path": "/cron/tick?fail=1", "schedule": "0 0 2 1 *" }
+    ]
+  },
   "tailnet": { "tags": ["tag:tw-wl-nodeprobe"] }
 }

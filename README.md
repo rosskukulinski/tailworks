@@ -307,7 +307,8 @@ The docs are also published as a searchable site: <https://rosskukulinski.github
 - [Security model](security/THREAT-MODEL.md) · [Design](docs/design/RFC.md) ·
   [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
   [Security reports](SECURITY.md)
-- Questions: [GitHub Discussions](https://github.com/rosskukulinski/tailworks/discussions).
+- Questions and bugs: check [Troubleshooting](docs/troubleshooting.md), then
+  [open an issue](https://github.com/rosskukulinski/tailworks/issues/new/choose).
 
 Build from source: Go ≥ 1.27 and Node.js ≥ 20, then
 `make release RELEASE_TARGETS=$(go env GOOS)-$(go env GOARCH)`

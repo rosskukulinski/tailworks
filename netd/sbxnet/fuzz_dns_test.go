@@ -11,7 +11,6 @@ import (
 	"context"
 	"net"
 	"net/netip"
-	"os"
 	"strings"
 	"testing"
 
@@ -154,18 +153,6 @@ func FuzzIntercept(f *testing.F) {
 			probe = "x" + host[1:]
 		}
 		if _, ok := p.Lookup(probe); !ok {
-			if strings.HasSuffix(host, ".") || strings.Contains(host, "\\") {
-				// Known today (ws-fuzzing FZ-09): parseAddr trims one trailing
-				// dot (".." becomes ".", "0.." becomes "0.") and lets a
-				// backslash through; Lookup refuses both, so the intercept is
-				// registered but unreachable. Strict mode fails; the default
-				// logs.
-				if os.Getenv("TW_FUZZ_STRICT") != "" {
-					t.Fatalf("Intercept(%q,%q) registered host %q, but Lookup(%q) refuses it", kind, addr, host, probe)
-				}
-				t.Logf("Intercept(%q,%q) registered host %q, but Lookup(%q) refuses it (FZ-09)", kind, addr, host, probe)
-				return
-			}
 			t.Fatalf("Intercept(%q,%q) registered host %q, but Lookup(%q) refuses it: the container can never reach its own intercept", kind, addr, host, probe)
 		}
 	})

@@ -35,6 +35,10 @@ func TestIntersect(t *testing.T) {
 			map[string][]string{mcp: {`{"tools":[]}`}}},
 		{"alternatives", map[string][]json.RawMessage{mcp: raws(`{"tools":["a","b","c"]}`)}, `{"` + mcp + `":[{"tools":["a"]},{"tools":["c"]}]}`,
 			map[string][]string{mcp: {`{"tools":["a"]}`, `{"tools":["c"]}`}}},
+		{"same-shape narrowing of another value dropped", map[string][]json.RawMessage{mcp: raws(`{"tools":["a","b"]}`, `{"tools":["a"]}`)}, `{"` + mcp + `":{"tools":["a","b","c"]}}`,
+			map[string][]string{mcp: {`{"tools":["a","b"]}`}}},
+		{"fewer keys is not dropped", map[string][]json.RawMessage{mcp: raws(`{"tools":["a"]}`, `{"tools":["a"],"admin":true}`)}, `{"` + mcp + `":{"tools":["a"]}}`,
+			map[string][]string{mcp: {`{"tools":["a"]}`, `{"admin":true,"tools":["a"]}`}}},
 		{"type mismatch drops", map[string][]json.RawMessage{mcp: raws(`{"tools":["a"]}`)}, `{"` + mcp + `":"all"}`, map[string][]string{}},
 		{"string values", map[string][]json.RawMessage{"r": raws(`"admin"`, `"viewer"`)}, `{"r":"viewer"}`, map[string][]string{"r": {`"viewer"`}}},
 		{"garbage lim fails closed", map[string][]json.RawMessage{mcp: raws(`{"tools":["a"]}`)}, `{nope`, map[string][]string{}},
@@ -57,5 +61,17 @@ func TestIntersect(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestIntersectIdempotent is FZ-05: narrowing twice by an array lim must not
+// add {"tools":[]} siblings.
+func TestIntersectIdempotent(t *testing.T) {
+	mcp := "example.com/cap/mcp"
+	lim := json.RawMessage(`{"` + mcp + `":[{"tools":["a"]},{"tools":["c"]}]}`)
+	once := Intersect(map[string][]json.RawMessage{mcp: raws(`{"tools":["a","b","c"]}`)}, lim)
+	twice := Intersect(once, lim)
+	if len(twice[mcp]) != 2 || string(twice[mcp][0]) != `{"tools":["a"]}` || string(twice[mcp][1]) != `{"tools":["c"]}` {
+		t.Fatalf("once %s, twice %s", once[mcp], twice[mcp])
 	}
 }

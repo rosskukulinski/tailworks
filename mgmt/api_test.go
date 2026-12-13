@@ -71,6 +71,10 @@ type fakeTS struct {
 	keyDeletesInFlight atomic.Int64
 	keyDeletesPeak     atomic.Int64
 
+	// keyCreatedAt is when each key create reached the API, in order
+	// (warmkeys_test.go).
+	keyCreatedAt []time.Time
+
 	// afterKeyCreate, when set, runs once a key is created and before the
 	// response is sent, outside mu (mintshutdown_test.go).
 	afterKeyCreate func(id string)
@@ -157,6 +161,7 @@ func (f *fakeTS) serve(w http.ResponseWriter, r *http.Request) {
 		id := fmt.Sprintf("k%d", len(f.keys)+1)
 		secret := "tskey-" + "auth-" + id + "-" + strings.Repeat("s", 20)
 		f.keys[id], f.secrets[id] = body, secret
+		f.keyCreatedAt = append(f.keyCreatedAt, time.Now())
 		if hook := f.afterKeyCreate; hook != nil {
 			f.mu.Unlock()
 			hook(id)

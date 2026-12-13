@@ -58,11 +58,8 @@ var luksMagic = []byte{'L', 'U', 'K', 'S', 0xba, 0xbe}
 // attach opens the LUKS2 volume in f (formatting it first if asked and it
 // is blank) as /dev/mapper/<dmName> and returns it.
 func (v *volumes) attach(f *os.File, req *helperapi.Volume, uid int, dmName string) (a *attached, err error) {
-	if len(req.Key) != 32 {
-		return nil, herr(helperapi.CodeBadRequest, "volume key must be 32 bytes")
-	}
-	if req.Name == "" || strings.ContainsAny(req.Name, "\n\x00") || len(req.Name) > 256 {
-		return nil, herr(helperapi.CodeBadRequest, "bad volume name")
+	if err := checkVolume(req); err != nil {
+		return nil, err
 	}
 	var st unix.Stat_t
 	if err := unix.Fstat(int(f.Fd()), &st); err != nil {

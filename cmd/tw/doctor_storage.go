@@ -31,6 +31,7 @@ const (
 
 func doctorStorage(run func(string, func() (string, string, string)), s *state) {
 	run("data_disk", func() (string, string, string) { return doctorDataDisk(s) })
+	run("store_integrity", func() (string, string, string) { return doctorStoreIntegrity(s) }) // doctor_store.go
 	run("store_sizes", func() (string, string, string) { return doctorStoreSizes(s) })
 	run("do_bucket", func() (string, string, string) { return doctorDOBucket(s) })
 }

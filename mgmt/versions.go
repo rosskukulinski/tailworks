@@ -65,6 +65,12 @@ type VersionStatus struct {
 	Schema *SchemaStatus `json:"schema,omitempty"`
 }
 
+// schemaStatusStore is the optional store capability the version summary
+// uses for the schema (store_caps.go).
+type schemaStatusStore interface {
+	SchemaStatus(context.Context) (SchemaStatus, error)
+}
+
 func (m *Mgmt) versionStatus(ctx context.Context, hosts []Host) VersionStatus {
 	vs := VersionStatus{Mgmt: map[string]string{m.replicaID: m.Version()}, Hosts: map[string]int{}}
 	now := m.now()
@@ -83,9 +89,7 @@ func (m *Mgmt) versionStatus(ctx context.Context, hosts []Host) VersionStatus {
 		}
 	}
 	sort.Strings(vs.Skewed)
-	if ss, ok := m.store.(interface {
-		SchemaStatus(context.Context) (SchemaStatus, error)
-	}); ok {
+	if ss, ok := m.store.(schemaStatusStore); ok {
 		if st, err := ss.SchemaStatus(ctx); err == nil {
 			vs.Schema = &st
 		}

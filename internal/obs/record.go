@@ -29,6 +29,12 @@ const (
 	MaxLogBytes     = 16 << 10
 	MaxExceptions   = 8
 	MaxStackBytes   = 4 << 10
+
+	// MaxFieldBytes bounds each short tenant-supplied string (event,
+	// entrypoint, outcome, method, class, name, DO ID): some become
+	// metrics label values. MaxLevelBytes bounds a log line's level.
+	MaxFieldBytes = 256
+	MaxLevelBytes = 32
 )
 
 // Record is one line of a workload's request log (JSON Lines) and the
@@ -123,6 +129,7 @@ func (r *Record) Bound() {
 			r.Truncated = true
 			break
 		}
+		l.Level = cut(l.Level, MaxLevelBytes)
 		if len(l.Message) > MaxLogLineBytes {
 			l.Message = cut(l.Message, MaxLogLineBytes)
 			r.Truncated = true
@@ -146,6 +153,17 @@ func (r *Record) Bound() {
 		}
 	}
 	r.Path = cut(r.Path, 2048)
+	for _, f := range []*string{
+		&r.Event,
+		&r.Entrypoint,
+		&r.Outcome,
+		&r.Method,
+		&r.Class,
+		&r.Name,
+		&r.DurableObjectID,
+	} {
+		*f = cut(*f, MaxFieldBytes)
+	}
 }
 
 // cut truncates s to at most n bytes on a UTF-8 boundary, marking it.

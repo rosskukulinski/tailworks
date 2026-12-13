@@ -30,6 +30,19 @@ updates:
       actions:
         patterns: ["*"]
 
+  # The base images of guest/images/Dockerfile.* (the e2e container image:
+  # Debian trixie and the cloudflare/sandbox shim donor), pinned by digest.
+  # Dependabot moves the digest when the tag moves (issue #890). A
+  # cloudflare/sandbox bump is a new shim: see guest/images/README.md.
+  - package-ecosystem: docker
+    directory: /guest/images
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      images:
+        patterns: ["*"]
+
   # Go: the main module, and tools/ (staticcheck and govulncheck for make lint).
   - package-ecosystem: gomod
     directories:

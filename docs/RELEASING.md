@@ -43,6 +43,7 @@ watch each upstream that ships in it:
 | Firecracker | `guest/inputs.sh` | the Firecracker GitHub releases and security advisories |
 | Guest kernel (6.1 LTS) | `guest/inputs.sh` | the kernel.org stable releases and linux-cve-announce |
 | Ubuntu base (guest rootfs) | `guest/inputs.sh` | Ubuntu Security Notices for 24.04 |
+| Container images the e2e suites ship to hosts: the Debian trixie base and the `cloudflare/sandbox` shim donor of `tw.local/debian-trixie-python`; the sandbox-sdk sources of the arm64 rebuilds | `guest/images/Dockerfile.debian-trixie-python` (`FROM …@sha256:…`, digest-pinned), `guest/images/build-sandbox-images.sh` (release tags pinned to commits) | Dependabot (`docker`: it moves a `FROM` digest when its tag moves); Debian security announcements for trixie; the sandbox-sdk GitHub releases |
 | GitHub Actions | `.github/workflows` (SHA-pinned) | Dependabot |
 
 **Routine updates.** Dependabot (`.github/dependabot.yml`) opens grouped
@@ -57,9 +58,13 @@ e2e-real`. When the bump crosses a minor, move
 `e2e/headscale/stock-client.txt` to that minor's stable client in the same
 PR (Headscale v0.29.7 can't connect nodes of different minors,
 `docs/headscale.md`). A workerd bump needs a `workerd` release-note
-fragment. The pins that
-Dependabot can't see (Go toolchain, Firecracker, kernel, Ubuntu base) are
-checked by hand once a month.
+fragment. The pins that Dependabot can't see (Go toolchain, Firecracker,
+kernel, Ubuntu base, the sandbox-sdk tags and commits in
+`guest/images/build-sandbox-images.sh`) are checked by hand once a month. A
+Dependabot PR that moves the `cloudflare/sandbox` donor's digest only needs
+CI; one that moves its *version* is a new shim, which
+`build-sandbox-images.sh` refuses until its own 1.0.1 pins move with it
+(`guest/images/README.md`).
 
 **When an advisory affects a release.** It affects us when govulncheck
 reports it as reachable, or when the vulnerable code ships in a tarball or
@@ -225,6 +230,20 @@ scripts/release-notes.sh v0.1.0 v0.2.0
    - Check the asset list: `tailworks-0.2.0-{darwin-arm64,linux-arm64,linux-amd64}.tar.gz`,
      `SHA256SUMS` and `SHA256SUMS.sig`. `get.sh` refuses a release without
      the signature.
+   - Check the build provenance (see [Signing](#signing)): the `release`
+     job already ran this on every uploaded file, so it is a sanity check
+     of the published assets:
+
+     ```sh
+     gh release download v0.2.0 -D /tmp/tw-v0.2.0
+     gh attestation verify /tmp/tw-v0.2.0/SHA256SUMS -R rosskukulinski/tailworks --signer-workflow rosskukulinski/tailworks/.github/workflows/release.yml
+     gh attestation verify /tmp/tw-v0.2.0/tailworks-0.2.0-linux-amd64.tar.gz -R rosskukulinski/tailworks --format json
+     ```
+
+     The first prints `Verification succeeded!`; the second prints the
+     SLSA statement, whose `buildDefinition.externalParameters.workflow`
+     names the workflow file, its ref (the tag) and the repository, and
+     whose `resolvedDependencies` has the commit it built from.
    - Check that private vulnerability reporting is still on, since
      [SECURITY.md](../SECURITY.md) sends reporters there:
      `gh api repos/rosskukulinski/tailworks/private-vulnerability-reporting`
@@ -406,7 +425,10 @@ release workflow.
     It is only a second check: a tampered tarball ships its own
     `install.sh`, which is why `get.sh` and hostd check first.
     A build whose version has a `-` suffix (what `make release` stamps on a
-    local build) may be unsigned.
+    local build) may be unsigned. Without `ssh-keygen` it refuses a signed
+    release, as `get.sh` does (issue #885); `tw upgrade` and hostd's
+    self-upgrade, which have verified the signature in Go by then, pass it
+    `--allow-unsigned` on such a machine.
   - tw-hostd's self-upgrade checks the tarball's signature in Go, against
     the keys built into the running binary, before it runs `install.sh`.
     The keys are never taken from tw-mgmt or the release.
@@ -421,6 +443,32 @@ release workflow.
   copies, and `make test` fails if they differ.
 - **Opting out.** `install.sh --allow-unsigned`, or `TW_ALLOW_UNSIGNED=1`
   for `get.sh` and `install.sh`. Use it for builds you made yourself.
+- **Build provenance** (issue #888). Next to the signature, the `build` job
+  attests each tarball and the release's `SHA256SUMS` with
+  [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance):
+  a SLSA provenance statement, signed through Sigstore with the job's OIDC
+  identity and stored by GitHub, that names the workflow, the ref and the
+  commit that built the file, and the GitHub-hosted runner it ran on. It is
+  the one job of `release.yml` with `id-token: write` and `attestations:
+  write`. The
+  signature answers "did a release key sign this"; the attestation answers
+  "which run of `release.yml` built it", and can't be produced outside this
+  repository's Actions. The `release` job verifies every uploaded file
+  after the upload, the way a user does:
+
+  ```sh
+  gh attestation verify SHA256SUMS -R rosskukulinski/tailworks --signer-workflow rosskukulinski/tailworks/.github/workflows/release.yml
+  gh attestation verify tailworks-<VERSION>-linux-amd64.tar.gz -R rosskukulinski/tailworks
+  ```
+
+  `--signer-workflow` pins the workflow file; without it any workflow of
+  the repository would do. A rehearsal attests its `-rc` tarballs as well
+  (nothing publishes them). The arm64 sandbox rebuilds get the same from
+  `publish-sandbox-images.yml`, for each image a run pushes:
+  `gh attestation verify oci://ghcr.io/rosskukulinski/cloudflare-sandbox:1.0.1-arm64 -R rosskukulinski/tailworks`.
+  The attestation lives in GitHub, not in the registry, so the image stays
+  a plain manifest (mgmt mirrors it by digest). npm packages have had
+  provenance since trusted publishing (see **Publish npm**).
 
 ### The key ceremony
 

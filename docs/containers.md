@@ -528,8 +528,8 @@ container VM counts against the pool's huge-page budget like any VM of the
 backend (so a busy container host refills its pool less), its stage
 timestamps are recorded the same way, and the uffd helper and the
 `attach`/`snapshot-base`/`Restore` helper ops are never used for it. vz has
-no pool or snapshots (every VM there cold-boots). Whether containers should
-get a pool is an open decision in STATUS.md.
+no pool or snapshots (every VM there cold-boots). Containers have no pool
+either: every container VM cold-boots.
 
 <a id="host-tiers"></a>
 ## Hosts that offer containers

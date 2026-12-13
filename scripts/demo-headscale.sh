@@ -24,11 +24,13 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 D=${DEMO_HS_DIR:-/tmp/tw-demo-hs}
 PORT=${DEMO_HS_PORT:-18473}
 IMAGE=${HEADSCALE_IMAGE:-headscale/headscale:v0.29.7}
-# The client is pinned, not :stable. Headscale v0.29.7 can't connect two
-# stock clients of different minor versions (1.104 and 1.106 fail even with
-# no tailworks involved, #738), so it has to be from the same release as
-# the tailscale.com tailworks is built with. Bump it with tailscale.com.
-CLIENT_IMAGE=${DEMO_HS_CLIENT_IMAGE:-tailscale/tailscale:v1.106.4}
+# The client is pinned, not :stable, in e2e/headscale/stock-client.txt, the
+# one place (the mixed-client gate, `make e2e-mixed-client`, reads it too).
+# Headscale v0.29.7 can't connect two stock clients of different minor
+# versions (1.104 and 1.106 fail even with no tailworks involved, #738), so
+# it has to be from the same release as the tailscale.com tailworks is
+# built with. Bump it there, with tailscale.com.
+CLIENT_IMAGE=${DEMO_HS_CLIENT_IMAGE:-$(grep -v '^[[:space:]]*#' "$ROOT/e2e/headscale/stock-client.txt" | grep -v '^[[:space:]]*$' | head -n 1)}
 DOMAIN=demo.tw.test
 HS=tw-demo-hs
 CLIENT=laptop
@@ -41,6 +43,7 @@ die() {
 	printf 'demo-headscale: %s\n' "$*" >&2
 	exit 1
 }
+[ -n "$CLIENT_IMAGE" ] || die "no stock client image in e2e/headscale/stock-client.txt"
 
 # This script's tw never uses the default state dir.
 export TW_STATE_DIR="$D/state"

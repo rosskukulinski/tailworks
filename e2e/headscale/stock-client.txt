@@ -1,0 +1,18 @@
+# The stock Tailscale client (the tailscaled a user installs, not tsnet) that
+# the mixed-client gate (#912) runs against nodes built from go.mod's
+# tailscale.com: `make e2e-mixed-client` (TestMixedClient), TestTwUp's
+# stock-client step in `make e2e-headscale`, and the `laptop` container of
+# scripts/demo-headscale.sh (`make demo-test`) all read this file. One
+# Docker image per non-comment line (tags: https://hub.docker.com/r/tailscale/tailscale/tags).
+#
+# Keep it on the minor of the tailscale.com in go.mod (for an unstable -pre,
+# the stable release next to it). Headscale v0.29.7 can't connect two nodes
+# of different minors (#738, #746; docs/headscale.md), so a tailscale.com
+# bump that crosses a minor moves this line in the same PR.
+#
+# How to bump: change the line, run `make e2e-mixed-client` (and `make
+# e2e-headscale` before a release), and name the new client in the PR.
+# TW_HS_CLIENT_IMAGES (space separated) overrides it for one run, for
+# example to show that the gate fails with an old client:
+#   TW_HS_CLIENT_IMAGES=tailscale/tailscale:v1.104.7 make e2e-mixed-client
+tailscale/tailscale:v1.106.4

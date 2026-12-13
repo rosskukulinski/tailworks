@@ -161,6 +161,7 @@ goes red, fixing it comes before landing anything else.
    | `mgmt` store or `mgmt/migrations/` | `make test-pg` |
    | anything in `mgmt` every replica runs (leases, mints, reaper, throttles, kills, audit) | `make e2e-multimgmt` (needs Docker) |
    | placement, leases, D1 across moves | `make e2e-placement` |
+   | `tailscale.com` in `go.mod`, `netd/nettest`, `e2e/headscale/` | `make e2e-mixed-client` (the stock-client gate; a bump that crosses a minor moves `e2e/headscale/stock-client.txt` with it) |
    | the workerd pin, or anything that uses workerd's cluster mode (DO replication to a bucket) | `make e2e-do-cluster` (needs Docker) |
    | locks / leader election | `make e2e-locks` |
    | Queues | `make e2e-queues` |

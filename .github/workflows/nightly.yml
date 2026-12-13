@@ -29,6 +29,13 @@
 #            `security` issue "workerd pin is behind Chrome stable's V8",
 #            which starts the clock in docs/RELEASING.md ("Upstream
 #            advisories"); caught up: closes it. The job itself stays green.
+#   mixed-client  `make e2e-mixed-client` (issue #912): the stock Tailscale
+#            client pinned in e2e/headscale/stock-client.txt against a node
+#            built from go.mod's tailscale.com, both ways, on the pinned
+#            Headscale in the runner's Docker. Its own job, not a suite
+#            entry, so it also runs on PRs that touch go.mod or go.sum (a
+#            tailscale.com bump: #738 is what it catches) or the gate
+#            itself, and it needs no `make deps`.
 #
 # A suite that fails on master for a real reason gets an issue and
 # `allow_failure: <issue URL>` on its matrix entry (continue-on-error) until
@@ -50,6 +57,8 @@ on:
       - "scripts/test-pg.sh"
       - "go.mod"
       - "go.sum"
+      - "e2e/headscale/**"
+      - "netd/nettest/**"
       - ".github/workflows/nightly.yml"
 
 permissions:
@@ -61,7 +70,7 @@ concurrency:
 
 jobs:
   suite:
-    # PRs that touch the store run test-pg only.
+    # On a PR only test-pg and mixed-client run (their own jobs below).
     if: github.event_name != 'pull_request'
     name: ${{ matrix.target }}
     runs-on: ubuntu-24.04
@@ -235,6 +244,20 @@ jobs:
           [ -n "$f" ] || { echo "no e2e-compat-dev results tonight"; exit 0; }
           sh scripts/compat-tables-pr.sh "$f"
 
+  # The mixed-client gate (#912): see the header. On a PR that touches go.mod
+  # this is the tailscale.com bump's check; a stock client that can't reach
+  # the node fails it with the client's `tailscale status` line (`rx 0`).
+  mixed-client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: make e2e-mixed-client
+        run: make e2e-mixed-client
+
   test-pg:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -293,7 +316,7 @@ jobs:
 
   report:
     if: always() && github.event_name == 'schedule'
-    needs: [suite, test-pg]
+    needs: [suite, test-pg, mixed-client]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

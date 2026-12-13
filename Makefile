@@ -246,6 +246,16 @@ HEADSCALE_IMAGE ?= headscale/headscale:v0.29.7
 e2e-headscale: deps
 	HEADSCALE_IMAGE=$(HEADSCALE_IMAGE) $(GO) test -tags e2eheadscale -count=1 -v -timeout 20m ./e2e/headscale/...
 
+## e2e-mixed-client: the mixed-client gate (#912): the stock Tailscale client pinned in
+## e2e/headscale/stock-client.txt and a tsnet node built from go.mod's tailscale.com exchange traffic both
+## ways on the pinned Headscale in Docker (TestMixedClient, also part of e2e-headscale, whose TestTwUp runs
+## the same check against a deployed workload). No tw binaries or workerd, so a tailscale.com bump runs
+## it fast; nightly.yml runs it every night and on PRs that touch go.mod. TW_HS_CLIENT_IMAGES overrides
+## the client (e.g. an old one, to see the gate fail).
+.PHONY: e2e-mixed-client
+e2e-mixed-client:
+	HEADSCALE_IMAGE=$(HEADSCALE_IMAGE) $(GO) test -tags e2eheadscale -count=1 -v -timeout 15m -run '^TestMixedClient$$' ./e2e/headscale/...
+
 ## e2e-coldid: cold-identity breakdown (create → own node reachable, per stage), hermetic.
 ## TW_COLDID_N objects; TW_COLDID_DIAL=ready makes the caller wait for "ready". Results: e2e/coldid/results/.
 .PHONY: e2e-coldid

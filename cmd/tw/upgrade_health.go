@@ -20,6 +20,10 @@ type upgradeDeployment struct {
 	Workload     string `json:"workload"`
 	Status       string `json:"status"`
 	Error        string `json:"error"`
+	// Fence: the host stops the workload when it can't heartbeat to mgmt
+	// for the fence window (upgrade_fence.go). A mgmt from before the field
+	// leaves it false.
+	Fence bool `json:"fence"`
 }
 
 // deploymentsSnapshot is the deployments' statuses at one point.

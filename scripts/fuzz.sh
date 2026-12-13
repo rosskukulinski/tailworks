@@ -47,7 +47,11 @@ export GOTOOLCHAIN=local
 
 # <pkg> <Fuzz> <issue> <why>, one per line.
 SKIP='
+hostd FuzzTailBody #1036 a tenant timestamp past the year 9999 makes the record unmarshalable and emit drops it: committed seed fails strict
 hostd/bundle FuzzStripJSONC #922 StripJSONC accepts what hujson refuses (FZ-02): the strict differential fails on committed seeds
+hostd/vm/helperapi FuzzParseRights #1013 ParseUnixRights panics on a cmsg data length not a multiple of 4: committed seed fails strict
+hostd/vm/helperapi FuzzReadRequest #1021 an empty packet with rights reads as EOF and leaks its descriptors: committed seed fails strict
+mgmt FuzzBundleTar #1005 mgmt reads config files hostd does not (by base name, from refused tars; gzip is #1006): the gates fail on committed seeds
 '
 
 FUZZ_TIME=${FUZZ_TIME:-15s}

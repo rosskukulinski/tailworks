@@ -61,6 +61,9 @@ type Config struct {
 	// UIDBase: VM slot n runs as uid/gid UIDBase+n.
 	UIDBase int `json:"uidBase"`
 	MaxVMs  int `json:"maxVMs"`
+	// MaxConns caps the connections served at once (one per VM, one per
+	// base snapshot, pings). 0: MaxVMs + 64.
+	MaxConns int `json:"maxConns,omitempty"`
 	// Instance distinguishes helpers sharing a host (resource names are
 	// "tw<Instance>-<slot>"; startup cleanup only touches its own).
 	Instance string `json:"instance"`
@@ -91,9 +94,14 @@ type Server struct {
 
 	mu    sync.Mutex
 	slots map[int]bool
-	vols  *volumes
+	vols  volumeStore
 	conns map[*net.UnixConn]bool
 	wg    sync.WaitGroup
+	// connection limits (conncap_linux.go): served connections, refusals
+	// in flight per uid, and the first-packet deadline (0: the default).
+	serving     int
+	refusing    map[int]int
+	firstPacket time.Duration
 	// running VMs by jail ID, and base snapshots by ID (each owned by the
 	// connection that made it)
 	sessions map[string]*session
@@ -290,8 +298,8 @@ func (s *Server) sandboxedPeer(pid int) bool {
 // connection, and the peer would read the reset instead of the refusal.
 // Its fds, if any, are discarded by the kernel. A peer that sends nothing
 // waits out a short deadline.
-func (s *Server) refuse(c *net.UnixConn, msg string) {
-	helperapi.WriteResponse(c, helperapi.Response{Code: helperapi.CodeUnauthorized, Error: msg})
+func (s *Server) refuse(c *net.UnixConn, code, msg string) {
+	helperapi.WriteResponse(c, helperapi.Response{Code: code, Error: msg})
 	c.SetReadDeadline(time.Now().Add(2 * time.Second))
 	c.Read(make([]byte, 1)) // SOCK_SEQPACKET: the rest of the packet is dropped
 }
@@ -333,17 +341,18 @@ func (s *Server) serveConn(c *net.UnixConn) {
 		return
 	}
 	// Decide before reading anything: a peer the helper won't serve gets
-	// one refusal, and none of its bytes are parsed.
-	if !s.allowed(uid) {
-		s.log.Warn("unauthorized helper client", "uid", uid, "pid", pid)
-		s.refuse(c, fmt.Sprintf("uid %d may not use the microVM helper (run `sudo tw host setup --microvm` as that user)", uid))
+	// one refusal, and none of its bytes are parsed; one uid gets at most
+	// maxRefusingPerUID refusals in flight (conncap_linux.go).
+	if code, msg := s.admit(uid, pid); code != "" {
+		if !s.beginRefusal(uid) {
+			return
+		}
+		defer s.endRefusal(uid)
+		s.log.Warn("helper connection refused", "uid", uid, "pid", pid, "code", code, "reason", msg)
+		s.refuse(c, code, msg)
 		return
 	}
-	if s.sandboxedPeer(pid) {
-		s.log.Warn("sandboxed process refused by the helper", "uid", uid, "pid", pid)
-		s.refuse(c, "a sandboxed workload process may not use the microVM helper")
-		return
-	}
+	defer s.unadmit()
 	var vm *session
 	defer func() {
 		if vm != nil {
@@ -351,10 +360,20 @@ func (s *Server) serveConn(c *net.UnixConn) {
 			<-vm.done
 		}
 	}()
-	for {
+	// The first packet must come within firstPacketWait (hostd sends it
+	// right after connecting); after it the connection idles for its VM's
+	// lifetime.
+	c.SetReadDeadline(time.Now().Add(s.firstPacketWait()))
+	for first := true; ; first = false {
 		req, fds, err := helperapi.ReadRequest(c)
 		if err != nil {
+			if first && errors.Is(err, os.ErrDeadlineExceeded) {
+				s.log.Warn("helper client sent nothing; dropped", "uid", uid, "pid", pid)
+			}
 			return
+		}
+		if first {
+			c.SetReadDeadline(time.Time{})
 		}
 		switch req.Op {
 		case "ping":
@@ -599,16 +618,17 @@ func makeScratch(p string, sizeMiB, uid int) error {
 		return err
 	}
 	err = f.Truncate(int64(sizeMiB) << 20)
+	if err == nil {
+		err = f.Chown(uid, uid) // the open file, never the path
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := runStdin(nil, "mkfs.ext4", "-q", "-F", "-O", "^has_journal", "-E", "lazy_itable_init=1,nodiscard", "-m", "0", "-L", "tw-scratch", p); err != nil {
-		return err
-	}
-	return os.Chown(p, uid, uid)
+	_, err = runStdin(nil, "mkfs.ext4", "-q", "-F", "-O", "^has_journal", "-E", "lazy_itable_init=1,nodiscard", "-m", "0", "-L", "tw-scratch", p)
+	return err
 }
 
 // pidsController reports whether the VM cgroups can take pids.max.
@@ -681,11 +701,11 @@ func copyFile(src *os.File, dst string, uid, gid int) error {
 		return err
 	}
 	_, err = io.Copy(out, io.NewSectionReader(src, 0, st.Size()))
+	if err == nil {
+		err = out.Chown(uid, gid) // the open file, never the path
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
-	if err != nil {
-		return err
-	}
-	return os.Chown(dst, uid, gid)
+	return err
 }

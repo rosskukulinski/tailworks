@@ -1,7 +1,7 @@
-# ADR-mgmt-replicas: mgmt replicas coordinate only through the shared store: its clock, conditional writes, intents in the change's transaction, and store leases for background work
+# ADR-068: tw-mgmt replicas coordinate only through the shared store: its clock, conditional writes, intents in the change's transaction, and store leases for background work
 
 **Date:** 2026-12-12
-**Status:** Proposed (branch `adr-mgmt-replicas-897`, issue #897). Built:
+**Status:** Accepted 2026-12-13 (issue #897). Built:
 every decision below is in master and was found and fixed by the
 multi-replica chaos loop ([LEDGER](../../../e2e/multimgmt/LEDGER.md),
 F1–F22); this ADR records it. The invariants run in `make e2e-multimgmt`,
@@ -266,6 +266,13 @@ design.
 - **The re-derivation cost ADR-011 names still applies** to every new
   state holder (locks, queues, cron, cluster mode); this ADR gives the
   pattern, not the proof.
+- **Residual risks not yet tracked** (no issue yet): the admin records
+  above, and the migration lock. `migrate` takes and releases its
+  Postgres advisory lock through the connection pool (`mgmt/sqlstore.go`,
+  `pg_advisory_lock` on `db.ExecContext`). That works only because
+  migration runs on one goroutine, so the pool hands back the same
+  connection; pinning a connection (`db.Conn`) removes the fragility
+  (LEDGER, H01 note). Not a bug today.
 
 *Lesson:* every fix in F1–F22 turned an assumption that one process
 decides into a conditional write or an intent in the store. A design

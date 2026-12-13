@@ -123,6 +123,13 @@ heartbeat while mgmt is down
   host's disk. Classes marked `"fence": "never"` keep serving like
   stateless workloads.
 
+`tw upgrade` counts those workloads before it stops anything (the
+deployments with `fence` set in `GET /v1/deployments` that are not
+stopped, superseded or failed) and, when there are any, prints one line on
+stderr right before the stop:
+`warning: 2 stateful workloads pause if mgmt is down longer than 30 s (fence); see docs/upgrading.md`.
+`tw upgrade --plan` lists the same line among the plan's warnings.
+
 A restart under 30 s costs stateful workloads nothing. Whether
 `tw upgrade` fits in it depends on the machine, on how the service
 manager restarts tailworks and on the store migrations the release runs

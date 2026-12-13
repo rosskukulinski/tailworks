@@ -269,7 +269,10 @@ DO (workerd, any tier) ── ctx.container (polyfill in the generated wrapper)
   `exec-exit`, `log`. A connection opens with a `hello` line carrying the
   boot's control token (`GuestConfig.CtlToken`, 256 random bits, on the
   config drive only); the host closes any connection without it, so nothing
-  but guestd can open, replace or forge the channel. guestd reconnects
+  but guestd can open, replace or forge the channel (container processes
+  can't open vsock at all, and a workerd guest's workerd runs as an
+  unprivileged user that can't read the drive, root-only once guestd has
+  read it, or guestd's memory). guestd reconnects
   whenever its connection dies (it always has; a vsock transport reset
   around a VMM snapshot would cause one), and an authenticated reconnect
   replaces the channel (DO guests too).

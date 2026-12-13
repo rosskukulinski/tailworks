@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"events\":[{\"event\":\"a\\u0000b\",\"outcome\":\"c\"},{\"event\":\"a\",\"outcome\":\"b\\u0000c\"}]}")

@@ -1,8 +1,9 @@
 # CI: the hermetic gates on every PR, on the merge queue, and on master.
 #
-#   lint   `make lint`: gofmt, go vet (every build tag), api-check (generated
-#          files current), compat-check, changes-check (release-note
-#          fragments, against the merge base), check-secrets.
+#   lint   `make lint`: gofmt, go vet and staticcheck (linux and darwin,
+#          every build tag), govulncheck, api-check (generated files
+#          current), compat-check, changes-check (release-note fragments,
+#          against the merge base), check-secrets.
 #   test   `make test`: Go unit + integration tests with -race (testcontrol,
 #          local DERP/STUN, stock workerd) and the JS package tests.
 #   suite  the fast, deterministic suites, one matrix job each so they run

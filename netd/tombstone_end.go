@@ -14,6 +14,10 @@ import (
 // state dir, so the tombstone must end first: otherwise the old node keeps
 // running on that dir and, when its timer fires, removes the new node's
 // state. Create ends it early; the timer then does nothing.
+//
+// A kill with KillOptions.Linger ends the same way. hostd's fence lingers
+// with KeepState (#1101), and its node rejoins from that dir when the
+// workload comes back here, possibly while the old node is still up.
 
 // tombstoneEnd ends one kill's tombstone, once (zero value: no tombstone).
 type tombstoneEnd struct {
@@ -61,3 +65,9 @@ func (r *Registry) endTombstoneOf(id string) {
 		o.tomb.now()
 	}
 }
+
+// EndLinger closes the node of the killed object id now, if a Linger (or a
+// Tombstone) still keeps it up, and returns once it is closed. Create does
+// the same, but its caller may hold a lock that a node's close (~200 ms)
+// should not be held under: hostd calls this first (#1101).
+func (r *Registry) EndLinger(id string) { r.endTombstoneOf(id) }

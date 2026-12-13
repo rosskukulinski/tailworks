@@ -221,9 +221,6 @@ func (c *stockClient) get(ctx context.Context, magicDNS string) []byte {
 	for time.Now().Before(dl) {
 		if ip == "" {
 			st, err := c.status(ctx)
-			if err != nil {
-				last = err.Error()
-			}
 			for _, p := range st.Peer {
 				if strings.EqualFold(p.DNSName, want) && len(p.TailscaleIPs) > 0 {
 					ip = p.TailscaleIPs[0]
@@ -231,6 +228,9 @@ func (c *stockClient) get(ctx context.Context, magicDNS string) []byte {
 			}
 			if ip == "" {
 				last = magicDNS + " is not in the client's netmap"
+				if err != nil {
+					last = "tailscale status: " + err.Error()
+				}
 				time.Sleep(time.Second)
 				continue
 			}

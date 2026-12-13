@@ -629,7 +629,6 @@ func (v *vmBurster) all() map[string]bool {
 func (v *vmBurster) burst(host string) string {
 	type res struct {
 		wl, err string
-		src     string
 	}
 	out := make([]res, v.n)
 	var wg sync.WaitGroup

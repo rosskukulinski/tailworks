@@ -3,6 +3,7 @@ package hostd_test
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -22,26 +23,8 @@ import (
 // copy kept answering open sockets for up to 3 s after the revoke.
 func TestFenceClosesOpenWebSockets(t *testing.T) {
 	t.Parallel()
-	s := startSuiteCapsOpts(t, fakemgmt.Config{}, tailcfg.PeerCapMap{nettest.TestCap: []tailcfg.RawMessage{nettest.TestCapValue}}, nil)
+	s, _, ws := openWSFence(t)
 	e := s.e
-	dep := e.Deploy(hostdtest.Fixture("wsfence"), "wsfence", nil)
-	wl := e.WaitActive("wsfence", dep, 60*time.Second)
-	s.waitPeer(wl.IP)
-
-	var ws *websocket.Conn
-	for i := 0; ; i++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		c, _, err := websocket.Dial(ctx, "ws://"+wl.IP+"/ws", &websocket.DialOptions{HTTPClient: s.client.HTTPClient(0)})
-		cancel()
-		if err == nil {
-			ws = c
-			break
-		}
-		if i > 50 {
-			t.Fatalf("dial: %v", err)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
 	defer ws.CloseNow()
 
 	// Each reply is the echo of a numbered message, so it is judged by when
@@ -138,6 +121,10 @@ func TestFenceClosesOpenWebSockets(t *testing.T) {
 			t.Fatal("h1 never stopped the workload after the move")
 		}
 	}
+	// 10 s is not a bound under test, only how long to wait for a close
+	// that should take milliseconds (the bounds below). The socket stays
+	// open only if no RST from the fenced node reaches this client while
+	// the node is up (#1101, TestFenceResetsCallerAfterLostRST).
 	var closedAt time.Time
 	select {
 	case closedAt = <-closed:
@@ -169,5 +156,90 @@ func TestFenceClosesOpenWebSockets(t *testing.T) {
 	}
 	if closedAt.Sub(revoked) > closeBound {
 		t.Errorf("the open WebSocket was closed %v after the revoke, want ≤ %v", closedAt.Sub(revoked), closeBound)
+	}
+}
+
+// TestFenceResetsCallerAfterLostRST (#1101): the fence resets a caller's
+// open connection with one RST, sent at the abort. netd used to close the
+// fenced node KillFlushDelay (50 ms) later. A RST that had not left by
+// then (a loaded runner: load ~32 when #1101 failed) was dropped with the
+// node, as was one lost on the way, and nothing else could reach the
+// caller: its socket stayed open until its own TCP timeout, minutes
+// later. The abort itself saw the flow every time. The node now lingers
+// (fenceLinger) and netstack answers the caller's next segment with
+// another RST. Here the client loses every RST from the fenced node for
+// lose. Before the fix the socket was never closed (as with 70 ms; with
+// 30 ms, under the 50 ms, it was).
+func TestFenceResetsCallerAfterLostRST(t *testing.T) {
+	t.Parallel()
+	s, ip, ws := openWSFence(t)
+	defer ws.CloseNow()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		for {
+			if _, _, err := ws.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
+	// The caller keeps talking, as in TestFenceClosesOpenWebSockets: the
+	// fenced node answers these segments (and their retransmissions).
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			err := ws.Write(ctx, websocket.MessageText, []byte("hi"))
+			cancel()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	const lose = 500 * time.Millisecond
+	dropped := s.client.LoseRSTs(netip.MustParseAddr(ip), lose)
+	s.e.StartHost("h2")
+	if _, err := s.e.FM.MoveWorkload(s.e.TenantID, "wsfence", "h2"); err != nil {
+		t.Fatal(err)
+	}
+	// Not a bound under test: with the fix the reset comes about lose
+	// after the revoke; without it, never.
+	moved := time.Now()
+	select {
+	case <-closed:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("the open WebSocket to the fenced copy was not reset within 30 s of the move (%d RSTs from it lost)", dropped())
+	}
+	t.Logf("reset %v after the move; %d RSTs from the fenced node lost", time.Since(moved).Round(time.Millisecond), dropped())
+	if dropped() == 0 {
+		t.Fatal("no RST from the fenced node was lost: this did not test a lost RST")
+	}
+}
+
+// openWSFence deploys the wsfence fixture on h1 and opens a WebSocket to its
+// Room object through the workload's node, at ip.
+func openWSFence(t *testing.T) (s *suite, ip string, ws *websocket.Conn) {
+	t.Helper()
+	s = startSuiteCapsOpts(t, fakemgmt.Config{}, tailcfg.PeerCapMap{nettest.TestCap: []tailcfg.RawMessage{nettest.TestCapValue}}, nil)
+	dep := s.e.Deploy(hostdtest.Fixture("wsfence"), "wsfence", nil)
+	wl := s.e.WaitActive("wsfence", dep, 60*time.Second)
+	s.waitPeer(wl.IP)
+	for i := 0; ; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		c, _, err := websocket.Dial(ctx, "ws://"+wl.IP+"/ws", &websocket.DialOptions{HTTPClient: s.client.HTTPClient(0)})
+		cancel()
+		if err == nil {
+			return s, wl.IP, c
+		}
+		if i > 50 {
+			t.Fatalf("dial: %v", err)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }

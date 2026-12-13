@@ -27,6 +27,13 @@ Last update: 2026-12-12 PT. Fix #1007: a `_redirects` path destination can no lo
 
 ## Tests
 
+- Merge of origin/master after #1008 landed: one conflict, the header
+  comment of `assets-router.test.mjs` (both branches rewrote the "findings
+  are gated" line); resolved to say no finding is open. After it:
+  `TW_FUZZ_STRICT=1 node --test hostd/gen/js/test/assets-router.test.mjs`
+  14 pass, 0 fail; `node --test hostd/gen/js/test/*.test.mjs` 16 pass.
+  Go packages could not build locally (disk full again); CI covers them.
+
 - `TW_FUZZ_STRICT=1 node --test hostd/gen/js/test/assets-router.test.mjs`:
   10 pass. The 3 failures are the #1008 gate (`html-redirect-dead-end`),
   as expected until #1008 lands. Same with `TW_PROP_RUNS=2000`.

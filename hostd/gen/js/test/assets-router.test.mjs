@@ -17,9 +17,12 @@
 //   - placeholder and splat captures round-trip into the destination;
 //   - a Location never carries CR or LF; ETag / If-None-Match as documented.
 //
-// Findings (issue #1008) are gated: TW_FUZZ_STRICT=1 fails
-// them, by default they are reported as diagnostics so make test stays
-// green, as the Go fuzz harnesses do (security/audit-2026-12/fuzzing.md §2).
+// Open findings are gated: TW_FUZZ_STRICT=1 fails them, by default they
+// are reported as diagnostics so make test stays green, as the Go fuzz
+// harnesses do (security/audit-2026-12/fuzzing.md §2). None is open now:
+// the fixed findings (issue #1007, a path destination stays on this site;
+// issue #1008, html_handling redirects keep the path encoded) are plain
+// assertions.
 //
 // The rules' regexps are compiled here as hostd/bundle/assetrules.go
 // compilePattern does; the fixture of the Go ↔ JS differential
@@ -600,50 +603,66 @@ test("an html_handling redirect chain ends at a file", async () => {
       for (const o of out) {
         if (!isRedirect(o) || o.q.method !== "GET") continue;
         const f = await follow(r, env, o.url, { props: { router: sc.routerMode } });
-        gate(!f.broken && f.res.status === 200, "html-redirect-dead-end", `${f.chain.join(" -> ")} answers ${f.res.status} (issue #1008)`);
+        assert.ok(!f.broken && f.res.status === 200, `${f.chain.join(" -> ")} answers ${f.res.status} (issue #1008)`);
       }
     }),
     { numRuns: RUNS },
   );
 });
 
-// Committed example (issue #1008): html_handling redirects carry the
-// decoded path, so a file whose name holds "%", "?" or "#" redirects to a
-// URL that does not come back to it.
-test("finding: html_handling redirects emit the decoded path", async () => {
-  const manifest = { "/100%.html": "a".repeat(32), "/q?.html": "b".repeat(32), "/a#b.html": "c".repeat(32) };
-  const cfg = { htmlHandling: "auto-trailing-slash", notFound: "none", runWorkerFirst: false, assetsOnly: true, redirects: [], headers: [] };
-  const r = await router(manifest, cfg);
-  const env = filesEnv(manifest, []);
-  for (const [p, want] of [
+// Regression (issue #1008): html_handling works on the decoded path, and
+// its redirect target is re-encoded segment by segment (as Cloudflare's
+// asset worker does), so a file whose name holds "%", "?", "#" or
+// non-ASCII redirects to a URL that comes back to it, with the request's
+// query kept. Before the fix the Location was the decoded name (/100%,
+// /q?, /a#b), and a name outside Latin-1 made Node's Headers throw.
+const ODD = {
+  "/100%.html": "a".repeat(32),
+  "/q?.html": "b".repeat(32),
+  "/a#b.html": "c".repeat(32),
+  "/caf\u00e9.html": "d".repeat(32),
+  "/\u65e5/index.html": "e".repeat(32),
+};
+const ODD_REDIRECTS = {
+  "auto-trailing-slash": [
     ["/100%25.html", "/100%25"],
     ["/q%3F.html", "/q%3F"],
     ["/a%23b.html", "/a%23b"],
-  ]) {
-    const res = await r.fetch(new Request("http://assets.test" + p), env, { props: {} });
-    assert.equal(res.status, 307, p);
-    const loc = res.headers.get("location");
-    const hop = await r.fetch(new Request(new URL(loc, "http://assets.test")), env, { props: {} });
-    gate(loc === want && hop.status === 200, "html-redirect-dead-end", `${p} redirects to ${loc} (want ${want}), which answers ${hop.status} (issue #1008)`);
-  }
-});
-
-// Committed example (issue #1008): the same redirect for a file name
-// outside Latin-1.
-// workerd sends the decoded name as raw UTF-8 in the Location (browsers
-// tolerate it); Node's Headers, a WebIDL ByteString, throw a TypeError.
-// A percent-encoded Location would be ASCII in both.
-test("finding: a non-ASCII file name's html_handling redirect is not percent-encoded", async () => {
-  const manifest = { "/\u65e5/index.html": "d".repeat(32) };
-  const cfg = { htmlHandling: "auto-trailing-slash", notFound: "none", runWorkerFirst: false, assetsOnly: true, redirects: [], headers: [] };
-  const r = await router(manifest, cfg);
-  let loc = null;
-  let err = null;
-  try {
-    const res = await r.fetch(new Request("http://assets.test/%E6%97%A5/index.html"), filesEnv(manifest, []), { props: {} });
-    loc = res.headers.get("location");
-  } catch (e) {
-    err = e;
-  }
-  gate(loc === "/%E6%97%A5/", "html-redirect-dead-end", `/%E6%97%A5/index.html: ${err ? `the router threw ${err.name}: ${err.message}` : `Location ${loc}`} (issue #1008)`);
-});
+    ["/caf%C3%A9.html", "/caf%C3%A9"],
+    ["/caf%c3%a9.html", "/caf%C3%A9"],
+    ["/%E6%97%A5/index.html", "/%E6%97%A5/"],
+    ["/%E6%97%A5", "/%E6%97%A5/"],
+    ["/100%25.html?x=1", "/100%25?x=1"],
+  ],
+  "drop-trailing-slash": [
+    ["/100%25.html", "/100%25"],
+    ["/q%3F.html", "/q%3F"],
+    ["/a%23b.html", "/a%23b"],
+    ["/caf%C3%A9.html", "/caf%C3%A9"],
+    ["/%E6%97%A5/index.html", "/%E6%97%A5"],
+    ["/%E6%97%A5/", "/%E6%97%A5"],
+  ],
+  "force-trailing-slash": [
+    ["/100%25.html", "/100%25/"],
+    ["/q%3F", "/q%3F/"],
+    ["/a%23b.html", "/a%23b/"],
+    ["/caf%C3%A9.html", "/caf%C3%A9/"],
+    ["/%E6%97%A5/index.html", "/%E6%97%A5/"],
+    ["/%E6%97%A5", "/%E6%97%A5/"],
+  ],
+};
+for (const [mode, cases] of Object.entries(ODD_REDIRECTS)) {
+  test(`html_handling ${mode} redirects keep the path percent-encoded`, async () => {
+    const cfg = { htmlHandling: mode, notFound: "none", runWorkerFirst: false, assetsOnly: true, redirects: [], headers: [] };
+    const r = await router(ODD, cfg);
+    const env = filesEnv(ODD, []);
+    for (const [p, want] of cases) {
+      const res = await r.fetch(new Request("http://assets.test" + p), env, { props: {} });
+      assert.equal(res.status, 307, p);
+      const loc = res.headers.get("location");
+      assert.equal(loc, want, p);
+      const hop = await r.fetch(new Request(new URL(loc, "http://assets.test")), env, { props: {} });
+      assert.equal(hop.status, 200, `${p} -> ${loc}`);
+    }
+  });
+}

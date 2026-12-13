@@ -39,7 +39,7 @@ watch each upstream that ships in it:
 | Go modules and the Go toolchain | `go.mod`, `tools/go.mod` | `make vulncheck` (govulncheck, run by `make lint`), Dependabot alerts, golang-announce |
 | npm packages | `package-lock.json`, `e2e/*/package-lock.json` | Dependabot alerts, `npm audit` |
 | workerd | `package.json`, `internal/version/workerd.go` | the workerd GitHub releases and security advisories; for the V8 inside it, Chrome's stable-channel release notes, watched by the nightly `v8-check` job (see **V8** below) |
-| Tailscale (`tailscale.com`) | `go.mod` | tailscale.com/security-bulletins, govulncheck |
+| Tailscale (`tailscale.com`) | `go.mod`; the stock client it is gated against: `e2e/headscale/stock-client.txt` | tailscale.com/security-bulletins, govulncheck |
 | Firecracker | `guest/inputs.sh` | the Firecracker GitHub releases and security advisories |
 | Guest kernel (6.1 LTS) | `guest/inputs.sh` | the kernel.org stable releases and linux-cve-announce |
 | Ubuntu base (guest rootfs) | `guest/inputs.sh` | Ubuntu Security Notices for 24.04 |
@@ -49,14 +49,22 @@ watch each upstream that ships in it:
 **Routine updates.** Dependabot (`.github/dependabot.yml`) opens grouped
 minor and patch PRs every Monday, one per ecosystem. They go through
 `make lint test` like any PR. tailscale.com and workerd get their own PRs:
-a tailscale.com bump also needs `make e2e-placement` and `make e2e-real`,
-and a workerd bump needs a `workerd` release-note fragment. The pins that
-Dependabot can't see (Go toolchain, Firecracker, kernel, Ubuntu base, the
-sandbox-sdk tags and commits in `guest/images/build-sandbox-images.sh`) are
-checked by hand once a month. A Dependabot PR that moves the
-`cloudflare/sandbox` donor's digest only needs CI; one that moves its
-*version* is a new shim, which `build-sandbox-images.sh` refuses until its
-own 1.0.1 pins move with it (`guest/images/README.md`).
+a tailscale.com bump must pass `make e2e-mixed-client` (the stock-client
+gate, issue #912: a stock Tailscale client and a node built from the new
+tailscale.com reach each other on Headscale; `nightly.yml` runs it every
+night and on every PR that touches `go.mod`, so a Dependabot bump shows its
+result before merge) and also needs `make e2e-placement` and `make
+e2e-real`. When the bump crosses a minor, move
+`e2e/headscale/stock-client.txt` to that minor's stable client in the same
+PR (Headscale v0.29.7 can't connect nodes of different minors,
+`docs/headscale.md`). A workerd bump needs a `workerd` release-note
+fragment. The pins that Dependabot can't see (Go toolchain, Firecracker,
+kernel, Ubuntu base, the sandbox-sdk tags and commits in
+`guest/images/build-sandbox-images.sh`) are checked by hand once a month. A
+Dependabot PR that moves the `cloudflare/sandbox` donor's digest only needs
+CI; one that moves its *version* is a new shim, which
+`build-sandbox-images.sh` refuses until its own 1.0.1 pins move with it
+(`guest/images/README.md`).
 
 **When an advisory affects a release.** It affects us when govulncheck
 reports it as reachable, or when the vulnerable code ships in a tarball or

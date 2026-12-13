@@ -15,7 +15,7 @@ func TestBundleCrons(t *testing.T) {
 		"no triggers":  {map[string]string{"wrangler.jsonc": `{"name":"x"}`}, ""},
 		"jsonc":        {map[string]string{"wrangler.jsonc": `{"triggers":{"crons":["*/5 * * * *", /* c */ "0 18 * * friL",]}}`}, "*/5 * * * *|0 18 * * friL"},
 		"json":         {map[string]string{"wrangler.json": `{"triggers":{"crons":["0 0 * * *"]}}`}, "0 0 * * *"},
-		"shallowest":   {map[string]string{"app/wrangler.jsonc": `{"triggers":{"crons":["0 0 * * *"]}}`, "app/sub/wrangler.jsonc": `{"triggers":{"crons":["bad"]}}`}, "0 0 * * *"},
+		"root only":    {map[string]string{"app/wrangler.jsonc": `{"triggers":{"crons":["0 0 * * *"]}}`, "app/sub/wrangler.jsonc": `{"triggers":{"crons":["bad"]}}`}, ""},
 		"node_modules": {map[string]string{"node_modules/x/wrangler.jsonc": `{"triggers":{"crons":["bad"]}}`}, ""},
 		"bad expr":     {map[string]string{"wrangler.jsonc": `{"triggers":{"crons":["* * * *"]}}`}, "error:want 5 fields"},
 		"sunday zero":  {map[string]string{"wrangler.jsonc": `{"triggers":{"crons":["0 0 * * 0"]}}`}, "error:1 = Sunday"},

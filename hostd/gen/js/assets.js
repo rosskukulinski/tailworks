@@ -167,12 +167,15 @@ function applyHeaders(h, rawPath) {
   for (const [k, v] of custom) h.set(k, v);
 }
 
+// encodePath percent-encodes a decoded path segment by segment.
+const encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+
 async function serveFile(req, env, file, status, rawPath) {
   const etag = '"' + MANIFEST[file] + '"';
   const h = new Headers({ "content-type": contentType(file), etag, "cache-control": "public, max-age=0, must-revalidate" });
   applyHeaders(h, rawPath);
   if (status === 200 && etagMatches(req.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers: h });
-  const r = await env.FILES.fetch("http://assets" + file.split("/").map(encodeURIComponent).join("/"));
+  const r = await env.FILES.fetch("http://assets" + encodePath(file));
   if (!r.ok) return new Response("asset unavailable", { status: 500 });
   if (r.headers.get("content-length")) h.set("content-length", r.headers.get("content-length"));
   return new Response(req.method === "HEAD" ? null : r.body, { status, headers: h });
@@ -218,7 +221,12 @@ export default {
     }
     const r = resolve(p);
     if (r?.serve) return serveFile(req, env, r.serve, 200, raw);
-    if (r?.redirect) return redirect(url, r.redirect);
+    // resolve works on the decoded path, so its redirect target is
+    // re-encoded segment by segment, as Cloudflare's asset worker does
+    // (encodePath): "%", "?", "#" and non-ASCII in a file name stay
+    // escaped (issue #1008). _redirects destinations are not: the tenant
+    // writes those already encoded.
+    if (r?.redirect) return redirect(url, encodePath(r.redirect));
     // A miss. With a Worker, the router hands it to the Worker, except a
     // browser navigation in single-page-application mode, which gets
     // index.html (Cloudflare's assets_navigation_prefers_asset_serving).

@@ -28,10 +28,11 @@ type backupManifest struct {
 	CreatedAt string `json:"createdAt"`
 	StateDir  string `json:"stateDir"`
 	// Store is "sqlite" (mgmt/mgmt.db is in the backup) or "postgres" (it
-	// is not: back the database up with pg_dump).
+	// is not: back the database up with pg_dump); "none" on a joined host,
+	// which has no store (and no mgmt/ in its backup: backup_joined.go).
 	Store string `json:"store"`
 	// Custody is "file" (mgmt/custody is in the backup) or "setec" (the
-	// secrets stay in setec).
+	// secrets stay in setec); "none" on a joined host.
 	Custody string             `json:"custody"`
 	Schema  *mgmt.SchemaStatus `json:"schema,omitempty"`
 	// Hostd is what of <state>/hostd is in the backup (Durable Object
@@ -71,6 +72,10 @@ func cmdBackup(args []string) error {
 		}
 		return fail("not_up", "tw is not set up in "+s.Dir).withFix("tw up")
 	}
+	if s.Cfg.joined() && !*withHostd { // backup_joined.go
+		return fail("bad_request", "--hostd=false leaves nothing to back up on a joined host: its state is its Durable Object storage and R2 bytes, and the control plane is on the mgmt machine").
+			withFix("tw backup   (without --hostd=false)")
+	}
 	dst := *out
 	if dst == "" {
 		dst = filepath.Join(s.Dir, "backups", time.Now().UTC().Format("20060102T150405Z")+"-backup-"+version)
@@ -94,28 +99,36 @@ func cmdBackup(args []string) error {
 		return err
 	}
 	var hb *hostdBackup
-	if *withHostd {
+	switch {
+	case s.Cfg.joined():
+		hb, err = backupJoined(ctx, s, dst) // backup_joined.go: hostd/ and tw.json, no mgmt/
+	case *withHostd:
 		hb, err = backupHostd(ctx, s, dst, mgmtSnapshot) // backup_hostd.go
-	} else {
+	default:
 		err = mgmtSnapshot()
 	}
 	if err != nil {
 		os.RemoveAll(dst)
 		return fail("backup_failed", "backup: "+err.Error())
 	}
+	notIncluded := hostdNotIncluded(filepath.Join(s.Dir, "hostd"), *withHostd)
+	if !s.Cfg.joined() {
+		notIncluded = append(notIncluded, filepath.Join(s.Dir, "mgmt", "registry")+" (container image blobs: copy it separately if you deploy container images)")
+	}
 	m := backupManifest{V: 1, Version: version, CreatedAt: time.Now().UTC().Format(time.RFC3339), StateDir: s.Dir,
-		Store: "sqlite", Custody: custodyName(s.Cfg.Custody), Hostd: hb,
-		NotIncluded: append(hostdNotIncluded(filepath.Join(s.Dir, "hostd"), *withHostd),
-			filepath.Join(s.Dir, "mgmt", "registry")+" (container image blobs: copy it separately if you deploy container images)",
-		)}
+		Store: storeOfState(s), Custody: custodyOfState(s), Hostd: hb, NotIncluded: notIncluded} // backup_joined.go
 	if hb != nil {
 		m.NotIncluded = append(m.NotIncluded, hb.Skipped...)
 	}
-	if !s.Cfg.storeIsSQLite() {
-		m.Store = "postgres"
+	switch m.Store {
+	case storeNone: // a joined host: no store to check, and the control plane is elsewhere
+		m.NotIncluded = append(m.NotIncluded, joinedNotIncluded(s))
+	case "postgres":
 		m.NotIncluded = append(m.NotIncluded, "the Postgres store (pg_dump it at the same time)")
-	} else if st, err := mgmt.CheckSchema(ctx, filepath.Join(dst, "mgmt", "mgmt.db")); err == nil {
-		m.Schema = &st
+	default:
+		if st, err := mgmt.CheckSchema(ctx, filepath.Join(dst, "mgmt", "mgmt.db")); err == nil {
+			m.Schema = &st
+		}
 	}
 	if m.Custody == "setec" {
 		m.NotIncluded = append(m.NotIncluded, "setec custody (the secrets stay in setec)")
@@ -130,6 +143,10 @@ func cmdBackup(args []string) error {
 	os.Chmod(dst, 0o700)
 	res := backupResult{Backup: dst, Manifest: m, Bytes: dirBytes(dst)}
 	emit(f, res, func() {
+		if s.Cfg.joined() {
+			printJoinedBackup(res) // backup_joined.go
+			return
+		}
 		fmt.Printf("✓ backup   %s (%s; store %s, custody %s)\n", dst, humanBytes(res.Bytes), m.Store, m.Custody)
 		if hb != nil {
 			fmt.Printf("✓ hostd    DO storage of %d workload(s) (%d databases), %d R2 blob(s) (%s)\n", len(hb.Workloads), hb.Databases, hb.R2Blobs, humanBytes(hb.R2Bytes))
@@ -171,12 +188,13 @@ func cmdRestore(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := confirmDestroy(f, *yes, "restoring "+pos[0]+" replaces this install's control plane (mgmt's store, custody and tw.json) and, when the backup holds them, its Durable Object storage and R2 bytes with the backup's; every change made after the backup is lost", pos[0], "tw restore "+pos[0],
+	what := "restoring " + pos[0] + " replaces this install's control plane (mgmt's store, custody and tw.json) and, when the backup holds them, its Durable Object storage and R2 bytes with the backup's; every change made after the backup is lost"
+	if stateIsJoined(*f.stateDir) { // backup_joined.go: no control plane here
+		what = "restoring " + pos[0] + " replaces this host's Durable Object storage and R2 bytes with the backup's; every change made after the backup is lost"
+	}
+	if err := confirmDestroy(f, *yes, what, pos[0], "tw restore "+pos[0],
 		"tw backup   (first, to keep what you have now)"); err != nil {
 		return err
-	}
-	if fi, err := os.Stat(filepath.Join(dir, "mgmt")); err != nil || !fi.IsDir() {
-		return fail("bad_request", dir+" is not a tw backup (no mgmt/ directory)").withFix("tw backup --out <dir>, or a tw upgrade backup in <state>/backups/")
 	}
 	var m backupManifest
 	if b, err := os.ReadFile(filepath.Join(dir, backupManifestName)); err == nil {
@@ -188,6 +206,11 @@ func cmdRestore(args []string) error {
 		if fileExists(filepath.Join(dir, "mgmt", "mgmt.db")) {
 			m.Store = "sqlite"
 		}
+	}
+	if joinedBackup(dir, m) { // backup_joined.go: hostd/ and tw.json, no mgmt/ to restore
+		m.Store = storeNone
+	} else if fi, err := os.Stat(filepath.Join(dir, "mgmt")); err != nil || !fi.IsDir() {
+		return fail("bad_request", dir+" is not a tw backup (no mgmt/ directory)").withFix("tw backup --out <dir>, or a tw upgrade backup in <state>/backups/")
 	}
 	if m.Store == "sqlite" && !fileExists(filepath.Join(dir, "mgmt", "mgmt.db")) {
 		return fail("bad_request", dir+" is a SQLite install's backup without its store (mgmt/mgmt.db)")
@@ -201,6 +224,22 @@ func cmdRestore(args []string) error {
 	}
 	if _, act := serviceOf(s); act || s.supervisorAlive() {
 		return fail("already_running", "tailworks is running from "+s.Dir+"; a restore needs it stopped").withFix("tw down", "tw restore "+pos[0]+" --yes", "tw up")
+	}
+	if s.Cfg.joined() {
+		res, err := restoreJoined(s, dir, m) // backup_joined.go: hostd/ only, no fence
+		if err != nil {
+			return err
+		}
+		emit(f, res, func() { printJoinedRestore(res, s) })
+		return nil
+	}
+	if m.Store == storeNone {
+		here := "a control plane (mgmt runs here)"
+		if !s.configured() {
+			here = "not set up"
+		}
+		return fail("bad_request", dir+" is a joined host's backup (its Durable Object storage and R2 bytes; no control plane), and this machine is "+here).
+			withFix("restore it on the joined host it came from: tw down && tw restore " + dir + " --yes && tw up")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()

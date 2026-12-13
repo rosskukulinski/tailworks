@@ -53,7 +53,10 @@ new release there, the supervisor restarts itself and the host agent from
 it. An npm install doesn't upgrade itself, because npm owns its binaries:
 the run shows the host as an operator step and waits until you upgrade it
 there (`tw backup && tw down && npm install -g tailworks@<version> && tw
-up`). `tw status` and `tw doctor` on the host say which applies. Commands that need mgmt (`tw deploy`, `tw host ls`, …)
+up`). `tw status` and `tw doctor` on the host say which applies. `tw backup`
+on the joined host copies its Durable Object storage and R2 bytes (there is
+no control plane there), and `tw restore` on it puts them back
+([INSTALL.md](INSTALL.md#back-up-a-running-install-tw-backup)). Commands that need mgmt (`tw deploy`, `tw host ls`, …)
 run on the mgmt machine or a linked one. `tw up --join` refuses a state
 dir that already holds a control plane, and the flags that only apply to
 one (`--apply-policy`, `--mgmt-hostname`, `--separate-host`, `--local-dev`,

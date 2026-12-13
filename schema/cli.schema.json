@@ -3765,7 +3765,7 @@
     },
     "backup": {
       "type": "object",
-      "description": "tw backup: the new backup directory and its backup.json",
+      "description": "tw backup: the new backup directory and its backup.json (store and custody are none on a joined host: no control plane there)",
       "properties": {
         "backup": { "type": "string" },
         "bytes": { "type": "integer" },
@@ -3776,8 +3776,8 @@
             "version": { "type": "string" },
             "createdAt": { "type": "string" },
             "stateDir": { "type": "string" },
-            "store": { "enum": ["sqlite", "postgres"] },
-            "custody": { "enum": ["file", "setec"] },
+            "store": { "enum": ["sqlite", "postgres", "none"] },
+            "custody": { "enum": ["file", "setec", "none"] },
             "schema": { "type": "object" },
             "notIncluded": { "type": "array", "items": { "type": "string" } }
           },
@@ -3788,11 +3788,11 @@
     },
     "restore": {
       "type": "object",
-      "description": "tw restore: what was restored, where the replaced state was kept, and the restore generation after the fence (SQLite stores)",
+      "description": "tw restore: what was restored, where the replaced state was kept, and the restore generation after the fence (SQLite stores; store none is a joined host's backup: Durable Object storage and R2 bytes, no fence)",
       "properties": {
         "restored": { "type": "string" },
         "safetyBackup": { "type": "string" },
-        "store": { "enum": ["sqlite", "postgres"] },
+        "store": { "enum": ["sqlite", "postgres", "none"] },
         "restoreGeneration": { "type": "integer" }
       },
       "required": ["restored", "store"]

@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
-	"github.com/tailscale/hujson"
 )
 
 // bundleNodeCrons reads a Node-runtime bundle's cron triggers
@@ -17,7 +16,7 @@ func bundleNodeCrons(files map[string][]byte) (crons []string, ok bool, err erro
 	if !has {
 		return nil, false, nil
 	}
-	std, err := hujson.Standardize(b)
+	std, err := standardJSON(b)
 	if err != nil {
 		return nil, false, nil // BundleConfig reports it
 	}

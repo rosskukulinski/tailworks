@@ -12,7 +12,6 @@ import (
 	"github.com/rosskukulinski/tailworks/internal/container"
 	"github.com/rosskukulinski/tailworks/internal/cron"
 	"github.com/rosskukulinski/tailworks/internal/publicspec"
-	"github.com/tailscale/hujson"
 )
 
 // TwConfig is the part of tailworks.jsonc mgmt reads.
@@ -128,11 +127,10 @@ func (c *TwConfig) PublicConfig() (*DeploymentPublic, error) {
 	return &DeploymentPublic{Spec: sp, Classes: classes}, nil
 }
 
-// ParseTwConfig parses tailworks.jsonc (JSONC/HuJSON).
+// ParseTwConfig parses tailworks.jsonc (JSONC/HuJSON) with hostd's bounded
+// reader (standardJSON); b is not modified.
 func ParseTwConfig(b []byte) (*TwConfig, error) {
-	// Standardize rewrites its argument in place (comments become spaces);
-	// copy so the caller's bytes (tailworks.jsonc as shipped) keep their comments.
-	std, err := hujson.Standardize(append([]byte(nil), b...))
+	std, err := standardJSON(b)
 	if err != nil {
 		return nil, fmt.Errorf("tailworks.jsonc: %w", err)
 	}
@@ -173,7 +171,7 @@ func BundleStateful(bundle []byte) (stateful bool, reason string) {
 		if !ok {
 			continue
 		}
-		std, err := hujson.Standardize(b)
+		std, err := standardJSON(b)
 		var w struct {
 			DurableObjects struct {
 				Bindings []struct {
@@ -233,7 +231,7 @@ func BundleCrons(bundle []byte) ([]string, error) {
 		if !ok {
 			continue
 		}
-		std, err := hujson.Standardize(b)
+		std, err := standardJSON(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}
@@ -268,7 +266,7 @@ func BundleContainers(bundle []byte) ([]container.Class, error) {
 		if !ok {
 			return nil, nil
 		}
-		s, err := hujson.Standardize(b)
+		s, err := standardJSON(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}

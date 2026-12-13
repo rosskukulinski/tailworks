@@ -10,7 +10,6 @@ import (
 
 	"github.com/rosskukulinski/tailworks/internal/svcbind"
 	v1 "github.com/rosskukulinski/tailworks/mgmt/api/v1"
-	"github.com/tailscale/hujson"
 )
 
 // Service bindings (ADR-service-bindings): a host resolves a workload's
@@ -39,7 +38,7 @@ func BundleServices(bundle []byte) ([]svcbind.Binding, error) {
 		if !ok {
 			continue
 		}
-		std, err := hujson.Standardize(b)
+		std, err := standardJSON(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}

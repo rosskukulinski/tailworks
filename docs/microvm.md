@@ -96,7 +96,11 @@ tw doctor                                     # "microvm_tier: ok"
   whatever its uid (process-tier workloads run as your user too). The marks
   it looks for are `no_new_privs` plus a seccomp filter; the unit `tw up
   --service` writes for tw-hostd sets neither, and a drop-in that adds both
-  makes the helper refuse tw-hostd as well;
+  makes the helper refuse tw-hostd as well. It serves at most `maxConns`
+  connections at once (`vmhelper.json`; default `maxVMs` + 64: one per VM,
+  one per base snapshot, and `tw doctor`'s pings), drops a connection that
+  sends nothing for ten seconds, and answers a uid it refuses at most eight
+  at a time;
 - adds you to the `kvm` group (tailworks itself doesn't depend on it);
 - reserves 2 MiB **huge pages** for guest RAM (`/etc/sysctl.d/60-tw-microvm.conf`;
   default enough for 4 VMs, at most ¼ of RAM; `--hugepages N`). Under nested

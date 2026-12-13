@@ -113,11 +113,16 @@ func (t *Throttle) apply(fn func(s *ThrottleState)) error {
 	})
 }
 
+// refill credits the tokens earned since s.Last. Last is stored in whole
+// ms, so elapsed time is counted in whole ms too: crediting from the
+// truncated Last to the precise now counted each call's sub-ms remainder
+// again on the next call, up to 1 ms of extra budget per call (#956).
 func refill(s *ThrottleState, now time.Time, burst float64) {
-	if el := now.Sub(time.UnixMilli(s.Last)); el > 0 {
+	ms := now.UnixMilli()
+	if el := time.Duration(ms-s.Last) * time.Millisecond; el > 0 {
 		s.Tokens = min(burst, s.Tokens+el.Minutes()*s.Rate)
 	}
-	s.Last = now.UnixMilli()
+	s.Last = ms
 }
 
 // Reserve takes a token if one is available and returns 0, or returns how

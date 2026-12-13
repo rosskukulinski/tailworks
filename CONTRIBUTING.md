@@ -24,8 +24,9 @@ ADR. How the pieces fit together: [docs/concepts.md](docs/concepts.md).
 ## Before you open a pull request
 
 1. Merge `origin/master` into your branch, then run `make lint test`.
-   CI runs the same two on every pull request, and master only accepts a
-   branch that is up to date with it.
+   CI runs the same two on every pull request, and master accepts a pull
+   request once its `ci-ok` check passes (the branch doesn't have to be up
+   to date with master).
 2. Run the extra suites for what you touched. The table in
    [AGENTS.md › Definition of done](AGENTS.md#definition-of-done-before-you-open-or-merge-a-pr)
    lists them (`make test-pg` for the mgmt store, `make e2e-queues` for

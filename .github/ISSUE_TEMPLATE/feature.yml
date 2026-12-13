@@ -1,0 +1,37 @@
+name: Feature request
+description: Propose a change to tw or tailworks.
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you're trying to do, and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The proposed change
+    validations:
+      required: true
+  - type: input
+    id: touches
+    attributes:
+      label: Which doc or command it touches
+      placeholder: e.g. tw deploy, docs/queues.md
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Cloudflare surface or tw-only?
+      options:
+        - A Cloudflare surface (link its COMPAT.md row below)
+        - tw-only
+    validations:
+      required: true
+  - type: input
+    id: compat-row
+    attributes:
+      label: COMPAT.md row
+      description: For a Cloudflare surface, a link to its row in [docs/COMPAT.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/COMPAT.md).

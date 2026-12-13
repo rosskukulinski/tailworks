@@ -1,6 +1,6 @@
 # Debugging in tw dev
 
-`tw dev` runs your app on the same tw-hostd, netd and workerd as a deployed
+`tw dev` runs your app on the same tw-hostd, [netd](concepts.md#netd) and workerd as a deployed
 host, with no tailnet. This page covers how to start it, then the
 debugging tools it has in common with
 `wrangler dev`: source-mapped exception stacks, `req.url`, the V8 inspector

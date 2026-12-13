@@ -56,6 +56,12 @@ default `tw up` runs the host agent inside mgmt's process, so there is
 one process and one infrastructure node. `tw host add` adds more hosts,
 each with its own `tag:tw-host` node.
 
+### netd
+The per-tenant network layer inside `tw-hostd`. It runs each object's
+tailnet node (tsnet), keeps the registry of those nodes, attributes every
+incoming request to its verified caller, and sends the object's outbound
+calls from the object's own node. Each tenant has its own netd registry.
+
 ### Workload
 One deployed app: the `name` in `tailworks.jsonc`. Cloudflare calls it a
 **Worker**. A workload has its own node, tagged with `tailnet.tags` and named after
@@ -93,7 +99,7 @@ own code, not a VM boundary: see
 Each workload in its own virtual machine: Firecracker on Linux with KVM,
 Virtualization.framework on macOS. Set `"tier": "microvm"` in `tailworks.jsonc`.
 On Linux it needs a one-time `sudo tw host setup --microvm`
-([INSTALL.md](microvm.md#linux-firecracker-kvm)).
+([microvm.md](microvm.md#linux-firecracker-kvm)).
 
 ### Facet mode and plain-DO mode
 Two ways a Durable Object class can run, set per class with `"egress"`.

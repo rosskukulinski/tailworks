@@ -8,6 +8,7 @@ Coding agents: start with the skills. `tw agent setup` installs them for Claude 
 
 - [README](https://github.com/rosskukulinski/tailworks/blob/master/README.md): what tailworks is, the quick start, and the compatibility table
 - [Docs map](https://github.com/rosskukulinski/tailworks/blob/master/docs/README.md): every doc by role and by task (learn, do, look up, understand)
+- [FAQ](https://github.com/rosskukulinski/tailworks/blob/master/docs/faq.md): the questions newcomers ask first (node budget, admin rights, telemetry, sleep and reboots, data and durability, pre-1.0, workerd, wrangler, Windows, Headscale, public access, LLMs, removal, control-plane outages)
 - CLI reference: docs/cli.md (below) has every command and flag; `tw help` groups the commands, `tw <command> --help` shows one
 - [Using tailworks with a coding agent](https://github.com/rosskukulinski/tailworks/blob/master/docs/agents.md): skills, `tw agent setup`, safety rules
 - [Agent skills](https://github.com/rosskukulinski/tailworks/blob/master/agent/skills/tw/SKILL.md): the core skill; the others are next to it in agent/skills/
@@ -74,7 +75,6 @@ Coding agents: start with the skills. `tw agent setup` installs them for Claude 
 
 ## Optional
 
-- [Build status](https://github.com/rosskukulinski/tailworks/blob/master/status/README.md): one file per workstream, with measured results
 - [Contributing](https://github.com/rosskukulinski/tailworks/blob/master/CONTRIBUTING.md): set up, the tests a pull request runs, release-note fragments and status files
 - [Security model](https://github.com/rosskukulinski/tailworks/blob/master/docs/security-model.md): identity, isolation tiers and trust boundaries on one page
 - [Security policy](https://github.com/rosskukulinski/tailworks/blob/master/SECURITY.md): how to report a vulnerability privately

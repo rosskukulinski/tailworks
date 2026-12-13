@@ -57,13 +57,6 @@ func (f *FakeSetec) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Delete removes one entry.
-func (f *FakeSetec) Delete(name string) {
-	f.mu.Lock()
-	delete(f.vals, name)
-	f.mu.Unlock()
-}
-
 // DeletePrefix removes every entry whose name starts with prefix.
 func (f *FakeSetec) DeletePrefix(prefix string) {
 	f.mu.Lock()

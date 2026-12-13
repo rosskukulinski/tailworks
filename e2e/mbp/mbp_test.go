@@ -356,12 +356,12 @@ func TestE2EMbp(t *testing.T) {
 	// (b) install.sh
 	tgz := filepath.Base(tarball)
 	dirName := strings.TrimSuffix(tgz, ".tar.gz")
-	so, se, d, err := r.timed(R, "tar", "-xzf", tgz)
+	_, se, d, err := r.timed(R, "tar", "-xzf", tgz)
 	if err != nil {
 		t.Fatalf("extract: %v %s", err, se)
 	}
 	res.Numbers["extract_ms"] = msOf(d)
-	so, se, d, err = r.timed(R, R+"/"+dirName+"/install.sh")
+	so, se, d, err := r.timed(R, R+"/"+dirName+"/install.sh")
 	if err != nil {
 		t.Fatalf("install.sh: %v\n%s\n%s", err, so, se)
 	}

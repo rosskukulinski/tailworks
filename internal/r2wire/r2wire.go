@@ -24,9 +24,7 @@
 package r2wire
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 )
@@ -52,19 +50,6 @@ type Object struct {
 // newer tailworks.
 var ErrNewer = errors.New("r2wire: written by a newer tailworks")
 
-type entry struct {
-	V   *int   `json:"v"`
-	O   string `json:"o"`
-	K   string `json:"k"`
-	Row struct {
-		Version  string            `json:"version"`
-		Size     int64             `json:"size"`
-		ETag     string            `json:"etag"`
-		Uploaded int64             `json:"uploaded"`
-		HTTP     map[string]string `json:"http"`
-	} `json:"row"`
-}
-
 // Fold replays index entries, in journal order, into the live objects
 // whose keys start with Prefix and sort after After. Keys outside that
 // window are never held, so a fold's memory is that of its answer.
@@ -76,23 +61,12 @@ type Fold struct {
 
 // Add applies one entry.
 func (f *Fold) Add(data []byte) error {
-	var e entry
-	if err := json.Unmarshal(data, &e); err != nil {
-		return fmt.Errorf("r2wire: entry: %w", err)
+	e, err := decodeEntry(data)
+	if err != nil {
+		return err
 	}
-	v := 1
-	if e.V != nil {
-		v = *e.V
-	}
-	if v > Version {
-		return fmt.Errorf("%w: index entry v%d (this one reads up to v%d); upgrade tw-mgmt", ErrNewer, v, Version)
-	}
-	switch e.O {
-	case "put", "del":
-	case "mpu", "part", "mpx":
+	if e.O != "put" && e.O != "del" {
 		return nil
-	default:
-		return fmt.Errorf("%w: unknown index entry op %q (v%d); upgrade tw-mgmt", ErrNewer, e.O, v)
 	}
 	if !strings.HasPrefix(e.K, f.Prefix) || e.K <= f.After {
 		return nil

@@ -72,15 +72,10 @@ func FuzzVerifyMutated(f *testing.F) {
 		if err := releasesig.Verify([]ed25519.PublicKey{fuzzPub}, append([]byte(fuzzMsg), x), sig); err == nil {
 			t.Fatalf("the signature verifies a changed message")
 		}
-		// Known today (ws-fuzzing FZ-03): bytes after the signature blob are
-		// not checked, so a body with a trailing byte still verifies. Strict
-		// mode fails; the default logs.
+		// Bytes after the signature blob are refused (FZ-03).
 		long := pem.EncodeToMemory(&pem.Block{Type: "SSH SIGNATURE", Bytes: append(bytes.Clone(blk.Bytes), x)})
 		if err := releasesig.Verify([]ed25519.PublicKey{fuzzPub}, []byte(fuzzMsg), long); err == nil {
-			if os.Getenv("TW_FUZZ_STRICT") != "" {
-				t.Fatalf("a signature with a trailing byte still verifies (FZ-03)")
-			}
-			t.Logf("a signature with a trailing byte still verifies (FZ-03)")
+			t.Fatalf("a signature with a trailing byte still verifies (FZ-03)")
 		}
 	})
 }
@@ -164,6 +159,12 @@ func FuzzExtractTarGz(f *testing.F) {
 		if b, _ := os.ReadFile(sentinel); string(b) != "keep" {
 			t.Fatalf("extraction modified a file outside the target directory")
 		}
+		// A refused archive leaves no partial tree behind (FZ-04).
+		if xerr != nil {
+			if _, err := os.Lstat(dir); err == nil {
+				t.Fatalf("ExtractTarGz failed (%v) but left %s behind", xerr, dir)
+			}
+		}
 		// macOS puts TempDir under /var, itself a symlink to /private/var, so
 		// compare against the resolved target directory.
 		realDir, err := filepath.EvalSymlinks(dir)
@@ -180,14 +181,10 @@ func FuzzExtractTarGz(f *testing.F) {
 					return nil // dangling in-tree links are allowed
 				}
 				if rel, err := filepath.Rel(realDir, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-					// Known today (ws-fuzzing FZ-04): the post-extraction
-					// check resolves link targets lexically, so a chain
-					// through another in-tree link (s -> ., x -> s/..)
-					// points outside. Strict mode fails; the default logs.
-					if os.Getenv("TW_FUZZ_STRICT") != "" {
-						t.Fatalf("symlink %s resolves outside the target directory: %s", p, real)
-					}
-					t.Logf("symlink %s resolves outside the target directory: %s (FZ-04; ExtractTarGz returned %v)", p, real, xerr)
+					// A chain through another in-tree link (s -> ., x -> s/..)
+					// is refused after it is created; ExtractTarGz then
+					// removes the partial tree (FZ-04).
+					t.Fatalf("symlink %s resolves outside the target directory: %s (ExtractTarGz returned %v)", p, real, xerr)
 				}
 			}
 			if !d.IsDir() && d.Type()&fs.ModeSymlink == 0 && !d.Type().IsRegular() {

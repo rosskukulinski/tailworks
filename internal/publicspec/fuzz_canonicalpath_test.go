@@ -10,7 +10,6 @@ package publicspec_test
 
 import (
 	"net/url"
-	"os"
 	"path"
 	"strings"
 	"testing"
@@ -44,17 +43,6 @@ func FuzzCanonicalPath(f *testing.F) {
 			if p[i] < 0x20 || p[i] == 0x7f {
 				t.Fatalf("accepted a control byte %#x in %q from %q", p[i], p, target)
 			}
-		}
-		if p == "//" {
-			// Known today (ws-fuzzing FZ-08): the trailing-slash trim turns
-			// "//" into "/", so this one all-slash path passes the clean
-			// check and reaches the app as "//". Strict mode fails; the
-			// default logs.
-			if os.Getenv("TW_FUZZ_STRICT") != "" {
-				t.Fatalf("accepted %q from %q", p, target)
-			}
-			t.Logf("CanonicalPath accepts %q (FZ-08)", p)
-			return
 		}
 		if strings.ContainsAny(p, "\\") || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") || strings.Contains(strings.ToLower(u.EscapedPath()), "%5c") {
 			t.Fatalf("accepted a path with an (encoded) slash or backslash: %q (escaped %q) from %q", p, u.EscapedPath(), target)

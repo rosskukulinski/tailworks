@@ -36,7 +36,7 @@ func Line(s string) string { return escape(s, true) }
 // bundler's output): LF and TAB are kept, a CR before LF is dropped, and
 // everything else String escapes is escaped.
 func Text(s string) string {
-	if clean(strings.ReplaceAll(s, "\n", ""), true) {
+	if clean(s, true, true) {
 		return s
 	}
 	lines := strings.Split(s, "\n")
@@ -56,7 +56,7 @@ func Strings(ss []string) []string {
 }
 
 func escape(s string, keepTab bool) string {
-	if clean(s, keepTab) {
+	if clean(s, keepTab, false) {
 		return s
 	}
 	var b strings.Builder
@@ -89,29 +89,41 @@ func escape(s string, keepTab bool) string {
 	return b.String()
 }
 
-// clean is the fast path: most strings need no escaping.
-func clean(s string, keepTab bool) bool {
+// clean is the fast path: most strings need no escaping. keepTab and
+// keepLF say whether a raw TAB or LF may stay; everything else escape
+// would rewrite (other C0, DEL, C1, bidi, invalid UTF-8) makes s unclean.
+func clean(s string, keepTab, keepLF bool) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c >= 0x80 {
-			return cleanUTF8(s[i:])
+			return cleanUTF8(s[i:], keepTab, keepLF)
 		}
-		if (c < 0x20 && !(keepTab && c == '\t')) || c == 0x7f {
+		if !cleanByte(c, keepTab, keepLF) {
 			return false
 		}
 	}
 	return true
 }
 
-func cleanUTF8(s string) bool {
+func cleanUTF8(s string, keepTab, keepLF bool) bool {
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
-		if (r == utf8.RuneError && n == 1) || (r < 0x20 && r != '\t') || r == 0x7f || unsafe(r) {
+		if (r == utf8.RuneError && n == 1) || unsafe(r) || (r < 0x80 && !cleanByte(byte(r), keepTab, keepLF)) {
 			return false
 		}
 		i += n
 	}
 	return true
+}
+
+func cleanByte(c byte, keepTab, keepLF bool) bool {
+	switch {
+	case c == '\t':
+		return keepTab
+	case c == '\n':
+		return keepLF
+	}
+	return c >= 0x20 && c != 0x7f
 }
 
 // unsafe reports the non-ASCII runes String escapes: C1 controls, the

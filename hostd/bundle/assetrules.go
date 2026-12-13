@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Cloudflare's limits for the two files.
@@ -104,6 +105,22 @@ func checkRefs(s string, names []string) error {
 	return nil
 }
 
+// checkField refuses a field holding a control byte (below 0x20, or 0x7f)
+// or invalid UTF-8. The router hands rule values to the Fetch Headers API,
+// which refuses control bytes, and JSON encoding turns invalid UTF-8 into
+// U+FFFD, so the router would match a different path than the file names.
+func checkField(s string) error {
+	if !utf8.ValidString(s) {
+		return fmt.Errorf("%q: invalid UTF-8", s)
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c == 0x7f {
+			return fmt.Errorf("%q: control character %#x", s, c)
+		}
+	}
+	return nil
+}
+
 // ParseRedirects parses a _redirects file.
 func ParseRedirects(b []byte) ([]Redirect, error) {
 	var out []Redirect
@@ -120,6 +137,11 @@ func ParseRedirects(b []byte) ([]Redirect, error) {
 		f := strings.Fields(line)
 		if len(f) != 2 && len(f) != 3 {
 			return nil, fmt.Errorf("_redirects:%d: want `<from> <to> [status]`", n)
+		}
+		for _, x := range f {
+			if err := checkField(x); err != nil {
+				return nil, fmt.Errorf("_redirects:%d: %v", n, err)
+			}
 		}
 		r := Redirect{From: f[0], To: f[1], Status: 302}
 		if len(f) == 3 {
@@ -177,6 +199,9 @@ func ParseHeaders(b []byte) ([]HeaderRule, error) {
 			return nil, fmt.Errorf("_headers:%d: longer than %d characters", n, MaxHeaderLine)
 		}
 		if raw[0] != ' ' && raw[0] != '\t' {
+			if err := checkField(line); err != nil {
+				return nil, fmt.Errorf("_headers:%d: %v", n, err)
+			}
 			re, _, err := compilePattern(line)
 			if err != nil {
 				return nil, fmt.Errorf("_headers:%d: %v", n, err)
@@ -200,6 +225,9 @@ func ParseHeaders(b []byte) ([]HeaderRule, error) {
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 		if !ok || !headerNameRE.MatchString(k) {
 			return nil, fmt.Errorf("_headers:%d: want `Name: value` or `! Name`", n)
+		}
+		if err := checkField(v); err != nil {
+			return nil, fmt.Errorf("_headers:%d: %v", n, err)
 		}
 		out[cur].Set = append(out[cur].Set, [2]string{strings.ToLower(k), v})
 	}

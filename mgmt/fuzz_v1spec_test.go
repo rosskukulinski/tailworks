@@ -43,7 +43,7 @@ package mgmt
 // TW_FUZZ_MISSES=<dir> writes each new (operation, kind) as a corpus file
 // there: that is how the seeds under testdata/fuzz/FuzzV1Spec were collected.
 // The "accepted" misses are the parameters whose spec pattern nothing
-// enforces at runtime (#970); they are tracked from issue #950 (follow-up issue filed with the campaign results).
+// enforces at runtime (#970); they are tracked in issue #1045; the kvwire 500 in #1046.
 //
 // `go test -v -run '^FuzzV1Spec$' ./mgmt/` prints, at the end, the misses by
 // kind and, for every spec-invalid request from a caller the operation
@@ -118,7 +118,7 @@ var fuzzGenericStatus = map[int]bool{400: true, 401: true, 403: true, 404: true,
 // logs, D1 queries and approval decisions to the workload's host, and the
 // fixture host has no push URL, so those calls fail as they would for a
 // host that is down. The spec's default response covers them; the
-// operations that proxy to a host list no 502 of their own (spec drift, reported with #950).
+// operations that proxy to a host list no 502 of their own (spec drift, listed in #1045).
 var fuzzExpected5xx = map[string]bool{"502 host_unavailable": true}
 
 func FuzzV1Spec(f *testing.F) {
@@ -799,7 +799,7 @@ func clipString(s string) string {
 
 // miss records a divergence from the spec, once per (operation, kind): logged
 // by default so the seed run stays green while the fix is pending (issue
-// filed from #950 for "accepted"), fatal under TW_FUZZ_STRICT=1 (make fuzz). With
+// #1045 for "accepted", #1046 for the kvwire 500), fatal under TW_FUZZ_STRICT=1 (make fuzz). With
 // TW_FUZZ_MISSES=<dir> the first input of each (operation, kind) is written
 // there as a corpus file.
 func (env *fuzzSpecEnv) miss(t *testing.T, op *specOp, in fuzzInput, kind, detail string) {
@@ -1077,6 +1077,8 @@ var fuzzV1ShapeSeeds = []fuzzSeed{
 	{"CreateVolumeKeyGrant", fpHost, "{tenant}", "epoch={epoch}", ""},
 	{"CreateVolumeKeyGrant", fpHost, "{tenant}:Support", "epoch={epoch}", ""},
 	{"ReleasePublicName", fpAdmin, "{tenant}\nUPPER", "", ""},
+	{"GetWorkloadPublic", fpAdmin, "{tenant}\nSupport", "", ""},
+	{"GetWorkloadPublic", fpAdmin, "{tenant}\nno-such-workload", "", ""},
 	{"DeletePublicImage", fpAdmin, "..%2Fx", "", ""},
 	{"DeleteContainerReservation", fpHost, "cr%2F..", "", ""},
 	// query parameters
@@ -1141,6 +1143,7 @@ var fuzzV1ShapeSeeds = []fuzzSeed{
 	{"ApplyWorkloadPolicy", fpAdmin, "", "", `{"bundle":"{bundle}","bogus":1}`},
 	{"ApplyWorkloadPolicy", fpAdmin, "", "", ``},
 	{"CreateDeployment", fpAdmin, "", "", `{"tenantID":"{tenant}","workload":"UPPER","bundle":"{bundle}"}`},
+	{"CreateDeployment", fpAdmin, "", "dryRun=true", `{"tenAntID":"{tenant}","workload":"support","bundle":"{bundle}"}`},
 	{"CreateDeployment", fpAdmin, "", "", `{"tenantID":"{tenant}","workload":"support","bundle":"{bundle}","previewAlias":"Bad_Alias"}`},
 	{"CreateDeployment", fpAdmin, "", "", `{"tenantID":"{tenant}","workload":"support","bundle":"not base64!"}`},
 	{"CreateObject", fpHost, "", "", `{"tenantID":"{tenant}","namespace":"SupportAgent","objectName":"fz","epoch":0}`},

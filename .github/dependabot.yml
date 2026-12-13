@@ -42,6 +42,15 @@ updates:
     groups:
       images:
         patterns: ["*"]
+    # A new cloudflare/sandbox version is a new shim donor: build-sandbox-images.sh
+    # and the 1.0.1 pins (hostd/image, internal/registry) must move with it by
+    # hand (docs/RELEASING.md). Dependabot still moves the 1.0.1 digest.
+    ignore:
+      - dependency-name: cloudflare/sandbox
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
 
   # Go: the main module, and tools/ (staticcheck and govulncheck for make lint).
   - package-ecosystem: gomod

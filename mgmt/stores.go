@@ -418,6 +418,9 @@ func (m *Mgmt) AppendStore(ctx context.Context, tenantID, workload, kind, name, 
 	if total > StoreAppendMaxBytes {
 		return StoreAppendResult{}, errf(400, "store_limit", "an append is at most %d bytes (got %d)", StoreAppendMaxBytes, total)
 	}
+	if err := checkStoreEntries(kind, entries); err != nil { // stores_kvcheck.go
+		return StoreAppendResult{}, err
+	}
 	st, err := sj.GetStore(ctx, tenantID, scope, kind, name)
 	switch {
 	case errors.Is(err, ErrNotFound):

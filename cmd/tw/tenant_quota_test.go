@@ -5,8 +5,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rosskukulinski/tailworks/internal/kvwire"
 	"github.com/rosskukulinski/tailworks/mgmt"
 )
+
+// kvEntry is a KV journal entry of exactly n bytes for key ckey: mgmt
+// decodes every entry appended to a kv store (issue #1046), so the quota
+// tests write real entries and still count exact sizes.
+func kvEntry(ckey string, n int) mgmt.StoreEntryIn {
+	pad := n - len(kvwire.Encode(kvwire.Header{Key: ckey}, nil))
+	return mgmt.StoreEntryIn{CKey: ckey, Data: kvwire.Encode(kvwire.Header{Key: ckey}, make([]byte, pad))}
+}
 
 // TestCLITenantQuotas (#120): tw tenant set sets and clears the storage
 // quotas, tw tenant ls shows each tenant's usage against them, and an
@@ -18,7 +27,7 @@ func TestCLITenantQuotas(t *testing.T) {
 	if err != nil || !strings.Contains(out, "storage quotas: stores 1.0 KiB, queues 1.9 MiB, store count 3") {
 		t.Fatalf("set: %v\n%s", err, out)
 	}
-	if _, err := e.m.AppendStore(ctx, e.tenantID, "support", "kv", "cache", "", nil, 0, "", []mgmt.StoreEntryIn{{CKey: "k", Data: make([]byte, 512)}}); err != nil {
+	if _, err := e.m.AppendStore(ctx, e.tenantID, "support", "kv", "cache", "", nil, 0, "", []mgmt.StoreEntryIn{kvEntry("k", 512)}); err != nil {
 		t.Fatal(err)
 	}
 	out, err = e.call(t, cmdTenant, "ls")
@@ -28,7 +37,7 @@ func TestCLITenantQuotas(t *testing.T) {
 	if out, err := e.call(t, cmdTenant, "ls", "--json"); err != nil || !strings.Contains(out, `"maxStoreBytes": 1024`) {
 		t.Fatalf("ls --json: %v\n%s", err, out)
 	}
-	_, err = e.m.AppendStore(ctx, e.tenantID, "support", "kv", "other", "", nil, 0, "", []mgmt.StoreEntryIn{{Data: make([]byte, 600)}})
+	_, err = e.m.AppendStore(ctx, e.tenantID, "support", "kv", "other", "", nil, 0, "", []mgmt.StoreEntryIn{kvEntry("k", 600)})
 	if me, ok := err.(*mgmt.Error); !ok || me.Code != "storage_quota_exceeded" {
 		t.Fatalf("over the quota: %v", err)
 	}
@@ -67,7 +76,7 @@ func TestDoctorStorage(t *testing.T) {
 	if st, d, _ := doctorDataDisk(s); st == "skip" || !strings.Contains(d, "free of") {
 		t.Fatalf("data_disk: %s %s", st, d)
 	}
-	if _, err := e.m.AppendStore(ctx, e.tenantID, "support", "kv", "cache", "", nil, 0, "", []mgmt.StoreEntryIn{{Data: make([]byte, 700)}}); err != nil {
+	if _, err := e.m.AppendStore(ctx, e.tenantID, "support", "kv", "cache", "", nil, 0, "", []mgmt.StoreEntryIn{kvEntry("k", 700)}); err != nil {
 		t.Fatal(err)
 	}
 	if st, d, _ := doctorStoreSizes(s); st != "ok" || !strings.Contains(d, "1 tenants, 1 stores, 0 queues") || !strings.Contains(d, "largest kv support/cache (700 B / 1.0 GiB") {

@@ -213,11 +213,19 @@ other). The flag is saved in tw.json and kept by every later `tw up`, so
   refuses every unix socket outside the workload's own dirs; under
   `-sandbox seatbelt-legacy` it refuses only those under the deny list,
   and hostd doesn't check for the tailscaled socket.)
+- **Your user can reach the root microVM helper's socket**
+  (`/run/tailworks/vmhelper.sock`, which `tw host setup --microvm` installs
+  0666 for hostd's uid): refused in the same cases as the tailscaled
+  socket. The helper itself refuses a sandboxed peer whatever its uid, so
+  this is a second check, not the boundary.
 
-`tw doctor` reports the last two as `host_sockets`: it warns if *your
-user* can reach the system tailscaled's socket or a container engine, or
-is in the docker/podman/lxd groups. To share a host, run tailworks as a
-dedicated user without them.
+`tw doctor` reports the last three as `host_sockets`: it warns if *your
+user* can reach a container engine or is in the docker/podman/lxd groups,
+and if a workload could use the tailscaled or helper socket (no Landlock,
+or a `listen: "unix"` Node app); otherwise it lists those two as info, the
+helper's with its mode. To share a host, run tailworks as a dedicated user
+outside the container engines, with Landlock and Node apps in TCP listen
+mode.
 
 A host whose sandbox works but doesn't confine TCP (Landlock ABI 1–3, or
 macOS with `-sandbox seatbelt-legacy`) **is admitted** as a shared host.

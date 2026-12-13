@@ -216,30 +216,12 @@ func doctorLandlock(s *state) (string, string, string) {
 }
 
 // doctorHostSockets (Linux) lists risky host sockets this user can reach
-// and container-engine group memberships. Container engines are
-// root-equivalent for tailworks itself: warn, and tailworks refuses a second tenant.
-// tailscaled's socket is info only while every workload is denied AF_UNIX
-// (Landlock+seccomp, no unix-listening Node app); otherwise it warns too.
-// tw up --insecure-shared-host overrides the refusal.
+// and container-engine group memberships: the system tailscaled's socket,
+// the root microVM helper's and the container engines'. The verdict is
+// hostSocketsReport (doctor_sockets.go).
 func doctorHostSockets(s *state) (string, string, string) {
 	if runtime.GOOS != "linux" {
 		return "skip", "Linux-only check (on macOS Seatbelt denies sockets under the home dir)", ""
 	}
-	hs := procsb.ScanHostSockets()
-	fix := "run tailworks as a dedicated user that can't reach those sockets and isn't in the docker/podman/lxd groups"
-	if len(hs.Hard) > 0 {
-		d := "this user can reach " + strings.Join(hs.Hard, ", ") + ": root-equivalent for tw-hostd itself, so tailworks serves one tenant only here (tw tenant add refuses unless tw up --insecure-shared-host)"
-		if hs.Tailscaled != "" {
-			d += "; also " + hs.Tailscaled
-		}
-		return "warn", d, fix
-	}
-	if hs.Tailscaled != "" {
-		if why := tailscaledExposed(s, hs.Tailscaled); why != "" {
-			return "warn", hs.Tailscaled + " (this host's tailnet identity) is reachable by this user and " + why + ", so tailworks serves one tenant only here (tw tenant add refuses unless tw up --insecure-shared-host)",
-				fix + ", or enable Landlock and use TCP listen mode for Node apps"
-		}
-		return "info", hs.Tailscaled + " is reachable by this user, blocked for workloads by seccomp (AF_UNIX denied); the host may be shared", ""
-	}
-	return "ok", "this user can't reach the system tailscaled's socket or a container engine (docker/containerd/podman/lxd) and is in none of their groups", ""
+	return hostSocketsReport(procsb.ScanHostSockets(), func(sockets string) string { return tailscaledExposed(s, sockets) })
 }

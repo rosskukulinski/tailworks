@@ -810,10 +810,11 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 //     (procsb.ScanHostSockets Hard): root-equivalent for hostd itself, so
 //     only a dedicated user fixes it;
 //   - this user can reach the system tailscaled's socket (the host's own
-//     tailnet identity) AND some workload could use it: the sandbox is not
+//     tailnet identity) or the root microVM helper's (procsb.HostSockets
+//     ViaUnix) AND some workload could use it: the sandbox is not
 //     Landlock+seccomp, or a Node app listens on a unix socket (that mode
-//     keeps AF_UNIX). With every workload denied AF_UNIX, tailscaled's
-//     socket is out of reach and the host may be shared.
+//     keeps AF_UNIX). With every workload denied AF_UNIX, those sockets
+//     are out of reach and the host may be shared.
 //
 // Config.InsecureSharedHost (tw-hostd -insecure-shared-host) allows all.
 func (h *Host) sharedHostCheck(tenant string, app *bundle.App) error {
@@ -821,16 +822,17 @@ func (h *Host) sharedHostCheck(tenant string, app *bundle.App) error {
 		return nil
 	}
 	hs := h.hostSockets()
+	viaUnix := hs.ViaUnix()
 	var why string
 	switch {
 	case h.sandbox == SandboxNone:
 		why = "this host has no process sandbox (" + h.noSandboxReason() + ")"
 	case len(hs.Hard) > 0:
 		why = "this user can reach " + strings.Join(hs.Hard, ", ") + " (root-equivalent for tw-hostd itself)"
-	case hs.Tailscaled != "" && h.sandbox != SandboxLandlock:
-		why = "this user can reach " + hs.Tailscaled + " (the host's tailnet identity) and the " + h.sandbox + " sandbox doesn't deny unix sockets"
-	case hs.Tailscaled != "" && (nodeListensUnix(app) || h.anyNodeListensUnix()):
-		why = "this user can reach " + hs.Tailscaled + " (the host's tailnet identity) and a Node app listens on a unix socket (that mode keeps AF_UNIX sockets)"
+	case viaUnix != "" && h.sandbox != SandboxLandlock:
+		why = "this user can reach " + viaUnix + " and the " + h.sandbox + " sandbox doesn't deny unix sockets"
+	case viaUnix != "" && (nodeListensUnix(app) || h.anyNodeListensUnix()):
+		why = "this user can reach " + viaUnix + " and a Node app listens on a unix socket (that mode keeps AF_UNIX sockets)"
 	default:
 		return nil
 	}

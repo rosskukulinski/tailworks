@@ -239,6 +239,7 @@ Every `tw doctor` line has a `fix:` when it fails. The ones that need more:
   Landlock (older than 5.13, or `landlock` missing from the `lsm=` boot
   parameter; check `cat /sys/kernel/security/lsm`). Add it to the boot
   parameters, use a newer kernel, or deploy with tier `microvm`.
-- `host_sockets`: your user can reach the system tailscaled's socket or a
-  container engine, so tailworks serves one tenant only
+- `host_sockets`: your user can reach the system tailscaled's socket, the
+  root microVM helper's socket or a container engine, so tailworks serves
+  one tenant only
   ([security-model.md](security-model.md#when-a-host-is-shared-between-tenants)).

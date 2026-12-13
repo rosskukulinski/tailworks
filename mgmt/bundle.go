@@ -286,7 +286,13 @@ func BundleContainers(bundle []byte) ([]container.Class, error) {
 	return container.Parse(wb, tb)
 }
 
-// BundleConfig parses the bundle's root tailworks.jsonc (bundleFiles).
+// errNoTwConfig is BundleConfig's error for a bundle without a root
+// tailworks.jsonc, the one error a deploy that names its namespaces may
+// go on from (configRefusal).
+var errNoTwConfig = errors.New("bundle has no tailworks.jsonc")
+
+// BundleConfig parses the bundle's root tailworks.jsonc (bundleFiles). A
+// bundle without one is errNoTwConfig.
 func BundleConfig(bundle []byte) (*TwConfig, error) {
 	files, err := bundleFiles(bundle, "tailworks.jsonc")
 	if err != nil {
@@ -294,9 +300,22 @@ func BundleConfig(bundle []byte) (*TwConfig, error) {
 	}
 	b, ok := files["tailworks.jsonc"]
 	if !ok {
-		return nil, errors.New("bundle has no tailworks.jsonc")
+		return nil, errNoTwConfig
 	}
 	return ParseTwConfig(b)
+}
+
+// configRefusal is what a deploy and its dry run (PreflightBundle) do with
+// BundleConfig's err, one rule for both so the dry run predicts the deploy
+// (#1089). A request that names its namespaces may leave tailworks.jsonc
+// out: they stand in for its classes. Any other error is 400 bad_bundle,
+// namespaces or not, so a tailworks.jsonc that is there but can't be read
+// is never skipped. nil: go on.
+func configRefusal(err error, namespaces []ClassConfig) error {
+	if err == nil || (errors.Is(err, errNoTwConfig) && len(namespaces) > 0) {
+		return nil
+	}
+	return errf(400, "bad_bundle", "%v", err)
 }
 
 // ParseTTL accepts a Go duration string ("10m") or a number of seconds.

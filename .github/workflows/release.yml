@@ -56,6 +56,9 @@
 #                  not hosted, so the shared Let's Encrypt cache
 #                  (~/.cache/tailworks-e2e/acme) persists between runs and
 #                  the fixed-name Service certificates are reused (#831).
+#                  No certificates (#1060): TestE2EPublic,
+#                  TestRealServiceHTTPS and e2e-svc's https subtest skip;
+#                  letsencrypt.yml runs them weekly on tailnet 3.
 #   mac-cli        real tailnet: e2e-mac, e2e-multi. After `tailnet`: both
 #                  write policy.
 # The Linux jobs run alongside `tailnet` on tailnet 1 (they only read the
@@ -661,15 +664,18 @@ jobs:
         run: scripts/ci-suite.sh make e2e-real
       - name: make e2e-oauth (tw up with an OAuth client, remote deploy)
         run: scripts/ci-suite.sh make e2e-oauth
-      - name: make e2e-public (Funnel ingress)
+      # No TW_TEST_ACME (#1060): the tests that need a Let's Encrypt
+      # certificate skip, and the weekly letsencrypt.yml runs them on
+      # tailnet 3. TestE2EPublic is all Funnel, so this step only checks
+      # that the suite builds and skips; e2e-svc's HTTP checks still run.
+      - name: make e2e-public (Funnel ingress; skips without certificates)
+        env:
+          TW_CI_ALLOW_SKIP: "TestE2EPublic"
         run: scripts/ci-suite.sh make e2e-public
       - name: make e2e-svc (Tailscale Services)
-        run: scripts/ci-suite.sh make e2e-svc
         env:
-          # TestRealServiceHTTPS is off while Let's Encrypt's weekly limit for
-          # the Service name blocks it; turn it back on with #853.
-          TW_E2E_SKIP_SVC_HTTPS: "1"
           TW_CI_ALLOW_SKIP: "TestRealServiceHTTPS"
+        run: scripts/ci-suite.sh make e2e-svc
       - name: make e2e-svc-caps (tailnet 2)
         run: scripts/ci-suite.sh make e2e-svc-caps
       - name: make e2e-mm-svc (two mgmt replicas on Postgres)

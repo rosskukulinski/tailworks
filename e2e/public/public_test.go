@@ -46,6 +46,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/e2e/cliflow"
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/policy"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
 	"github.com/rosskukulinski/tailworks/mgmt"
@@ -217,7 +218,9 @@ func TestE2EPublic(t *testing.T) {
 	if keyFile == "" || tailnet == "" {
 		t.Skip("TW_E2E_API_KEY_FILE / TW_E2E_TAILNET not set")
 	}
-	if !allowedTailnets[tailnet] {
+	// Funnel serves only with a certificate (#1060).
+	acmecache.SkipWithoutCerts(t)
+	if !allowedTailnets[tailnet] && !acmecache.CertTailnet(tailnet) {
 		t.Fatalf("refusing to run against tailnet %q (not in the allow list)", tailnet)
 	}
 	wd, err := nettest.WorkerdBinary()

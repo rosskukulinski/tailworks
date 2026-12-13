@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"tailscale.com/client/local"
 )
 
@@ -21,6 +22,9 @@ import (
 func PrefetchCert(ctx context.Context, lc *local.Client, name string, log *slog.Logger) {
 	name = strings.TrimSuffix(name, ".")
 	if lc == nil || name == "" {
+		return
+	}
+	if acmecache.SkipPrefetch(log) { // test builds without TW_TEST_ACME=1 (#1060)
 		return
 	}
 	go func() {

@@ -544,7 +544,14 @@ func (a *App) ClassNames() []string {
 
 // Unpack reads a tar into memory, rejecting unsafe paths and oversize bundles.
 func Unpack(b []byte) (map[string][]byte, error) {
-	tr := tar.NewReader(bytes.NewReader(b))
+	return UnpackSelect(bytes.NewReader(b), nil)
+}
+
+// UnpackSelect checks a tar exactly as Unpack does (every entry, the total
+// size) but keeps only the files keep accepts (all when keep is nil). mgmt
+// reads a bundle's config files with it, so it reads what hostd runs.
+func UnpackSelect(r io.Reader, keep func(path string) bool) (map[string][]byte, error) {
+	tr := tar.NewReader(r)
 	out := map[string][]byte{}
 	total := 0
 	for {
@@ -568,6 +575,9 @@ func Unpack(b []byte) (map[string][]byte, error) {
 		total += int(h.Size)
 		if total > MaxBundle {
 			return nil, errors.New("bundle: too large")
+		}
+		if keep != nil && !keep(p) {
+			continue
 		}
 		data, err := io.ReadAll(io.LimitReader(tr, h.Size))
 		if err != nil {

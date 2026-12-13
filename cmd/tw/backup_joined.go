@@ -109,7 +109,7 @@ func joinedConfigAt(path string) bool {
 // control plane's tw.json never does, so the second also catches what an
 // older tw took on a joined host: a tw upgrade backup (tw.json alone), and
 // a tw backup whose backup.json says "sqlite" beside an empty mgmt/mgmt.db
-// (#1063). Its hostd/ is right; it is no control plane to restore.
+// (#1063). Its hostd/ is right, and it holds no control plane to restore.
 func joinedBackup(dir string, m backupManifest) bool {
 	return m.Store == storeNone || joinedConfigAt(filepath.Join(dir, "tw.json"))
 }

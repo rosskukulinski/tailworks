@@ -14,8 +14,11 @@ host's Durable Object storage, fs R2 bytes and `tw.json`, with `"store":
 backup --json` and `tw restore --json` output), and `tw restore` of it on
 that host puts `hostd/` back, keeps what it replaced in
 `backups/<time>-before-restore`, leaves `tw.json` and the node state alone
-and runs no fence. `tw restore` refuses a control-plane backup on a joined
-host, and a joined host's backup on the mgmt machine (`bad_request`);
+and runs no fence. A backup an older tw took on a joined host (the one
+that says `"sqlite"`) restores the same way there: `tw restore` goes by its
+`tw.json`. `tw restore` refuses a control-plane backup on a joined host,
+and a joined host's backup, old or new, on the mgmt machine
+(`bad_request`), where it used to replace the store with the empty one;
 `tw backup --hostd=false` is refused on a joined host. `mgmt.CheckSchema`
 (`tw-mgmt migrate --check`) reports a missing SQLite store instead of
 creating an empty one.

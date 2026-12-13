@@ -6,7 +6,9 @@ answer](#my-first-deploy-doesnt-answer), [`tw link` or a linked
 machine](#tw-link-and-linked-machines), [`tw doctor`
 warns](#tw-doctor-warns). Every error code links to its entry in
 [errors.md](errors.md), and `tw docs show errors.md#<code>` prints it
-offline.
+offline. Platform-side symptoms (a host `stale` or fenced, a deploy
+refused with `lease_held`, a degraded store, clock skew, a replica that
+won't start) are in [operations.md](operations.md).
 
 ## `tw up` fails
 
@@ -239,6 +241,7 @@ Every `tw doctor` line has a `fix:` when it fails. The ones that need more:
   Landlock (older than 5.13, or `landlock` missing from the `lsm=` boot
   parameter; check `cat /sys/kernel/security/lsm`). Add it to the boot
   parameters, use a newer kernel, or deploy with tier `microvm`.
-- `host_sockets`: your user can reach the system tailscaled's socket or a
-  container engine, so tailworks serves one tenant only
+- `host_sockets`: your user can reach the system tailscaled's socket, the
+  root microVM helper's socket or a container engine, so tailworks serves
+  one tenant only
   ([security-model.md](security-model.md#when-a-host-is-shared-between-tenants)).

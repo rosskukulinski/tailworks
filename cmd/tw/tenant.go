@@ -231,17 +231,18 @@ func cmdTenantAdd(args []string) error {
 	}
 	// Defence in depth (Linux): sockets this user can reach that would let
 	// a process act as someone else. Container engines are root-equivalent
-	// for tailworks itself: refuse. tailscaled's socket matters only if some
-	// workload could reach it: every workload under Landlock+seccomp is
-	// denied AF_UNIX, except Node apps listening on a unix socket.
+	// for tailworks itself: refuse. tailscaled's socket and the root microVM
+	// helper's matter only if some workload could reach them: every
+	// workload under Landlock+seccomp is denied AF_UNIX, except Node apps
+	// listening on a unix socket.
 	if hs := procsb.ScanHostSockets(); !hs.Empty() && !s.Cfg.InsecureSharedHost {
 		fix := "run tailworks as a dedicated user that can't reach those sockets and isn't in the docker/podman/lxd groups, or (tenants NOT isolated) tw down && tw up --insecure-shared-host"
 		if len(hs.Hard) > 0 {
 			return fail("sandbox_unavailable", "this user can reach "+strings.Join(hs.Hard, ", ")+": root-equivalent for tw-hostd itself, so this host must not serve more than one tenant",
 				"tw doctor lists them under host_sockets").withFix(fix)
 		}
-		if why := tailscaledExposed(s, hs.Tailscaled); why != "" {
-			return fail("sandbox_unavailable", "this user can reach "+hs.Tailscaled+" (this host's tailnet identity) and "+why+", so this host must not serve more than one tenant",
+		if why := tailscaledExposed(s, hs.ViaUnix()); why != "" {
+			return fail("sandbox_unavailable", "this user can reach "+hs.ViaUnix()+" and "+why+", so this host must not serve more than one tenant",
 				"tw doctor lists it under host_sockets").withFix(fix + "; or enable Landlock and use TCP listen mode for Node apps")
 		}
 	}
@@ -439,8 +440,10 @@ func cmdTenantLs(args []string) error {
 }
 
 // tailscaledExposed says why a workload on this host could reach the system
-// tailscaled's socket ("" if none can): the sandbox isn't Landlock+seccomp,
-// or a running Node app listens on a unix socket. It asks tw-hostd.
+// tailscaled's socket or the root microVM helper's (sock: their description,
+// procsb.HostSockets.ViaUnix; "" if none can): the sandbox isn't
+// Landlock+seccomp, or a running Node app listens on a unix socket. It
+// asks tw-hostd.
 func tailscaledExposed(s *state, sock string) string {
 	if sock == "" {
 		return ""

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
-	"github.com/rosskukulinski/tailworks/mgmt"
 )
 
 // TestMM_F9_FenceStatefulOnly (ADR-028 §3): heartbeat loss stops only
@@ -32,16 +31,13 @@ func TestMM_F9_FenceStatefulOnly(t *testing.T) {
 	}
 }
 
-// The host must stop serving before mgmt can hand its lease to another host.
+// The host must stop serving before mgmt can hand its lease to another host:
+// New applies DefaultFenceAfter and refuses more than MaxFenceAfter. The
+// constants' relation to the lease (MaxFenceAfter + mgmt.FenceMargin ≤
+// mgmt.NamespaceLeaseTTL) is asserted with the other timing relations in
+// mgmt's TestTimingRelations.
 func TestFenceBelowLease(t *testing.T) {
 	t.Parallel()
-	const margin = 5 * time.Second
-	if MaxFenceAfter+margin > mgmt.NamespaceLeaseTTL {
-		t.Fatalf("MaxFenceAfter %v + margin %v must be ≤ mgmt.NamespaceLeaseTTL %v", MaxFenceAfter, margin, mgmt.NamespaceLeaseTTL)
-	}
-	if DefaultFenceAfter > MaxFenceAfter {
-		t.Fatalf("DefaultFenceAfter %v > MaxFenceAfter %v", DefaultFenceAfter, MaxFenceAfter)
-	}
 	base := Config{HostID: "h", Mgmt: &mgmtapi.Client{}, DataDir: t.TempDir(), WorkerdBin: "/bin/true"}
 	h, err := New(base)
 	if err != nil {

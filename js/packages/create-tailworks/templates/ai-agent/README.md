@@ -126,6 +126,9 @@ server to reach: every request returns `service_not_found`, which is what
 `test/app.test.js` checks. Use it to work on the agent code; try the tools
 with a deployment.
 
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
+
 ## What to change
 
 - `src/model.ts`: swap the mock for a real model. Point an

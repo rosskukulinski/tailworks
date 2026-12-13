@@ -81,6 +81,12 @@ func TestChecks(t *testing.T) {
 	if CheckMetadata(`{"a":`) == nil || CheckMetadata(`"`+strings.Repeat("m", MaxMetadataBytes)+`"`) == nil || CheckMetadata(`{"a":1}`) != nil {
 		t.Error("metadata checks")
 	}
+	if err := CheckMetadata("\"\xff\""); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Errorf("metadata with invalid UTF-8: %v", err)
+	}
+	if CheckMetadata(`"\u00e9 \u2028"`) != nil || CheckMetadata("\"\u00e9\"") != nil {
+		t.Error("UTF-8 metadata refused")
+	}
 	if !bytes.Equal(Encode(Header{Key: "k"}, nil)[5:], []byte(`{"k":"k"}`)) {
 		t.Error("minimal header")
 	}

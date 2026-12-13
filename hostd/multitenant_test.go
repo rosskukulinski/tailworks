@@ -62,6 +62,9 @@ func TestMultiTenant(t *testing.T) {
 		if hs.Tailscaled != "" {
 			reach = append(reach, hs.Tailscaled)
 		}
+		if hs.VMHelper != "" {
+			reach = append(reach, hs.VMHelper)
+		}
 		t.Logf("this user can reach %s: hostd would refuse the second tenant (sandbox_unavailable), so running with InsecureSharedHost; to exercise the refusal here, run the tests as a user outside the docker/podman/lxd/incus groups without access to those sockets",
 			strings.Join(reach, ", "))
 	}
@@ -386,6 +389,38 @@ func TestSharedHostTailscaledUnixListen(t *testing.T) {
 		t.Skip("node tier deps not installed (make test-node)")
 	}
 	sharedHost(t, hostdtest.Options{Sandbox: hostd.SandboxAuto, HostSockets: tailscaledOnly}, "unix", "listens on a unix socket")
+}
+
+// vmhelperOnly stubs a microVM-tier host: the root helper's socket is
+// reachable (it is 0666 and allows hostd's uid by design; issue #960), no
+// tailscaled socket, no container engine.
+var vmhelperOnly = func() procsb.HostSockets {
+	return procsb.HostSockets{VMHelper: "/run/tailworks/vmhelper.sock", VMHelperMode: os.ModeSocket | 0o666}
+}
+
+// The helper's socket reachable, but every workload under Landlock+seccomp
+// (no AF_UNIX): the host may be shared, as with tailscaled's socket.
+func TestSharedHostVMHelperSandboxed(t *testing.T) {
+	t.Parallel()
+	if sb, _ := hostd.ResolveSandbox(hostd.SandboxAuto); sb != hostd.SandboxLandlock {
+		t.Skip("needs Landlock")
+	}
+	sharedHost(t, hostdtest.Options{Sandbox: hostd.SandboxAuto, HostSockets: vmhelperOnly}, "", "")
+}
+
+// The helper's socket reachable, sandbox on, but tenant A's Node app
+// listens on a unix socket (keeps AF_UNIX): refused, naming the socket,
+// its mode and the reason.
+func TestSharedHostVMHelperUnixListen(t *testing.T) {
+	t.Parallel()
+	if sb, _ := hostd.ResolveSandbox(hostd.SandboxAuto); sb != hostd.SandboxLandlock {
+		t.Skip("needs Landlock")
+	}
+	if _, err := os.Stat(hostdtest.NodeDeps()); err != nil {
+		t.Skip("node tier deps not installed (make test-node)")
+	}
+	sharedHost(t, hostdtest.Options{Sandbox: hostd.SandboxAuto, HostSockets: vmhelperOnly}, "unix",
+		"/run/tailworks/vmhelper.sock (the root microVM helper, mode 0666) and a Node app listens on a unix socket")
 }
 
 // sharedHost deploys tenant A (the agent template, or nodeprobe listening

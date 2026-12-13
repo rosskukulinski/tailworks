@@ -54,6 +54,10 @@ type publicState struct {
 	rej       rejectCounts
 	stopFlush chan struct{}
 	window    time.Duration // publicRejectWindow at Create
+
+	// errLog throttles the log of platform errors withheld from clients
+	// (public_upstream_err.go, #883).
+	errLog upstreamErrLog
 }
 
 type rejectCounts struct {
@@ -475,6 +479,13 @@ type pubWriter struct {
 	// html: the client prefers text/html, so netd's errors are an HTML
 	// page (errors_html.go).
 	html bool
+
+	// replaced: the upstream answered a platform error (a 5xx with a
+	// tw-error code) that the client never sees; its code, status and body
+	// (for the host log). public_upstream_err.go (#883).
+	replaced       string
+	replacedStatus int
+	replacedBody   []byte
 }
 
 func (w *pubWriter) WriteHeader(c int) {
@@ -488,6 +499,10 @@ func (w *pubWriter) WriteHeader(c int) {
 			return
 		}
 	}
+	if code := upstreamErrorCode(w.ResponseWriter.Header(), c); code != "" { // #883
+		w.replaceUpstreamError(code, c)
+		return
+	}
 	w.wrote, w.status = true, c
 	w.ResponseWriter.WriteHeader(c)
 }
@@ -497,6 +512,9 @@ func (w *pubWriter) Write(b []byte) (int, error) {
 		w.WriteHeader(http.StatusOK)
 	}
 	if w.swallow {
+		if w.replaced != "" {
+			w.keepUpstreamError(b)
+		}
 		return len(b), nil
 	}
 	n, err := w.ResponseWriter.Write(b)
@@ -725,7 +743,10 @@ func (o *Object) servePublic(w http.ResponseWriter, req *http.Request) {
 		p.countReject(rejTooLarge, ip)
 		return
 	}
-	if pw.swallow {
+	if pw.replaced != "" {
+		rec.Code = pw.replaced
+		o.logReplacedUpstreamError(pw, time.Now()) // public_upstream_err.go (#883)
+	} else if pw.swallow {
 		rec.Code = CodeRequestTimeout
 	}
 	report()

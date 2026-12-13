@@ -40,6 +40,10 @@ type sliMetrics struct {
 	reaperKills   *obs.Counter   // tw.platform.reaper.kills{tw.kill.reason}
 	apiErrors     *obs.Counter   // tw.platform.api.errors{http.response.status_code, tw.error.code}
 
+	// mintUnknown counts mint commits whose outcome could not be read back
+	// within the mint's budget, by how the reconcile settled them (mintundo.go).
+	mintUnknown *obs.Counter // tw.platform.mint.unknown{tw.mint.resolution}
+
 	// cur is the Mgmt the gauges read: the one Start ran (one per
 	// process; tests start many, the newest wins).
 	cur atomic.Pointer[Mgmt]
@@ -69,6 +73,8 @@ func newSLIMetrics(r *obs.Registry) *sliMetrics {
 			"tw.kill.reason"),
 		apiErrors: r.Counter("tw.platform.api.errors", "{response}", "Error responses of the mgmt API by status and error code (docs/errors.md), on every listener.",
 			"http.response.status_code", "tw.error.code"),
+		mintUnknown: r.Counter("tw.platform.mint.unknown", "{attempt}", "Mint commits whose outcome (landed or not) the store could not tell within the mint's budget, by how the later reconcile settled them: kept (the commit had landed), undone (it had not: the attempt's key and custody entry were deleted), unresolved (the store stayed unreadable; the key expires at the API).",
+			"tw.mint.resolution"),
 	}
 	r.GaugeFunc("tw.platform.hosts", "{host}", "Registered hosts by status: live (heartbeated within the host lease TTL), stale (not), pending (added, never registered).",
 		[]string{"tw.host.status"}, s.hosts)

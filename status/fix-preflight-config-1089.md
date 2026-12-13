@@ -1,4 +1,4 @@
-Last update: 2026-12-13 09:52 PT. The deploy and its dry run apply one rule to a bundle's tailworks.jsonc: absent is fine when the request names its namespaces, unreadable is 400 bad_bundle either way (issue #1089).
+Last update: 2026-12-13 10:02 PT. The deploy and its dry run apply one rule to a bundle's tailworks.jsonc: absent is fine when the request names its namespaces, unreadable is 400 bad_bundle either way (issue #1089).
 
 # fix-preflight-config-1089
 
@@ -78,7 +78,9 @@ only checked it didn't answer 5xx.
 
 ## Tests
 
-All run in this worktree, after merging `origin/master` (644eda5e).
+Final run: this branch merged with `origin/master` at 795c4fa4 (merge
+commit 88f34f56). `make lint` and `make test` also passed on the earlier
+merge with 644eda5e.
 
 - Before the fix: `go test -count=1 ./mgmt/ -run TestDeployAndDryRunAgreeOnTwConfig`
   failed (`POST /v1/deployments?dryRun=true: got 200, want 400 bad_bundle`).
@@ -89,8 +91,8 @@ All run in this worktree, after merging `origin/master` (644eda5e).
   ok (all 10 pass).
 - `make lint`: exit 0 (`check-changes: ok (no upgrade-relevant paths
   changed)`, staticcheck, govulncheck, `check-secrets: ok`).
-- `make test`: exit 0. 76 Go packages ok, 0 FAIL (`mgmt` 217s, `hostd`
-  344s, `cmd/tw` 149s under `-race`; `TestPanicIsolation` ok); JS suites
-  11/11, 76/76, 16/16 and 3/3 pass.
+- `make test`: exit 0. 76 Go packages ok, 0 FAIL (`mgmt` 268s, `hostd`
+  347s, `cmd/tw` 201s under `-race`; `TestPanicIsolation` ok); JS suites
+  7/7, 11/11, 76/76, 16/16 and 3/3 pass.
 - Extra suites from AGENTS.md: none apply (no store, migration, lease,
   mint, reaper, audit, placement, queue or upgrade-relevant change).

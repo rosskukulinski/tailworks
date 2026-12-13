@@ -1,7 +1,7 @@
 # ADR-028: The database is the lease clock, and hosts fence themselves for stateful namespaces
 
 **Date:** 2026-11-11
-**Status:** §1–2 Accepted and implemented (tailworks mm-loop F1/F2). **§3 re-decided by Ross (2026-11-11, second interview)** after a correction: hostd already self-fenced every workload after 9 s. Guarded moves (tailworks F4) are implemented.
+**Status:** Accepted and implemented: §1–2 (tailworks mm-loop F1/F2); **§3 re-decided by Ross (2026-11-11, second interview)** after a correction: hostd already self-fenced every workload after 9 s. Guarded moves (tailworks F4) are implemented.
 **Updated 2026-12-09 (issue #489):** the host heartbeat default is now 1 s
 (`hostd.DefaultHeartbeat`, the value `tw up` already used) for every host,
 not only `tw up`'s. The fence and the lease are unchanged, so the margin in

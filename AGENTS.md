@@ -73,10 +73,11 @@ Proposed on a branch, call it `ADR-<slug>` (for example
 `ADR-smart-placement`). Give it the next free number only when merging to
 master, and replace the slug everywhere in that same change
 (`git grep ADR-<slug>`). ADRs are one file each in `docs/design/adr/`:
-draft as `docs/design/adr/<slug>.md`, rename to `NNN-<slug>.md` when the
-number is assigned, and add the row to `docs/design/adr/README.md` in sorted
+draft as `docs/design/adr/<slug>.md` from `TEMPLATE.md` there, rename to
+`NNN-<slug>.md` when the number is assigned, and add the row to `docs/design/adr/README.md` in sorted
 position. `TestADRIndex` accepts a draft whose first line starts
-`# ADR-<slug>`, so a design PR passes CI before it has a number.
+`# ADR-<slug>`, so a design PR passes CI before it has a number; a draft
+older than 14 days (its `Date` line) fails it, so number or close it.
 
 ### 6. Stay close to master
 

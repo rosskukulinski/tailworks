@@ -66,7 +66,7 @@ func TestRecoverStoreRefusals(t *testing.T) {
 	h1.ok("POST", s.storePath("kv", "sessions", "retire", s.epoch), map[string]any{"after": r.Head, "incarnation": r.Incarnation}, nil)
 	var p StoreJournalPage
 	h1.ok("GET", s.journal(s.epoch, "retired=true"), nil, &p)
-	if len(p.Entries) != 1 || string(p.Entries[0].Data) != storeValue {
+	if len(p.Entries) != 1 || entryValue(t, p.Entries[0].Data) != storeValue {
 		t.Fatalf("retired read by the host: %v", p)
 	}
 	h1.fail("GET", s.journal(s.epoch, ""), nil, 409, "store_replicated")

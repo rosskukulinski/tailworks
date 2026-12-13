@@ -40,10 +40,12 @@ package mgmt
 //
 // A miss is recorded once per (operation, kind). By default it is logged and
 // the seed run stays green; TW_FUZZ_STRICT=1 (make fuzz) makes it fatal.
+// A miss whose fix has landed (fuzzFixedMisses) is fatal either way.
 // TW_FUZZ_MISSES=<dir> writes each new (operation, kind) as a corpus file
 // there: that is how the seeds under testdata/fuzz/FuzzV1Spec were collected.
 // The "accepted" misses are the parameters whose spec pattern nothing
-// enforces at runtime (#970); they are tracked in issue #1045; the kvwire 500 in #1046.
+// enforces at runtime (#970); they are tracked in issue #1045. The kvwire
+// 500 (#1046) is fixed, and its two seeds are its regression corpus.
 //
 // `go test -v -run '^FuzzV1Spec$' ./mgmt/` prints, at the end, the misses by
 // kind and, for every spec-invalid request from a caller the operation
@@ -797,9 +799,17 @@ func clipString(s string) string {
 	return s
 }
 
+// fuzzFixedMisses are the (operation, kind) misses whose fix has landed, with
+// its issue: one of them again is a regression, fatal without
+// TW_FUZZ_STRICT.
+var fuzzFixedMisses = map[string]string{
+	"GetKVValue server-error": "#1046", // a non-kvwire entry appended to a kv store
+}
+
 // miss records a divergence from the spec, once per (operation, kind): logged
 // by default so the seed run stays green while the fix is pending (issue
-// #1045 for "accepted", #1046 for the kvwire 500), fatal under TW_FUZZ_STRICT=1 (make fuzz). With
+// #1045 for "accepted"), fatal under TW_FUZZ_STRICT=1 (make fuzz) or when
+// it is in fuzzFixedMisses. With
 // TW_FUZZ_MISSES=<dir> the first input of each (operation, kind) is written
 // there as a corpus file.
 func (env *fuzzSpecEnv) miss(t *testing.T, op *specOp, in fuzzInput, kind, detail string) {
@@ -814,6 +824,9 @@ func (env *fuzzSpecEnv) miss(t *testing.T, op *specOp, in fuzzInput, kind, detai
 		writeCorpusFile(dir, key, in)
 	}
 	msg := fmt.Sprintf("%s %s (%s) as %s: %s: %s", op.method, op.path, op.id, fuzzPrincipals[in.principal], kind, detail)
+	if issue := fuzzFixedMisses[key]; issue != "" {
+		t.Fatalf("%s (a regression of %s)", msg, issue)
+	}
 	if os.Getenv("TW_FUZZ_STRICT") != "" {
 		t.Fatalf("%s", msg)
 	}

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/rosskukulinski/tailworks/internal/kvwire"
 )
 
 const storeValue = "kv-plaintext-0123456789abcdef"
@@ -41,12 +43,36 @@ func (s *storeEnv) journal(epoch int64, q string) string {
 	return p
 }
 
+// entry is a journal entry for the tests' stores: data as the value of a
+// kvwire entry for key ckey, since a kv store refuses any other entry
+// (#1046; other kinds take it as opaque bytes).
 func entry(ckey, data string) map[string]any {
-	e := map[string]any{"data": []byte(data)}
+	e := map[string]any{"data": kvwire.Encode(kvwire.Header{Key: ckey}, []byte(data))}
 	if ckey != "" {
 		e["ckey"] = ckey
 	}
 	return e
+}
+
+// sizedEntry is an entry whose data is n bytes in all, for tests that
+// count store bytes.
+func sizedEntry(ckey string, c byte, n int) map[string]any {
+	return entry(ckey, strings.Repeat(string(c), n-len(kvwire.Encode(kvwire.Header{Key: ckey}, nil))))
+}
+
+// entryLen is the stored size of entry(ckey, data).
+func entryLen(ckey, data string) int {
+	return len(kvwire.Encode(kvwire.Header{Key: ckey}, []byte(data)))
+}
+
+// entryValue is the value of an entry read back.
+func entryValue(t *testing.T, b []byte) string {
+	t.Helper()
+	e, err := kvwire.Decode(b)
+	if err != nil {
+		t.Fatalf("entry %q: %v", b, err)
+	}
+	return string(e.Value)
 }
 
 // TestStoresJournal: the lease holder appends conditionally on the head
@@ -79,7 +105,7 @@ func TestStoresJournal(t *testing.T) {
 	if p.Head != 4 || p.Incarnation != inc || p.More || len(p.Entries) != 3 {
 		t.Fatalf("read: %v", p)
 	}
-	if p.Entries[0].Seq != 2 || string(p.Entries[0].Data) != "b1" || p.Entries[1].Seq != 3 || string(p.Entries[1].Data) != storeValue+"-a2" || string(p.Entries[2].Data) != "log" {
+	if p.Entries[0].Seq != 2 || entryValue(t, p.Entries[0].Data) != "b1" || p.Entries[1].Seq != 3 || entryValue(t, p.Entries[1].Data) != storeValue+"-a2" || entryValue(t, p.Entries[2].Data) != "log" {
 		t.Fatalf("entries: %+v", p.Entries)
 	}
 	// after and limit page through the journal.
@@ -89,7 +115,7 @@ func TestStoresJournal(t *testing.T) {
 	}
 	var info StoreInfo
 	s.e.c.ok("GET", "/v1/tenants/"+s.tenant+"/workloads/support/stores/kv/sessions", nil, &info)
-	if info.Head != 4 || info.Entries != 3 || info.Bytes != int64(len("b1")+len(storeValue+"-a2")+len("log")) {
+	if info.Head != 4 || info.Entries != 3 || info.Bytes != int64(entryLen("b", "b1")+entryLen("a", storeValue+"-a2")+entryLen("", "log")) {
 		t.Fatalf("store info: %+v", info)
 	}
 	if strings.Contains(fmt.Sprint(p), storeValue) {
@@ -135,7 +161,7 @@ func TestStoresFence(t *testing.T) {
 	h1.fail("POST", s.journal(s.epoch, ""), map[string]any{"after": 1, "entries": []any{entry("a", "stale")}}, 409, "lease_lost")
 	var p StoreJournalPage
 	h2.ok("GET", s.journal(l.Epoch, ""), nil, &p)
-	if p.Head != 1 || len(p.Entries) != 1 || string(p.Entries[0].Data) != "a1" {
+	if p.Head != 1 || len(p.Entries) != 1 || entryValue(t, p.Entries[0].Data) != "a1" {
 		t.Fatalf("new holder reads: %v %+v", p, p.Entries)
 	}
 	h2.ok("POST", s.journal(l.Epoch, ""), map[string]any{"after": 1, "incarnation": p.Incarnation, "entries": []any{entry("a", "a2")}}, nil)
@@ -204,17 +230,16 @@ func TestStoresLimits(t *testing.T) {
 	t.Parallel()
 	s := newStoreEnv(t)
 	h1 := s.e.asHost("h1")
-	big := strings.Repeat("x", StoreEntryMaxBytes+1)
-	h1.fail("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry("a", big)}}, 400, "store_limit")
+	h1.fail("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{sizedEntry("a", 'x', StoreEntryMaxBytes+1)}}, 400, "store_limit")
 	// The spec bounds ckey; the server does too (direct: no validator).
 	if st, eb := direct(t, s.e, "h1", "POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry(strings.Repeat("k", StoreCKeyMaxBytes+1), "v")}}); st != 400 || eb["code"] != "store_limit" {
 		t.Fatalf("long ckey: %d %v", st, eb)
 	}
-	half := strings.Repeat("y", StoreEntryMaxBytes)
-	h1.fail("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry("a", half), entry("b", half), entry("c", "z")}}, 400, "store_limit")
+	half := func(ckey string) map[string]any { return sizedEntry(ckey, 'y', StoreEntryMaxBytes) }
+	h1.fail("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{half("a"), half("b"), entry("c", "z")}}, 400, "store_limit")
 	// The largest append (4 MiB, about 5.6 MiB of JSON) is accepted from a
 	// host, above the host role's usual 1 MiB body limit.
-	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry("a", half), entry("b", half)}}, nil)
+	h1.ok("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{half("a"), half("b")}}, nil)
 	var p StoreJournalPage
 	h1.ok("GET", s.journal(s.epoch, ""), nil, &p)
 	if len(p.Entries) != 2 || len(p.Entries[1].Data) != StoreEntryMaxBytes {

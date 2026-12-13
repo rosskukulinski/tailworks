@@ -1,4 +1,4 @@
-Last update: 2026-12-12 21:30 PT. Reaper leased to one replica, status-indexed scan, blast-radius cap (issues #899, #902; audit findings A-04, A-07).
+Last update: 2026-12-12 21:15 PT. Reaper leased to one replica, status-indexed scan, blast-radius cap (issues #899, #902; audit findings A-04, A-07).
 
 # arch-reaper: one reaper, indexed, with a blast-radius cap
 
@@ -77,7 +77,18 @@ Branch `arch-reaper`. Fixes two architecture-review findings from
 
 ## Tests
 
-RESULTS_PLACEHOLDER
+All from the worktree, after merging `origin/master` (3ad76f02).
+
+| Command | Result |
+| --- | --- |
+| `go test -count=1 ./mgmt/... ./cmd/tw ./cmd/tw-mgmt ./internal/mgmtd` | pass (`mgmt` 25.7 s, `cmd/tw` 27.4 s). After the merge `TestStoreCapabilitiesListed` (new on master, #997) wanted `reapStore` in `store_caps.go`: listed; `go test -count=1 ./mgmt/...` passes again (`ok mgmt 24.0 s`) |
+| `go test -count=1 ./docs/... ./schema/...` | pass (`TestLimitsDocCitations` resolves `mgmt/reaper.go:DefaultReapMaxKills`) |
+| `make test-pg` | pass: store suite `ok mgmt 73.6 s`, API suite on Postgres `ok mgmt 115.4 s`; `TestStoreReapQueriesUseStatusIndex/postgres`, `TestStoreReapReasons/postgres`, `TestReaperKillCapHaltsMassReap`, `TestReaperStatusV1` all ran on Postgres |
+| `make e2e-multimgmt` (seed 1) | S1–S9 pass with every invariant ok (I9 drained in ≤ 14 s). S10 onwards never started: another worktree's run grabbed the shared `tw-mm-pg` container mid-suite (`docker run postgres: container is marked for removal` / `name already in use`). Rerun of those 16 scenarios with `TW_MM_PG_NAME=tw-mm-pg-arch-reaper TW_MM_PG_PORT=55444`: all 15 pass (Soak 113 s, S11 50 s, S12 5 s, H01–H24) except S10, which failed I3 once: one `minted` object whose credential could not be released (`custody: not found`); its only log line is `mint failed; retrying … context deadline exceeded`, mints were queued 23 s and the audit outbox hit Postgres lock timeouts, with load average 29 while a second worktree's full suite ran at the same time. The reaper neither mints nor touches custody. S10 alone, retried at load 8: pass, `I3 ok: … 0/670`, `I9 ok: drained in 36s`, `ok e2e/multimgmt 113.539s`. So every scenario has passed on this branch |
+| `make lint` | pass (api-check, compat-check, changes-check, gofmt, vet, staticcheck, vulncheck, check-secrets); run before the two-line `store_caps.go` fix, which `gofmt -l` and `go vet ./mgmt` cover |
+
+Not run: `make e2e-locks` (no new lock or lease primitive: the reaper reuses
+the store lease), the full `make test` (CI).
 
 ## Gaps / follow-ups
 

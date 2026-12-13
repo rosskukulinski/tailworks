@@ -49,7 +49,8 @@ func TestPanicGuardRoster(t *testing.T) {
 	// if someone also updates wantGo (they update maps under h.mu, or are
 	// the host's own loops). Not exhaustive; the ones the audit named.
 	neverGuarded := map[string][]string{
-		"host.go":       {"Start", "Close", "heartbeat", "syncAssignments"},
+		"heartbeat.go":  {"heartbeat"},
+		"host.go":       {"Start", "Close", "syncAssignments"},
 		"objects.go":    {"create", "startNodeLocked", "awaitNode"},
 		"poolnodes.go":  {"noteDemand", "maintainPools"},
 		"egressgate.go": {"holdEgress", "rereport"},

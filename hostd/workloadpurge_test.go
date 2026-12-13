@@ -106,14 +106,14 @@ func TestPurgeForgottenWorkload(t *testing.T) {
 	bk.down.Store(true)
 	h.purgeWorkloads([]mgmtapi.WorkloadPurge{gone, {TenantID: "tn", Workload: "../kept"}, {TenantID: "..", Workload: "kept"}})
 	h.wg.Wait()
-	if got := h.workloadPurge.done(); len(got) != 0 {
+	if got := h.purge.purgedWorkloads(); len(got) != 0 {
 		t.Fatalf("reported with the bucket down: %v", got)
 	}
 	// Next heartbeat, the bucket answers: done.
 	bk.down.Store(false)
 	h.purgeWorkloads([]mgmtapi.WorkloadPurge{gone})
 	h.wg.Wait()
-	if got := h.workloadPurge.done(); len(got) != 1 || got[0] != gone {
+	if got := h.purge.purgedWorkloads(); len(got) != 1 || got[0] != gone {
 		t.Fatalf("reported: %v", got)
 	}
 	if _, err := os.Stat(filepath.Join(h.tenantDir("tn"), "workloads", "gone")); !os.IsNotExist(err) {
@@ -138,12 +138,12 @@ func TestPurgeForgottenWorkload(t *testing.T) {
 	// Listed again (the report was lost): purged again, still reported.
 	h.purgeWorkloads([]mgmtapi.WorkloadPurge{gone})
 	h.wg.Wait()
-	if got := h.workloadPurge.done(); len(got) != 1 {
+	if got := h.purge.purgedWorkloads(); len(got) != 1 {
 		t.Fatalf("reported: %v", got)
 	}
 	// mgmt stops listing it: the report is dropped.
 	h.purgeWorkloads(nil)
-	if got := h.workloadPurge.done(); len(got) != 0 {
+	if got := h.purge.purgedWorkloads(); len(got) != 0 {
 		t.Fatalf("reported after the ack: %v", got)
 	}
 	// A replica's purge leaves its group's R2 blobs: they are the group's.

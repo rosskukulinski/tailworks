@@ -59,18 +59,18 @@ func TestPurgeDeletedTenant(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "tenants")); err != nil {
 		t.Errorf("the tenants dir went: %v", err)
 	}
-	if got := h.tenantPurge.done(); len(got) != 1 || got[0] != "tn_gone" {
+	if got := h.purge.purgedTenants(); len(got) != 1 || got[0] != "tn_gone" {
 		t.Fatalf("reported: %v", got)
 	}
 	// Listed again (the report was lost): purged again, still reported.
 	h.purgeTenants([]string{"tn_gone"})
 	h.wg.Wait()
-	if got := h.tenantPurge.done(); len(got) != 1 {
+	if got := h.purge.purgedTenants(); len(got) != 1 {
 		t.Fatalf("reported: %v", got)
 	}
 	// mgmt stops listing it: the report is dropped.
 	h.purgeTenants(nil)
-	if got := h.tenantPurge.done(); len(got) != 0 {
+	if got := h.purge.purgedTenants(); len(got) != 0 {
 		t.Fatalf("reported after the ack: %v", got)
 	}
 }

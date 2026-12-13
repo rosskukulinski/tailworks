@@ -122,6 +122,11 @@ func TestWebhookTailnetHooks(t *testing.T) {
 	if err := setWebhookTailnet(&c, mg.Server, nettest.MagicDNSDomain); err != nil {
 		t.Fatal(err)
 	}
+	// Names under the node's MagicDNS suffix are tailnet names to mgmt's
+	// dialer (a Headscale base_domain is no *.ts.net).
+	if c.TailnetDNSSuffix != nettest.MagicDNSDomain {
+		t.Errorf("TailnetDNSSuffix = %q, want the node's MagicDNS suffix %q", c.TailnetDNSSuffix, nettest.MagicDNSDomain)
+	}
 	peerIP := netip.MustParseAddr(peer.IP4)
 
 	// The node's resolver (MagicDNS).

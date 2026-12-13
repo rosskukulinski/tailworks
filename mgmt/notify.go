@@ -401,15 +401,16 @@ func (m *Mgmt) sendAsync(tenantID string, ev NotificationEvent) {
 	}()
 }
 
-// NotifyResult is one delivery attempt. Error is one of three things:
-// webhookRefused, webhookUnreachable or the webhook's HTTP status
-// (webhook_dial.go), so a tenant's test is not a port scanner.
+// NotifyResult is one delivery attempt. Error is the transport's error
+// (without the URL) or the webhook's status line, except for a
+// destination the egress policy refuses: that is one message,
+// webhookRefused (webhook_dial.go), whatever the name resolved to.
 type NotifyResult struct {
 	Delivered bool   `json:"delivered"`
 	Status    int    `json:"status,omitempty"`
 	Error     string `json:"error,omitempty"`
-	// detail is the transport's error (an address, a DNS or TLS error) for
-	// mgmt's log; never returned or audited.
+	// detail is a refusal's address and reason, for mgmt's log; never
+	// returned or audited.
 	detail string
 }
 
@@ -429,7 +430,8 @@ func (m *Mgmt) TestNotifications(ctx context.Context, tenantID, by string) (Noti
 	ev.Text = "tw test notification for tenant " + tenantID + ". Approvals: " + ev.Link
 	res := m.deliver(ctx, *e.Webhook, ev)
 	if !res.Delivered {
-		// The operator's view; the tenant gets res.Error only.
+		// The operator's view: a refusal's address and reason are in
+		// detail only.
 		m.log.Info("test notification not delivered", "tenant", tenantID, "webhook", urlOrigin(e.Webhook.URL), "err", res.Error, "detail", res.detail)
 	}
 	m.audit(ctx, AuditRecord{TenantID: tenantID, Kind: "notification_test", ActingFor: by},
@@ -438,8 +440,9 @@ func (m *Mgmt) TestNotifications(ctx context.Context, tenantID, by string) (Noti
 }
 
 // deliver POSTs ev once, under the egress policy (webhook_dial.go).
-// Errors never carry the URL (its path is secret); the result's Error is
-// coarse and the transport's error goes to detail, for the log.
+// Errors never carry the URL (its path is secret). A refused destination
+// gets webhookRefused, with the address and the reason in detail (the
+// log's); any other failure is the transport's error.
 func (m *Mgmt) deliver(ctx context.Context, h Webhook, ev NotificationEvent) NotifyResult {
 	body, _ := json.Marshal(ev)
 	ctx, cancel := context.WithTimeout(ctx, notifyTimeout)
@@ -460,17 +463,15 @@ func (m *Mgmt) deliver(ctx context.Context, h Webhook, ev NotificationEvent) Not
 		if errors.As(err, &ue) {
 			err = ue.Err // without the URL
 		}
-		out := NotifyResult{Error: webhookUnreachable, detail: err.Error()}
 		if errors.Is(err, errWebhookRefused) {
-			out.Error = webhookRefused
+			return NotifyResult{Error: webhookRefused, detail: err.Error()}
 		}
-		return out
+		return NotifyResult{Error: err.Error()}
 	}
 	io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 	res.Body.Close()
 	if res.StatusCode/100 != 2 {
-		// The code only: the reason phrase is the webhook server's text.
-		return NotifyResult{Status: res.StatusCode, Error: fmt.Sprintf("webhook answered HTTP %d", res.StatusCode)}
+		return NotifyResult{Status: res.StatusCode, Error: "webhook answered " + res.Status}
 	}
 	return NotifyResult{Delivered: true, Status: res.StatusCode}
 }
@@ -482,9 +483,10 @@ var tailnetRanges = []netip.Prefix{
 }
 
 // onTailnet reports whether host is reached over mgmt's tailnet node: a
-// one-label name (MagicDNS short name), a *.ts.net name, or a Tailscale
-// address.
-func onTailnet(host string) bool {
+// one-label name (MagicDNS short name), a *.ts.net name, a name under
+// suffix (the node's MagicDNS suffix, e.g. a Headscale base_domain;
+// lower case, no dots at the ends; "" = none), or a Tailscale address.
+func onTailnet(host, suffix string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		for _, p := range tailnetRanges {
 			if p.Contains(ip.Unmap()) {
@@ -494,7 +496,7 @@ func onTailnet(host string) bool {
 		return false
 	}
 	h := strings.TrimSuffix(strings.ToLower(host), ".")
-	return !strings.Contains(h, ".") || strings.HasSuffix(h, ".ts.net")
+	return !strings.Contains(h, ".") || strings.HasSuffix(h, ".ts.net") || (suffix != "" && strings.HasSuffix(h, "."+suffix))
 }
 
 // ---- /v1 handlers ----

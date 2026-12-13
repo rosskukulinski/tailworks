@@ -168,8 +168,9 @@ func TestApprovalRequestedNotification(t *testing.T) {
 }
 
 // TestNotifyDialPolicy: loopback, link-local and private targets are
-// refused on the host's network with one coarse message (the full policy:
-// webhook_dial_test.go, #878); tailnet names go over the tailnet dialer.
+// refused on the host's network with one message (the full policy:
+// webhook_dial_test.go, #878); tailnet names (one label, *.ts.net, under
+// the node's MagicDNS suffix) go over the tailnet dialer.
 func TestNotifyDialPolicy(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t)
@@ -180,9 +181,17 @@ func TestNotifyDialPolicy(t *testing.T) {
 		}
 	}
 	for host, want := range map[string]bool{"chat-bot": true, "bot.tail123.ts.net": true, "100.101.102.103": true, "fd7a:115c:a1e0::1": true,
-		"hooks.slack.com": false, "8.8.8.8": false, "127.0.0.1": false} {
-		if onTailnet(host) != want {
+		"hooks.slack.com": false, "8.8.8.8": false, "127.0.0.1": false, "bot.hs.example": false} {
+		if onTailnet(host, "") != want {
 			t.Errorf("onTailnet(%s) = %v", host, !want)
+		}
+	}
+	// On another control server (a Headscale base_domain): names under the
+	// node's MagicDNS suffix too, and still one label and *.ts.net.
+	for host, want := range map[string]bool{"bot.hs.example": true, "BOT.Hs.Example.": true, "a.b.hs.example": true, "chat-bot": true,
+		"bot.tail123.ts.net": true, "hs.example": false, "boths.example": false, "bot.hs.example.com": false, "hooks.slack.com": false} {
+		if onTailnet(host, "hs.example") != want {
+			t.Errorf("onTailnet(%s, hs.example) = %v", host, !want)
 		}
 	}
 	if l := ApprovalLink("", "tn_x", ""); l != "/ui/approvals?tenant=tn_x" {

@@ -34,12 +34,14 @@ import (
 )
 
 // setWebhookTailnet sets c's hooks for webhooks to tailnet names and
-// addresses: TailnetResolve, TailnetSelf and TailnetOnlyDial.
+// addresses: TailnetDNSSuffix (suffix, the node's MagicDNS suffix),
+// TailnetResolve, TailnetSelf and TailnetOnlyDial.
 func setWebhookTailnet(c *mgmt.Config, ts *tsnet.Server, suffix string) error {
 	lc, err := ts.LocalClient()
 	if err != nil {
 		return err
 	}
+	c.TailnetDNSSuffix = suffix
 	c.TailnetResolve = tailnetResolver(lc, suffix)
 	c.TailnetSelf = tailnetSelf(lc)
 	c.TailnetOnlyDial = tailnetOnlyDial(ts)

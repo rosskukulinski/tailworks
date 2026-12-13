@@ -147,6 +147,11 @@ type Config struct {
 	TailnetResolve  func(ctx context.Context, host string) ([]netip.Addr, error)
 	TailnetOnlyDial func(ctx context.Context, network, addr string) (net.Conn, error)
 	TailnetSelf     func(ctx context.Context) ([]netip.Prefix, error)
+
+	// TailnetDNSSuffix is mgmt's node's MagicDNS suffix ("tail1234.ts.net",
+	// or a Headscale base_domain): a webhook to a name under it is a
+	// tailnet name (webhook_dial.go), like a one-label or *.ts.net name.
+	TailnetDNSSuffix string
 }
 
 // Mgmt is tw-mgmt's core: tenants, deployments, objects, the mint broker

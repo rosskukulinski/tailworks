@@ -22,10 +22,12 @@ package mgmt
 //     B11: one classifier, so the two guards can't disagree) and this
 //     machine's own addresses are refused, and the dialer's Control checks
 //     the connect address once more.
-//   - The tailnet: the name is resolved by the node's own resolver
-//     (Config.TailnetResolve), every answer must be a tailnet address, and
-//     the connection is made through the node only (Config.TailnetOnlyDial).
-//     Not tsnet.Server.Dial (Config.TailnetDial), which asks the host's
+//   - The tailnet (a one-label name, *.ts.net, a name under the node's
+//     MagicDNS suffix, Config.TailnetDNSSuffix, or a tailnet address): the
+//     name is resolved by the node's own resolver (Config.TailnetResolve),
+//     every answer must be a tailnet address, and the connection is made
+//     through the node only (Config.TailnetOnlyDial). Not
+//     tsnet.Server.Dial (Config.TailnetDial), which asks the host's
 //     resolver for a name MagicDNS doesn't know and dials an address that
 //     is no peer of the node on the host's network, where a 100.x address
 //     is the CGNAT network or this machine's own Tailscale client. Refused
@@ -45,10 +47,13 @@ package mgmt
 // address, a tailnet name still has to resolve to tailnet addresses, and a
 // tailnet address still goes through mgmt's node only.
 //
-// What a tenant learns from a failure is one of three things: refused by
-// policy, unreachable, or the webhook's HTTP status. The transport's
-// error (an address, a DNS or TLS error) goes to mgmt's log for the
-// operator.
+// A refusal answers the tenant with one message (webhookRefused), whatever
+// the name resolved to and whichever rule refused it; the address and the
+// reason go to mgmt's log. For a destination the policy allows, the tenant
+// sees what happened, as before: the transport's error or the webhook's
+// HTTP status, and how long the test took. So a tenant admin can still
+// probe the public internet and the tailnet peers mgmt's node reaches
+// (THREAT-MODEL B10), but not the operator's own networks.
 
 import (
 	"context"
@@ -68,10 +73,6 @@ import (
 // refuses: one message for every class, so the result says nothing about
 // what the name resolved to.
 const webhookRefused = "refused by policy: the webhook's address is not allowed (loopback, a private, link-local or tailnet network, or this machine's own address); an operator can allow a network with tw up --webhook-allow <cidr> (tw-mgmt -webhook-allow)"
-
-// webhookUnreachable is what a tenant sees for any failure to get an HTTP
-// response (DNS, connect, TLS, timeout): the detail goes to mgmt's log.
-const webhookUnreachable = "unreachable"
 
 // errWebhookRefused marks a policy refusal (errors.Is).
 var errWebhookRefused = errors.New("webhook destination refused by policy")
@@ -138,6 +139,7 @@ type webhookDialer struct {
 	tailnetDial   func(ctx context.Context, network, addr string) (net.Conn, error) // Config.TailnetOnlyDial
 	tailnetLookup func(ctx context.Context, host string) ([]netip.Addr, error)      // Config.TailnetResolve
 	tailnetSelf   func(ctx context.Context) ([]netip.Prefix, error)                 // Config.TailnetSelf: mgmt's own node, never a target
+	tailnetSuffix string                                                            // Config.TailnetDNSSuffix: lower case, no dots at the ends
 	lookup        func(ctx context.Context, host string) ([]netip.Addr, error)      // the host's resolver
 	hostAddrs     func() []netip.Addr                                               // this machine's interface addresses, read at each check
 }
@@ -148,6 +150,7 @@ func newWebhookDialer(cfg Config) *webhookDialer {
 		tailnetDial:   cfg.TailnetOnlyDial,
 		tailnetLookup: cfg.TailnetResolve,
 		tailnetSelf:   cfg.TailnetSelf,
+		tailnetSuffix: strings.Trim(strings.ToLower(cfg.TailnetDNSSuffix), "."),
 		hostAddrs:     publicip.InterfaceAddrs,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
@@ -180,7 +183,7 @@ func (d *webhookDialer) dial(ctx context.Context, network, addr string) (net.Con
 	if err != nil {
 		return nil, err
 	}
-	tailnet := onTailnet(host) && d.tailnetDial != nil
+	tailnet := onTailnet(host, d.tailnetSuffix) && d.tailnetDial != nil
 	var addrs []netip.Addr
 	switch ip, perr := netip.ParseAddr(host); {
 	case perr == nil:

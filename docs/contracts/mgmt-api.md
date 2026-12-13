@@ -719,8 +719,8 @@ code.
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
 | 409 | `Error` | The request conflicts with the resource's current state. |
-| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. |
-| 503 | `Error` | The host running the Workflow has no running instance of the workload to deliver the decision to, or could not deliver it (`upstream_unavailable`); the approval stays pending. |
+| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. For a decision, also when the host answered an error mgmt doesn't pass on; the message names its status and code. |
+| 503 | `Error` | The host running the Workflow has no running instance of the workload to deliver the decision to, or could not deliver it (`upstream_unavailable`); the approval stays pending. Or mgmt's store is unavailable (`store_unavailable`, with `Retry-After`). |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ### `GET /v1/tenants/{id}/workloads/{workload}/logs` — Read (or follow) a workload's workerd / node log (`tw logs` from a linked machine)
@@ -768,7 +768,7 @@ Only the workload's own app log: the daemons' logs
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
-| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. |
+| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. For a decision, also when the host answered an error mgmt doesn't pass on; the message names its status and code. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ### `POST /v1/tenants/{id}/workloads/{workload}/policy` — Add what a bundle needs to the tailnet policy (`tw policy --apply`), or plan it with dryRun
@@ -1964,7 +1964,7 @@ entry. A read: logged, not audited.
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
-| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. |
+| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. For a decision, also when the host answered an error mgmt doesn't pass on; the message names its status and code. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ### `POST /v1/tenants/{id}/workloads/{workload}/d1/{name}/query` — Run SQL on a D1 database (`tw d1 execute`, `tw d1 migrations apply`)
@@ -2006,7 +2006,7 @@ statement count, never the SQL); a read is logged.
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
-| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. |
+| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. For a decision, also when the host answered an error mgmt doesn't pass on; the message names its status and code. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ### `GET /v1/tenants/{id}/workloads/{workload}/stores` — List a workload's stores

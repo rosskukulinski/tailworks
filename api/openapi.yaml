@@ -761,9 +761,9 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "502": { $ref: "#/components/responses/HostUnavailable" }
         "503":
-          description: The host running the Workflow has no running instance of the workload to deliver the decision to, or could not deliver it (`upstream_unavailable`); the approval stays pending.
+          description: The host running the Workflow has no running instance of the workload to deliver the decision to, or could not deliver it (`upstream_unavailable`); the approval stays pending. Or mgmt's store is unavailable (`store_unavailable`, with `Retry-After`).
           headers:
-            Tw-Error: { schema: { type: string, const: upstream_unavailable } }
+            Tw-Error: { schema: { type: string, enum: [upstream_unavailable, store_unavailable] } }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -4966,7 +4966,7 @@ components:
             doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#precondition_failed
             trace_id: 7f3a…
     HostUnavailable:
-      description: "mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address."
+      description: "mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. For a decision, also when the host answered an error mgmt doesn't pass on; the message names its status and code."
       headers:
         Tw-Error: { schema: { type: string, const: host_unavailable } }
       content:

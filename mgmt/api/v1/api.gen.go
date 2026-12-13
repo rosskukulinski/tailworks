@@ -3167,6 +3167,9 @@ type KVKeyPage struct {
 	Cursor       *string `json:"cursor,omitempty"`
 	Keys         []KVKey `json:"keys"`
 	ListComplete bool    `json:"listComplete"`
+
+	// Unreadable Journal entries of the namespace that are not KV entries a reader can name (a key or metadata KV's rules refuse) and are left out of every page; absent when there are none.
+	Unreadable *int `json:"unreadable,omitempty"`
 }
 
 // KVPut defines model for KVPut.

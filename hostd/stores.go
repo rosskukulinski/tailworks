@@ -130,6 +130,10 @@ func (h *Host) storeAPI(inst *instance, w http.ResponseWriter, r *http.Request) 
 		}
 		writeJSON(w, 200, p)
 	case "append":
+		if e := checkStoreAppend(req.Kind, req.Entries); e != nil { // storekvcheck.go
+			writeStoreError(w, e)
+			return
+		}
 		res, err := h.mgmt.AppendStoreJournal(ctx, wl.tenantID, wl.name, req.Kind, req.Name, epoch, req.After, req.Incarnation, req.Entries)
 		if err != nil {
 			writeStoreError(w, asAPIError(err))

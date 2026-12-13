@@ -2791,6 +2791,10 @@
           "items": {
             "$ref": "#/$defs/kvKey"
           }
+        },
+        "unreadable": {
+          "type": "integer",
+          "description": "journal entries left out of keys because KV can't name them (a key or metadata KV refuses); absent when none"
         }
       },
       "required": [

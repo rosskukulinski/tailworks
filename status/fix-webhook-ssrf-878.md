@@ -1,4 +1,4 @@
-Last update: 2026-12-13 09:36 PT. Webhook egress policy (issue #878): private, link-local and host-own destinations refused by default; operator allowlist; tailnet targets through mgmt's node only; coarse `notifications/test`.
+Last update: 2026-12-13 09:38 PT. Webhook egress policy (issue #878): private, link-local and host-own destinations refused by default; operator allowlist; tailnet targets through mgmt's node only; coarse `notifications/test`.
 
 # fix-webhook-ssrf-878: webhook delivery is no longer a proxy into the operator's network
 
@@ -127,29 +127,42 @@ else on the host's network. So:
 PR body has the same.) The machine was shared with other agents' suites;
 the load average at each start is given.
 
-- `make lint` (final code; 09:08, load 40.41): exit 0.
+After merging `origin/master` (`ea4a2918`, #1084: bundle config bounds;
+the only shared file, `security/LEDGER.md`, merged cleanly):
+
+- `make lint` (09:35, load 4.64): exit 0.
   ```
-  ok  	github.com/rosskukulinski/tailworks/mgmt/api/v1	0.828s
+  ok  	github.com/rosskukulinski/tailworks/mgmt/api/v1	0.324s
   check-changes: ok (needs: protocol; found in changes/fix-webhook-ssrf-878.md)
-  ok  	github.com/rosskukulinski/tailworks/e2e/compat	0.148s
+  ok  	github.com/rosskukulinski/tailworks/e2e/compat	0.083s
   No vulnerabilities found.
   …
   check-secrets-test: ok (11 fixtures)
   check-secrets: ok
   make lint exit=0
   ```
-- `go test -count=1 ./mgmt/ ./cmd/tw/ ./internal/mgmtd/` (final code;
-  09:09, load 34.67): exit 0, no port exhaustion.
+- `go test -count=1 ./mgmt/ ./cmd/tw/ ./internal/mgmtd/` (09:35, load
+  9.27): exit 0, no port exhaustion.
   ```
-  ok  	github.com/rosskukulinski/tailworks/mgmt	22.120s
-  ok  	github.com/rosskukulinski/tailworks/cmd/tw	17.229s
-  ok  	github.com/rosskukulinski/tailworks/internal/mgmtd	6.609s
+  ok  	github.com/rosskukulinski/tailworks/mgmt	22.031s
+  ok  	github.com/rosskukulinski/tailworks/cmd/tw	16.372s
+  ok  	github.com/rosskukulinski/tailworks/internal/mgmtd	6.533s
   go test exit=0
   ```
-  (An earlier run on the code before the last policy tweak passed too:
-  `mgmt` 21.014s, `cmd/tw` 24.582s, `internal/mgmtd` 6.548s.)
+- `make test-docs` (09:36, load 10.73): exit 0.
+  ```
+  ok  	github.com/rosskukulinski/tailworks/docs	0.289s
+  ok  	github.com/rosskukulinski/tailworks/agent	0.054s
+  ok  	github.com/rosskukulinski/tailworks/internal/catalog	0.059s
+  ok  	github.com/rosskukulinski/tailworks/internal/compatdoc	1.037s
+  ok  	github.com/rosskukulinski/tailworks/cmd/tw	0.479s
+  make test-docs exit=0
+  ```
+
+Before the merge, on this branch's final code (`7987d190`):
+
 - `TW_MM_PG_NAME=tw-mm-pg-878 TW_MM_PG_PORT=55478 make e2e-multimgmt`
-  (09:11, load 14.18):
+  (09:11, load 14.18): exit 0.
   ```
   --- PASS: TestMM_S11_HostFailover (50.24s)
   --- PASS: TestMM_S12_SmartPlacement (3.62s)
@@ -161,18 +174,12 @@ the load average at each start is given.
   (Top-level results only, artifact-path lines omitted.) 26 passed, 0
   failed: S1-S6, S7a, S8-S12, Soak, H01-H04, H06-H08, H11, H13, H14,
   H16, H24 and I3Check. The Go code was final when it started; only
-  `docs/approvals.md` wording changed after.
-- `make lint-docs test-docs` (after the last docs edit; 09:33, load 3.69):
-  ```
-  check-changes: ok (needs: protocol; found in changes/fix-webhook-ssrf-878.md)
-  check-secrets: ok
-  ok  	github.com/rosskukulinski/tailworks/docs	0.309s
-  ok  	github.com/rosskukulinski/tailworks/agent	0.140s
-  ok  	github.com/rosskukulinski/tailworks/internal/catalog	0.144s
-  ok  	github.com/rosskukulinski/tailworks/internal/compatdoc	1.102s
-  ok  	github.com/rosskukulinski/tailworks/cmd/tw	0.553s
-  make lint-docs test-docs exit=0
-  ```
+  `docs/approvals.md` wording changed after. Not rerun after the merge:
+  #1084 only bounds bundle configs before parsing them.
+- `make lint` (09:08, load 40.41), `go test -count=1 ./mgmt/ ./cmd/tw/
+  ./internal/mgmtd/` (09:09, load 34.67: `mgmt` 22.120s, `cmd/tw`
+  17.229s, `internal/mgmtd` 6.609s) and `make lint-docs test-docs`
+  (09:33, load 3.69): all exit 0.
 - Mutation check: with `ts.Dial` wired in as the webhook dial instead of
   the netstack-only one (a `go test -overlay`, the worktree untouched),
   `mgmtd.TestWebhookTailnetHooks` fails:
@@ -184,8 +191,11 @@ the load average at each start is given.
       webhooktailnet_test.go:206: the tailnet-only dial took udp
   FAIL	github.com/rosskukulinski/tailworks/internal/mgmtd	3.028s
   ```
+
+Not run:
+
 - `make test-pg`: not needed (no store or migration change).
-- `make e2e-upgrade`: not run. The only upgrade-relevant path is
+- `make e2e-upgrade`: the only upgrade-relevant path is
   `api/openapi.yaml`, and only its description text changed (no field,
   no wire change).
 - Full `make test`: left to CI (the three packages above, plus

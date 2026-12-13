@@ -61,4 +61,4 @@ Last update: 2026-12-12 PT. INSTALL.md happy path first and fixed facts (#863); 
   FAIL on master's four docs, PASS after the fix.
 - `make lint`: ok.
 - `make test-docs`: ok.
-- `make test`: see the PR.
+- `make test` (local, after merging origin/master): ok.

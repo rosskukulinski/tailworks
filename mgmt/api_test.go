@@ -239,7 +239,7 @@ func (f *fakeTS) devicesDeleted() []string {
 	return append([]string(nil), f.deletedDevices...)
 }
 
-func makeBundle(t *testing.T, files map[string]string) []byte {
+func makeBundle(t testing.TB, files map[string]string) []byte {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	for name, body := range files {
@@ -986,6 +986,9 @@ func TestTailnetAuth(t *testing.T) {
 	h := srv.TailnetHandler(whois, srv.Handler())
 	call := func(from, method, path, body string) (int, map[string]any) {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		if body != "" {
+			r.Header.Set("Content-Type", "application/json") // as every client does; the spec requires it (#970)
+		}
 		r.RemoteAddr = from
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
@@ -1017,7 +1020,7 @@ func TestTailnetAuth(t *testing.T) {
 		j, _ := json.Marshal(b)
 		return string(j)
 	}
-	if c := code("100.64.0.1:1", "PUT", "/v1/hosts/h1/status", `{}`); c != 403 {
+	if c := code("100.64.0.1:1", "PUT", "/v1/hosts/h1/status", `{"liveNodes":0,"leases":[]}`); c != 403 {
 		t.Fatalf("unregistered host heartbeat: %d", c)
 	}
 	// A tag:tw-host node alone cannot claim a host ID: it needs the secret
@@ -1042,7 +1045,7 @@ func TestTailnetAuth(t *testing.T) {
 	if h, _ := e.m.store.GetHost(context.Background(), "h1"); h.NodeID != "nHOST1" || h.RegistrationSecretHash != "" {
 		t.Fatalf("after bind: node %q hash %q", h.NodeID, h.RegistrationSecretHash)
 	}
-	if c := code("100.64.0.1:1", "PUT", "/v1/hosts/h1/status", `{}`); c != 200 {
+	if c := code("100.64.0.1:1", "PUT", "/v1/hosts/h1/status", `{"liveNodes":0,"leases":[]}`); c != 200 {
 		t.Fatalf("own heartbeat: %d", c)
 	}
 	// Even with h1's (leaked) secret, another node cannot take a bound ID.
@@ -1052,7 +1055,7 @@ func TestTailnetAuth(t *testing.T) {
 	if c := code("100.64.0.2:1", "PUT", "/v1/hosts/h2", reg(hj2.RegistrationSecret)); c != 201 {
 		t.Fatalf("register h2: %d", c)
 	}
-	if c := code("100.64.0.2:1", "PUT", "/v1/hosts/h1/status", `{}`); c != 403 {
+	if c := code("100.64.0.2:1", "PUT", "/v1/hosts/h1/status", `{"liveNodes":0,"leases":[]}`); c != 403 {
 		t.Fatalf("host2 acting as h1: %d", c)
 	}
 	if c := code("100.64.0.1:1", "GET", "/v1/status", ``); c != 403 {
@@ -1094,7 +1097,7 @@ func TestTailnetAuth(t *testing.T) {
 		t.Fatalf("no whois: %d", c)
 	}
 	// deployedBy carries the WhoIs actor.
-	c, b := call("100.64.0.6:1", "POST", "/v1/deployments", `{"tenantID":"`+tn.TenantID+`","workload":"w","namespaces":[{"class":"A","tags":["tag:ttest"]}]}`)
+	c, b := call("100.64.0.6:1", "POST", "/v1/deployments", `{"tenantID":"`+tn.TenantID+`","workload":"w","bundle":"`+base64.StdEncoding.EncodeToString(noConfigBundle(t))+`","namespaces":[{"class":"A","tags":["tag:ttest"]}]}`)
 	if c != 202 {
 		t.Fatalf("deploy as admin: %d %v", c, b)
 	}

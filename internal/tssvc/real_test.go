@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
 	"github.com/rosskukulinski/tailworks/internal/tssvc"
 	"tailscale.com/tsnet"
@@ -38,7 +39,7 @@ func TestRealService(t *testing.T) {
 	if keyFile == "" || tailnet == "" {
 		t.Skip("TW_E2E_API_KEY_FILE / TW_E2E_TAILNET not set")
 	}
-	if !allowedTailnets[tailnet] {
+	if !allowedTailnets[tailnet] && !acmecache.CertTailnet(tailnet) { // tailnet 3 (#1060)
 		t.Fatalf("refusing to run against tailnet %q", tailnet)
 	}
 	apiKey, err := tsapi.LoadEnvFile(keyFile, "TS_API_KEY")

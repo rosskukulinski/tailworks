@@ -108,6 +108,7 @@
           "additionalProperties": false,
           "properties": {
             "internet": { "type": ["boolean", "array"], "items": { "type": "string" }, "description": "Internet egress for Worker code and containers (docs/tailworks-jsonc.md#tailnetegressinternet). Absent: Workers may reach any public host, containers none. true: both may reach any public host. false or []: neither. A list of hosts (\"*.suffix\", IPs, CIDRs, each with an optional :port): both only those; an entry with a port covers that port only. TCP port 25 is refused unless an entry names it (\"smtp.example.com:25\"). Private, link-local, loopback and tailnet addresses are always refused." },
+            "tcp": { "type": ["boolean", "array"], "items": { "type": "string" }, "description": "Raw TCP sockets to the internet (connect(), node:net, ctx.tailnet.connect(); docs/tailworks-jsonc.md#tailnetegresstcp). Absent, false or []: refused (tcp_egress_unavailable); fetch() and sockets to tailnet peers are not affected. true: any internet destination egress.internet allows. A list of destinations (host, \"*.suffix\", IP, CIDR, each with an optional :port): only those, and egress.internet must allow them too. Port 25 stays refused unless an egress.internet entry names it. Needs hosts with the tcp-egress feature." },
             "via": { "type": "string", "enum": ["exit-node"], "description": "\"exit-node\": run only on a host whose internet egress leaves through a tailnet exit node (docs/tailworks-jsonc.md#tailnetegressvia). Absent: whatever the host offers." }
           }
         },

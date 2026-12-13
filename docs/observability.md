@@ -132,6 +132,7 @@ unit becomes a suffix, counters end in `_total`).
 | `tw.platform.host.fenced` | `tw_platform_host_fenced` | gauge | | `1` while the host has fenced its stateful workloads for want of a heartbeat (ADR-028 §3), else `0` |
 | `tw.platform.host.restarts` | `tw_platform_host_restarts_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.process` (`workerd`, `node`) | workload processes restarted after exiting on their own (a crash loop counts every exit) |
 | `tw.platform.host.audit_pending` | `tw_platform_host_audit_pending` | gauge | | chained audit records waiting to reach mgmt (in memory and spilled to disk) |
+| `tw.platform.host.egress_refused` | `tw_platform_host_egress_refused_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.error.code` | egress flows refused (`tcp_egress_unavailable`, `internet_flow_limit`, `peer_not_visible`, …), every one: a refused flood of `internet_flow_limit` is one audit record per episode but counts here in full |
 
 ### mgmt
 

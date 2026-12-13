@@ -11,6 +11,7 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/r2"
 	"github.com/rosskukulinski/tailworks/internal/flagsections"
 	"github.com/rosskukulinski/tailworks/internal/obs"
+	"github.com/rosskukulinski/tailworks/netd"
 )
 
 // Flags are tw-hostd's command-line flags (#489). They are registered here,
@@ -82,6 +83,7 @@ func RegisterFlags(fs *flag.FlagSet, home string) *Flags {
 	fs.IntVar(&o.NodeHeapMiB, "node-heap-mib", hostd.DefaultNodeHeapMiB, "Node tier: the app's --max-old-space-size in MiB, unless node.args or NODE_OPTIONS set one (-1 = no cap)")
 	fs.StringVar(&o.PyodideDir, "pyodide-dir", "", "Python Workers: the pinned Pyodide bundles workerd reads, read-only (default <data-dir>/pyodide; fetched on the first Python deployment, or copied there on an offline host: docs/python.md#offline-hosts)")
 	fs.StringVar(&o.WorkerInternet, "worker-internet", "direct", "Workers: how fetch() reaches internet hosts (subject to each workload's tailnet.egress.internet): "+InternetModeHelp)
+	fs.IntVar(&o.InternetFlowRate, "internet-flow-rate", netd.DefaultInternetFlowRate, "Workers, Durable Objects and Node apps: new internet flows (fetch() connections, connect() sockets) one workload may open per second, sustained, with bursts of 5x; over it new flows are refused with internet_flow_limit, counted and audited once per episode (docs/limits.md#requests); -1 = no cap")
 
 	sec.Section("microVM tier")
 	fs.IntVar(&o.VM.VolumeMiB, "vm-volume-mib", 1024, "microVM tier: size of new DO volumes (sparse)")

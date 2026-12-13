@@ -5,6 +5,8 @@ var CATALOG = Object.freeze({
   forbidden_destination: { status: 403, title: "the destination class is refused by netd (loopback, self, sibling, host, non-tailnet)" },
   internet_egress_unavailable: { status: 403, title: "internet egress is turned off for this workload or host (tailnet.egress.internet), or the host is not on its allowlist" },
   internet_port_refused: { status: 403, title: "internet egress to TCP port 25 is refused unless tailnet.egress.internet names the destination with that port" },
+  tcp_egress_unavailable: { status: 403, title: "raw TCP sockets to the internet are off for this workload unless tailnet.egress.tcp allows the destination" },
+  internet_flow_limit: { status: 429, title: "the workload opened new internet flows faster than the host's cap (tw-hostd -internet-flow-rate)" },
   acl_denied: { status: 403, title: "the peer is visible but the port or service is not granted" },
   cap_missing: { status: 403, title: "the caller lacks the app capability (or the tool) required" },
   cap_limit_exceeded: { status: 403, title: "within the granted tool, but above a numeric limit or budget" },

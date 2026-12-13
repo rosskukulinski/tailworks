@@ -72,6 +72,10 @@ func (e *Error) Status() int {
 		return http.StatusForbidden
 	case CodeInternetPortRefused:
 		return http.StatusForbidden
+	case CodeTCPEgressUnavailable:
+		return http.StatusForbidden
+	case CodeInternetFlowLimit:
+		return http.StatusTooManyRequests
 	case CodeBadRequest:
 		return http.StatusBadRequest
 	case CodeKilled, CodeObjectKilled:

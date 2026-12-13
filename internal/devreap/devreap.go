@@ -14,6 +14,11 @@
 // passes its config under RunDir; node runs with a preload from the
 // instance dir. Nothing else is ever signalled.
 //
+// The watchdog gets each dir's options (programs, Keep) from Guard through
+// the pipe, so it kills a dir's processes even when the dir is gone by
+// then: a test's cleanup removes its dir, and a child its hostd missed
+// used to outlive the test binary for good (#1110).
+//
 // Guard also records the owner's pid in the dir (OwnerFile), so ReapStale
 // can clean up dirs whose owner and watchdog are both gone (a reboot, or a
 // kill of the whole session) the next time tw dev starts. A dir whose
@@ -24,7 +29,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,6 +63,16 @@ type owner struct {
 	Keep     bool     `json:"keep,omitempty"`
 }
 
+// guarded is one Guard, as the watchdog gets it: the dir, the same path
+// with symlinks resolved (macOS's /tmp is /private/tmp) and its owner
+// record. The watchdog reaps with these, not with the owner file: that is
+// gone once the dir is.
+type guarded struct {
+	Dir  string `json:"dir"`
+	Real string `json:"real,omitempty"`
+	owner
+}
+
 // The watchdog runs from package init, before main or testing.Main, in any
 // binary that imports devreap (tailworks, and the test binaries of the packages
 // that use it).
@@ -81,10 +95,15 @@ func Guard(dir string, o Options) error {
 	if err != nil {
 		return err
 	}
-	b, _ := json.Marshal(owner{PID: os.Getpid(), Programs: o.Programs, Keep: o.Keep})
+	g := guarded{Dir: dir, owner: owner{PID: os.Getpid(), Programs: o.Programs, Keep: o.Keep}}
+	if r, err := filepath.EvalSymlinks(dir); err == nil && r != dir {
+		g.Real = r
+	}
+	b, _ := json.Marshal(g.owner)
 	if err := os.WriteFile(filepath.Join(dir, OwnerFile), b, 0o600); err != nil {
 		return err
 	}
+	line, _ := json.Marshal(g)
 	mu.Lock()
 	defer mu.Unlock()
 	if watch == nil {
@@ -92,8 +111,9 @@ func Guard(dir string, o Options) error {
 			return err
 		}
 	}
-	// One line per dir, well under PIPE_BUF: the write is atomic.
-	_, err = fmt.Fprintln(watch, dir)
+	// One JSON line per dir, written whole under mu (only this process
+	// writes).
+	_, err = watch.Write(append(line, '\n'))
 	return err
 }
 
@@ -122,26 +142,52 @@ func startWatchdog() (*os.File, error) {
 	return w, nil
 }
 
-// watchMain is the watchdog: collect dirs from fd 3 until EOF (the owner
-// has exited), then reap them.
+// watchMain is the watchdog: collect the guarded dirs from fd 3 until EOF
+// (the owner has exited), then reap them.
 func watchMain() int {
 	f := os.NewFile(3, "devreap")
 	if f == nil {
 		return 2
 	}
-	var dirs []string
-	seen := map[string]bool{}
+	var gs []guarded
+	at := map[string]int{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		if d := sc.Text(); filepath.IsAbs(d) && !seen[d] {
-			seen[d] = true
-			dirs = append(dirs, d)
+		var g guarded
+		if json.Unmarshal(sc.Bytes(), &g) != nil || !filepath.IsAbs(g.Dir) {
+			continue // a line cut short by the owner's death
+		}
+		if i, ok := at[g.Dir]; ok {
+			gs[i] = g // guarded again: its latest options
+			continue
+		}
+		at[g.Dir] = len(gs)
+		gs = append(gs, g)
+	}
+	reapGuarded(gs)
+	return 0
+}
+
+// reapGuarded kills the processes of the dirs this watchdog's owner
+// guarded and removes the dirs (unless Keep), with the options Guard sent:
+// a dir, and its owner file, may be gone by now. A dir whose owner file
+// names another process is someone else's now and is left alone.
+func reapGuarded(gs []guarded) {
+	var ts []target
+	var mine []guarded
+	for _, g := range gs {
+		if o, err := readOwner(g.Dir); err == nil && o.PID != g.PID {
+			continue
+		}
+		ts = append(ts, newTarget(g.Dir, g.Real, g.Programs))
+		mine = append(mine, g)
+	}
+	Kill(pidsOf(find(ts)))
+	for _, g := range mine {
+		if !g.Keep {
+			os.RemoveAll(g.Dir)
 		}
 	}
-	for _, d := range dirs {
-		Reap(d)
-	}
-	return 0
 }
 
 // ReapStale reaps every dir matching glob whose recorded owner has exited.
@@ -173,68 +219,142 @@ func Reap(dir string) {
 	if err != nil {
 		return
 	}
-	pids := Processes(dir, o.Programs...)
+	Kill(Processes(dir, o.Programs...))
+	if !o.Keep {
+		os.RemoveAll(dir)
+	}
+}
+
+// Kill sends SIGTERM to pids (to each one's process group when it leads
+// one), waits up to 3 s for them to exit, then SIGKILLs what is left.
+func Kill(pids []int) {
+	if len(pids) == 0 {
+		return
+	}
 	signal(pids, syscall.SIGTERM)
 	dl := time.Now().Add(3 * time.Second)
 	for time.Now().Before(dl) && anyAlive(pids) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	signal(pids, syscall.SIGKILL)
-	if !o.Keep {
-		os.RemoveAll(dir)
-	}
 }
 
 // Processes lists the pids that belong to dir: this user's processes whose
 // program is workerd, node or one of programs, and whose command line names
 // a path inside dir.
 func Processes(dir string, programs ...string) []int {
-	names := map[string]bool{}
+	return pidsOf(Find(dir, programs...))
+}
+
+// Proc is a process that belongs to a dir.
+type Proc struct {
+	PID  int
+	Args []string // its command line
+}
+
+// Find is Processes with each process's command line.
+func Find(dir string, programs ...string) []Proc {
+	resolved, _ := filepath.EvalSymlinks(dir) // "" once dir is gone
+	return find([]target{newTarget(dir, resolved, programs)})
+}
+
+// target is a dir whose processes are wanted: its path prefixes (as given
+// and with symlinks resolved, each ending in "/") and its programs' base
+// names.
+type target struct {
+	roots []string
+	names map[string]bool
+}
+
+func newTarget(dir, resolved string, programs []string) target {
+	t := target{roots: []string{filepath.Clean(dir) + "/"}, names: map[string]bool{}}
+	if resolved != "" && filepath.Clean(resolved)+"/" != t.roots[0] {
+		t.roots = append(t.roots, filepath.Clean(resolved)+"/")
+	}
 	for _, p := range append(append([]string{}, defaultPrograms...), programs...) {
 		if p != "" {
-			names[filepath.Base(p)] = true
+			t.names[filepath.Base(p)] = true
 		}
 	}
-	roots := []string{filepath.Clean(dir) + "/"}
-	if r, err := filepath.EvalSymlinks(dir); err == nil && r+"/" != roots[0] {
-		roots = append(roots, r+"/")
+	return t
+}
+
+// find lists the processes that belong to any of ts, with one process
+// listing for all of them.
+func find(ts []target) []Proc {
+	if len(ts) == 0 {
+		return nil
 	}
 	procs, err := listProcs()
 	if err != nil {
 		return nil
 	}
-	inside := func(s string) bool {
-		for _, r := range roots {
-			if strings.Contains(s, r) {
-				return true
-			}
-		}
-		return false
-	}
 	me, self := os.Getuid(), os.Getpid()
-	var out, rest []int
+	var out []Proc
+	rest := map[int]proc{}
 	for _, p := range procs {
 		if p.uid != me || p.pid == self || p.pid <= 1 || len(p.args) == 0 {
 			continue
 		}
-		if !names[filepath.Base(p.args[0])] {
-			continue
+		name, cmdline := filepath.Base(p.args[0]), strings.Join(p.args[1:], " ")
+		named, inside := false, false
+		for _, t := range ts {
+			if t.names[name] {
+				named = true
+				if inside = t.inside(cmdline); inside {
+					break
+				}
+			}
 		}
-		if inside(strings.Join(p.args[1:], " ")) {
-			out = append(out, p.pid)
-		} else {
-			rest = append(rest, p.pid)
+		switch {
+		case inside:
+			out = append(out, Proc{PID: p.pid, Args: p.args})
+		case named:
+			rest[p.pid] = p
 		}
 	}
 	// A node app's command line can be all relative (its main, no
 	// preload): it belongs to dir if it runs in dir.
-	for pid, cwd := range cwds(rest) {
-		for _, r := range roots {
-			if strings.HasPrefix(cwd+"/", r) {
-				out = append(out, pid)
+	pids := make([]int, 0, len(rest))
+	for pid := range rest {
+		pids = append(pids, pid)
+	}
+	for pid, cwd := range cwds(pids) {
+		p := rest[pid]
+		for _, t := range ts {
+			if t.names[filepath.Base(p.args[0])] && t.under(cwd) {
+				out = append(out, Proc{PID: p.pid, Args: p.args})
 				break
 			}
 		}
+	}
+	return out
+}
+
+// inside reports whether s names a path inside t's dir.
+func (t target) inside(s string) bool {
+	for _, r := range t.roots {
+		if strings.Contains(s, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// under reports whether dir is t's dir or inside it.
+func (t target) under(dir string) bool {
+	for _, r := range t.roots {
+		if strings.HasPrefix(dir+"/", r) {
+			return true
+		}
+	}
+	return false
+}
+
+func pidsOf(ps []Proc) []int {
+	out := make([]int, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, p.PID)
 	}
 	return out
 }

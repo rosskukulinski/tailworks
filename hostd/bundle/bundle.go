@@ -542,16 +542,25 @@ func (a *App) ClassNames() []string {
 	return out
 }
 
-// Unpack reads a tar into memory, rejecting unsafe paths and oversize bundles.
+// Unpack reads a tar into memory, rejecting unsafe paths, oversize bundles
+// and gzipped ones.
 func Unpack(b []byte) (map[string][]byte, error) {
-	return UnpackSelect(bytes.NewReader(b), nil)
+	return UnpackSelect(b, nil)
 }
+
+// gzipMagic starts every gzip stream. A bundle is a plain tar, never
+// gzipped (#1006); UnpackSelect refuses a gzipped one by name, so the
+// deploy says what is wrong instead of the tar reader's "unexpected EOF".
+var gzipMagic = []byte{0x1f, 0x8b}
 
 // UnpackSelect checks a tar exactly as Unpack does (every entry, the total
 // size) but keeps only the files keep accepts (all when keep is nil). mgmt
 // reads a bundle's config files with it, so it reads what hostd runs.
-func UnpackSelect(r io.Reader, keep func(path string) bool) (map[string][]byte, error) {
-	tr := tar.NewReader(r)
+func UnpackSelect(b []byte, keep func(path string) bool) (map[string][]byte, error) {
+	if bytes.HasPrefix(b, gzipMagic) {
+		return nil, errors.New("bundle: gzip-compressed; a bundle is a plain tar: upload it uncompressed")
+	}
+	tr := tar.NewReader(bytes.NewReader(b))
 	out := map[string][]byte{}
 	total := 0
 	for {

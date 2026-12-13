@@ -39,7 +39,6 @@ func TestMM_H11_FileCustodyPerReplica(t *testing.T) {
 			t.Errorf("r1's refusal should mention %q; log:\n%s", want, log)
 		}
 	}
-	c.replicas[1].cmd = nil // already exited
 	// r0 is unaffected.
 	if st, b, err := c.call(0, "GET", "/v1/status", nil); err != nil || st != 200 || !strings.Contains(string(b), `"ok":true`) {
 		t.Errorf("r0 status after the refused join: %d %v %s", st, err, b)

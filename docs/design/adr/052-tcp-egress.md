@@ -93,8 +93,8 @@ which need no setting, and an internet database is one key away; what
 stays on by default is ADR-049's `fetch()`. Tests:
 `netd.TestInternetEgressTCPOptIn`, `netd.TestFlowCapBucket`,
 `netd.TestFlowCapSweep`, `hostd.TestTCPEgressInternet`,
-`hostd.TestInternetFlowCap`, `bundle.TestTCPEgress`,
-`features.TestRequiredTCPEgress`.
+`hostd.TestInternetFlowCap`, `hostd.TestNodeTCPEgress`,
+`bundle.TestTCPEgress`, `features.TestRequiredTCPEgress`.
 
 1. **Stock `connect()` goes through the egress entrypoints.** `Egress` (a
    facet's `globalOutbound`, props `{class, name}`) and `WorkloadEgress`

@@ -3,6 +3,7 @@ package hostd_test
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,5 +122,64 @@ func TestInternetFlowCap(t *testing.T) {
 		if !strings.Contains(recs[0], want) {
 			t.Fatalf("the episode's record %s: want %q", recs[0], want)
 		}
+	}
+}
+
+// TestNodeTCPEgress (issue #914): a Node app's CONNECT tunnel through its
+// egress proxy is its HTTP(S) on ports 80 and 443 (Node's fetch() and
+// http(s) tunnel every request, even http://) and a raw socket on any
+// other port, which to an internet destination needs tailnet.egress.tcp.
+func TestNodeTCPEgress(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("short")
+	}
+	if _, err := os.Stat(hostdtest.NodeDeps()); err != nil {
+		t.Skip("node tier deps not installed (make test-node)")
+	}
+	s := startTCPInternetSuite(t, 0)
+	e := s.e
+	// deploy runs the nodeprobe fixture as workload with egress added to
+	// its tailnet ("" = none).
+	deploy := func(workload, egress string) hostd.ObjectStatus {
+		t.Helper()
+		files, err := hostdtest.BuildNode(hostdtest.Fixture("nodeprobe"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := strings.Replace(string(files["tailworks.jsonc"]), `"name": "nodeprobe"`, `"name": "`+workload+`"`, 1)
+		if egress != "" {
+			cfg = strings.Replace(cfg, `"tailnet": { "tags": ["tag:tw-wl-nodeprobe"] }`, `"tailnet": { "tags": ["tag:tw-wl-nodeprobe"], "egress": {`+egress+`} }`, 1)
+			if !strings.Contains(cfg, egress) {
+				t.Fatalf("the fixture's tailnet key changed; update the test:\n%s", cfg)
+			}
+		}
+		files["tailworks.jsonc"] = []byte(cfg)
+		wl := e.WaitActive(workload, e.DeployFiles(files, workload), 60*time.Second)
+		s.waitPeer(wl.IP)
+		return wl
+	}
+	// tunnel has the app open a CONNECT tunnel to host:port through its
+	// egress proxy and returns the proxy's status and tw-error.
+	tunnel := func(wl hostd.ObjectStatus, hostport string) (float64, string) {
+		t.Helper()
+		code, r := s.getJSON("http://" + wl.IP + "/egress?" + url.Values{"mode": {"connect"}, "url": {"http://" + hostport + "/"}}.Encode())
+		if code != 200 {
+			t.Fatalf("CONNECT %s: %d %v", hostport, code, r)
+		}
+		st, _ := r["status"].(float64)
+		te, _ := r["twError"].(string)
+		return st, te
+	}
+	wl := deploy("nodeprobe-tcp-off", "")
+	if st, te := tunnel(wl, "tcp.example.com:5432"); st != 403 || te != netd.CodeTCPEgressUnavailable {
+		t.Fatalf("a socket to an internet destination without tailnet.egress.tcp: %v %q, want 403 %s", st, te, netd.CodeTCPEgressUnavailable)
+	}
+	if st, te := tunnel(wl, "tcp.example.com:443"); st != 200 {
+		t.Fatalf("port 443 is the app's HTTPS (tailnet.egress.internet's default): %v %q, want 200", st, te)
+	}
+	wl = deploy("nodeprobe-tcp-on", `"tcp": ["tcp.example.com:5432"]`)
+	if st, te := tunnel(wl, "tcp.example.com:5432"); st != 200 {
+		t.Fatalf("a socket the workload's tailnet.egress.tcp lists: %v %q, want 200", st, te)
 	}
 }

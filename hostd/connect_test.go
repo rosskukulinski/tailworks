@@ -355,7 +355,7 @@ func TestTCPEgressInternet(t *testing.T) {
 
 // startTCPInternetSuite starts a hostd suite whose Workers' internet path
 // is a hermetic stand-in: tcp.example.com and other.example.com resolve to
-// 203.0.113.7, whose ports 5432 and 25 reach a local TCP server that
+// 203.0.113.7, whose ports 5432, 25 and 443 reach a local TCP server that
 // greets ("internet stand-in") and echoes. flowRate is
 // hostd.Config.InternetFlowRate (0: netd's default).
 func startTCPInternetSuite(t *testing.T, flowRate int) *suite {
@@ -388,7 +388,7 @@ func startTCPInternetSuite(t *testing.T, flowRate int) *suite {
 			return nil, fmt.Errorf("no such host")
 		},
 		Dial: func(ctx context.Context, n, a string) (net.Conn, error) {
-			if a != "203.0.113.7:5432" && a != "203.0.113.7:25" {
+			if a != "203.0.113.7:5432" && a != "203.0.113.7:25" && a != "203.0.113.7:443" {
 				return nil, fmt.Errorf("unreachable")
 			}
 			return (&net.Dialer{}).DialContext(ctx, "tcp", ln.Addr().String())

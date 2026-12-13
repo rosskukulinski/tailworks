@@ -62,6 +62,12 @@ export function notSupportedPreview(): Error {
   );
 }
 
+// err is the Error a ctx.container call throws: Cloudflare's plain Error,
+// whose message @cloudflare/containers matches, with .code the host's
+// (hostd's container codes) or container_error when the host's answer
+// carried none. Neither those codes nor intercept_unavailable (above) are
+// TailnetErrorCode, which is what a TailnetError carries; docs/errors.md
+// has an entry for each (docs/errorcodes_test.go scans this file).
 function err(body: any, fallback: string): Error {
   const code = body?.code ?? "container_error";
   let msg = String(body?.message ?? body?.detail ?? fallback);

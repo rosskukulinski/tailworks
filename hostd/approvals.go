@@ -472,15 +472,7 @@ func (h *Host) decideApproval(d approvalDecision) (*Approval, *apiError) {
 	code, body := inst.admin(map[string]any{"kind": "approval", "workflow": view.Workflow, "instance": view.Instance, "type": view.Type, "payload": payload})
 	release()
 	if code != 200 {
-		var e struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		}
-		json.Unmarshal(body, &e)
-		if e.Code == "" {
-			e.Code = "upstream_unavailable"
-		}
-		return nil, &apiError{Code: e.Code, Detail: "approval delivery: " + e.Message}
+		return nil, h.deliveryError(&view, code, body) // approvals_delivery.go (#1104)
 	}
 
 	s.mu.Lock()

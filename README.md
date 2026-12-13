@@ -6,18 +6,21 @@ tailnet node with its own name, tags and grants. Callers are identified by
 their tailnet identity, not tokens; your tailnet policy decides who can call
 what, and what each object can reach.
 
-[![The launch demo in a terminal: an MCP server and an agent are deployed, a tool call is allowed, one grant is narrowed and the call is denied, the agent is killed and leaves the tailnet](docs/assets/demo/demo.gif)](docs/demo.md)
+**Status:** pre-1.0, so a minor release may change behaviour; read the
+[changelog before you upgrade](docs/upgrading.md#versions-compatibility-dates-and-the-changelog).
+Runs on macOS 14+ (Apple silicon) and Linux (arm64, amd64). BSD-3-Clause
+licence.
 
-It runs your code on [workerd](https://github.com/cloudflare/workerd) on
-macOS (Apple silicon) or Linux. The Agents SDK's core and `AgentWorkflow`,
-and MCP servers, run unmodified; an mcp-handler route needs a short Worker
-entry that mounts it. Vercel AI SDK agents run in a Worker or an object,
-though none of the AI SDK's own examples targets Workers. What that covers is
-measured against the upstream projects' own examples, one row each, failures
-included:
-[Agents SDK](docs/COMPAT.md#upstream-examples-agents-sdk),
-[Vercel AI SDK](docs/COMPAT.md#upstream-examples-vercel-ai-sdk),
-[mcp-handler](docs/COMPAT.md#upstream-examples-mcp-handler).
+[![The launch demo in a terminal: an MCP server and an agent are deployed, a tool call is allowed, one grant is narrowed and the call is denied, the agent is killed and leaves the tailnet](docs/assets/demo/demo.gif)](#quick-start)
+
+It is for Workers developers who want their apps, agents and MCP servers on
+their own machines. You get your Workers and Durable Objects, run on
+[workerd](https://github.com/cloudflare/workerd), each a device on your
+tailnet: no Cloudflare account, and your code and data stay on machines you
+run. Who can call what, and what each object may reach, is tailnet policy,
+not code in your app. What runs unmodified:
+[compatibility at a glance](#compatibility-at-a-glance). The words
+tailworks uses: [Concepts](docs/concepts.md).
 
 tailworks is a community project, not affiliated with or endorsed by
 Tailscale Inc.
@@ -36,6 +39,10 @@ To try an app first, with no tailnet and no install:
 npx tailworks init hello && cd hello && npx tailworks dev
 ```
 
+It prints `ready on http://127.0.0.1:8787`; in another terminal,
+`curl http://127.0.0.1:8787/` answers with you as the caller
+([try it without a tailnet](docs/dev-debugging.md#try-it-without-a-tailnet)).
+
 ### 1. Install
 
 With Node.js:
@@ -48,11 +55,13 @@ tw doctor
 Without Node.js, use the release tarball:
 
 ```sh
+# get.sh checks the release's signature and SHA256SUMS, and refuses an unsigned release
 curl -fsSL https://raw.githubusercontent.com/rosskukulinski/tailworks/master/scripts/get.sh | sh
 export PATH="$HOME/.tailworks/bin:$PATH"    # also add this to your shell profile
 tw doctor
 ```
 
+What `get.sh` checks: [Verify a release](docs/INSTALL.md#verify-a-release).
 Both install the same binaries. The tarball also has the microVM
 tier, and `tw upgrade` upgrades it; npm upgrades the npm install
 ([Install with npm](docs/INSTALL.md#install-with-npm)).
@@ -84,7 +93,7 @@ scope asks for a tag:
 
 Paste the **Client Secret** when `tw up` asks (it is shown only once). `tw
 up` shows the lines it will add to your policy and asks before writing
-them, joins your tailnet as `tw-mgmt`, installs a service so tailworks
+them, joins your tailnet as [`tw-mgmt`](docs/concepts.md#mgmt), installs a service so tailworks
 starts at login, and prints the admin console URL:
 `http://tw-mgmt.<tailnet>.ts.net/ui/`.
 
@@ -152,7 +161,9 @@ same way: [docs/wrangler.md#pages](docs/wrangler.md#pages).
   [approvals](docs/approvals.md), [locks](docs/locks.md), the
   [Node.js tier](docs/node-tier.md), [Python Workers](docs/python.md).
 - An existing Workers project: [docs/wrangler.md](docs/wrangler.md).
-- More machines: `tw host add`. A separate laptop: `tw link`.
+- More machines: `tw host add` ([docs/hosts.md](docs/hosts.md)). A separate
+  laptop: `tw link`
+  ([On a developer machine](docs/INSTALL.md#on-a-developer-machine-tw-link)).
 - Choose who may call an app: add your own grant to the app's tag, now or
   later. `tw deploy` writes the `autogroup:member` grant (`autogroup:member`
   to the app's tag, port 80) only together with a new app's tag, never for
@@ -167,7 +178,7 @@ same way: [docs/wrangler.md#pages](docs/wrangler.md#pages).
 ## Using tailworks with a coding agent
 
 ```sh
-tw agent setup    # installs skills for Claude Code, Codex, Cursor, Gemini CLI, OpenCode
+tw agent setup    # installs skills for Claude Code, Codex, Cursor (per project), Gemini CLI, OpenCode
 ```
 
 Then register tailworks' MCP server with your agent: `tw mcp --config`
@@ -192,7 +203,8 @@ command takes `--json`. Details: [docs/agents.md](docs/agents.md).
   [Back up the state directory](docs/INSTALL.md#back-up-and-restore).
   Replication is being explored
   ([#297](https://github.com/rosskukulinski/tailworks/issues/297)).
-- **Identity.** Callers are identified by WireGuard and the tailnet's WhoIs,
+- **Identity.** Callers are identified by WireGuard and the tailnet's
+  [WhoIs](docs/concepts.md#caller),
   never by tokens. tailworks never uses your machine's own Tailscale: it
   mints its own nodes with an OAuth client scoped to `tag:tw`.
   [Identity](docs/security-model.md#identity-wireguard-not-tokens)
@@ -208,8 +220,9 @@ and the tests behind each row: [docs/COMPAT.md](docs/COMPAT.md).
 | Area | Surface | Status | Note |
 |---|---|---|---|
 | Runtime | [`fetch` handler, outbound `fetch()`](docs/COMPAT.md#fetch) | ⚠️ | outbound reaches tailnet peers from the workload's (or object's) own node, and public internet hosts from the host's network (on by default; `tailnet.egress.internet: false` turns it off, [call an internet API](docs/recipes.md#call-an-internet-api)) |
+| Runtime | [Cache API](docs/COMPAT.md#cache-api) | ❌ | no cache service configured: `caches.default` calls throw |
 | Runtime | [WebSockets](docs/COMPAT.md#websockets) | ✅ | |
-| Runtime | [TCP sockets (`connect()`)](docs/COMPAT.md#connect) | ⚠️ | to tailnet peers and the internet with the object's identity; no `secureTransport` TLS; `ctx.tailnet.connect()` not in plain-DO objects |
+| Runtime | [TCP sockets (`connect()`)](docs/COMPAT.md#connect) | ⚠️ | to tailnet peers and the internet with the object's ([facet mode](docs/concepts.md#facet-mode-and-plain-do-mode)) or the workload's identity; no `secureTransport` TLS; `ctx.tailnet.connect()` not in plain-DO objects |
 | Runtime | [WebAssembly](docs/COMPAT.md#wasm) | ✅ | |
 | Runtime | [`nodejs_compat`](docs/COMPAT.md#nodejs-compat) | ✅ | |
 | Runtime | [Python Workers](docs/COMPAT.md#python) | ⚠️ | Pyodide, as on Cloudflare, Workflows included; a Python Durable Object with a node egresses as the workload ([docs/python.md](docs/python.md)) |
@@ -221,7 +234,7 @@ and the tests behind each row: [docs/COMPAT.md](docs/COMPAT.md).
 | Durable Objects | [Locks / leader election (pattern)](docs/COMPAT.md#locks) | ⚠️ | manual failover; [docs/locks.md](docs/locks.md) |
 | Durable Objects | [RPC](docs/COMPAT.md#do-rpc) | ⚠️ | no cross-Worker `script_name` |
 | Durable Objects | [Facets, `subAgent()`](docs/COMPAT.md#facets) | ❌ | use `ctx.tailnet.spawn` |
-| Bindings | [KV](docs/COMPAT.md#kv) | ⚠️ | per workload; values ≤ 2 MiB |
+| Bindings | [KV](docs/COMPAT.md#kv) | ⚠️ | per workload; values just under 2 MiB |
 | Bindings | [R2](docs/COMPAT.md#r2) | ⚠️ | bytes on the host's disk or an S3-compatible service; no `tw r2 object get`/`put` yet |
 | Bindings | [R2 multipart upload](docs/COMPAT.md#r2-multipart) | ⚠️ | unfinished uploads are kept |
 | Bindings | [D1](docs/COMPAT.md#d1) | ⚠️ | one workload's database; survives host moves |
@@ -235,8 +248,11 @@ and the tests behind each row: [docs/COMPAT.md](docs/COMPAT.md).
 | Bindings | [Hyperdrive](docs/COMPAT.md#hyperdrive) | ❌ | drivers connect directly with `connect()` |
 | Bindings | [Browser Rendering](docs/COMPAT.md#browser) | ❌ | |
 | Bindings | [Email](docs/COMPAT.md#email) | ❌ | |
-| Bindings | [Service bindings](docs/COMPAT.md#service-bindings) | ⚠️ | `fetch()` and RPC between a tenant's workloads, over the tailnet as the calling node |
+| Bindings | [Rate limiting (`ratelimits`)](docs/COMPAT.md#ratelimits) | ❌ | count per `getCaller()` identity in a Durable Object |
+| Bindings | [Dynamic Workers (`worker_loaders`)](docs/COMPAT.md#worker-loaders) | ❌ | platform-only |
+| Bindings | [Service bindings](docs/COMPAT.md#service-bindings) | ⚠️ | `fetch()` and RPC between a [tenant](docs/concepts.md#tenant)'s workloads, over the tailnet as the calling node |
 | Bindings | [Secrets](docs/COMPAT.md#secrets) | ⚠️ | `tw secret`; applied on the next deploy |
+| Bindings | [Secrets Store](docs/COMPAT.md#secrets-store) | ❌ | use `tw secret` |
 | Bindings | [Vars](docs/COMPAT.md#vars) | ✅ | |
 | Bindings | [Static assets](docs/COMPAT.md#assets) | ⚠️ | `_redirects`, `_headers` and assets-only work; within the 64 MiB bundle |
 | Bindings | [Cloudflare Pages projects](docs/COMPAT.md#pages) | ⚠️ | `functions/`, `_routes.json` and `_worker.js`; declare dashboard bindings in the config |
@@ -247,14 +263,14 @@ and the tests behind each row: [docs/COMPAT.md](docs/COMPAT.md).
 | Platform | [Workflow approvals by tailnet identity](docs/COMPAT.md#approvals) | ✅ | tw-only: `tw approve`, decided under `github.com/rosskukulinski/tailworks/cap/approve` grants |
 | Platform | [Placement](docs/COMPAT.md#placement) | ⚠️ | at deploy, by tailnet path; never moves on its own |
 | Platform | [Public routes](docs/COMPAT.md#public-routes) | ⚠️ | opt-in paths over Funnel; tailnet-only by default |
-| Platform | [Containers, Sandbox SDK](docs/COMPAT.md#containers) | ⚠️ | one microVM per container; no snapshots or `exposePort` preview URLs yet |
+| Platform | [Containers, Sandbox SDK](docs/COMPAT.md#containers) | ⚠️ | one microVM per container; needs a microVM-capable host, amd64 not verified; no snapshots or `exposePort` preview URLs yet |
 | Platform | [Logs and tail](docs/COMPAT.md#logs) | ⚠️ | `tw logs`: a structured line per request; no Tail Workers |
 | Platform | [Metrics](docs/COMPAT.md#metrics) | ⚠️ | Prometheus `/metrics` on the tailnet, and OTLP; no CPU time |
 | Platform | [Tracing (`traceparent`)](docs/COMPAT.md#traces) | ⚠️ | across DO calls and egress; not DO RPC |
 | Platform | [Export to OpenTelemetry](docs/COMPAT.md#otlp-export) | ⚠️ | `tw telemetry set`; collector on the tailnet |
 | Platform | [Wrangler config (`wrangler.toml`/`.json`/`.jsonc`)](docs/COMPAT.md#wrangler-config) | ⚠️ | keys tailworks can't use are warned, one line each |
 | Platform | [Environments (`--env`)](docs/COMPAT.md#wrangler-env) | ✅ | one workload per environment |
-| Platform | [Bundling (`define`, `alias`, `rules`, `--wrangler`)](docs/COMPAT.md#wrangler-bundling) | ✅ | built-in esbuild, or wrangler's own |
+| Platform | [Bundling (`define`, `alias`, `rules`, custom builds)](docs/COMPAT.md#wrangler-bundling) | ✅ | built-in esbuild, or wrangler's own |
 | Platform | [`wrangler deploy` / `secret` / `tail`](docs/COMPAT.md#wrangler-api) | 🚫 | use `tw deploy` / `secret` / `logs` |
 | SDKs | [Cloudflare Agents SDK](docs/COMPAT.md#agents-sdk) | ⚠️ | core and `AgentWorkflow` run unmodified; no `subAgent()` or `env.AI`; [Cloudflare's examples, one by one](docs/COMPAT.md#upstream-examples-agents-sdk) |
 | SDKs | [MCP servers](docs/COMPAT.md#mcp) | ✅ | tools gated by tailnet grants |
@@ -276,7 +292,7 @@ No telemetry. The CLI checks GitHub for a new release at most once a day
 ## Docs
 
 - [All docs, by role and task](docs/README.md) ·
-  [CLI reference](docs/cli.md) · [Concepts](docs/concepts.md) ·
+  [FAQ](docs/faq.md) · [CLI reference](docs/cli.md) · [Concepts](docs/concepts.md) ·
   [Alternatives](docs/alternatives.md) ·
   [Install, upgrade, back up](docs/INSTALL.md) ·
   [Troubleshooting](docs/troubleshooting.md) · [Errors](docs/errors.md)
@@ -288,7 +304,8 @@ No telemetry. The CLI checks GitHub for a new release at most once a day
 - [Security model](security/THREAT-MODEL.md) · [Design](docs/design/RFC.md) ·
   [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
   [Security reports](SECURITY.md)
+- Questions: [GitHub Discussions](https://github.com/rosskukulinski/tailworks/discussions).
 
 Build from source: Go ≥ 1.27 and Node.js ≥ 20, then
 `make release RELEASE_TARGETS=$(go env GOOS)-$(go env GOARCH)`
-([docs/INSTALL.md](docs/INSTALL.md)).
+([CONTRIBUTING.md](CONTRIBUTING.md#set-up)).

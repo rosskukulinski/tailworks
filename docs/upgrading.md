@@ -35,8 +35,8 @@ on, it is a major version.
 ```sh
 tw upgrade --plan              # what would change: notes, breaking changes, migrations
 tw upgrade                     # the latest published release
-tw upgrade 0.3.1               # a given release
-tw upgrade --from tailworks-0.3.1-linux-amd64.tar.gz   # an offline copy (SHA256SUMS next to it)
+tw upgrade <version>           # a given release, such as 0.8.0
+tw upgrade --from tailworks-<version>-linux-amd64.tar.gz   # an offline copy (SHA256SUMS next to it)
 tw upgrade rollback            # back to the release before, if you change your mind
 ```
 
@@ -154,7 +154,7 @@ uses the guest only at its own version). Upgrade with npm instead:
 ```sh
 tw backup                                            # npm has no rollback: keep a way back
 tw down
-npm install -g tailworks@latest                      # or tailworks@0.5.0; with the guest: tailworks@<v> @tailworks/vm-<os>-<arch>@<v>
+npm install -g tailworks@latest                      # or tailworks@<v>; with the guest: tailworks@<v> @tailworks/vm-<os>-<arch>@<v>
 tw up                                                # starts the new release (and the service, if it was one)
 ```
 
@@ -180,9 +180,9 @@ With `tw upgrade fleet`, from a machine linked to tw-mgmt (`tw link`; there
 `tw upgrade` is `tw upgrade fleet`) or on a `tw up` machine:
 
 ```sh
-tw upgrade import 0.3.1             # once per release: download, verify and import it
-tw upgrade fleet --plan 0.3.1       # mgmt plans it from its catalog and the fleet's versions
-tw upgrade fleet 0.3.1              # start the upgrade run; follows it until done (--no-wait returns)
+tw upgrade import <version>         # once per release: download, verify and import it
+tw upgrade fleet --plan <version>   # mgmt plans it from its catalog and the fleet's versions
+tw upgrade fleet <version>          # start the upgrade run; follows it until done (--no-wait returns)
 tw upgrade fleet status | pause | resume | abort
 ```
 

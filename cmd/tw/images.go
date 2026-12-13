@@ -190,7 +190,7 @@ func cmdImagePublic(sub string, args []string) error {
 		}
 		emit(f, out, func() {
 			for _, p := range out.Items {
-				fmt.Printf("✓ public     %s linux/%s → %s@%s (%s)\n", p.Ref, p.Arch, p.Repository, p.Digest, p.ID)
+				fmt.Printf("✓ public     %s linux/%s → %s@%s (%s)\n", tsafe(p.Ref), tsafe(p.Arch), tsafe(p.Repository), tsafe(p.Digest), tsafe(p.ID))
 			}
 		})
 		return nil
@@ -203,7 +203,7 @@ func cmdImagePublic(sub string, args []string) error {
 			tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 			fmt.Fprintln(tw, "ID\tREF\tARCH\tREPOSITORY\tDIGEST\tBY")
 			for _, p := range ps {
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", p.ID, p.Ref, p.Arch, p.Repository, p.Digest[:19]+"…", p.CreatedBy)
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", tsafe(p.ID), tsafe(p.Ref), tsafe(p.Arch), tsafe(p.Repository), tsafe(p.Digest[:19]+"…"), tsafe(p.CreatedBy))
 			}
 			tw.Flush()
 		})

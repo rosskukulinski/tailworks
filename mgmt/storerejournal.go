@@ -112,6 +112,9 @@ func (m *Mgmt) RejournalStoreHost(ctx context.Context, tenantID, workload, kind,
 		if total > StoreAppendMaxBytes {
 			return StoreRejournalResult{}, errf(400, "store_limit", "an append is at most %d bytes (got %d)", StoreAppendMaxBytes, total)
 		}
+		if err := checkStoreEntries(kind, entries); err != nil { // stores_kvcheck.go
+			return StoreRejournalResult{}, err
+		}
 		key, err := m.storeKey(ctx, tenantID, inc)
 		if err != nil {
 			return StoreRejournalResult{}, mapErr(errStoreConflict)

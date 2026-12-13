@@ -219,6 +219,7 @@ func (h *Host) probeTenant(ctx context.Context, tenantID string, targets []strin
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer h.recoverPanic(rolePathProbe, tenantID, "") // panicguard.go (#896)
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			start := time.Now()

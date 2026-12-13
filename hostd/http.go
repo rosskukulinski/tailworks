@@ -39,6 +39,8 @@ var errStatus = map[string]int{
 	"bad_object_name": 400,
 	// Approvals (approvals.go): nothing is waiting for that decision.
 	"approval_not_pending": 409,
+	// A recovered panic in the handler (panicguard.go, #896).
+	"internal": 500,
 }
 
 func writeAPIError(w http.ResponseWriter, e *apiError) {
@@ -61,7 +63,7 @@ func writeAPIError(w http.ResponseWriter, e *apiError) {
 // WhoIs and set the cf blob; hostd adds cf.tw routing (only hostd can, as
 // only it reaches the ingress socket) and forwards to the active workerd.
 func (h *Host) ingressHandler(t *tenant) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return h.guardHandler(roleIngress, h.ingressIDs(t), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // panicguard.go (#896)
 		id := r.Header.Get(netd.HeaderObject)
 		stripRoutingHeaders(r.Header) // routingheaders.go (#303)
 		h.mu.Lock()
@@ -121,7 +123,7 @@ func (h *Host) ingressHandler(t *tenant) http.Handler {
 		sp, ow := h.tel.startIngress(wl, inst, o, r, blob, trace, w) // telemetry.go
 		inst.ingress.ServeHTTP(ow, r)
 		sp.end()
-	})
+	}))
 }
 
 // publicBlob reports whether netd's cf blob marks the request as public
@@ -157,7 +159,7 @@ func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter 
 // verify the MAC, map class+name to the object (creating it on first use),
 // and hand the request to netd, which dials from the object's own node.
 func (h *Host) egressObjHandler(inst *instance) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return h.guardHandler(roleEgress, instIDs(inst), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // panicguard.go (#896)
 		if r.Method == http.MethodConnect {
 			h.serveConnect(w, r, inst, h.connectAsFacet(inst)) // connect.go
 			return
@@ -193,13 +195,13 @@ func (h *Host) egressObjHandler(inst *instance) http.Handler {
 			}
 		}
 		h.serveEgress(w, r, inst, o)
-	})
+	}))
 }
 
 // egressWLHandler serves the tenant service's egress (the Worker and
 // plain-DO objects): it leaves as the workload node.
 func (h *Host) egressWLHandler(inst *instance) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return h.guardHandler(roleEgress, instIDs(inst), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // panicguard.go (#896)
 		if r.Method == http.MethodConnect {
 			h.serveConnect(w, r, inst, h.connectAsWorkload(inst)) // connect.go
 			return
@@ -220,7 +222,7 @@ func (h *Host) egressWLHandler(inst *instance) http.Handler {
 			}
 		}
 		h.serveEgress(w, r, inst, o)
-	})
+	}))
 }
 
 func (h *Host) serveEgress(w http.ResponseWriter, r *http.Request, inst *instance, o *object) {
@@ -316,7 +318,7 @@ func (h *Host) objView(o *object) map[string]any {
 // worker can reach it). `as` is the calling object, as attested by the
 // platform (TailnetApi props); nil means the workload itself.
 func (h *Host) hostAPI(inst *instance) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return h.guardHandler(roleHostAPI, instIDs(inst), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // panicguard.go (#896)
 		if strings.HasPrefix(r.URL.Path, "/v1/container") {
 			h.containerAPI(inst, w, r) // ctx.container (containers.go)
 			return
@@ -557,7 +559,7 @@ func (h *Host) hostAPI(inst *instance) http.Handler {
 		default:
 			fail(&apiError{Code: "bad_request", Detail: "unknown op"})
 		}
-	})
+	}))
 }
 
 // ---- push API (mgmt → hostd) and status ----

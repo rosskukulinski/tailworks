@@ -150,6 +150,7 @@ func (h *Host) cronLoop() {
 			h.wg.Add(1)
 			go func() {
 				defer h.wg.Done()
+				defer h.recoverPanic(roleCron, r.w.tenantID, r.w.name) // panicguard.go (#896)
 				h.runScheduled(r)
 			}()
 		}

@@ -414,6 +414,8 @@ func TestObservabilityHermetic(t *testing.T) {
 		"\ntw_platform_host_heartbeat_age_seconds ",
 		"\ntw_platform_host_audit_pending ",
 		"# TYPE tw_platform_host_restarts_total counter",
+		// Recovered goroutine panics (#896): registered, none yet.
+		"# TYPE tw_host_panics_total counter",
 	} {
 		if st != 200 || !strings.Contains(body, want) {
 			t.Fatalf("/metrics lacks %s:\n%s", want, body)

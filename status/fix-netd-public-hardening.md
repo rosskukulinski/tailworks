@@ -62,9 +62,9 @@ Regression tests, written first and seen failing on the pre-fix code:
 
 - `netd.TestPublicUpstreamErrorIsGeneric` (new file
   `netd/public_upstream_err_test.go`): a public node whose upstream is
-  `UnixUpstream` of a missing socket under `.../Users/operator/state/...`;
+  `UnixUpstream` of a missing socket under `.../Users/me/state/...`;
   then a hostd-shaped `writeAPIError` body naming a workload; then a tenant
-  500. Pre-fix: `detail "upstream: dial unix /tmp/.../Users/operator/state/
+  500. Pre-fix: `detail "upstream: dial unix /tmp/.../Users/me/state/
   run/h/i7-deadbeef/ingress.sock: connect: no such file or directory" has a
   path`. Asserts: 503 `upstream_unavailable`, detail without `/`, body free
   of `dial unix`, `ingress.sock`, the state dir, the login and the workload

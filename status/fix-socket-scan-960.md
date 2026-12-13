@@ -104,5 +104,11 @@ ABI 4, non-root uid; tree copied in with `git archive`):
 
 Lint: `make lint` (once, at the end): `check-secrets: ok`, exit 0.
 
+Merged `origin/master` (57cb41f9, five PRs landed meanwhile; overlap only
+in `docs/node-tier.md` and `docs/troubleshooting.md`, no conflicts) before
+the PR, then on the merged tree: `go build ./...`, `go test ./internal/procsb/
+./docs/`, `go test ./cmd/tw/ -run 'TestDoctor|TestCLIReferenceUpToDate'`,
+`GOOS=linux go vet` of the touched packages and `make lint-docs`: all ok.
+
 Not run: `make e2e-vm` (no KVM host at hand); the full `make test` runs in
 CI only (other suites were occupying this machine).

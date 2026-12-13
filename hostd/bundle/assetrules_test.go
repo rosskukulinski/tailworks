@@ -61,6 +61,10 @@ func TestParseRedirectsInvalid(t *testing.T) {
 		"/a b":                      "want a path",
 		"/:splat /b":                "reserved",
 		"/:id/:id /b":               "repeated",
+		"/\x80 /b":                  "invalid UTF-8",
+		"/x\x00 /y":                 "control character 0x0",
+		"/a /b\x7f":                 "control character 0x7f",
+		"/a /b\x1b[0m":              "control character 0x1b",
 		"/" + strings.Repeat("a", MaxRedirectLine) + " /b": "longer than",
 	} {
 		_, err := ParseRedirects([]byte("# header\n" + in))
@@ -115,12 +119,17 @@ func TestParseHeaders(t *testing.T) {
 
 func TestParseHeadersInvalid(t *testing.T) {
 	for in, want := range map[string]string{
-		"  X-A: 1":          "needs a path line",
-		"/a\n  no colon":    "want `Name: value`",
-		"/a\n  Bad Name: 1": "want `Name: value`",
-		"/a\n  ! bad name":  "bad header name",
-		"a\n  X-A: 1":       "must start with /",
-		"/*/*\n  X-A: 1":    "at most one *",
+		"/ok\n  X: 1\n/\xc4": "_headers:3: \"/\\xc4\": invalid UTF-8",
+		"/\n 0:0\r0":         "_headers:2: \"0\\r0\": control character 0xd",
+		"/a\tb\n  X-A: 1":    "_headers:1: \"/a\\tb\": control character 0x9",
+		"/a\n  X-A: x\x00y":  "_headers:2: \"x\\x00y\": control character 0x0",
+		"/a\n  X-A: \xff":    "_headers:2: \"\\xff\": invalid UTF-8",
+		"  X-A: 1":           "needs a path line",
+		"/a\n  no colon":     "want `Name: value`",
+		"/a\n  Bad Name: 1":  "want `Name: value`",
+		"/a\n  ! bad name":   "bad header name",
+		"a\n  X-A: 1":        "must start with /",
+		"/*/*\n  X-A: 1":     "at most one *",
 	} {
 		if _, err := ParseHeaders([]byte(in)); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "_headers:") {
 			t.Errorf("%q: %v, want %q", in, err, want)

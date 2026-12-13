@@ -339,9 +339,10 @@ sentence saying so. tailworks writes it only when all of these hold:
   `tag:tw-mgmt`, `tag:tw-host` or `tag:tw-public`);
 - no grant or ACL of yours from a user, group, autogroup, `*` or a tag
   outside `tag:tw*` already reaches the tag or every node (`"dst": ["*"]`,
-  as in Tailscale's default policy);
-- the control plane is Tailscale (Headscale's policy has no
-  `autogroup:member` source here).
+  as in Tailscale's default policy).
+
+It is written on Headscale too, which accepts `autogroup:member` as a
+grant source ([headscale.md](headscale.md#whats-different-from-tailscale)).
 
 The source and port are fixed in tailworks. Nothing in `tailworks.jsonc`
 can change them, and a `tailnet.connects` entry can't produce a grant from

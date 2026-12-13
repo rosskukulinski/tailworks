@@ -122,15 +122,18 @@ func CallerFromWhoIs(w *apitype.WhoIsResponse) Caller {
 }
 
 // isIdentityHeader reports whether a client-supplied header could be used to
-// claim an identity or an object, and so must never reach workerd.
+// claim an identity or an object, and so must never reach workerd. The
+// name is lowercased and '_' folded to '-' first, so the underscore
+// spelling a CGI-style backend folds a header to (X_TW_CF, X_REAL_IP,
+// TAILSCALE_USER_LOGIN) is stripped for every name, not one family
+// (RT3-18 / H18, FZ-07).
 func isIdentityHeader(k string) bool {
-	k = strings.ToLower(k)
+	k = strings.ReplaceAll(strings.ToLower(k), "_", "-")
 	switch {
 	case strings.HasPrefix(k, "x-tw-"), strings.HasPrefix(k, "tw-"), strings.HasPrefix(k, "cf-"),
 		strings.HasPrefix(k, "x-forwarded-"), strings.HasPrefix(k, "x-poi"),
-		// Underscore spellings (X_TW_CF) and every Tailscale-* header
-		// (Tailscale-Ingress-Src, Tailscale-Node-Caps, …): RT3-18 / H18.
-		strings.HasPrefix(k, "x_tw_"), strings.HasPrefix(k, "tw_"),
+		// Every Tailscale-* header (Tailscale-Ingress-Src,
+		// Tailscale-Node-Caps, …): RT3-18 / H18.
 		strings.HasPrefix(k, "tailscale-"):
 		return true
 	}

@@ -176,11 +176,16 @@ func itoa(n int) string {
 }
 
 // Show returns a whole doc, or with "#anchor" that section and its
-// subsections.
+// subsections. ref may be an alias such as "README" or "quick-start"
+// (aliases.go).
 func Show(ref string) (string, bool) {
+	ref, hint := docsResolveAlias(ref)
 	doc, anchor, _ := strings.Cut(ref, "#")
 	doc = strings.TrimPrefix(path.Clean(strings.TrimPrefix(doc, "./")), "docs/")
 	md, ok := Read(doc)
+	if ok && hint {
+		md = docsWithHint(md, docsMapHint)
+	}
 	if !ok || anchor == "" {
 		return md, ok
 	}

@@ -1,0 +1,45 @@
+name: A Cloudflare Workers project doesn't run
+description: A project that runs on Cloudflare fails on tailworks.
+labels:
+  - bug
+  - documentation
+body:
+  - type: checkboxes
+    id: compat
+    attributes:
+      label: COMPAT.md
+      options:
+        - label: I checked [docs/COMPAT.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/COMPAT.md) for the binding or API that fails.
+          required: true
+  - type: input
+    id: project
+    attributes:
+      label: Project
+      description: A link to the project, or paste its wrangler config below.
+  - type: textarea
+    id: wrangler
+    attributes:
+      label: wrangler.jsonc or wrangler.toml
+      render: text
+  - type: textarea
+    id: output
+    attributes:
+      label: tw deploy or tw dev output
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: surface
+    attributes:
+      label: Which binding or API fails
+      placeholder: e.g. D1 batch(), Queues consumer, nodejs_compat crypto
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: tw version
+      description: Output of `tw version`.
+      render: text
+    validations:
+      required: true

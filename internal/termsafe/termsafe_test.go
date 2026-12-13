@@ -104,6 +104,28 @@ func TestText(t *testing.T) {
 	if s := "a\nb\tc"; Text(s) != s {
 		t.Fatalf("Text(%q) = %q", s, Text(s))
 	}
+	// FZ-11: a newline splitting a multibyte sequence must not let the
+	// fast path pass the raw bytes (a lone 0x9b is CSI) through.
+	if got, want := Text("\xd0\n\x9b"), `\xd0`+"\n"+`\x9b`; got != want {
+		t.Fatalf("Text = %q, want %q", got, want)
+	}
+}
+
+// FZ-12: String escapes TAB even after a non-ASCII rune.
+func TestString(t *testing.T) {
+	for in, want := range map[string]string{
+		"ª\t":  `ª\t`,
+		"é\tx": `é\tx`,
+		"a\tb": `a\tb`,
+		"é\nx": `é\nx`,
+	} {
+		if got := String(in); got != want {
+			t.Errorf("String(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got, want := Line("é\tx\n"), "é\tx\\n"; got != want {
+		t.Errorf("Line = %q, want %q", got, want)
+	}
 }
 
 func TestWriter(t *testing.T) {

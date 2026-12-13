@@ -145,9 +145,13 @@ func onlyTwJSON(t *testing.T, dir string) {
 
 // standInSupervisor writes the pid of a live process to dir's
 // supervisor.pid, so tw upgrade and tw upgrade rollback see tailworks
-// running there and health-check the restart. Its argv0 is tw-supervisor
-// (pidAlive counts only a tailworks binary on Linux). Nothing answers on
-// the host agent's socket, so the health check fails.
+// running there and health-check the restart. Its argv0 is tw-supervisor:
+// on Linux pidAlive counts only a tailworks binary, by
+// /proc/<pid>/cmdline. Right after Start returns, that can still be empty
+// or the parent's (the child's exec hasn't set up its argv yet; on a busy
+// machine, a few starts in a hundred), so it waits until the process
+// counts as running. Nothing answers on the host agent's socket, so the
+// health check fails.
 func standInSupervisor(t *testing.T, dir string) {
 	t.Helper()
 	cmd := exec.Command("sleep", "600")
@@ -156,11 +160,17 @@ func standInSupervisor(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	if err := os.WriteFile(filepath.Join(dir, "supervisor.pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
+	pid := cmd.Process.Pid
+	if err := os.WriteFile(filepath.Join(dir, "supervisor.pid"), []byte(strconv.Itoa(pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !(&state{Dir: dir}).supervisorAlive() {
-		t.Fatal("the stand-in supervisor doesn't count as running")
+	// Generous: the exec takes microseconds, but a loaded runner may not
+	// schedule it for a while.
+	for deadline := time.Now().Add(30 * time.Second); !(&state{Dir: dir}).supervisorAlive(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			cmdline, _ := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+			t.Fatalf("the stand-in supervisor (pid %d, /proc cmdline %q) doesn't count as running after 30s", pid, cmdline)
+		}
 	}
 }
 

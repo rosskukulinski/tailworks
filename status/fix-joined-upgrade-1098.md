@@ -1,6 +1,27 @@
-Last update: 2026-12-13 11:21 PT. Review follow-ups: joined-host fixes for a failed tw upgrade rollback, tw custody refuses on a joined host.
+Last update: 2026-12-13 12:02 PT. CI fix: the stand-in supervisor waits until it counts as running (Linux exec race).
 
 # fix-joined-upgrade-1098
+
+## CI fix: the stand-in supervisor on Linux
+
+CI (`make test` on ubuntu) failed `TestUpgradeRollbackJoinedDidntStart`:
+"the stand-in supervisor doesn't count as running". On Linux `pidAlive`
+counts only a tailworks binary, by `/proc/<pid>/cmdline`, and right after
+`exec.Cmd.Start` returns that can still be empty or the parent's (the
+child's exec hasn't set up its argv yet). In the Lima VM `twd-dev`
+(Linux 6.8 arm64), pinned to one CPU next to two busy loops, the old
+check (start, write the pid file, check once) found the stand-in not
+running in 473 of 2000 starts, and 3 of 40 runs of the four stand-in
+tests failed; with `standInSupervisor` polling `supervisorAlive` (30 s
+deadline) all 40 passed. macOS has no such check (no `/proc`).
+
+- Linux (Lima `twd-dev`, git-archived branch):
+  `go test -count=1 -run 'TestUpgradeRollbackJoined|TestUpgradeJoined' ./cmd/tw/`:
+  `ok … cmd/tw 4.433s`.
+- macOS, same `-run`: `ok … cmd/tw 5.816s`.
+- After merging `origin/master` (#1103, no conflicts): `make lint` exit 0;
+  `go test -count=1 ./cmd/tw/`: `ok … cmd/tw 91.503s`; `make test-docs`:
+  all ok.
 
 ## Review follow-ups (PR #1102)
 

@@ -9,7 +9,6 @@ package bundle_test
 // quoted literals and named groups).
 
 import (
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -28,16 +27,10 @@ func FuzzParseRedirects(f *testing.F) {
 			return
 		}
 		for _, r := range rs {
+			// Invalid UTF-8 would turn into U+FFFD in the JSON the router
+			// gets, so it would match a different path than the file names.
 			if !utf8.ValidString(r.From) || !utf8.ValidString(r.To) {
-				// Known today (FZ-06): invalid UTF-8 is accepted; the JSON
-				// encoding then replaces it with U+FFFD, so the router
-				// matches a different path than the file names. Strict
-				// mode fails; the default logs.
-				if os.Getenv("TW_FUZZ_STRICT") != "" {
-					t.Fatalf("redirect rule %q -> %q holds invalid UTF-8", r.From, r.To)
-				}
-				t.Logf("redirect rule %q -> %q holds invalid UTF-8 (FZ-06)", r.From, r.To)
-				continue
+				t.Fatalf("redirect rule %q -> %q holds invalid UTF-8", r.From, r.To)
 			}
 			if _, err := regexp.Compile(r.RE); err != nil {
 				t.Fatalf("redirect %q compiled to a regexp that does not compile: %q: %v", r.From, r.RE, err)
@@ -56,20 +49,19 @@ func FuzzParseRedirects(f *testing.F) {
 			if strings.ContainsAny(r.From+r.To, "\r\n") {
 				t.Fatalf("line breaks in rule %+v", r)
 			}
-			// Other control bytes are accepted today (ws-fuzzing FZ-06): the
-			// router's Headers API refuses a Location holding one, so such a
-			// rule 500s its own path. Logged, not fatal.
-			logControl(t, "redirect", r.From, r.To)
+			// The router's Headers API refuses a Location holding a control
+			// byte, so such a rule would 500 its own path.
+			checkControl(t, "redirect", r.From, r.To)
 		}
 	})
 }
 
-func logControl(t *testing.T, what, a, b string) {
+func checkControl(t *testing.T, what, a, b string) {
+	t.Helper()
 	for _, s := range []string{a, b} {
 		for _, c := range s {
 			if c < 0x20 || c == 0x7f {
-				t.Logf("%s rule accepted control byte %#x in %q / %q (FZ-06)", what, c, a, b)
-				return
+				t.Fatalf("%s rule accepted control byte %#x in %q / %q", what, c, a, b)
 			}
 		}
 	}
@@ -89,12 +81,9 @@ func FuzzParseHeaders(f *testing.F) {
 		}
 		for _, h := range hs {
 			if !utf8.ValidString(h.Path) {
-				if os.Getenv("TW_FUZZ_STRICT") != "" {
-					t.Fatalf("header rule path %q holds invalid UTF-8", h.Path)
-				}
-				t.Logf("header rule path %q holds invalid UTF-8 (FZ-06)", h.Path)
-				continue
+				t.Fatalf("header rule path %q holds invalid UTF-8", h.Path)
 			}
+			checkControl(t, "header path", h.Path, "")
 			if _, err := regexp.Compile(h.RE); err != nil {
 				t.Fatalf("header path %q compiled to %q: %v", h.Path, h.RE, err)
 			}
@@ -102,25 +91,19 @@ func FuzzParseHeaders(f *testing.F) {
 				if kv[0] == "" || strings.ContainsAny(kv[0], "\r\n:") || strings.Contains(kv[1], "\n") {
 					t.Fatalf("header rule accepted name %q value %q", kv[0], kv[1])
 				}
-				if strings.Contains(kv[1], "\r") {
-					// Known today (FZ-06): only a trailing CR is stripped; an
-					// embedded one stays in the value. Strict mode fails.
-					if os.Getenv("TW_FUZZ_STRICT") != "" {
-						t.Fatalf("header rule accepted value %q with an embedded CR", kv[1])
-					}
-					t.Logf("header rule accepted value %q with an embedded CR (FZ-06)", kv[1])
-					continue
+				if !utf8.ValidString(kv[1]) {
+					t.Fatalf("header rule accepted value %q holding invalid UTF-8", kv[1])
 				}
-				logControl(t, "header", kv[0], kv[1])
+				checkControl(t, "header", kv[0], kv[1])
 				if strings.ContainsAny(kv[0], " \t") {
-					t.Logf("header name with whitespace accepted: %q (FZ-06)", kv[0])
+					t.Fatalf("header name with whitespace accepted: %q", kv[0])
 				}
 			}
 			for _, u := range h.Unset {
 				if u == "" || strings.ContainsAny(u, "\r\n:") {
 					t.Fatalf("header unset accepted %q", u)
 				}
-				logControl(t, "unset", u, "")
+				checkControl(t, "unset", u, "")
 			}
 		}
 	})

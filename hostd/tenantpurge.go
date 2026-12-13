@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/r2"
@@ -19,61 +18,16 @@ import (
 // storage and volumes, logs) and the tenant's R2 blobs. It is idempotent,
 // so a hostd that restarts part way simply does it again.
 
-// tenantPurgeState tracks purges in flight and done (zero value ready).
-type tenantPurgeState struct {
-	mu      sync.Mutex
-	running map[string]bool
-	purged  map[string]bool // done, not yet acknowledged by mgmt
-}
-
-// done lists the purged tenants to report in the next heartbeat.
-func (s *tenantPurgeState) done() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]string, 0, len(s.purged))
-	for id := range s.purged {
-		out = append(out, id)
-	}
-	return out
-}
-
 // purgeTenants starts the purge of each listed tenant not already purging.
 // mgmt stops listing a tenant once it has the report, which is when its
 // report is dropped here.
 func (h *Host) purgeTenants(ids []string) {
-	s := &h.tenantPurge
-	want := map[string]bool{}
-	for _, id := range ids {
-		want[id] = true
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for id := range s.purged {
-		if !want[id] {
-			delete(s.purged, id) // acknowledged
-		}
-	}
-	for _, id := range ids {
-		if s.running[id] || s.purged[id] {
-			continue
-		}
-		if s.running == nil {
-			s.running = map[string]bool{}
-		}
-		s.running[id] = true
+	for _, id := range h.purge.startTenantPurges(ids) { // purge.go
 		h.wg.Add(1)
 		go func() {
 			defer h.wg.Done()
 			err := h.purgeTenant(id)
-			s.mu.Lock()
-			delete(s.running, id)
-			if err == nil {
-				if s.purged == nil {
-					s.purged = map[string]bool{}
-				}
-				s.purged[id] = true
-			}
-			s.mu.Unlock()
+			h.purge.endTenantPurge(id, err)
 		}()
 	}
 }

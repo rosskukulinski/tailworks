@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
@@ -26,61 +25,16 @@ import (
 // the new deployment's), and holds a deploy of the name until the live
 // hosts have reported the purge, so this never touches a new deployment.
 
-// workloadPurgeState tracks purges in flight and done (zero value ready).
-type workloadPurgeState struct {
-	mu      sync.Mutex
-	running map[mgmtapi.WorkloadPurge]bool
-	purged  map[mgmtapi.WorkloadPurge]bool // done, not yet acknowledged by mgmt
-}
-
-// done lists the purged workloads to report in the next heartbeat.
-func (s *workloadPurgeState) done() []mgmtapi.WorkloadPurge {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]mgmtapi.WorkloadPurge, 0, len(s.purged))
-	for p := range s.purged {
-		out = append(out, p)
-	}
-	return out
-}
-
 // purgeWorkloads starts the purge of each listed workload not already
 // purging. mgmt stops listing one once it has the report, which is when
 // the report is dropped here.
 func (h *Host) purgeWorkloads(ps []mgmtapi.WorkloadPurge) {
-	s := &h.workloadPurge
-	want := map[mgmtapi.WorkloadPurge]bool{}
-	for _, p := range ps {
-		want[p] = true
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for p := range s.purged {
-		if !want[p] {
-			delete(s.purged, p) // acknowledged
-		}
-	}
-	for _, p := range ps {
-		if s.running[p] || s.purged[p] {
-			continue
-		}
-		if s.running == nil {
-			s.running = map[mgmtapi.WorkloadPurge]bool{}
-		}
-		s.running[p] = true
+	for _, p := range h.purge.startWorkloadPurges(ps) { // purge.go
 		h.wg.Add(1)
 		go func() {
 			defer h.wg.Done()
 			err := h.purgeWorkload(p.TenantID, p.Workload)
-			s.mu.Lock()
-			delete(s.running, p)
-			if err == nil {
-				if s.purged == nil {
-					s.purged = map[mgmtapi.WorkloadPurge]bool{}
-				}
-				s.purged[p] = true
-			}
-			s.mu.Unlock()
+			h.purge.endWorkloadPurge(p, err)
 		}()
 	}
 }

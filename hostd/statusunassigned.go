@@ -26,16 +26,14 @@ func (h *Host) setStatusUnassigned(assigned map[string]bool) {
 			un[k] = true
 		}
 	}
-	h.statusUnassigned = un
+	h.purge.setUnassigned(un) // purge.go: in this h.mu hold, so syncs store in order
 }
 
 // dropStatusUnassigned leaves out of wls the workloads that are not live
 // and that the last successful assignment sync did not list. A workload
 // added since that sync (a new assignment) is kept.
 func (h *Host) dropStatusUnassigned(wls []WorkloadStatus) []WorkloadStatus {
-	h.mu.Lock()
-	un := h.statusUnassigned
-	h.mu.Unlock()
+	un := h.purge.unassigned() // purge.go
 	if len(un) == 0 {
 		return wls
 	}

@@ -93,8 +93,8 @@ func (h *Host) heartbeat(ctx context.Context) error {
 func (h *Host) heartbeatRequest() mgmtapi.HeartbeatRequest {
 	usage := h.usage()
 	req := mgmtapi.HeartbeatRequest{Leases: []mgmtapi.Lease{}, Usage: &usage, Containers: h.containers.running()}
-	req.PurgedTenants = h.tenantPurge.done() // tenantpurge.go
-	req.PurgedWorkloads = h.workloadPurge.done()
+	req.PurgedTenants = h.purge.purgedTenants() // purge.go
+	req.PurgedWorkloads = h.purge.purgedWorkloads()
 	req.PurgedDOStorage = h.doStoragePurge.done() // dostoragepurge.go (#834)
 	req.DOStorage = h.doStorageReport()           // dostoragegc.go (#834)
 	h.mu.Lock()

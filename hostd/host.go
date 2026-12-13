@@ -402,14 +402,10 @@ type Host struct {
 
 	upg upgrader // upgrade.go
 
-	// tenantpurge.go: deleted tenants' local state.
-	tenantPurge tenantPurgeState
-
-	// statusunassigned.go: workloads the last sync found no longer assigned (#835).
-	statusUnassigned map[string]bool
-
-	// workloadpurge.go: forgotten workloads' local state.
-	workloadPurge workloadPurgeState
+	// purge.go: the purges of deleted tenants and forgotten workloads, and
+	// the workloads the last sync found no longer assigned, under their own
+	// lock (taken after h.mu, never before).
+	purge purger
 
 	// dostoragepurge.go, dostoragegc.go: DO storage purges and stale copies (#834).
 	doStoragePurge doStoragePurgeState

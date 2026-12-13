@@ -175,6 +175,8 @@ type Registry struct {
 	hostIPs  map[netip.Addr]bool
 	closed   bool
 	joins    sync.WaitGroup
+
+	flowCaps flowCapTable // per-workload cap on new internet flows (egress_flowcap.go, #914)
 }
 
 var objectIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)

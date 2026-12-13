@@ -72,7 +72,11 @@ destinations are refused with a typed `403 forbidden_destination` or
   `https://` targets the TLS is originated by netd.
 - `CONNECT host:port` tunnels: Node's built-in `fetch()` with env proxies
   uses CONNECT even for `http://`. These are raw TCP from the node's tsnet
-  (`netd.Registry.DialEgress`), still guarded and still RST on kill.
+  (`netd.Registry.DialEgress`), still guarded and still RST on kill. To an
+  internet destination, a tunnel to port 80 or 443 counts as the app's
+  HTTP(S) and follows `tailnet.egress.internet`; a tunnel to any other
+  port is a raw socket (`node:net`, a database driver), which needs
+  `tailnet.egress.tcp` ([tailworks-jsonc.md](tailworks-jsonc.md#tailnetegresstcp)).
 
 Helpers in `@tailworks/node`:
 - `fetch(url, init)`: the egress proxy in absolute form.

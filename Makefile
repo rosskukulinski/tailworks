@@ -3,6 +3,11 @@ export GOTOOLCHAIN := local
 GO        ?= go
 TS_CREDS  ?= $(HOME)/.config/tailnet-agents-design
 TAILNET1  ?= tail7906d5.ts.net
+# The certificate suites' tailnet and API key file (e2e-public, e2e-svc,
+# e2e-compat): tailnet 1 by default. letsencrypt.yml points them at the
+# dedicated tailnet 3 with TW_TEST_ACME=1 (#1060; docs/install-testing.md).
+CERT_TAILNET      ?= $(TAILNET1)
+CERT_API_KEY_FILE ?= $(TS_CREDS)/tailnet1_api.env
 WORKERD   := node_modules/.bin/workerd
 
 # Each target declares its own .PHONY right above it (one shared .PHONY line
@@ -481,11 +486,11 @@ e2e-linux-reboot:
 ## tailnet.service via the tailworks CLI (deploy → VIP with caller identity → redeploy → kill → down).
 .PHONY: e2e-svc
 e2e-svc: deps
-	@if [ ! -f "$(TS_CREDS)/tailnet1_api.env" ]; then \
-		echo "e2e-svc: SKIPPED ($(TS_CREDS)/tailnet1_api.env not found)"; exit 0; fi; \
-	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
+	@if [ ! -f "$(CERT_API_KEY_FILE)" ]; then \
+		echo "e2e-svc: SKIPPED ($(CERT_API_KEY_FILE) not found)"; exit 0; fi; \
+	TW_E2E_API_KEY_FILE="$(CERT_API_KEY_FILE)" TW_E2E_TAILNET="$(CERT_TAILNET)" \
 		$(GO) test -tags e2ereal -count=1 -v -timeout 20m -run 'TestRealService(HTTPS)?$$' ./internal/tssvc/ && \
-	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
+	TW_E2E_API_KEY_FILE="$(CERT_API_KEY_FILE)" TW_E2E_TAILNET="$(CERT_TAILNET)" \
 		$(GO) test -tags e2esvc -count=1 -v -timeout 40m ./e2e/svc/...
 
 ## e2e-svc-caps: H22 on tailnet 2: which app caps a Service host sees through the VIP vs the node's
@@ -544,9 +549,9 @@ e2e-oauth: deps
 ## The only policy write it may make is the tag:tw-public tagOwner + its funnel nodeAttr.
 .PHONY: e2e-public
 e2e-public: deps
-	@if [ ! -f "$(TS_CREDS)/tailnet1_api.env" ]; then \
-		echo "e2e-public: SKIPPED ($(TS_CREDS)/tailnet1_api.env not found)"; exit 0; fi; \
-	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
+	@if [ ! -f "$(CERT_API_KEY_FILE)" ]; then \
+		echo "e2e-public: SKIPPED ($(CERT_API_KEY_FILE) not found)"; exit 0; fi; \
+	TW_E2E_API_KEY_FILE="$(CERT_API_KEY_FILE)" TW_E2E_TAILNET="$(CERT_TAILNET)" \
 		$(GO) test -tags e2epublic -count=1 -v -timeout 30m ./e2e/public/...
 
 ## e2e-compat: the Cloudflare compatibility suite on tailnet 1 (e2e/compat/README.md): 30 of Cloudflare's own
@@ -558,9 +563,9 @@ e2e-public: deps
 ## The only policy write it may make is the tag:tw-wl-compat tagOwner + its grant.
 .PHONY: e2e-compat
 e2e-compat: deps
-	@if [ ! -f "$(TS_CREDS)/tailnet1_api.env" ]; then \
-		echo "e2e-compat: SKIPPED ($(TS_CREDS)/tailnet1_api.env not found)"; exit 0; fi; \
-	TW_E2E_API_KEY_FILE="$(TS_CREDS)/tailnet1_api.env" TW_E2E_TAILNET="$(TAILNET1)" \
+	@if [ ! -f "$(CERT_API_KEY_FILE)" ]; then \
+		echo "e2e-compat: SKIPPED ($(CERT_API_KEY_FILE) not found)"; exit 0; fi; \
+	TW_E2E_API_KEY_FILE="$(CERT_API_KEY_FILE)" TW_E2E_TAILNET="$(CERT_TAILNET)" \
 		$(GO) test -tags e2ecompat -count=1 -v -timeout 60m -run TestE2ECompat ./e2e/compat/...
 
 ## e2e-compat-dev: the upstream examples of issue #325 (cloudflare/agents, vercel/mcp-handler and the Vercel AI

@@ -1,0 +1,117 @@
+# letsencrypt: the suites that need Let's Encrypt certificates, once a week,
+# on their own tailnet (issue #1060).
+#
+# Let's Encrypt allows 50 new certificates per registered domain per week,
+# and ts.net is a public suffix, so each tailnet is its own registered
+# domain. Every run of a certificate suite on tailnet 1 used part of that
+# budget, and once it was gone every certificate request hung. So test
+# builds get no certificates unless TW_TEST_ACME=1 (internal/acmecache), the
+# tests that need one skip without it, and they run only here, against
+# "tailnet 3", whose ts.net domain is used by nothing else:
+#
+#   e2e-public   Funnel ingress (TestE2EPublic).
+#   e2e-svc      Tailscale Services, with TestRealServiceHTTPS and the
+#                https:// subtest of TestE2EService.
+#   e2e-compat   only the projects with tailnet.https (TW_COMPAT_ONLY;
+#                today ag-mcp-worker-auth). Add a new TailnetHTTPS project's
+#                ID to the regexp below.
+#
+# release.yml's `tailnet` job runs the same suites on tailnet 1 without
+# certificates (their HTTP coverage). Before tagging, the latest run of this
+# workflow on master should be green; run it by hand with
+#   gh workflow run letsencrypt.yml
+# (docs/RELEASING.md). A failed run on master opens or comments on the issue
+# "Weekly Let's Encrypt suites are failing"; a green one closes it.
+#
+# Secrets (environment "release"): TW_E2E_TAILNET3 (the tailnet name) and
+# TW_E2E_TAILNET3_API_KEY. Tailnet 3's setup: docs/install-testing.md.
+name: letsencrypt
+
+on:
+  schedule:
+    - cron: "41 4 * * 1" # Mondays 04:41 UTC, off the top of the hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time: the suites share tailnet 3 and its weekly budget.
+concurrency:
+  group: letsencrypt
+  cancel-in-progress: false
+
+jobs:
+  certs:
+    # Self-hosted, like release.yml's `tailnet` job: the shared Let's Encrypt
+    # account and certificates (~/.cache/tailworks-e2e/acme) persist here, so
+    # the fixed Service names reuse their certificates.
+    runs-on: [self-hosted, macOS, ARM64, tw-release]
+    environment: release
+    timeout-minutes: 180
+    env:
+      TAILNET3: ${{ secrets.TW_E2E_TAILNET3 }}
+      # Certificates for this run only, and tailnet 3 is allowed next to
+      # each suite's own allow list (acmecache.CertTailnet).
+      TW_TEST_ACME: "1"
+      TW_E2E_TAILNET3: ${{ secrets.TW_E2E_TAILNET3 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Self-hosted: no cache restore into the machine user's own Go module cache.
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Tailnet 3 credentials (a file, as the suites read it)
+        env:
+          K3: ${{ secrets.TW_E2E_TAILNET3_API_KEY }}
+        run: scripts/ci-ts-creds-tailnet3.sh
+      - name: make deps
+        run: make deps
+      - name: make e2e-public (Funnel ingress)
+        run: scripts/ci-suite.sh make e2e-public CERT_TAILNET="$TAILNET3" CERT_API_KEY_FILE="$TS_CREDS/tailnet3_api.env"
+      - name: make e2e-svc (Tailscale Services, with HTTPS)
+        run: scripts/ci-suite.sh make e2e-svc CERT_TAILNET="$TAILNET3" CERT_API_KEY_FILE="$TS_CREDS/tailnet3_api.env"
+      - name: make e2e-compat (the tailnet.https projects)
+        env:
+          TW_COMPAT_ONLY: "^(ag-mcp-worker-auth)$"
+        run: scripts/ci-suite.sh make e2e-compat CERT_TAILNET="$TAILNET3" CERT_API_KEY_FILE="$TS_CREDS/tailnet3_api.env"
+      - name: Remove the credential file
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ts-creds"
+
+  report:
+    # Not for a run cancelled in the queue (concurrency), nor off master.
+    if: always() && github.ref == 'refs/heads/master' && needs.certs.result != 'cancelled'
+    needs: [certs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: comment on the tracking issue when the run failed, close it when it passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.certs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "result: $RESULT"
+          title="Weekly Let's Encrypt suites are failing"
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ "$RESULT" = success ]; then
+            # Green again: close the tracker so the next failure opens a fresh one.
+            [ -z "$n" ] || gh issue close "$n" --comment "Passing again on $(date -u +%Y-%m-%d) at ${GITHUB_SHA}: $RUN_URL"
+            exit 0
+          fi
+          body="The weekly Let's Encrypt run ($RESULT) on $(date -u +%Y-%m-%d) at ${GITHUB_SHA}: $RUN_URL"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body
+
+          Opened by .github/workflows/letsencrypt.yml (#1060). Its suites (e2e-public, e2e-svc with HTTPS, e2e-compat's tailnet.https projects) are the only ones that get certificates, on tailnet 3. The next green run on master closes this issue; a failure after that opens a new one."
+          fi

@@ -63,6 +63,12 @@ const (
 	// also serves :443 with its ts.net certificate (issue
 	// #360). An older hostd ignores the key and serves http:// only.
 	TailnetHTTPS = "tailnet-https"
+	// TCPEgress is tailworks.jsonc tailnet.egress.tcp: raw TCP sockets to
+	// the internet are opt-in per workload (ADR-052 amendment of
+	// 2026-12-13, issue #914). An older hostd ignores the key and allows
+	// every socket, so a bundle that sets it (to widen or to narrow) is
+	// placed only on hosts that read it.
+	TCPEgress = "tcp-egress"
 	// Telemetry is OTLP export, request records and /metrics (ADR observability).
 	Telemetry = "telemetry"
 	// WorkerInternet is tailnet.egress.internet's boolean form (true or
@@ -96,6 +102,7 @@ func Host() []string {
 		ServiceBindings,
 		ServiceHTTPS,
 		TailnetHTTPS,
+		TCPEgress,
 		Telemetry,
 		WorkerInternet,
 		Workflows,
@@ -127,6 +134,9 @@ func Required(app *bundle.App) []string {
 	}
 	if app.Internet.NamesPort() {
 		out = append(out, InternetPorts)
+	}
+	if app.TCP.Set {
+		out = append(out, TCPEgress)
 	}
 	if len(app.Services) > 0 {
 		out = append(out, ServiceBindings)

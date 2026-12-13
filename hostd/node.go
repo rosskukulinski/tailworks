@@ -47,7 +47,6 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
-	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
 	"github.com/rosskukulinski/tailworks/internal/obs"
 	"github.com/rosskukulinski/tailworks/internal/shutconn"
 	"github.com/rosskukulinski/tailworks/netd"
@@ -494,14 +493,14 @@ func (h *Host) nodeConnect(w http.ResponseWriter, r *http.Request, inst *instanc
 	t := inst.w.tenant
 	dst := r.Host
 	ctx, cancel := context.WithTimeout(r.Context(), h.cfg.ReadyTimeout)
-	up, err := t.reg.DialEgress(ctx, wl.NetdID, dst)
+	up, err := h.nodeDialEgress(ctx, t.reg, wl.NetdID, dst) // egressdeny.go: HTTP ports as fetch(), the rest as raw TCP (#914)
 	cancel()
 	if err != nil {
 		e, ok := netd.AsError(err)
 		if !ok {
 			e = &netd.Error{Code: netd.CodeDialFailed, Detail: err.Error(), Destination: dst}
 		}
-		h.audit.add(mgmtapi.AuditRecord{ObjectID: wl.ID, Kind: "deny", Dst: dst, Code: e.Code, TraceID: newTraceID()})
+		h.auditEgressDeny(wl, dst, e.Code, newTraceID()) // egressdeny.go
 		netd.WriteError(w, e)
 		return
 	}

@@ -1,4 +1,4 @@
-Last update: 2026-12-12 PT. #850 option 2: tw undeploy --forget removes the tailnet policy entries tailworks wrote for the workload that nothing else needs.
+Last update: 2026-12-12 PT (merged origin/master after #948/#916: --keep-policy now requires --forget; go build, make lint, go test ./mgmt/... ./internal/policy/... ./cmd/tw/... ok). #850 option 2: tw undeploy --forget removes the tailnet policy entries tailworks wrote for the workload that nothing else needs.
 
 ## What's built
 

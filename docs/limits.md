@@ -293,6 +293,8 @@ stores can take a tenant over by at most one in-flight write each.
 | Largest stores and queues listed per tenant | 5 | no | `mgmt/quota.go:UsageLargestN` |
 | `tw doctor` `store_sizes`: warn when a store, queue or tenant quota is this full | 80% | no | `cmd/tw/doctor_storage.go:doctorStoreWarnPct` |
 | `tw doctor` `data_disk`: free space on the state dir's volume | warn under 5 GiB or 10%, fail under 1 GiB | no | `cmd/tw/doctor_storage.go:doctorDiskWarn`, `cmd/tw/doctor_storage.go:doctorDiskWarnPct`, `cmd/tw/doctor_storage.go:doctorDiskFail` |
+| mgmt's SQLite store: `PRAGMA integrity_check` on every open and in `tw doctor` `store_integrity` up to this size (database plus `-wal`), `quick_check` above | 64 MiB | no | `mgmt/sqlite_integrity.go:sqliteIntegrityCheckMax` |
+| `tw doctor` `store_integrity`: time allowed for the check | 60 s | no | `cmd/tw/doctor_store.go:doctorStoreTimeout` |
 
 ## Cron triggers
 

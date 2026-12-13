@@ -65,8 +65,6 @@ type PoolCount struct {
 	N         int
 }
 
-var _ warmKeyStore = (*SQLStore)(nil)
-
 const warmCols = "key_id, tenant_id, pool, tags, ephemeral, status, created_at, expires_at, taken_by, taken_at"
 
 func scanWarm(sc interface{ Scan(...any) error }) (WarmKey, error) {

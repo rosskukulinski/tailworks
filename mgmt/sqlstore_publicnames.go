@@ -10,8 +10,6 @@ import (
 // Public-name ownership (red-team H10), SQL side. The table is
 // migrations/202611152337_public_names.sql.
 
-var _ publicNameStore = (*SQLStore)(nil)
-
 const publicNameCols = "tailnet, name, tenant_id, claimed_at, claimed_by"
 
 func scanPublicName(sc interface{ Scan(...any) error }) (PublicNameClaim, error) {

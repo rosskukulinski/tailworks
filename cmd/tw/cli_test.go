@@ -529,6 +529,8 @@ func TestDoctor(t *testing.T) {
 		"containers":  "skip",
 		"node_budget": "skip",
 		"install":     "info", // a test build: not an install.sh prefix or npm package (npm_install_test.go covers those)
+
+		"store_integrity": "skip", // tw up not run here: no store to check (doctor_store.go)
 	}
 	// data_disk depends on the machine's free space: present, ok or warn.
 	if st := got["data_disk"]; st != "ok" && st != "warn" {

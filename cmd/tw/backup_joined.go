@@ -114,6 +114,20 @@ func joinedBackup(dir string, m backupManifest) bool {
 	return m.Store == storeNone || joinedConfigAt(filepath.Join(dir, "tw.json"))
 }
 
+// joinedBackupElsewhere is tw restore's refusal of a joined host's backup
+// on a machine that isn't a joined host: a control plane, or a state dir
+// that isn't set up yet (a machine that takes a lost host's place joins
+// first, then restores).
+func joinedBackupElsewhere(s *state, dir string) error {
+	why := "this machine is a control plane (mgmt runs here)"
+	fix := []string{"restore it on the joined host it came from: tw down && tw restore " + dir + " --yes && tw up"}
+	if !s.configured() {
+		why = "tw is not set up in " + s.Dir
+		fix = append(fix, "or join this machine first (tw up --join <host-id>.join.env, from tw host add on the mgmt machine), then: tw down && tw restore "+dir+" --yes && tw up")
+	}
+	return fail("bad_request", dir+" is a joined host's backup (its Durable Object storage and R2 bytes; no control plane), and "+why).withFix(fix...)
+}
+
 // restoreJoined is tw restore on a joined host, tailworks stopped: the
 // backup's hostd/ goes back (what it replaces is kept in
 // <state>/backups/<time>-before-restore), tw.json and the host's node

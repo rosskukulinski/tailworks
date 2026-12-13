@@ -234,12 +234,7 @@ func cmdRestore(args []string) error {
 		return nil
 	}
 	if m.Store == storeNone {
-		here := "a control plane (mgmt runs here)"
-		if !s.configured() {
-			here = "not set up"
-		}
-		return fail("bad_request", dir+" is a joined host's backup (its Durable Object storage and R2 bytes; no control plane), and this machine is "+here).
-			withFix("restore it on the joined host it came from: tw down && tw restore " + dir + " --yes && tw up")
+		return joinedBackupElsewhere(s, dir) // backup_joined.go
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()

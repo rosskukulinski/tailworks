@@ -29,6 +29,14 @@
 #            `security` issue "workerd pin is behind Chrome stable's V8",
 #            which starts the clock in docs/RELEASING.md ("Upstream
 #            advisories"); caught up: closes it. The job itself stays green.
+#   fuzz     `make fuzz` in three slices (scripts/fuzz.sh; issue #933): every
+#            Go fuzz target for 120 s in strict mode, with the engine's
+#            corpus cached from night to night. A crash fails its slice,
+#            keeps the inputs and logs as the fuzz-crashes-<shard> artifact,
+#            and fuzz-report opens or comments on the one `security` issue
+#            "nightly fuzz found a crash" (scripts/fuzz-issue.sh). Not in
+#            report's needs: a crash is a finding, not a failing suite, and
+#            that issue is its signal.
 #
 # A suite that fails on master for a real reason gets an issue and
 # `allow_failure: <issue URL>` on its matrix entry (continue-on-error) until
@@ -290,6 +298,65 @@ jobs:
           V8_CHECK_ISSUE: "1"
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: make v8-check
+
+  fuzz:
+    # Every Fuzz* target for 120 s in strict mode (scripts/fuzz.sh), the
+    # sorted target list cut in three. The corpus the engine grows lives
+    # under GOCACHE/fuzz; caching it (restore the newest, save under
+    # tonight's run id) is what lets each night start where the last ended.
+    if: github.event_name != 'pull_request'
+    name: fuzz ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-corpus-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.shard }}-
+      - name: make fuzz
+        run: make fuzz FUZZ_TIME=120s FUZZ_SHARDS=3 FUZZ_SHARD=${{ matrix.shard }}
+      # The crashing inputs (copies of what Go wrote under testdata/fuzz),
+      # every target's log and the summary fuzz-report posts.
+      - name: upload crashers
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes-${{ matrix.shard }}
+          path: fuzz-artifacts/
+          if-no-files-found: ignore
+
+  fuzz-report:
+    # One issue per night, not one per slice: opens or comments on the
+    # `security` issue "nightly fuzz found a crash" from the failed slices'
+    # summaries. Closed by hand once the inputs are committed seeds.
+    if: always() && github.event_name != 'pull_request' && needs.fuzz.result == 'failure'
+    needs: [fuzz]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fuzz-crashes-*
+          path: ${{ runner.temp }}/fuzz
+      - name: open or update the crash issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: sh scripts/fuzz-issue.sh "$RUNNER_TEMP/fuzz"
 
   report:
     if: always() && github.event_name == 'schedule'

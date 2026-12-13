@@ -256,6 +256,11 @@ func validPattern(p string) error {
 	if !strings.HasPrefix(p, "/") {
 		return fmt.Errorf("%q must start with /", p)
 	}
+	if hasControl(p) {
+		// A pattern is printed on the operator's terminal (tw deploy) and
+		// no legitimate path has one (#887, I5).
+		return fmt.Errorf("%q: no control characters (0x00-0x1f, 0x7f)", p)
+	}
 	if strings.ContainsAny(p, "?#%\\ \t") {
 		return fmt.Errorf("%q: no query, fragment, escapes or spaces", p)
 	}

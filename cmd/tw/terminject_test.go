@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -182,4 +183,96 @@ func containsString(v any, s string) bool {
 		}
 	}
 	return false
+}
+
+// TestRT_I5_PublicOutputTerminalInjection (ledger H-i5-public-routes, issue
+// #887, invariant I5): the commands the dataplane audit (SD-05) found
+// printing raw strings render what mgmt or a tenant admin controls (a
+// public URL and its route patterns, a claimed public name and who claimed
+// it, a public image's ref and author, the tenant's OTLP endpoint, signals
+// and header names, and the Workflows the preflight reports) with every
+// control character escaped. --json keeps the exact strings.
+func TestRT_I5_PublicOutputTerminalInjection(t *testing.T) {
+	page := func(items any) map[string]any { return map[string]any{"items": items, "nextCursor": nil} }
+	routes := map[string]any{
+		"/v1/whoami":  map[string]any{"kind": "user", "login": "a@x", "admin": true, "actor": "a@x", "mgmt": map[string]any{}},
+		"/v1/tenants": page([]mgmt.Tenant{{ID: "tn_1", Tailnet: "t.ts.net", MintMode: "oauth"}}),
+		"/v1/tenants/tn_1/public-names": page([]mgmt.PublicNameClaim{{Tailnet: "t.ts.net", Name: "app" + evil, TenantID: "tn_1",
+			ClaimedAt: 1700000000000, ClaimedBy: "a@x" + evil}}),
+		"/v1/images/public": page([]mgmt.PublicImage{{ID: "img_1", Ref: "docker.io/x/y:1" + evil, Arch: "arm64", Repository: "public/x/y",
+			Digest: "sha256:" + strings.Repeat("ab", 32), CreatedBy: "a@x" + evil}}),
+		"/v1/tenants/tn_1/telemetry": map[string]any{"tenantID": "tn_1", "otlp": map[string]any{"endpoint": "http://collector:4318/" + evil,
+			"headerNames": []string{"authorization" + evil}, "signals": []string{"logs" + evil}}},
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v, ok := routes[r.URL.Path]
+		if !ok {
+			w.WriteHeader(404)
+			json.NewEncoder(w).Encode(map[string]any{"code": "not_found", "message": r.URL.Path})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+	}))
+	t.Cleanup(api.Close)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "link.json"), []byte(`{"endpoint":"`+api.URL+`","linkedAt":"2026-11-15T00:00:00Z"}`), 0o600)
+	t.Cleanup(func() { jsonOut = false })
+
+	// Exact: the hostile strings decode back unchanged (except the invalid
+	// byte, which encoding/json always sent as U+FFFD).
+	want := strings.ToValidUTF8(evil, "\uFFFD")
+	for _, c := range []struct {
+		name string
+		run  func([]string) error
+		args []string
+	}{
+		{"expose names", cmdExpose, []string{"names"}},
+		{"image public ls", cmdImage, []string{"public", "ls"}},
+		{"image public add", cmdImage, []string{"public", "add", "docker.io/x/y:1"}},
+		{"telemetry show", cmdTelemetry, []string{"show"}},
+	} {
+		human, err := captureStdout(t, func() error { return c.run(append([]string{"--state-dir", dir}, c.args...)) })
+		if err != nil {
+			t.Fatalf("tw %s: %v", c.name, err)
+		}
+		assertTerminalSafe(t, "tw "+c.name, human)
+
+		js, err := captureStdout(t, func() error { return c.run(append([]string{"--state-dir", dir, "--json"}, c.args...)) })
+		jsonOut = false
+		if err != nil {
+			t.Fatalf("tw %s --json: %v", c.name, err)
+		}
+		for i := 0; i < len(js); i++ {
+			if ch := js[i]; (ch < 0x20 && ch != '\n') || ch == 0x7f {
+				t.Fatalf("tw %s --json: raw %#x at %d", c.name, ch, i)
+			}
+		}
+		if strings.ContainsRune(js, '\u202e') || strings.ContainsRune(js, '\u009b') {
+			t.Fatalf("tw %s --json: raw bidi/C1 rune:\n%s", c.name, js)
+		}
+		var v any
+		if err := json.Unmarshal([]byte(js), &v); err != nil {
+			t.Fatalf("tw %s --json does not parse: %v\n%s", c.name, err, js)
+		}
+		if !containsString(v, want) {
+			t.Fatalf("tw %s --json: no field carries the exact hostile string:\n%s", c.name, js)
+		}
+	}
+
+	// tw deploy's public line (printPublic) in each of its three states, and
+	// tw policy's approvers note: no server behind them, so call the printers.
+	for _, p := range []*mgmt.DeploymentPublicView{
+		{URL: "https://app.t.ts.net/" + evil, Routes: []string{"/webhooks/" + evil, "/*"}},
+		{URL: "https://app.t.ts.net/" + evil, Routes: []string{"/webhooks/" + evil, "/*"}, Allowed: true},
+		{URL: "https://app.t.ts.net/" + evil, Routes: []string{"/webhooks/" + evil, "/*"}, Allowed: true, Exposed: true},
+	} {
+		out, _ := captureStdout(t, func() error { printPublic(p); return nil })
+		assertTerminalSafe(t, fmt.Sprintf("tw deploy public line (allowed=%v exposed=%v)", p.Allowed, p.Exposed), out)
+	}
+	wf := "wf" + evil
+	a := &app{Name: "app", Wrangler: map[string]any{"workflows": []any{map[string]any{"name": wf}}}}
+	res := policyResult{Checked: true, ApproverGrants: "{...}", Preflight: mgmt.PreflightResult{UnapprovedWorkflows: []string{wf}}}
+	out, _ := captureStdout(t, func() error { printApproverGrants(a, res); return nil })
+	assertTerminalSafe(t, "tw policy (approvers)", out)
 }

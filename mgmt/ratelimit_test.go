@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -172,5 +173,147 @@ func TestAPIRateLimitBehindTailnetHandler(t *testing.T) {
 		if w := get("100.64.0.9:1"); w.Code != 200 {
 			t.Fatalf("operator request %d: %d %s", i, w.Code, w.Body)
 		}
+	}
+}
+
+// holder serves requests with hold=1 until released, so a test can fill
+// in-flight slots and know (wait) that they are held.
+type holder struct {
+	release chan struct{}
+	started sync.WaitGroup
+}
+
+func newHolder() *holder { return &holder{release: make(chan struct{})} }
+
+func (ho *holder) handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("hold") == "1" {
+			ho.started.Done()
+			<-ho.release
+		}
+		w.WriteHeader(204)
+	})
+}
+
+// hold sends a request as p through h that stays in flight until the
+// holder is released; the channel gets its status.
+func (ho *holder) hold(h http.Handler, p Principal) chan int {
+	done := make(chan int, 1)
+	ho.started.Add(1)
+	go func() {
+		r := httptest.NewRequest("GET", "/v1/queues/q/pull?hold=1", nil)
+		r = r.WithContext(WithPrincipal(r.Context(), p))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		done <- w.Code
+	}()
+	return done
+}
+
+// wait returns once every held request is inside the handler.
+func (ho *holder) wait() { ho.started.Wait() }
+
+// drain releases the held requests and checks each was served.
+func (ho *holder) drain(t *testing.T, held ...chan int) {
+	t.Helper()
+	close(ho.release)
+	for i, d := range held {
+		if c := <-d; c != 204 {
+			t.Fatalf("held request %d: %d", i, c)
+		}
+	}
+}
+
+// TestAPIInFlightPerCaller (#881): the in-flight pool is shared fairly.
+// One non-host caller (WhoIs node) holds at most its share of it, a
+// quarter by default, so a caller that keeps slow requests open is 429
+// rate_limited at its share while another caller still finds a slot. The
+// pool's own bound still applies to everyone together, and hosts are
+// outside both.
+func TestAPIInFlightPerCaller(t *testing.T) {
+	t.Parallel()
+	alice := Principal{Kind: "user", NodeID: "nA", Login: "alice@example.com"}
+	bob := Principal{Kind: "mcp", NodeID: "nB"}
+
+	// A pool of 8: each caller's share is 2.
+	ho := newHolder()
+	h := NewAPILimiter(APILimits{InFlight: 8}).Wrap(ho.handler())
+	held := []chan int{ho.hold(h, alice), ho.hold(h, alice)}
+	ho.wait()
+	w := limitedReq(t, h, alice)
+	wantRateLimited(t, w)
+	if !strings.Contains(w.Body.String(), "nA") {
+		t.Fatalf("the refusal should name the caller: %s", w.Body)
+	}
+	// Another caller still finds a slot (6 are free), and has its own share.
+	if w := limitedReq(t, h, bob); w.Code != 204 {
+		t.Fatalf("another caller while alice is at her share: %d %s", w.Code, w.Body)
+	}
+	held = append(held, ho.hold(h, bob), ho.hold(h, bob))
+	ho.wait()
+	wantRateLimited(t, limitedReq(t, h, bob))
+	// The pool's bound is still the pool's: two more callers take the
+	// last four slots, and a fifth caller is refused by the pool.
+	for _, id := range []string{"nC", "nD"} {
+		p := Principal{Kind: "user", NodeID: id}
+		held = append(held, ho.hold(h, p), ho.hold(h, p))
+	}
+	ho.wait()
+	w = limitedReq(t, h, Principal{Kind: "user", NodeID: "nE"})
+	wantRateLimited(t, w)
+	if !strings.Contains(w.Body.String(), "maximum of 8") {
+		t.Fatalf("a full pool should say so: %s", w.Body)
+	}
+	// Hosts are outside both bounds.
+	held = append(held, ho.hold(h, Principal{Kind: "host", NodeID: "nH", HostID: "h1"}))
+	ho.wait()
+	ho.drain(t, held...)
+	// Drained: alice's share is hers again.
+	if w := limitedReq(t, h, alice); w.Code != 204 {
+		t.Fatalf("after the pool drained: %d", w.Code)
+	}
+
+	// An explicit share: one slot per caller.
+	ho = newHolder()
+	h = NewAPILimiter(APILimits{InFlight: 8, InFlightPerCaller: 1}).Wrap(ho.handler())
+	held = []chan int{ho.hold(h, alice)}
+	ho.wait()
+	wantRateLimited(t, limitedReq(t, h, alice))
+	if w := limitedReq(t, h, bob); w.Code != 204 {
+		t.Fatalf("another caller with a share of 1: %d", w.Code)
+	}
+	ho.drain(t, held...)
+
+	// Off (-1): one caller may hold the whole pool, as before #881.
+	ho = newHolder()
+	h = NewAPILimiter(APILimits{InFlight: 3, InFlightPerCaller: -1}).Wrap(ho.handler())
+	held = []chan int{ho.hold(h, alice), ho.hold(h, alice), ho.hold(h, alice)}
+	ho.wait()
+	w = limitedReq(t, h, bob)
+	wantRateLimited(t, w)
+	if !strings.Contains(w.Body.String(), "maximum of 3") {
+		t.Fatalf("a full pool should say so: %s", w.Body)
+	}
+	ho.drain(t, held...)
+
+	// A share without a pool bound (-api-inflight -1).
+	ho = newHolder()
+	h = NewAPILimiter(APILimits{InFlight: -1, InFlightPerCaller: 1}).Wrap(ho.handler())
+	held = []chan int{ho.hold(h, alice)}
+	ho.wait()
+	wantRateLimited(t, limitedReq(t, h, alice))
+	for i := range 20 {
+		if w := limitedReq(t, h, Principal{Kind: "user", NodeID: fmt.Sprint("n", i)}); w.Code != 204 {
+			t.Fatalf("caller %d with no pool bound: %d", i, w.Code)
+		}
+	}
+	ho.drain(t, held...)
+
+	// The defaults: a quarter of the pool each; no pool, no share.
+	if a := NewAPILimiter(APILimits{}); a.pool.per != DefaultAPIInFlight/DefaultAPIInFlightShare || cap(a.pool.total) != DefaultAPIInFlight {
+		t.Fatalf("defaults: %d of %d", a.pool.per, cap(a.pool.total))
+	}
+	if a := NewAPILimiter(APILimits{InFlight: -1}); a.pool != nil {
+		t.Fatal("InFlight off and no explicit share: want no pool")
 	}
 }

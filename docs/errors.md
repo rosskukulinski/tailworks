@@ -142,6 +142,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### doctor_failed
 1 · cli. **When:** `tw doctor` had at least one failing check. **Fix:** each failing line prints its own `fix:`.
 
+### downgrade_refused
+409 · hostd. **When:** a fleet upgrade run ordered `tw-hostd` (`POST /v1/push/upgrade`) to install a release older than the one it runs, and the run was not started as a downgrade. The host refuses so that a wrong or compromised tw-mgmt can't roll it back to a release with a known bug; the run pauses at once with the host's reason (`tw upgrade fleet status`), and mgmt writes a `deny` audit record. Versions compare as `MAJOR.MINOR.PATCH` (a `-dirty` or commit suffix is ignored); a host whose version isn't one at all (a `dev` build) never refuses. **Fix:** to roll the hosts back on purpose, start the run with `tw upgrade fleet <version> --downgrade` (mgmt itself goes back first, with `tw upgrade rollback` on its machine, [upgrading.md](upgrading.md#roll-a-fleet-back)); if you didn't mean to go back, `tw upgrade fleet abort`, and check why the run's target is older than what the host runs.
+
 ### egress_unenforced
 409 · hostd. **When:** a `"runtime": "node"` deployment on a host with no process sandbox that already serves other tenants: the Node runtime's egress proxy is cooperative there, which would be a cross-tenant SSRF vector. **Fix:** use the workerd runtime, a single-tenant host, Linux with Landlock, or (tenants not isolated) `tw up --insecure-shared-host`.
 

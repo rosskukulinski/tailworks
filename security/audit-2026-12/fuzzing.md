@@ -438,7 +438,7 @@ is withheld. Verdicts: CONFIRMED = reproduced by a seed or a saved input.
   cloud metadata addresses explicitly so the next one is obvious. Move the
   address from `knownGaps` into `mustBlock` in the harness.
 
-### FZ-02 · Low · CONFIRMED · B4 — hostd's JSONC stripper accepts what the CLI's hujson refuses
+### FZ-02 · Low · FIXED (#922) · B4 — hostd's JSONC stripper accepts what the CLI's hujson refuses
 
 - Evidence: `hostd/bundle/bundle.go:635` `StripJSONC`. `TW_FUZZ_STRICT=1 go
   test -run '^FuzzStripJSONC$' ./hostd/bundle/` fails on three seeds:
@@ -461,6 +461,17 @@ is withheld. Verdicts: CONFIRMED = reproduced by a seed or a saved input.
   `StripJSONC`; or tighten `StripJSONC` (refuse a leading comma, require a
   newline after a line comment) and keep the differential as the guard.
   Either way, flip the gate to strict.
+- Fixed on `fix-jsonc-hujson-922` (2026-12-12), option (a) as decided on
+  #922: `hostd/bundle/jsonc.go` `StandardJSON` and `UnmarshalJSONC` parse
+  with hujson, `StripJSONC` is gone, and `FuzzUnmarshalJSONC` is the strict
+  conformance check (hostd reads exactly what hujson reads; the three
+  inputs are its committed corpus). Found on the way: hujson's parser
+  recurses once per nesting level, about 1 KiB of stack each, and dies with
+  a fatal stack overflow at a million `[`, while its syntax tree costs some
+  200 times the input; so `StandardJSON` refuses a document over 1 MiB or
+  100k `[`/`{` bytes before parsing. mgmt's own hujson calls on bundle
+  configs (`mgmt/bundle.go`, `placement_service.go`, `queues.go`,
+  `servicebind.go`) have no such bound yet (#1062).
 
 ### FZ-03 · Info · CONFIRMED · B9 — releasesig.Verify ignores bytes after the signature blob
 

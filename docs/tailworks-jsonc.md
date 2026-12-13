@@ -12,7 +12,10 @@ A tailworks app has a `tailworks.jsonc` next to its wrangler config (`wrangler.j
   of each Durable Object class, the isolation tier, placement, and public
   routes.
 
-`tailworks.jsonc` is JSONC: comments and trailing commas are fine.
+`tailworks.jsonc` is JSONC: comments and trailing commas are fine. `tw`, mgmt
+and every host read it (and `wrangler.jsonc`) with the same parser, so a
+file means one thing everywhere; the one rule to know is that a `//` comment
+on the last line needs a newline after it.
 
 A project with only a wrangler config deploys too. Then tailworks uses defaults:
 the workload node is tagged `tag:tw-wl-<workload>` (the same default as a

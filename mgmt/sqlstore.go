@@ -1753,9 +1753,9 @@ func (s *SQLStore) appendAuditTx(ctx context.Context, tx *sql.Tx, rec AuditRecor
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO audit (chain, seq, ts, tenant_id, object_id, kind, trace_id, acting_for, prev_hash, hash, host_sig, raw)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`), rec.Chain, rec.Seq, rec.TS, rec.TenantID, rec.ObjectID, rec.Kind, rec.TraceID,
-			rec.ActingFor, rec.PrevHash, rec.Hash, rec.HostSig, string(rec.Raw)); err != nil {
+		if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO audit (chain, seq, ts, tenant_id, object_id, kind, trace_id, acting_for, prev_hash, hash, host_sig, raw, ingest)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`), rec.Chain, rec.Seq, rec.TS, rec.TenantID, rec.ObjectID, rec.Kind, rec.TraceID,
+			rec.ActingFor, rec.PrevHash, rec.Hash, rec.HostSig, string(rec.Raw), auditIngestColumn(rec.Ingest)); err != nil { // audit_ingest_checks.go
 			return err
 		}
 		if err := s.putAuditWorkloadTx(ctx, tx, rec, workload); err != nil {
@@ -1828,7 +1828,7 @@ func (s *SQLStore) listAudit(ctx context.Context, qr queryer, f AuditFilter) ([]
 			args = append(args, k.TS, k.TS, k.Chain, k.TS, k.Chain, k.Seq)
 		}
 	}
-	q := "SELECT chain, seq, ts, tenant_id, object_id, kind, trace_id, acting_for, prev_hash, hash, host_sig, raw FROM audit"
+	q := "SELECT chain, seq, ts, tenant_id, object_id, kind, trace_id, acting_for, prev_hash, hash, host_sig, raw, ingest FROM audit"
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -1844,12 +1844,13 @@ func (s *SQLStore) listAudit(ctx context.Context, qr queryer, f AuditFilter) ([]
 	var out []AuditRecord
 	for rows.Next() {
 		var r AuditRecord
-		var raw string
+		var raw, ingest string
 		if err := rows.Scan(&r.Chain, &r.Seq, &r.TS, &r.TenantID, &r.ObjectID, &r.Kind, &r.TraceID, &r.ActingFor,
-			&r.PrevHash, &r.Hash, &r.HostSig, &raw); err != nil {
+			&r.PrevHash, &r.Hash, &r.HostSig, &raw, &ingest); err != nil {
 			return nil, err
 		}
 		r.Raw = json.RawMessage(raw)
+		r.Ingest = auditIngestFromColumn(ingest) // audit_ingest_checks.go
 		var extra struct {
 			Dst    string          `json:"dst"`
 			Grant  string          `json:"grant"`

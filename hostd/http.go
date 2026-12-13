@@ -41,6 +41,9 @@ var errStatus = map[string]int{
 	"approval_not_pending": 409,
 	// A recovered panic in the handler (panicguard.go, #896).
 	"internal": 500,
+	// Self-upgrade (upgrade_downgrade.go): an order for an older release
+	// that is not marked as a downgrade.
+	ErrDowngradeRefused: 409,
 }
 
 func writeAPIError(w http.ResponseWriter, e *apiError) {

@@ -256,6 +256,9 @@ type auditLine struct {
 	ActingFor string          `json:"actingFor,omitempty"`
 	Text      string          `json:"text"`
 	Detail    json.RawMessage `json:"detail,omitempty"`
+
+	// Ingest is mgmt's note on a host record (AuditIngest, issue #879).
+	Ingest *mgmt.AuditIngest `json:"ingest,omitempty"`
 }
 
 func detailMap(r mgmt.AuditRecord) (map[string]any, string) {
@@ -491,7 +494,7 @@ func cmdAudit(args []string) error {
 			text = tenantNoteText(r)
 		}
 		res.Lines = append(res.Lines, auditLine{TS: r.TS, Tenant: r.TenantID, Kind: r.Kind, Source: r.Source, Object: r.ObjectID, Node: names[r.ObjectID], Chain: r.Chain,
-			ActingFor: r.ActingFor, Text: text, Detail: r.Detail})
+			ActingFor: r.ActingFor, Text: text, Detail: r.Detail, Ingest: r.Ingest})
 	}
 	emit(f, res, func() {
 		if res.Chain != "" {
@@ -510,7 +513,11 @@ func cmdAudit(args []string) error {
 			if l.Source == mgmt.SourceTenant {
 				kind = "~" + l.Kind // tenant-written content, not a platform record
 			}
-			fmt.Printf("%s  %-13s %-34s %s%s\n", tsafe(ts), tsafe(kind), tsafe(orDash(l.Node)), tsafe(l.Text), tsafe(src))
+			text := l.Text
+			if n := l.Ingest; n != nil {
+				text += "  " + auditfmt.IngestNote(n.ServedByStale, n.AssignedTo, n.TSOriginal, n.TSClamp)
+			}
+			fmt.Printf("%s  %-13s %-34s %s%s\n", tsafe(ts), tsafe(kind), tsafe(orDash(l.Node)), tsafe(text), tsafe(src))
 		}
 		// Verification speaks up only when it fails: a verified trail is
 		// one quiet line, plus any retention note (#406).

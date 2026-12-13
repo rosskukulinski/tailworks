@@ -313,6 +313,10 @@ type cluster struct {
 
 	// kills: SIGKILL times per replica (the I3 oracle; guarded by repMu).
 	kills map[int][]time.Time
+
+	// onCrash, when set, takes the report of a replica that crashed
+	// (finish) instead of c.t.Error; a test of that report sets it.
+	onCrash func(report string)
 }
 
 // proxy returns replica i's Postgres fault proxy.
@@ -326,6 +330,9 @@ type replica struct {
 	cmd    *exec.Cmd
 	log    *os.File
 	exited chan struct{}
+
+	// logOff: where the current process's part of log starts (finish reads it).
+	logOff int64
 }
 
 // newCluster prepares n replicas (not started). Every replica shares the DSN,
@@ -354,17 +361,30 @@ func newCluster(t *testing.T, r *run, n int) *cluster {
 	return c
 }
 
+// start runs replica i. A replica whose process exited on its own (an error
+// exit, such as a store it couldn't reach at start, or a crash, which fails
+// the test) is finished first, as stop does, and started again; one whose
+// process is still alive fails the test.
 func (c *cluster) start(i int) {
 	c.t.Helper()
 	rp := c.replicas[i]
-	if rp.cmd != nil {
-		c.t.Fatalf("replica %d already running", i)
+	c.repMu.Lock()
+	prev, exited := rp.cmd, rp.exited
+	c.repMu.Unlock()
+	if prev != nil {
+		select {
+		case <-exited:
+			c.finish(rp, 0)
+		default:
+			c.t.Fatalf("replica %d already running", i)
+		}
 	}
 	os.MkdirAll(rp.dir, 0o700)
 	lf, err := os.OpenFile(filepath.Join(c.r.dir, fmt.Sprintf("r%d.log", i)), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		c.t.Fatal(err)
 	}
+	logOff, _ := lf.Seek(0, io.SeekEnd) // this process's part of the log starts here
 	fmt.Fprintf(lf, "=== start %s\n", time.Now().UTC().Format(time.RFC3339Nano))
 	args := append([]string{"-local-dev", "-socket", rp.sock, "-host-token-file", c.tokenFile, "-state-dir", rp.dir,
 		"-db", viaProxy(c.t, c.dsn, rp.pg.addr()), "-custody", "setec", "-setec-url", c.setec.URL, "-tsapi-url", c.ts.urlFor(i), "-reap-interval", "2s",
@@ -384,21 +404,31 @@ func (c *cluster) start(i int) {
 	c.r.record("tw-mgmt", fmt.Sprintf("r%d", i), cmd.Process.Pid)
 	c.repMu.Lock()
 	rp.cmd, rp.log, rp.exited = cmd, lf, make(chan struct{})
+	rp.logOff = logOff
 	ch := rp.exited
 	c.repMu.Unlock()
 	go func(cmd *exec.Cmd, ch chan struct{}) { cmd.Wait(); close(ch) }(cmd, ch)
 }
 
 // stop signals replica i (only the process this harness started) and waits
-// up to 10 s for it to exit (SIGKILL after that).
+// up to 10 s for it to exit (SIGKILL after that). A process that has
+// already exited on its own is only finished: there is nothing to signal,
+// and no SIGKILL to record for I3.
 func (c *cluster) stop(i int, sig syscall.Signal) {
+	c.t.Helper()
 	rp := c.replicas[i]
 	c.repMu.Lock()
-	if rp.cmd == nil {
-		c.repMu.Unlock()
+	cmd, exited := rp.cmd, rp.exited
+	c.repMu.Unlock()
+	if cmd == nil {
 		return
 	}
-	c.repMu.Unlock()
+	select {
+	case <-exited:
+		c.finish(rp, 0)
+		return
+	default:
+	}
 	if sig == syscall.SIGKILL {
 		c.recordKill(i)
 	}
@@ -410,11 +440,50 @@ func (c *cluster) stop(i int, sig syscall.Signal) {
 		rp.cmd.Process.Kill()
 		<-rp.exited
 	}
-	fmt.Fprintf(rp.log, "=== stopped (%v) %s\n", sig, time.Now().UTC().Format(time.RFC3339Nano))
+	c.finish(rp, sig)
+}
+
+// finish forgets rp's process once it has exited (rp.exited is closed); sig
+// is the signal stop sent it, 0 if it exited on its own. A crash (mmCrashed
+// on the process's part of the log) fails the test with an excerpt, and the
+// run goes on, so a scenario's invariants are still checked; an exit on its
+// own that isn't a crash is logged. Then finish notes how the process ended
+// in the log and closes it, drops the client's idle connections and removes
+// the socket, so start can run a new process.
+func (c *cluster) finish(rp *replica, sig syscall.Signal) {
+	c.t.Helper()
+	ps := rp.cmd.ProcessState
+	var died syscall.Signal // the signal that killed it, if one did
+	if ps != nil {
+		if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			died = ws.Signal()
+		}
+	}
+	if f, err := os.Open(rp.log.Name()); err == nil {
+		f.Seek(rp.logOff, io.SeekStart)
+		crashed, excerpt := mmCrashed(died, f)
+		f.Close()
+		switch {
+		case crashed:
+			report := fmt.Sprintf("replica %d crashed (%v; see r%d.log):\n%s", rp.i, ps, rp.i, excerpt)
+			if c.onCrash != nil {
+				c.onCrash(report)
+			} else {
+				c.t.Error(report)
+			}
+		case sig == 0:
+			c.t.Logf("replica %d exited on its own (%v; see r%d.log)", rp.i, ps, rp.i)
+		}
+	}
+	how := fmt.Sprintf("exited (%v)", ps)
+	if sig != 0 {
+		how = fmt.Sprintf("stopped (%v)", sig)
+	}
+	fmt.Fprintf(rp.log, "=== %s %s\n", how, time.Now().UTC().Format(time.RFC3339Nano))
 	rp.log.Close()
 	c.repMu.Lock()
 	rp.cmd = nil
-	if hc := c.clients[i]; hc != nil {
+	if hc := c.clients[rp.i]; hc != nil {
 		hc.CloseIdleConnections()
 	}
 	c.repMu.Unlock()

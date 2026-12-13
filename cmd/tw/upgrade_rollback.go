@@ -25,6 +25,9 @@ import (
 //   - Otherwise (or with --restore, or a backup dir), the store goes back
 //     too: the newest <state>/backups/<time>-<VERSION.prev> that tw upgrade
 //     took before it installed, then the restore fence, as tw restore does.
+//   - On a joined host (tw up --join) there is no store: --restore puts
+//     back tw.json and the backup's hostd/, with no fence
+//     (upgrade_rollback_joined.go).
 //
 // Either way the state it replaces is kept first, in
 // <state>/backups/<time>-before-rollback.
@@ -159,7 +162,13 @@ func cmdUpgradeRollback(args []string) error {
 		return err
 	}
 	// 1. What is replaced is kept, so the rollback itself can be undone.
-	if fileExists(filepath.Join(s.Dir, "mgmt")) {
+	if s.Cfg.joined() { // upgrade_rollback_joined.go: tw.json, no mgmt/
+		if res.SafetyBackup, err = upgradeRollbackKeepJoined(s); err != nil {
+			startTw(s, prefix, wasService, wasRunning) // nothing changed yet
+			return err
+		}
+		say("✓ kept     %s (the state before the rollback)", res.SafetyBackup)
+	} else if fileExists(filepath.Join(s.Dir, "mgmt")) {
 		safety := filepath.Join(s.Dir, "backups", time.Now().UTC().Format("20060102T150405Z")+"-before-rollback")
 		if _, err := backupMgmtTo(ctx, s, safety); err != nil {
 			startTw(s, prefix, wasService, wasRunning) // nothing changed yet
@@ -217,7 +226,10 @@ func cmdUpgradeRollback(args []string) error {
 		} else {
 			fmt.Printf("✓ rolled back to tw %s; tailworks wasn't running: tw up starts it\n", prev)
 		}
-		if res.Mode == "restore" {
+		switch {
+		case res.Mode == "restore" && res.Store == storeNone:
+			fmt.Println("  " + upgradeRollbackJoinedRestored(backup)) // upgrade_rollback_joined.go
+		case res.Mode == "restore":
 			fmt.Printf("  the store is as of %s (lease epochs fenced, restore generation %d)\n", filepath.Base(backup), res.RestoreGeneration)
 		}
 	})
@@ -232,6 +244,9 @@ func upgradeRollbackRead(p string) string {
 // upgradeRollbackNeedsRestore says why the store must go back with the
 // binary ("" when the previous tw-mgmt can open it as it is).
 func upgradeRollbackNeedsRestore(ctx context.Context, s *state, prev string) (string, error) {
+	if s.Cfg.joined() {
+		return "", nil // upgrade_rollback_joined.go: no store on a joined host
+	}
 	dsn, err := s.Cfg.storeDSN(s.Dir) // up_store.go
 	if err != nil {
 		return "", err
@@ -257,16 +272,19 @@ func upgradeRollbackNeedsRestore(ctx context.Context, s *state, prev string) (st
 
 // upgradeRollbackBackup is the backup to restore: dir when given, else
 // the newest one tw upgrade took before it installed over prev
-// (<state>/backups/<time>-<prev>).
+// (<state>/backups/<time>-<prev>) that fits this state dir.
 func upgradeRollbackBackup(s *state, dir, prev string) (string, error) {
 	if dir == "" {
 		ds, _ := filepath.Glob(filepath.Join(s.Dir, "backups", "*-"+prev))
 		sort.Strings(ds) // <time> sorts
 		for i := len(ds) - 1; i >= 0; i-- {
-			if fi, err := os.Stat(filepath.Join(ds[i], "mgmt")); err == nil && fi.IsDir() {
+			if upgradeRollbackFits(s, ds[i]) == nil {
 				dir = ds[i]
 				break
 			}
+		}
+		if dir == "" && s.Cfg.joined() {
+			return "", upgradeRollbackNoJoinedBackup(s, prev) // upgrade_rollback_joined.go
 		}
 		if dir == "" {
 			return "", fail("bad_request", "no backup of tw "+prev+" in "+filepath.Join(s.Dir, "backups")+" (tw upgrade takes one before it installs): the store can't go back").
@@ -277,26 +295,59 @@ func upgradeRollbackBackup(s *state, dir, prev string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if fi, err := os.Stat(filepath.Join(abs, "mgmt")); err != nil || !fi.IsDir() {
-		return "", fail("bad_request", abs+" is not a tw backup (no mgmt/ directory)").withFix("a tw upgrade backup in <state>/backups/, or tw backup --out <dir>")
+	if err := upgradeRollbackFits(s, abs); err != nil {
+		return "", err
 	}
 	return abs, nil
 }
 
-// upgradeRollbackRestore puts backup back as tw restore does (restoreMgmt,
-// the hostd data a tw backup holds, the fence for a SQLite store), with
-// tailworks stopped and the current state already kept in safety.
-func upgradeRollbackRestore(ctx context.Context, s *state, backup, safety string) (store string, gen int64, err error) {
+// upgradeRollbackFits says why the backup in dir can't go back on s (nil
+// when it can): a joined host takes a joined host's backup and nothing
+// else (upgrade_rollback_joined.go), any other state dir a control
+// plane's, with its mgmt/.
+func upgradeRollbackFits(s *state, dir string) error {
+	m, err := upgradeRollbackManifest(dir)
+	if err != nil {
+		return fail("bad_request", err.Error())
+	}
+	if s.Cfg.joined() || joinedBackup(dir, m) { // backup_joined.go
+		return upgradeRollbackFitsJoined(s, dir, m)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "mgmt")); err != nil || !fi.IsDir() {
+		return fail("bad_request", dir+" is not a tw backup (no mgmt/ directory)").withFix("a tw upgrade backup in <state>/backups/, or tw backup --out <dir>")
+	}
+	return nil
+}
+
+// upgradeRollbackManifest is backup's backup.json; a tw upgrade backup
+// has none, and holds a SQLite store (mgmt/mgmt.db) or a Postgres
+// install's state without one.
+func upgradeRollbackManifest(backup string) (backupManifest, error) {
 	var m backupManifest // backup.go
 	if b, err := os.ReadFile(filepath.Join(backup, backupManifestName)); err == nil {
 		if err := json.Unmarshal(b, &m); err != nil || m.V > 1 {
-			return "", 0, fmt.Errorf("%s is not a backup manifest this tw reads", backupManifestName)
+			return m, fmt.Errorf("%s is not a backup manifest this tw reads", filepath.Join(backup, backupManifestName))
 		}
 	} else { // a tw upgrade backup
 		m.Store = "postgres"
 		if fileExists(filepath.Join(backup, "mgmt", "mgmt.db")) {
 			m.Store = "sqlite"
 		}
+	}
+	return m, nil
+}
+
+// upgradeRollbackRestore puts backup back as tw restore does (restoreMgmt,
+// the hostd data a tw backup holds, the fence for a SQLite store), with
+// tailworks stopped and the current state already kept in safety. A
+// joined host's backup puts back tw.json and hostd/ only, with no fence.
+func upgradeRollbackRestore(ctx context.Context, s *state, backup, safety string) (store string, gen int64, err error) {
+	m, err := upgradeRollbackManifest(backup)
+	if err != nil {
+		return "", 0, err
+	}
+	if s.Cfg.joined() || joinedBackup(backup, m) { // backup_joined.go
+		return storeNone, 0, upgradeRollbackRestoreJoined(s, backup, safety, m) // upgrade_rollback_joined.go
 	}
 	if m.Store == "sqlite" && !fileExists(filepath.Join(backup, "mgmt", "mgmt.db")) {
 		return "", 0, fmt.Errorf("a SQLite install's backup without its store (mgmt/mgmt.db)")
@@ -326,8 +377,11 @@ func upgradeRollbackRestore(ctx context.Context, s *state, backup, safety string
 // upgradeRollbackConfirmRestore guards the store going back (the typed
 // name is "rollback").
 func upgradeRollbackConfirmRestore(f *flags, yes bool, backup string) error {
-	return confirmDestroy(f, yes, "rolling back with the store restores "+backup+": mgmt's store, custody and tw.json go back to it, and every change made since is lost (the current state is kept in <state>/backups first)",
-		"rollback", "tw upgrade rollback --restore", "tw backup   (first, to keep what you have now)")
+	what := "rolling back with the store restores " + backup + ": mgmt's store, custody and tw.json go back to it, and every change made since is lost (the current state is kept in <state>/backups first)"
+	if stateIsJoined(*f.stateDir) { // backup_joined.go: no store on a joined host
+		what = upgradeRollbackJoinedWhat(backup) // upgrade_rollback_joined.go
+	}
+	return confirmDestroy(f, yes, what, "rollback", "tw upgrade rollback --restore", "tw backup   (first, to keep what you have now)")
 }
 
 // upgradeRollbackAsk confirms a binary-only rollback (the store stays).

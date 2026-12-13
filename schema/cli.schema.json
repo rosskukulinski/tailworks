@@ -3919,14 +3919,14 @@
     },
     "upgrade rollback": {
       "type": "object",
-      "description": "tw upgrade rollback: the release it went back from and to, whether the store went back too (mode restore: the backup restored, the restore generation after the fence on SQLite), the state kept before the rollback, and what is left to do by hand (a Postgres store)",
+      "description": "tw upgrade rollback: the release it went back from and to, whether the store went back too (mode restore: the backup restored, the restore generation after the fence on SQLite; store none on a joined host: its tw.json, and its Durable Object storage and R2 bytes when the backup holds them, no fence), the state kept before the rollback, and what is left to do by hand (a Postgres store)",
       "properties": {
         "from": { "type": "string" },
         "to": { "type": "string" },
         "prefix": { "type": "string" },
         "mode": { "enum": ["binary", "restore"] },
         "restored": { "type": "string" },
-        "store": { "enum": ["sqlite", "postgres"] },
+        "store": { "enum": ["sqlite", "postgres", "none"] },
         "safetyBackup": { "type": "string" },
         "restoreGeneration": { "type": "integer" },
         "health": { "type": "string" },

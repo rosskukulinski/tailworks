@@ -27,7 +27,7 @@ type Store interface {
 	GetHost(ctx context.Context, id string) (Host, error)
 	ListHosts(ctx context.Context, pg Page) ([]Host, error)
 	// TouchHost records a heartbeat (usage nil: keep the stored usage).
-	TouchHost(ctx context.Context, id string, liveNodes int, usage *HostUsage, now time.Time) error
+	TouchHost(ctx context.Context, id string, liveNodes, workloads int, usage *HostUsage, now time.Time) error
 	// DeleteHost removes the host and its container reservations.
 	DeleteHost(ctx context.Context, id string) error
 

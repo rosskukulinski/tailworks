@@ -5620,7 +5620,9 @@ components:
             otherwise it starts a new segment (`prevHash: ""`), which
             verification reports as a break.
         push: { $ref: "#/components/schemas/HostPush" }
-        liveNodes: { type: integer }
+        embedded: { type: boolean, description: "The host agent runs inside the mgmt process (single-process `tw up`): it has no tsnet node of its own, so `nodeID` and `dnsName` are absent." }
+        liveNodes: { type: integer, description: "Ready objects on the host (workload and Durable Object nodes), from its last heartbeat." }
+        workloads: { type: integer, description: "Active deployments on the host (`active`, `starting` or `crashloop`), from its last heartbeat." }
         leases: { type: array, items: { $ref: "#/components/schemas/Lease" }, description: Namespace leases the host currently holds. }
         lastSeen: { type: integer, format: int64, description: unix ms of the last heartbeat }
         createdAt: { type: integer, format: int64 }
@@ -5946,6 +5948,7 @@ components:
       required: [liveNodes, leases]
       properties:
         liveNodes: { type: integer, minimum: 0 }
+        workloads: { type: integer, minimum: 0, description: "Active deployments on this host (`active`, `starting` or `crashloop`); absent from a hostd that predates it, when mgmt counts them in `deployments`." }
         leases: { type: array, items: { $ref: "#/components/schemas/Lease" } }
         deployments: { type: array, items: { $ref: "#/components/schemas/DeploymentReport" } }
         usage: { $ref: "#/components/schemas/HostUsage" }

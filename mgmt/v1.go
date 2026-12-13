@@ -163,6 +163,10 @@ type hostView struct {
 
 	Skew string `json:"skew,omitempty"` // versions.go
 
+	// Embedded: the host agent runs inside this mgmt process (pushes go
+	// in-process; it has no tsnet node of its own, so no nodeID, #836).
+	Embedded bool `json:"embedded"`
+
 	// AuditHead: only in the RegisterHost answer (hostauditresume.go).
 	AuditHead string `json:"auditHead,omitempty"`
 }
@@ -180,7 +184,9 @@ func (a *v1api) hostView(r *http.Request, h Host) hostView {
 	if h.NodeID != "" && a.s.Self.Tailnet != "" {
 		v.DNSName = HostNodeName(h.ID) + "." + a.s.Self.Tailnet
 	}
-	if u := a.s.M.pushTarget(h.ID); u != "" || h.PushPort > 0 {
+	u := a.s.M.pushTarget(h.ID)
+	v.Embedded = u == EmbeddedPushURL
+	if u != "" || h.PushPort > 0 {
 		v.Push = &struct {
 			Port int    `json:"port,omitempty"`
 			URL  string `json:"url,omitempty"`

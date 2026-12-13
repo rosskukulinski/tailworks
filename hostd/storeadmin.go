@@ -70,7 +70,7 @@ func (h *Host) StoreAdmin(ctx context.Context, tenantID, workload, kind, name, a
 	req.Header.Set("content-type", "application/json")
 	resp, err := (&http.Client{Transport: inst.direct.Transport}).Do(req)
 	if err != nil {
-		return nil, &apiError{Code: "store_unavailable", Detail: "the workload's platform did not answer: " + err.Error()}
+		return nil, &apiError{Code: "store_unavailable", Detail: "the workload's platform did not answer: " + runtimeText(err.Error())}
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, storeAdminRespLimit+1))

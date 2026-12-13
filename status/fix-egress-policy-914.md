@@ -1,4 +1,4 @@
-Last update: 2026-12-13 09:05 PT. Raw TCP egress to the internet is opt-in per workload (`tailnet.egress.tcp`); a per-workload cap on new internet flows (issue #914).
+Last update: 2026-12-13 09:30 PT. Raw TCP egress to the internet is opt-in per workload (`tailnet.egress.tcp`); a per-workload cap on new internet flows (issue #914).
 
 # fix-egress-policy-914
 
@@ -142,7 +142,63 @@ $ make cli-docs
 docs/cli.md unchanged (the flag is tw-hostd's, not in the generated docs)
 ```
 
-LINT_PLACEHOLDER
+```
+$ make lint
+sh scripts/check-changes.sh
+check-changes: ok (no upgrade-relevant paths changed)
+...
+No vulnerabilities found.
+...
+go vet -tags e2emultimgmt ./e2e/multimgmt/...
+check-secrets-test: ok (11 fixtures)
+check-secrets: ok
+(exit 0)
+
+$ make e2e-compat
+    compat_test.go:519: results: e2e/real/results/compat-20261213-091043-b5641d.json
+        counts: map[PASS:86 XFAIL:7]
+--- PASS: TestE2ECompat (416.16s)
+ok  	github.com/rosskukulinski/tailworks/e2e/compat	416.392s
+(exit 0)
+
+$ make templates-typecheck test-sdk
+== agent
+   ok: npm install, tsc --noEmit, tw types --check
+...  (ai-agent, chat-agent, hello, lock, mcp, node-workflow, pi-agent,
+      refund-approval, static-site, triage-desk: the same)
+--- PASS: TestAgentWorkflowCallsBack (2.41s)
+--- PASS: TestWorkflowApprovals (2.24s)
+--- PASS: TestCloudflareAgents (21.91s)
+--- PASS: TestOAuthProviderKV (1.09s)
+--- PASS: TestRefundApprovalTemplate (1.57s)
+--- PASS: TestAgentTemplate (1.72s)
+--- PASS: TestVercelAI (7.19s)
+PASS
+ok  	github.com/rosskukulinski/tailworks/e2e/sdk	38.505s
+(exit 0)
+
+$ make e2e-observability
+    observability_test.go:474: OTLP: 4 exports from h1-obsprobe (logs 2, metrics 1, traces 1)
+--- PASS: TestObservabilityHermetic (11.49s)
+PASS
+ok  	github.com/rosskukulinski/tailworks/e2e/observability	11.758s
+(exit 0)
+```
+
+The 7 XFAILs in e2e-compat are the expected failures COMPAT.md already
+lists (ag-think-workflows #816, ai-fastify, ai-mcp-sse, ai-nest,
+microfrontend, py-mcp-server, text-to-image); none uses raw TCP. No
+compat project opens a socket to the internet, so none needed the opt-in.
+
+CI on the PR (#1081): `ci-ok` pass (lint, test, templates-typecheck,
+test-vitest, e2e-local, changes, site).
+
+Not run: `e2e-vm` / `e2e-vz` (need KVM or a Mac VM image). The microVM
+tier's sockets go through the same `serveConnect` and `DialEgressTCP`
+(the gateway handlers are `egressObjHandler` / `egressWLHandler`), and
+`TestE2EVMTCPEgress` dials a tailnet peer, which this change doesn't
+affect. `e2e-upgrade`: `make changes-check` calls no path
+upgrade-relevant.
 
 ## Findings and gaps
 

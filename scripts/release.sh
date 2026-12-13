@@ -47,7 +47,7 @@ CATALOG=$CACHE/catalog.json
 go run ./internal/catalog/dump >"$CATALOG"
 
 # The JS packages must be built (dist/ is gitignored).
-for p in tailnet mcp; do
+for p in tailnet; do
 	[ -f "js/packages/$p/dist/index.js" ] || { echo "release: js/packages/$p/dist missing (make js-build)"; exit 1; }
 done
 

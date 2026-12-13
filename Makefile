@@ -34,7 +34,6 @@ deps: $(WORKERD) js-build
 .PHONY: js-build
 js-build: $(WORKERD)
 	npm run -w @tailworks/tailnet build
-	npm run -w @tailworks/mcp build
 	npm run --workspaces --if-present build
 
 ## templates-typecheck: every template's `tw init && npm install && npx tsc --noEmit`, with

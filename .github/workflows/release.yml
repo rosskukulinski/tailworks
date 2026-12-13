@@ -528,7 +528,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund --loglevel=error
           mkdir -p "$RUNNER_TEMP/pkgs"
-          npm pack --silent -w @tailworks/node -w @tailworks/tailnet -w @tailworks/mcp --pack-destination "$RUNNER_TEMP/pkgs"
+          npm pack --silent -w @tailworks/node -w @tailworks/tailnet --pack-destination "$RUNNER_TEMP/pkgs"
           echo "TW_CI_PKGS=$RUNNER_TEMP/pkgs" >>"$GITHUB_ENV"
       - name: Validate the ${{ matrix.platform }} tarball
         run: scripts/ci-tarball-check.sh dist ${{ matrix.platform }} "${{ needs.setup.outputs.version }}"
@@ -646,6 +646,11 @@ jobs:
         run: scripts/ci-suite.sh make e2e-public
       - name: make e2e-svc (Tailscale Services)
         run: scripts/ci-suite.sh make e2e-svc
+        env:
+          # TestRealServiceHTTPS is off while Let's Encrypt's weekly limit for
+          # the Service name blocks it; turn it back on with #853.
+          TW_E2E_SKIP_SVC_HTTPS: "1"
+          TW_CI_ALLOW_SKIP: "TestRealServiceHTTPS"
       - name: make e2e-svc-caps (tailnet 2)
         run: scripts/ci-suite.sh make e2e-svc-caps
       - name: make e2e-mm-svc (two mgmt replicas on Postgres)

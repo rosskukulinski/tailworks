@@ -86,7 +86,7 @@ func TestErrorCodesHaveCatalogEntries(t *testing.T) {
 		}
 	}
 	for _, c := range specErrorCodes(t) {
-		add(c, "the /v1 ErrorCode enum")
+		add(c, "mgmt (the /v1 ErrorCode enum)")
 	}
 	for _, s := range errorCodeSources {
 		files, err := filepath.Glob(s.glob)

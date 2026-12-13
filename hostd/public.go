@@ -265,6 +265,8 @@ func (h *Host) applyPublic(w *workload, spec *mgmtapi.PublicAssignment) {
 	h.mu.Unlock()
 	if wasLive {
 		t.reg.Kill(context.Background(), po.NetdID, netd.KillOptions{Reason: "public routes changed", KeepState: true, SkipDelete: true})
+	} else {
+		t.reg.EndLinger(po.NetdID) // a fenced node may still linger: it closes here, not under h.mu (lingerend.go)
 	}
 	h.mu.Lock()
 	ps.opts = want

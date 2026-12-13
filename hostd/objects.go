@@ -190,6 +190,7 @@ func (h *Host) ensure(ctx context.Context, w *workload, class, name string, pare
 					}
 					return h.reconfirm(ctx, c, key, w, o, class, name, parent, caps, ttl, af)
 				}
+				// o is known only under h.mu: a linger of its node ends in Create (lingerend.go).
 				h.startNodeLocked(o)
 			}
 			h.mu.Unlock()
@@ -321,6 +322,10 @@ func (h *Host) create(ctx context.Context, w *workload, class, name string, pare
 		go h.assignNode(o, pool.ID)
 		return o, nil
 	}
+	// An old node of this ID that a kill keeps up closes here, not under
+	// h.mu in Create (lingerend.go, #1111). An existing object on a pool
+	// node has the pool node's ID, known only under h.mu: Create ends that.
+	h.endLinger(w.tenantID, o.NetdID)
 	h.mu.Lock()
 	if old := h.objects[o.ID]; old != nil && old.terminal() && resp.Status == statusPending {
 		// A killed tombstone of the same identity, and mgmt made a new
@@ -495,6 +500,8 @@ func (h *Host) retryNode(o *object, fails int) {
 			return
 		}
 		h.log.Info("object node retry", "object", o.ID, "attempt", fails+1, "epoch", w.epochNow())
+		// Only the check above says whether the node starts: a linger of
+		// it ends in Create, not before (lingerend.go).
 		h.startNodeLocked(o)
 	})
 }

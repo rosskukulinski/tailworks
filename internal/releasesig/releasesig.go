@@ -173,6 +173,9 @@ func Verify(keys []ed25519.PublicKey, msg, armored []byte) error {
 	if r.err != nil {
 		return fmt.Errorf("SSH signature: %w", r.err)
 	}
+	if n := r.rest(); n != 0 {
+		return fmt.Errorf("SSH signature: %d trailing bytes", n)
+	}
 	if string(ns) != Namespace {
 		return fmt.Errorf("signature namespace %q, want %q", ns, Namespace)
 	}
@@ -349,6 +352,9 @@ func (w *wire) raw(n int) []byte {
 	w.b = w.b[n:]
 	return v
 }
+
+// rest is the number of bytes not yet read.
+func (w *wire) rest() int { return len(w.b) }
 
 func (w *wire) uint32() uint32 {
 	b := w.raw(4)

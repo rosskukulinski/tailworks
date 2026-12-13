@@ -81,7 +81,7 @@ Chrome 158.
   binary, which is the only place it shows (`process.versions.v8` is empty
   under workerd's `nodejs_compat`, `workerd --version` prints only a date,
   and the inspector names no V8). Put it in the `workerd` fragment when the
-  pin moves ("workerd 1.20261121.1, V8 15.8.62.5").
+  pin moves, as `changes/released/v0.6.0/workerd-1.20261208.md` does.
 - *What watches the feed* is the nightly `v8-check` job
   (`.github/workflows/nightly.yml`, `scripts/v8-check.sh`,
   `internal/v8check`). It compares the pin's V8 milestone with Chrome
@@ -266,9 +266,9 @@ scripts/release-notes.sh v0.1.0 v0.2.0
      guest package that fails to publish never holds back the CLI. tw uses
      a guest package only at its own version, so publish all of them for
      every release.
-   - Each platform package is about 120 MB to download and 400 MB unpacked,
-     most of it workerd; each guest package is about 90 MB to download and
-     265 MB unpacked. The npm registry's size limit isn't documented, so
+   - Each platform package is 130 to 150 MB to download and 470 to 490 MB
+     unpacked, most of it workerd; each guest package is 85 to 95 MB to
+     download and 275 to 305 MB unpacked (v0.8.0). The npm registry's size limit isn't documented, so
      if a publish fails with `413`, that is the cause.
    - The same packages were already installed and run on each platform
      before the draft existed: release.yml's tarball jobs run

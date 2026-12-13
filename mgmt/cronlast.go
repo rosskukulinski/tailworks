@@ -49,16 +49,5 @@ func (m *Mgmt) recordCronLast(ctx context.Context, hostID string, d DeploymentSt
 	}
 }
 
-// cronLastFor is the workload's last cron minute for its assignment (0 = none).
-func (m *Mgmt) cronLastFor(ctx context.Context, tenantID, workload string) int64 {
-	cs, ok := m.store.(cronLastStore)
-	if !ok {
-		return 0
-	}
-	ms, err := cs.CronLast(ctx, tenantID, workload)
-	if err != nil {
-		m.log.Warn("cron: last minute not read", "tenant", tenantID, "workload", workload, "err", err)
-		return 0
-	}
-	return ms
-}
+// The assignment's last cron minute is read with the assignment itself
+// (sqlstore_assignments.go: Deployment.CronLast), not per deployment (#898).

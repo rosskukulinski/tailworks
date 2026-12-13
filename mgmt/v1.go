@@ -795,19 +795,20 @@ func (a *v1api) ListHostAssignments(w http.ResponseWriter, r *http.Request, id v
 		writeErr(w, r, err)
 		return
 	}
+	start := time.Now()
 	as, err := a.s.M.Assignments(r.Context(), id)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
+	listSLI.observeList(time.Since(start)) // metrics_heartbeat.go (#898)
 	views := make([]assignmentView, 0, len(as))
 	for _, x := range as {
-		d, _ := a.s.M.store.GetDeployment(r.Context(), x.DeploymentID)
-		k := PageKey{Created: d.CreatedAt, ID: d.ID}
+		k := PageKey{Created: x.CreatedAt, ID: x.DeploymentID}
 		if pg.After != nil && !(k.Created > pg.After.Created || (k.Created == pg.After.Created && k.ID > pg.After.ID)) {
 			continue
 		}
-		views = append(views, assignmentView{x, d.CreatedAt})
+		views = append(views, assignmentView{x, x.CreatedAt})
 	}
 	if len(views) > n+1 {
 		views = views[:n+1]

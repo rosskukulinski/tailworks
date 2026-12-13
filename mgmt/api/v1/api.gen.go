@@ -2260,9 +2260,12 @@ type Deployment struct {
 	DoReplication *DOReplication `json:"doReplication,omitempty"`
 
 	// Endpoint The workload entry node (`_workload` object).
-	Endpoint   Endpoint      `json:"endpoint"`
-	Epoch      int64         `json:"epoch"`
-	Error      *string       `json:"error,omitempty"`
+	Endpoint Endpoint `json:"endpoint"`
+	Epoch    int64    `json:"epoch"`
+	Error    *string  `json:"error,omitempty"`
+
+	// Fence The workload is stateful: it has Durable Objects (or Workflows) in a class not marked `"fence": "never"`, so its host stops serving it when no heartbeat to mgmt has succeeded for the host's fence window (30 s, `hostd.DefaultFenceAfter`; ADR-028 §3), and redeploys it when mgmt answers again. The same boolean goes to hosts in each `Assignment`. Stateless workloads and `"fence": "never"` classes are false and keep serving while mgmt is down. `tw upgrade` warns when a deployment that is not stopped, superseded or failed has it.
+	Fence      *bool         `json:"fence,omitempty"`
 	Host       string        `json:"host"`
 	MaxDepth   *int          `json:"maxDepth,omitempty"`
 	MaxLive    *int          `json:"maxLive,omitempty"`
@@ -3078,6 +3081,15 @@ type HostStatusEnum string
 type HostStatusResponse struct {
 	// AssignmentsChanged A hint to re-list assignments (set when a push could not be delivered).
 	AssignmentsChanged *bool `json:"assignmentsChanged,omitempty"`
+
+	// AssignmentsVersion Identifies the host's assignments (issue #898): it changes when a
+	// deployment joins or leaves them or a lease changes epoch, and
+	// only then. A host whose last `GET /v1/hosts/{id}/assignments`
+	// was answered at this version has nothing new to list; hostd
+	// still lists every 10 heartbeats, and whenever a push or a
+	// failed heartbeat asks for it. Opaque: compare for equality.
+	// Absent from an older mgmt: list every time.
+	AssignmentsVersion *string `json:"assignmentsVersion,omitempty"`
 
 	// PurgeDOStorage Workloads (`tw undeploy --purge-storage`) whose Durable Object
 	// storage this host must delete (`do/`, `do.img`, `do.epoch`, and

@@ -647,6 +647,11 @@ type HeartbeatResponse struct {
 	// StaleDOStorage are the reported DO storage copies that can never be
 	// served again (dostoragepurge.go): the host deletes them.
 	StaleDOStorage []doStorageCopy `json:"staleDOStorage,omitempty"`
+
+	// AssignmentsVersion identifies the host's assignments (#898,
+	// heartbeat.go): a host that listed them at this version has nothing
+	// new to list (hostd/assignsync.go). Opaque; "" when unknown.
+	AssignmentsVersion string `json:"assignmentsVersion,omitempty"`
 }
 
 func (m *Mgmt) Heartbeat(ctx context.Context, hostID string, liveNodes int, leases []HeartbeatLease, deps ...DeploymentStatus) (HeartbeatResponse, error) {
@@ -689,13 +694,7 @@ type HostReport struct {
 // deployment statuses and the container reservation reconciliation.
 func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostReport) (HeartbeatResponse, error) {
 	liveNodes, leases := rep.LiveNodes, rep.Leases
-	for _, d := range rep.Deployments {
-		if d.DeploymentID != "" {
-			m.setDepStatus(hostID, d.DeploymentID, d)
-			m.recordCronLast(ctx, hostID, d) // cronlast.go (#600)
-			m.recordDOReplication(ctx, hostID, d)
-		}
-	}
+	m.setDepStatuses(ctx, hostID, rep.Deployments) // heartbeat.go (#898): one statement
 	now := m.now()
 	if err := m.store.TouchHost(ctx, hostID, liveNodes, rep.workloads(), rep.Usage, now); err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -704,12 +703,7 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 		return HeartbeatResponse{}, err
 	}
 	resp := HeartbeatResponse{OK: true, Revoke: []string{}, RevokeObjects: []string{}}
-	for _, hl := range leases {
-		name := m.resolveLease(ctx, hostID, hl.Namespace)
-		if _, err := m.store.RenewLease(ctx, name, hostID, hl.Epoch, NamespaceLeaseTTL, now); err != nil {
-			resp.Revoke = append(resp.Revoke, hl.Namespace)
-		}
-	}
+	resp.Revoke = m.renewLeases(ctx, hostID, leases, now) // heartbeat.go (#898): one statement
 	if rep.Containers != nil {
 		m.reconcileContainers(ctx, hostID, rep.Containers)
 	}
@@ -724,6 +718,7 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 
 	resp.PurgeDOStorage = m.doStoragePurgesFor(ctx, hostID, rep.PurgedDOStorage) // dostoragepurge.go (#834)
 	resp.StaleDOStorage = m.staleDOStorageFor(ctx, hostID, rep.DOStorage)
+	resp.AssignmentsVersion = m.assignmentsVersion(ctx, hostID) // heartbeat.go (#898)
 	return resp, nil
 }
 
@@ -1163,6 +1158,10 @@ type DeploymentView struct {
 	CreatedAt    int64         `json:"createdAt"`
 	// Containers are the container classes and their pinned images.
 	Containers []container.Class `json:"containers,omitempty"`
+	// Fence (ADR-028 §3): the workload has Durable Objects (or Workflows) in
+	// a class not marked "fence": "never", so its host stops serving it when
+	// no heartbeat to mgmt succeeds for the fence window (Deployment.Fence).
+	Fence bool `json:"fence"`
 	// Public (ADR-029): the public URL and routes; nil when tailnet-only.
 	Public *DeploymentPublicView `json:"public,omitempty"`
 	// Placement is why the deployment is on its host (ADR-033 draft).
@@ -1195,6 +1194,7 @@ func (m *Mgmt) GetDeployment(ctx context.Context, id string) (DeploymentView, er
 	v.DeploymentID, v.TenantID, v.Workload, v.Host, v.Epoch, v.Namespaces, v.CreatedAt = d.ID, d.TenantID, d.Workload, d.HostID, d.Epoch, d.Namespaces, d.CreatedAt
 	v.DeployedBy, v.Placement = d.DeployedBy, d.Placement
 	v.Containers = d.Containers
+	v.Fence = d.Fence
 	v.Status, v.Error = m.deploymentStatus(ctx, d)
 	if svc := workloadService(d.Namespaces); svc != "" {
 		t, _ := m.store.GetTenant(ctx, d.TenantID)
@@ -1402,6 +1402,10 @@ type Assignment struct {
 	// another one (0 = not known): DO storage the host wrote before it is
 	// stale (leasesince.go, #565).
 	LeaseSince int64 `json:"leaseSince,omitempty"`
+
+	// CreatedAt is the deployment's creation time (unix ms), the page key
+	// of GET /v1/hosts/{id}/assignments (v1.go adds it to the view).
+	CreatedAt int64 `json:"-"`
 }
 
 func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, error) {
@@ -1410,14 +1414,20 @@ func (m *Mgmt) Assignments(ctx context.Context, hostID string) ([]Assignment, er
 		return nil, err
 	}
 	out := []Assignment{}
+	tenants := map[string]Tenant{} // read once per tenant, not per deployment (#898)
 	for _, d := range ds {
-		t, _ := m.store.GetTenant(ctx, d.TenantID)
+		t, ok := tenants[d.TenantID]
+		if !ok {
+			t, _ = m.store.GetTenant(ctx, d.TenantID)
+			tenants[d.TenantID] = t
+		}
 		a := Assignment{DeploymentID: d.ID, TenantID: d.TenantID, Workload: d.Workload,
 			BundleURL: "/v1/deployments/" + d.ID + "/bundle", Epoch: d.Epoch,
 			Lease: LeaseName(d.TenantID, d.Workload), Tailnet: t.Tailnet, ControlURL: t.ControlURL, Namespaces: []ClassConfig{}, Fence: d.Fence, Containers: d.Containers}
 		a.Public = m.publicAssignment(ctx, t, d)
 		a.LeaseSince = d.LeaseSince
-		a.CronLast = m.cronLastFor(ctx, d.TenantID, d.Workload) // cronlast.go (#600)
+		a.CronLast = d.CronLast // cronlast.go (#600), read with the assignment
+		a.CreatedAt = d.CreatedAt
 		if d.Placement != nil && d.Placement.Mode == PlacementSmart {
 			a.PlacementTargets = d.Placement.Targets
 		}

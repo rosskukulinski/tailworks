@@ -139,7 +139,7 @@ func (r *Registry) GaugeFunc(name, unit, help string, keys []string, f func(emit
 // seriesLocked returns the series for labels (r.mu held).
 func (r *Registry) seriesLocked(m *metric, labels []string) *series {
 	labels = fitLabels(labels, len(m.keys))
-	k := strings.Join(labels, "\x00")
+	k := seriesKey(labels)
 	if s, ok := m.series[k]; ok {
 		return s
 	}

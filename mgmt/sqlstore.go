@@ -1191,24 +1191,7 @@ func prefixCols(p, cols string) string {
 	return strings.Join(parts, ", ")
 }
 
-func (s *SQLStore) Assignments(ctx context.Context, hostID string) ([]Deployment, error) {
-	ds, err := s.latestDeployments(ctx, "AND d.host_id=?", hostID)
-	if err != nil {
-		return nil, err
-	}
-	// Report the current epoch of the lease (it may have been renewed/re-acquired).
-	out := ds[:0]
-	for _, d := range ds {
-		l, err := s.GetLease(ctx, LeaseName(d.TenantID, d.Workload))
-		if err != nil || l.Holder != hostID {
-			continue
-		}
-		d.Epoch = l.Epoch
-		d.LeaseSince = l.Since
-		out = append(out, d)
-	}
-	return out, nil
-}
+// Assignments is in sqlstore_assignments.go (one join, #898).
 
 func (s *SQLStore) LatestDeployments(ctx context.Context, tenantID string) ([]Deployment, error) {
 	return s.latestDeployments(ctx, "AND d.tenant_id=?", tenantID)

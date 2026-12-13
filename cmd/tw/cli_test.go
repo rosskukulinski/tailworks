@@ -528,6 +528,7 @@ func TestDoctor(t *testing.T) {
 		"do_bucket":   "skip",
 		"containers":  "skip",
 		"node_budget": "skip",
+		"custody_key": "skip", // tw up not run here: no custody key yet (doctor_custody.go)
 		"install":     "info", // a test build: not an install.sh prefix or npm package (npm_install_test.go covers those)
 
 		"store_integrity": "skip", // tw up not run here: no store to check (doctor_store.go)

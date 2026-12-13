@@ -39,7 +39,7 @@ watch each upstream that ships in it:
 | Go modules and the Go toolchain | `go.mod`, `tools/go.mod` | `make vulncheck` (govulncheck, run by `make lint`), Dependabot alerts, golang-announce |
 | npm packages | `package-lock.json`, `e2e/*/package-lock.json` | Dependabot alerts, `npm audit` |
 | workerd | `package.json`, `internal/version/workerd.go` | the workerd GitHub releases and security advisories; for the V8 inside it, Chrome's stable-channel release notes, watched by the nightly `v8-check` job (see **V8** below) |
-| Tailscale (`tailscale.com`) | `go.mod`; the stock client it is gated against: `e2e/headscale/stock-client.txt` | tailscale.com/security-bulletins, govulncheck |
+| Tailscale (`tailscale.com`) | `go.mod` (a released tag: **The tailscale.com dependency** below); the stock client it is gated against: `e2e/headscale/stock-client.txt` | tailscale.com/security-bulletins, govulncheck |
 | Firecracker | `guest/inputs.sh` | the Firecracker GitHub releases and security advisories |
 | Guest kernel (6.1 LTS) | `guest/inputs.sh` | the kernel.org stable releases and linux-cve-announce |
 | Ubuntu base (guest rootfs) | `guest/inputs.sh` | Ubuntu Security Notices for 24.04 |
@@ -132,6 +132,51 @@ break one of those rules, it ships in a minor and the advisory says so.
 finding the code can reach. A new advisory published upstream can then
 fail CI on any branch: fix it in its own small PR rather than in the branch
 that hit it.
+
+## The tailscale.com dependency
+
+Every tailworks node is a tsnet node, so the `tailscale.com` module in
+`go.mod` is the Tailscale client inside every node: its WireGuard, disco and
+netmap code is what a user's stock client talks to. The policy (issue #917):
+
+- **Tags only.** `go.mod` pins `tailscale.com` to a released tag (its
+  `require` line names the current one), never a `-pre` tag or a
+  main-branch commit. Tailscale's compatibility guarantee and its security
+  bulletins are about releases; a `-pre` is whatever main was that day.
+  Until #917 the pin followed main because the prototypes ran on a main
+  commit that no tag carried until v1.106.0; that reason is gone.
+- **Bumps are deliberate.** Dependabot's `tailscale` group
+  (`.github/dependabot.yml`) opens the bump as its own PR, never inside the
+  grouped Go PR, and nothing else moves the pin. Take it within two weeks
+  of the tag, once the gates pass: `make e2e-mixed-client` (the
+  stock-client gate, #912; `nightly.yml` runs it on every PR that touches
+  `go.mod`), `make e2e-headscale`, `make e2e-placement`, `make e2e-real`,
+  and `make demo-test` when the minor moves (the demo's `laptop` container
+  is the pinned stock client). Dependabot offers a pre-release only when
+  the current version is one, so a tag stays on tags without an `ignore`
+  rule; don't move `go.mod` to a `-pre` by hand.
+- **Test clients stay on the pin's minor.** The stock Tailscale client that
+  `make e2e-mixed-client`, `TestTwUp`'s stock-client step and
+  `scripts/demo-headscale.sh` run is pinned once, in
+  `e2e/headscale/stock-client.txt`, on the same minor as `go.mod`'s
+  `tailscale.com`. Headscale v0.29.7 can't connect two clients of different
+  minors (`docs/headscale.md`), so a bump that crosses a minor moves that
+  file in the same PR. `grep -rn 'tailscale/tailscale:v'` lists every
+  pinned client image; the observability stack's sidecar default
+  (`deploy/observability/compose.yaml`) is kept on that minor for the same
+  reason.
+- **Before blaming a tailscale.com version for a Headscale connectivity
+  failure, test two stock clients against each other.** Two
+  `tailscale/tailscale` containers of the two versions on the same
+  Headscale, no tailworks in the picture: if they can't exchange traffic,
+  the control server is at fault, not the module. A failure that splits by
+  version pair is a mixed-version bug in the control server. On 2026-12-10
+  a `make demo-test` failure (stock client to node, `tx N rx 0`) was blamed
+  on the bump to v1.107.0-pre and the pin was rolled back (#737); the
+  cause was Headscale v0.29.7 dropping traffic between stock 1.104 and
+  1.106 clients (#738), the rollback broke `make e2e-real`, and #756
+  reverted it. The gate reproduces the symptom in two minutes:
+  `TW_HS_CLIENT_IMAGES=tailscale/tailscale:v1.104.7 make e2e-mixed-client`.
 
 ## Release notes
 

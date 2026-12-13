@@ -902,6 +902,7 @@ func (m *ctrManager) serveExec(w http.ResponseWriter, r *http.Request, k ctrKey,
 	var wg sync.WaitGroup
 	pump := func(rd io.Reader, kind byte) {
 		defer wg.Done()
+		defer m.h.recoverPanic(roleContainerExec, k.tenant, k.workload) // panicguard.go (#896)
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := rd.Read(buf)

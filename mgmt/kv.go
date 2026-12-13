@@ -35,6 +35,11 @@ type KVKeyPage struct {
 	Keys         []KVKey `json:"keys"`
 	ListComplete bool    `json:"listComplete"`
 	Cursor       string  `json:"cursor,omitempty"`
+
+	// Unreadable counts the namespace's journal entries that are not KV
+	// entries a reader can name (a key or metadata KV's rules refuse,
+	// issue #998); they are left out of every page. 0 is omitted.
+	Unreadable int `json:"unreadable,omitempty"`
 }
 
 // KVValue is one value.
@@ -56,21 +61,22 @@ type KVPut struct {
 	Metadata      json.RawMessage `json:"metadata,omitempty"`
 }
 
-// kvFold reads a namespace's whole journal and folds it to its live keys.
-func (m *Mgmt) kvFold(ctx context.Context, tenantID, workload, name string) (map[string]kvwire.Item, StoreInfo, error) {
+// kvFold reads a namespace's whole journal and folds it to its live keys,
+// with the count of entries left out as unreadable (kvwire.Fold).
+func (m *Mgmt) kvFold(ctx context.Context, tenantID, workload, name string) (map[string]kvwire.Item, int, StoreInfo, error) {
 	st, err := m.GetStore(ctx, tenantID, workload, kvwire.Kind, name)
 	if err != nil {
-		return nil, StoreInfo{}, err
+		return nil, 0, StoreInfo{}, err
 	}
 	var data [][]byte
 	var after int64
 	for {
 		p, err := m.ReadStore(ctx, tenantID, workload, kvwire.Kind, name, "", nil, after, 0)
 		if err != nil {
-			return nil, StoreInfo{}, err
+			return nil, 0, StoreInfo{}, err
 		}
 		if p.Incarnation != st.Incarnation {
-			return nil, StoreInfo{}, errf(409, "store_conflict", "KV namespace %s was deleted or recreated during the read; retry", name)
+			return nil, 0, StoreInfo{}, errf(409, "store_conflict", "KV namespace %s was deleted or recreated during the read; retry", name)
 		}
 		for _, e := range p.Entries {
 			data = append(data, e.Data)
@@ -83,11 +89,11 @@ func (m *Mgmt) kvFold(ctx context.Context, tenantID, workload, name string) (map
 			break
 		}
 	}
-	items, err := kvwire.Fold(data, m.now().Unix())
+	items, unreadable, err := kvwire.Fold(data, m.now().Unix())
 	if err != nil {
-		return nil, StoreInfo{}, err
+		return nil, 0, StoreInfo{}, err
 	}
-	return items, st, nil
+	return items, unreadable, st, nil
 }
 
 func kvKeyOf(it kvwire.Item) KVKey {
@@ -113,12 +119,12 @@ func (m *Mgmt) ListKV(ctx context.Context, tenantID, workload, name, prefix, cur
 	} else if repl {
 		return m.listKVHolder(ctx, tenantID, workload, name, prefix, after, limit) // kvholder.go
 	}
-	items, _, err := m.kvFold(ctx, tenantID, workload, name)
+	items, unreadable, _, err := m.kvFold(ctx, tenantID, workload, name)
 	if err != nil {
 		return KVKeyPage{}, err
 	}
 	page, next := kvwire.Page(items, prefix, after, limit)
-	out := KVKeyPage{Keys: make([]KVKey, 0, len(page)), ListComplete: next == ""}
+	out := KVKeyPage{Keys: make([]KVKey, 0, len(page)), ListComplete: next == "", Unreadable: unreadable}
 	for _, it := range page {
 		out.Keys = append(out.Keys, kvKeyOf(it))
 	}
@@ -138,7 +144,7 @@ func (m *Mgmt) GetKV(ctx context.Context, tenantID, workload, name, key string) 
 	} else if repl {
 		return m.getKVHolder(ctx, tenantID, workload, name, key) // kvholder.go
 	}
-	items, _, err := m.kvFold(ctx, tenantID, workload, name)
+	items, _, _, err := m.kvFold(ctx, tenantID, workload, name)
 	if err != nil {
 		return KVValue{}, err
 	}
@@ -156,7 +162,7 @@ func (m *Mgmt) GetKV(ctx context.Context, tenantID, workload, name, key string) 
 // namespace and the actor, never the key.
 func (m *Mgmt) kvAppend(ctx context.Context, tenantID, workload, name, key, kind, by string, entry func(map[string]kvwire.Item) []byte) error {
 	for attempt := 0; attempt < 5; attempt++ {
-		items, st, err := m.kvFold(ctx, tenantID, workload, name)
+		items, _, st, err := m.kvFold(ctx, tenantID, workload, name)
 		if err != nil {
 			return err
 		}

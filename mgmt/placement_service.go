@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -305,7 +304,7 @@ func (m *Mgmt) pushJSON(ctx context.Context, hostID, path string, body, out any)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("push %s: %s", path, resp.Status)
+		return newPushError(path, resp) // upgrades_downgrade.go: with the host's code and message
 	}
 	if out == nil {
 		return nil // the upgrade push (upgrades.go): a 2xx is the answer (#751)

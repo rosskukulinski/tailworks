@@ -129,6 +129,16 @@ type NodeApp struct {
 	Listen string            // "tcp" (PORT on 127.0.0.1, default) or "unix" (TW_SOCKET)
 	Health string            // health path (default "/"): any HTTP response means up
 	Args   []string          // extra node CLI flags (node.args)
+
+	// CronPaths maps each cron schedule in App.Crons to the path hostd
+	// GETs on that schedule (node.crons, Vercel-style path crons).
+	CronPaths map[string]string
+}
+
+// NodeCron is one tailworks.jsonc node.crons entry.
+type NodeCron struct {
+	Path     string `json:"path"`
+	Schedule string `json:"schedule"`
 }
 
 // Isolation tiers.
@@ -193,6 +203,8 @@ type twConfig struct {
 		Listen string            `json:"listen"`
 		Health string            `json:"health"`
 		Args   []string          `json:"args"`
+
+		Crons []NodeCron `json:"crons"`
 	} `json:"node"`
 	// Containers is parsed by internal/container (only its presence here):
 	// an array like wrangler's, or {"<Class>": {"image", "images"}},
@@ -245,7 +257,7 @@ func Parse(files map[string][]byte) (*App, error) {
 				if err != nil {
 					return nil, err
 				}
-				return nil, errors.New("bundle: triggers.crons: cron triggers need the workerd runtime (a scheduled() handler); runtime \"node\" does not support them")
+				return nil, errors.New("bundle: triggers.crons: runtime \"node\" has no scheduled() handler; declare path crons in tailworks.jsonc node.crons instead ([{\"path\": \"/api/cron\", \"schedule\": \"0 * * * *\"}])")
 			}
 			if err := refuseNodeQueues(files); err != nil {
 				return nil, err
@@ -262,13 +274,22 @@ func Parse(files map[string][]byte) (*App, error) {
 	if !ok {
 		return nil, errors.New("bundle: wrangler.jsonc missing")
 	}
+	// Both configs as standard JSON (jsonc.go), once, for every reader below.
+	wj, err := StandardJSON(wb)
+	if err != nil {
+		return nil, fmt.Errorf("bundle: wrangler.jsonc: %w", err)
+	}
 	var w wranglerConfig
-	if err := UnmarshalJSONC(wb, &w); err != nil {
+	if err := json.Unmarshal(wj, &w); err != nil {
 		return nil, fmt.Errorf("bundle: wrangler.jsonc: %w", err)
 	}
 	var t twConfig
+	var tj []byte // tailworks.jsonc as standard JSON; nil without one
 	if tb, ok := files["tailworks.jsonc"]; ok {
-		if err := UnmarshalJSONC(tb, &t); err != nil {
+		if tj, err = StandardJSON(tb); err != nil {
+			return nil, fmt.Errorf("bundle: tailworks.jsonc: %w", err)
+		}
+		if err := json.Unmarshal(tj, &t); err != nil {
 			return nil, fmt.Errorf("bundle: tailworks.jsonc: %w", err)
 		}
 	}
@@ -320,7 +341,7 @@ func Parse(files map[string][]byte) (*App, error) {
 	if a.CompatDate == "" {
 		a.CompatDate = "2026-04-01"
 	}
-	assets := hasAssetsConfig(StripJSONC(wb)) // assets.go: assets/ holds files, not modules
+	assets := hasAssetsConfig(wj) // assets.go: assets/ holds files, not modules
 	if w.Main == "" && !assets {
 		return nil, errors.New("bundle: wrangler.jsonc has no main")
 	}
@@ -395,28 +416,24 @@ func Parse(files map[string][]byte) (*App, error) {
 			return nil, fmt.Errorf("bundle: tailnet.objects.%s.egress must be %q or %q", name, EgressObject, EgressWorkload)
 		}
 	}
-	stores, err := parseStores(StripJSONC(wb), a)
+	stores, err := parseStores(wj, a)
 	if err != nil {
 		return nil, err
 	}
 	a.Stores = stores
-	if a.Queues, err = parseQueues(StripJSONC(wb), a); err != nil {
+	if a.Queues, err = parseQueues(wj, a); err != nil {
 		return nil, err
 	}
-	if err := parseWorkflows(wb, a); err != nil {
+	if err := parseWorkflows(wj, a); err != nil {
 		return nil, err
 	}
-	if err := parseAssets(StripJSONC(wb), files, a); err != nil { // assets.go
+	if err := parseAssets(wj, files, a); err != nil { // assets.go
 		return nil, err
 	}
-	if err := parseServices(StripJSONC(wb), a); err != nil { // services.go
+	if err := parseServices(wj, a); err != nil { // services.go
 		return nil, err
 	}
-	var twJSON []byte
-	if tb, ok := files["tailworks.jsonc"]; ok {
-		twJSON = StripJSONC(tb)
-	}
-	cs, err := container.Parse(StripJSONC(wb), twJSON)
+	cs, err := container.Parse(wj, tj)
 	if err != nil {
 		return nil, fmt.Errorf("bundle: %w", err)
 	}
@@ -527,8 +544,13 @@ func parseNode(files map[string][]byte, t *twConfig) (*App, error) {
 	if !strings.HasPrefix(h, "/") {
 		return nil, errors.New("bundle: node.health must be a path")
 	}
+	crons, paths, err := NodeCrons(t.Node.Crons) // nodecron.go
+	if err != nil {
+		return nil, err
+	}
 	a.Main = main
-	a.Node = &NodeApp{Main: main, Files: files, Env: t.Node.Env, Listen: t.Node.Listen, Health: h, Args: t.Node.Args}
+	a.Crons = crons
+	a.Node = &NodeApp{Main: main, Files: files, Env: t.Node.Env, Listen: t.Node.Listen, Health: h, Args: t.Node.Args, CronPaths: paths}
 	return a, nil
 }
 
@@ -542,16 +564,25 @@ func (a *App) ClassNames() []string {
 	return out
 }
 
-// Unpack reads a tar into memory, rejecting unsafe paths and oversize bundles.
+// Unpack reads a tar into memory, rejecting unsafe paths, oversize bundles
+// and gzipped ones.
 func Unpack(b []byte) (map[string][]byte, error) {
-	return UnpackSelect(bytes.NewReader(b), nil)
+	return UnpackSelect(b, nil)
 }
+
+// gzipMagic starts every gzip stream. A bundle is a plain tar, never
+// gzipped (#1006); UnpackSelect refuses a gzipped one by name, so the
+// deploy says what is wrong instead of the tar reader's "unexpected EOF".
+var gzipMagic = []byte{0x1f, 0x8b}
 
 // UnpackSelect checks a tar exactly as Unpack does (every entry, the total
 // size) but keeps only the files keep accepts (all when keep is nil). mgmt
 // reads a bundle's config files with it, so it reads what hostd runs.
-func UnpackSelect(r io.Reader, keep func(path string) bool) (map[string][]byte, error) {
-	tr := tar.NewReader(r)
+func UnpackSelect(b []byte, keep func(path string) bool) (map[string][]byte, error) {
+	if bytes.HasPrefix(b, gzipMagic) {
+		return nil, errors.New("bundle: gzip-compressed; a bundle is a plain tar: upload it uncompressed")
+	}
+	tr := tar.NewReader(bytes.NewReader(b))
 	out := map[string][]byte{}
 	total := 0
 	for {
@@ -634,58 +665,4 @@ func ReadDir(dir string, paths ...string) (map[string][]byte, error) {
 		}
 	}
 	return out, nil
-}
-
-// UnmarshalJSONC decodes JSON with // and /* */ comments and trailing commas.
-func UnmarshalJSONC(b []byte, v any) error {
-	return json.Unmarshal(StripJSONC(b), v)
-}
-
-// StripJSONC removes comments and trailing commas outside strings.
-func StripJSONC(b []byte) []byte {
-	out := make([]byte, 0, len(b))
-	inStr, esc := false, false
-	for i := 0; i < len(b); i++ {
-		c := b[i]
-		if inStr {
-			out = append(out, c)
-			if esc {
-				esc = false
-			} else if c == '\\' {
-				esc = true
-			} else if c == '"' {
-				inStr = false
-			}
-			continue
-		}
-		switch {
-		case c == '"':
-			inStr = true
-			out = append(out, c)
-		case c == '/' && i+1 < len(b) && b[i+1] == '/':
-			for i < len(b) && b[i] != '\n' {
-				i++
-			}
-			out = append(out, '\n')
-		case c == '/' && i+1 < len(b) && b[i+1] == '*':
-			i += 2
-			for i+1 < len(b) && !(b[i] == '*' && b[i+1] == '/') {
-				i++
-			}
-			i++
-		case c == ']' || c == '}':
-			// drop a trailing comma before this close
-			j := len(out) - 1
-			for j >= 0 && (out[j] == ' ' || out[j] == '\n' || out[j] == '\t' || out[j] == '\r') {
-				j--
-			}
-			if j >= 0 && out[j] == ',' {
-				out = append(out[:j], out[j+1:]...)
-			}
-			out = append(out, c)
-		default:
-			out = append(out, c)
-		}
-	}
-	return out
 }

@@ -258,6 +258,8 @@ func cmdDoctor(args []string) error {
 
 	doctorPublic(run, s)
 	doctorStorage(run, s) // doctor_storage.go: data_disk, store_integrity, store_sizes, do_bucket
+	// doctor_custody.go: the file custody key's age, mode and an unfinished rotation.
+	run("custody_key", func() (string, string, string) { return doctorCustodyKey(s, time.Now()) })
 	// nodebudget.go: each tenant's live tailnet nodes.
 	run("node_budget", func() (string, string, string) { return doctorNodeBudget(s) })
 

@@ -6,16 +6,10 @@ package compatflags_test
 // report exactly the experimental flags the config declares (read here
 // with hujson, the CLI's parser, independently of hostd's), nothing a
 // bundle hostd refuses, and only names from the list, sorted and unique.
-//
-// Known today: #922 (FZ-02), hostd's StripJSONC accepts a few documents
-// hujson refuses, so InBundle can read flags out of a config the CLI can't.
-// Logged here; the finding is gated (TW_FUZZ_STRICT=1) by hostd/bundle
-// FuzzStripJSONC, which owns it.
 
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
@@ -42,7 +36,7 @@ func FuzzInBundle(f *testing.F) {
 	f.Add(`{"name":"app","main":"index.js"}`, "")
 	f.Add(`{"name":"app","main":"index.js","compatibility_flags":"unsafe_module"}`, "nodejs_compat")    // mistyped: hostd refuses the bundle
 	f.Add(`{"name":"app","main":"missing.js","compatibility_flags":["webgpu"]}`, "webgpu")              // hostd refuses: no main module
-	f.Add("{\"name\":\"app\",\"main\":\"index.js\",\"compatibility_flags\":[\"webgpu\",]}//", "webgpu") // #922 shape
+	f.Add("{\"name\":\"app\",\"main\":\"index.js\",\"compatibility_flags\":[\"webgpu\",]}//", "webgpu") // a // comment at EOF without a newline: refused since #922, so no flags
 	f.Add(``, "no_such_flag")
 	f.Fuzz(func(t *testing.T, wrangler, flag string) {
 		// IsExperimental is membership in the list (which must stay sorted
@@ -92,15 +86,7 @@ func FuzzInBundle(f *testing.F) {
 			err = json.Unmarshal(std, &w)
 		}
 		if err != nil {
-			if len(got) > 0 {
-				t.Logf("InBundle reads %q out of a config the CLI's hujson refuses (#922): %v", got, err)
-			}
-			for _, fl := range got {
-				if !strings.Contains(wrangler, fl) {
-					t.Fatalf("InBundle reports %q, which the config doesn't even spell: %q", fl, wrangler)
-				}
-			}
-			return
+			t.Fatalf("hostd accepts a config the CLI's hujson refuses (%v): %q", err, wrangler)
 		}
 		if !slices.Equal(app.CompatFlags, w.CompatibilityFlags) {
 			t.Fatalf("hostd reads compatibility_flags %q, hujson reads %q", app.CompatFlags, w.CompatibilityFlags)

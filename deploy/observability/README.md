@@ -143,13 +143,18 @@ has screenshots and what your Prometheus, Loki and Tempo need for them.
 
 ## Alerts
 
-`alerts.yaml` has rules for the conditions in the platform metrics that
-need a person: a target down, a stale or fenced host, clock skew, replicas
-that disagree, failed lease renewals, a stuck audit backlog, a crash loop,
-and dropped telemetry. They show in Grafana under **Alerting → Alert
-rules**. The image runs no Alertmanager, so nothing is sent: add one to
-`prometheus.yaml` (`alerting:`), or recreate the rules as Grafana-managed
-rules with a contact point.
+`alerts.yaml` has rules for the platform events that need a person: a
+target down, a stale or fenced host, hosts outside the version window,
+clock skew, replicas that disagree, failed lease renewals, a broken audit
+chain, a stuck audit backlog, a crash loop or frequent restarts, and
+dropped telemetry.
+[docs/observability.md#alert-rules](../../docs/observability.md#alert-rules)
+has one row per rule: what it means, the threshold and why, what to do.
+They show in Grafana under **Alerting → Alert rules**. The image runs no
+Alertmanager, so nothing is sent: add one to `prometheus.yaml`
+(`alerting:`), or recreate the rules as Grafana-managed rules with a
+contact point. `go test ./deploy/observability/` checks the file parses
+and reads only metrics tailworks exports.
 
 ## Keeping data
 

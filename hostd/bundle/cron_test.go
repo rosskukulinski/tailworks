@@ -1,6 +1,8 @@
 package bundle
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,11 +61,56 @@ func TestParseCronsNodeRuntime(t *testing.T) {
 		"wrangler.jsonc":  []byte(`{"triggers":{"crons":["* * * * *"]}}`),
 		"dist/server.mjs": []byte(`1`),
 	}
-	if _, err := Parse(files); err == nil || !strings.Contains(err.Error(), "runtime \"node\" does not support") {
-		t.Fatalf("node + crons: %v", err)
+	if _, err := Parse(files); err == nil || !strings.Contains(err.Error(), "node.crons") {
+		t.Fatalf("node + wrangler crons: %v", err)
 	}
 	files["wrangler.jsonc"] = []byte(`{"name":"n"}`)
 	if _, err := Parse(files); err != nil {
 		t.Fatalf("node without crons: %v", err)
+	}
+}
+
+// TestParseNodeCrons (#973): node.crons are path crons with the workerd
+// runtime's limits.
+func TestParseNodeCrons(t *testing.T) {
+	parse := func(crons string) (*App, error) {
+		return Parse(map[string][]byte{
+			"tailworks.jsonc": []byte(`{"runtime":"node","main":"s.mjs","node":{"crons":` + crons + `}}`),
+			"s.mjs":           []byte(`1`),
+		})
+	}
+	a, err := parse(`[{"path":"/api/cron","schedule":"0 3 * * *"},{"path":"/api/cron?job=b","schedule":"*/5 * * * *"}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(a.Crons, []string{"0 3 * * *", "*/5 * * * *"}) || a.Node.CronPaths["*/5 * * * *"] != "/api/cron?job=b" {
+		t.Fatalf("crons %q paths %v", a.Crons, a.Node.CronPaths)
+	}
+	if a, err := parse(`[]`); err != nil || len(a.Crons) != 0 {
+		t.Fatalf("empty: %v %v", a, err)
+	}
+	many := "["
+	for i := range 11 {
+		if i > 0 {
+			many += ","
+		}
+		many += fmt.Sprintf(`{"path":"/c","schedule":"%d * * * *"}`, i)
+	}
+	many += "]"
+	for crons, want := range map[string]string{
+		`[{"path":"/c","schedule":"0 0 * * 0"}]`:                                      "schedule",
+		`[{"path":"/c","schedule":"0 0 30 2 *"}]`:                                     "schedule",
+		`[{"path":"","schedule":"* * * * *"}]`:                                        "missing",
+		`[{"path":"api/cron","schedule":"* * * * *"}]`:                                "absolute path",
+		`[{"path":"//evil.example/x","schedule":"* * * * *"}]`:                        "absolute path",
+		`[{"path":"http://x/c","schedule":"* * * * *"}]`:                              "absolute path",
+		`[{"path":"/a b","schedule":"* * * * *"}]`:                                    "spaces",
+		`[{"path":"/a#b","schedule":"* * * * *"}]`:                                    "'#'",
+		`[{"path":"/a","schedule":"* * * * *"},{"path":"/b","schedule":"* * * * *"}]`: "already used",
+		many: "at most 10",
+	} {
+		if _, err := parse(crons); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want error containing %q, got %v", crons, want, err)
+		}
 	}
 }

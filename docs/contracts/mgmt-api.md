@@ -1225,10 +1225,10 @@ Deploys of a workload bundle to a host.
 
 `CreateDeployment` · role **admin\|tenant:deploy** · audited: yes
 
-mgmt reads `tailworks.jsonc` from the bundle (a tar, optionally gzipped;
-the `tailworks.jsonc` at its root, the one hosts read; a tar hosts
-refuse to unpack, such as one with an escaping path or a symlink, is
-`400 bad_bundle`): `tailnet.tags` (the `_workload` entry
+mgmt reads `tailworks.jsonc` from the bundle (a plain tar, never
+gzipped; the `tailworks.jsonc` at its root, the one hosts read; a tar
+hosts refuse to unpack, such as a gzipped one or one with an escaping
+path or a symlink, is `400 bad_bundle`): `tailnet.tags` (the `_workload` entry
 node), `tailnet.objects.<Class>.{tags, ttl, node}`,
 `tailnet.spawn.{maxLive ≤ 64, maxDepth ≤ 3}`, `tailnet.connects`,
 `tier`, `runtime`, `placement.{mode, targets, aggregate}` (or
@@ -1352,7 +1352,7 @@ Hosts fetch the bundle named by `Assignment.bundleURL`. Only the lease holder (o
 
 | Status | Body | Description |
 |---|---|---|
-| 200 | string (binary) | The bundle bytes (tar, optionally gzipped) exactly as uploaded. |
+| 200 | string (binary) | The bundle bytes (a plain tar) exactly as uploaded. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
@@ -2930,7 +2930,7 @@ Hash-chained, append-only audit log.
 
 | Status | Body | Description |
 |---|---|---|
-| 200 | `AuditPage` | One page, ordered by `(ts, chain, seq)` (reversed with `order=desc`), with per-chain verification of the records returned. |
+| 200 | `AuditPage` | One page, ordered by `(ts, chain, seq)` (reversed with `order=desc`; `ts` as mgmt indexed it, see `AuditIngest`), with per-chain verification of the records returned. |
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
@@ -2948,6 +2948,14 @@ on every record. Provenance (RT-02): `source: tenant` is allowed only
 with `kind: tenant_note` and vice versa; `source: mgmt` is refused;
 a missing source means `host`. The store refuses UPDATE/DELETE on
 audit rows. Mutating by nature; it *is* the audit.
+
+A host may append records only about workloads it has been
+assigned (`403 audit_object_foreign`). A record from a host that
+lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+clock (or not a time), is stored all the same, with mgmt's note on
+it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+of that window, and `raw` keeps the record as signed.
 
 **Request** `application/json`: `AuditBatch`
 
@@ -3068,6 +3076,9 @@ turn (canary first, then a soak): cordon, drain what can move, push the upgrade 
 (it downloads its tarball from `GET /v1/releases/{version}/artifacts/{name}`, installs it
 and restarts), wait for it to re-register at `to` and settle, uncordon. A failed gate
 pauses the run. Only one run may be active (`409 exists`). Audited `upgrade_start`.
+Hosts that run a release newer than `to` are skipped unless `downgrade` is set; a host
+refuses an order for an older release that isn't marked so (`downgrade_refused`), and the
+run pauses with its reason.
 
 **Request** `application/json`: `UpgradeRequest`
 
@@ -3740,6 +3751,25 @@ Extends `Page`.
 |---|---|---|---|
 | `records` | array of `AuditRecord` | yes |  |
 
+#### `AuditIngest`
+
+What mgmt noted about a host record as it stored it (issue #879).
+A host appends records only about workloads it has been assigned
+(`403 audit_object_foreign` otherwise); one it was assigned earlier
+still may, and every host dates its own records. mgmt keeps each
+such record and notes beside it what a reader should know. The
+note is mgmt's, like `seq` and `chain`: outside the hashed body, so
+the chain verifies with or without it, and `raw` keeps the record
+as the host signed it. Absent from most records. `tw audit` shows
+it as `⚠` in the text view and as `ingest` with `--json`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `assignedTo` | string | no | With `servedByStale`, the host assigned the workload now. Absent when it is undeployed. |
+| `servedByStale` | boolean | no | The host was no longer assigned the object's workload when the record arrived, and had not been for `mgmt.AuditTSPast` (60 s): the deploy that moved the workload elsewhere, or the undeploy that stopped it, is older than that. |
+| `tsClamp` | string: `past` \| `future` \| `invalid` | no | Why `ts` is not `tsOriginal`. |
+| `tsOriginal` | string | no | The record's own `ts`, when mgmt indexed the record at the edge of its window instead (`ts`): more than `mgmt.AuditTSPast` (60 s) behind the store clock, more than `mgmt.AuditTSFuture` (5 s) ahead of it, or not an RFC 3339 time (then `ts` is the store clock, and this is the value's first 64 characters). |
+
 #### `AuditKind`
 
 Host chain (netd/hostd):
@@ -3787,6 +3817,7 @@ mgmt chain:
 `secret_put` (a workload secret set; name only),
 `secret_delete`,
 `secret_release` (a workload's secrets released to its lease holder; names only),
+`custody_rotate` (`tw custody rotate` re-sealed every file custody entry under a new custody key and retired the old one; counts only),
 `store_create` (a platform store created, by its first write or an admin),
 `store_delete` (a platform store and its data key deleted),
 `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
@@ -3840,7 +3871,7 @@ Workflow approvals (ADR-040), host chain:
 Both chains:
 `expose_on` / `expose_off` (mgmt: the operator's change; host: the listener opened/closed).
 
-Enum: `allow`, `deny`, `egress`, `spawn`, `kill`, `principal`, `tenant_note`, `container_start`, `container_stop`, `audit_dropped`, `audit_pruned`, `tenant_create`, `tenant_update`, `tenant_delete`, `tenant_purge_host`, `host_register`, `host_delete`, `host_cordon`, `host_uncordon`, `host_drain`, `release_import`, `release_artifact`, `upgrade_start`, `upgrade_step`, `upgrade_pause`, `upgrade_resume`, `upgrade_abort`, `deploy`, `undeploy`, `workload_forget`, `workload_storage_purge`, `rollback`, `create`, `mint`, `remint`, `ready`, `device_delete`, `purge`, `volume_key`, `secret_put`, `secret_delete`, `secret_release`, `store_create`, `store_delete`, `store_replay_failed`, `store_repair`, `store_retire`, `store_recover`, `store_journal_purge`, `store_rejournal`, `store_rejournal_release`, `queue_create`, `queue_delete`, `queue_purge`, `d1_write`, `kv_put`, `kv_delete`, `telemetry_put`, `telemetry_delete`, `telemetry_release`, `notification_put`, `notification_delete`, `notification_failed`, `notification_test`, `reap`, `reap_halted`, `preflight`, `policy_apply`, `policy_remove`, `host_add`, `credential`, `obo_root`, `object_update`, `container_reserve`, `container_release`, `image_push`, `image_pin`, `image_public`, `transfer`, `revoke`, `public_request`, `public_rejected`, `public_object_created`, `public_name_claim`, `public_name_release`, `approval_requested`, `approval_decision`, `approval_denied`, `approval_timeout`, `expose_on`, `expose_off`
+Enum: `allow`, `deny`, `egress`, `spawn`, `kill`, `principal`, `tenant_note`, `container_start`, `container_stop`, `audit_dropped`, `audit_pruned`, `tenant_create`, `tenant_update`, `tenant_delete`, `tenant_purge_host`, `host_register`, `host_delete`, `host_cordon`, `host_uncordon`, `host_drain`, `release_import`, `release_artifact`, `upgrade_start`, `upgrade_step`, `upgrade_pause`, `upgrade_resume`, `upgrade_abort`, `deploy`, `undeploy`, `workload_forget`, `workload_storage_purge`, `rollback`, `create`, `mint`, `remint`, `ready`, `device_delete`, `purge`, `volume_key`, `secret_put`, `secret_delete`, `secret_release`, `custody_rotate`, `store_create`, `store_delete`, `store_replay_failed`, `store_repair`, `store_retire`, `store_recover`, `store_journal_purge`, `store_rejournal`, `store_rejournal_release`, `queue_create`, `queue_delete`, `queue_purge`, `d1_write`, `kv_put`, `kv_delete`, `telemetry_put`, `telemetry_delete`, `telemetry_release`, `notification_put`, `notification_delete`, `notification_failed`, `notification_test`, `reap`, `reap_halted`, `preflight`, `policy_apply`, `policy_remove`, `host_add`, `credential`, `obo_root`, `object_update`, `container_reserve`, `container_release`, `image_push`, `image_pin`, `image_public`, `transfer`, `revoke`, `public_request`, `public_rejected`, `public_object_created`, `public_name_claim`, `public_name_release`, `approval_requested`, `approval_decision`, `approval_denied`, `approval_timeout`, `expose_on`, `expose_off`
 
 #### `AuditPage`
 
@@ -3868,14 +3899,15 @@ written, no HTML escaping. `seq` and `chain` are assigned by mgmt.
 | `grant` | string | no |  |
 | `hash` | string | yes |  |
 | `hostSig` | string | no | base64 ed25519 over utf8(hash); host chains only. |
-| `kind` | `AuditKind` | yes | Host chain (netd/hostd): `allow`, `deny`, `egress`, `spawn`, `kill`, `principal`, `tenant_note` (source `tenant`, unverified), `container_start` (an object's container, ADR-032), `container_stop` (an object's container, ADR-032), `audit_dropped` (records refused before they were chained, e.g. tenant notes over their rate during a flood; `detail.n` and `detail.byReason` count them, so the gap is visible and the chain still verifies). mgmt chain: `audit_pruned` (audit retention deleted a chain's oldest records: the chain, how many, and the seq and hash of the last one deleted, its new checkpoint), `tenant_create`, `tenant_update`, `tenant_delete`, `tenant_purge_host` (a host removed a deleted tenant's files), `host_register`, `host_delete`, `host_cordon`, `host_uncordon`, `host_drain`, `release_import`, `release_artifact`, `upgrade_start`, `upgrade_step`, `upgrade_pause`, `upgrade_resume`, `upgrade_abort`, `deploy`, `undeploy`, `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`), `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`), `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046), `create`, `mint`, `remint`, `ready`, `kill`, `device_delete`, `purge`, `volume_key`, `secret_put` (a workload secret set; name only), `secret_delete`, `secret_release` (a workload's secrets released to its lease holder; names only), `store_create` (a platform store created, by its first write or an admin), `store_delete` (a platform store and its data key deleted), `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host), `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`), `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host), `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`), `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over), `store_rejournal` (a handed-over store's journal rebuilt from its live copy and pinned, `tw store rejournal`), `store_rejournal_release` (that pin removed, `tw store rejournal --release`), `queue_create` (a queue created, by its first use or an admin), `queue_delete` (a queue, its messages and its data key deleted), `queue_purge` (every message of a queue deleted), `d1_write` (an operator's SQL changed a D1 database; statement count only), `kv_put` (an admin wrote a Workers KV key; the namespace only, never the key), `kv_delete` (an admin deleted a Workers KV key; the namespace only), `telemetry_put` (the tenant's OTLP export set; endpoint and header names only), `telemetry_delete`, `telemetry_release` (the OTLP export config released to a workload's lease holder; once per host, workload and version), `notification_put` (the tenant's notification webhook set; its host and header names only), `notification_delete`, `notification_failed` (a notification was not delivered; the webhook's host and the error), `notification_test` (`tw notify test`; the origin and the outcome), `reap`, `reap_halted` (the reaper refused a reap reason that applies to more live objects than `tw-mgmt -reap-max-kills` lets one pass kill: the reason, the count, the cap and the oldest ten objects; nothing is killed for it until an operator acts), `preflight` (optional; dryRun deploys), `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written), `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed), `host_add`, `credential`, `obo_root`, `object_update`, `container_reserve`, `container_release`, `image_push` (a manifest pushed to the registry), `image_pin` (a deploy resolved its container images to digests, mirroring external ones), `image_public` (a public base image added or removed), `transfer` (a `_pool` node went to an object, ADR-031), `revoke` (an unused pooled key revoked). Public ingress (ADR-029), host chain: `public_request` (one per public request), `public_rejected` (per-minute summary of requests the limits refused, and of `not_public`/`bad_request` path refusals), `public_object_created` (a name admitted for a public create). Public ingress, mgmt chain: `public_name_claim` (a tenant took a public name on its tailnet, red-team H10), `public_name_release` (a tenant gave a public name up). Workflow approvals (ADR-040), host chain: `approval_requested` (a Workflow instance waits for an approval), `approval_decision` (approved or rejected, with the approver's identity), `approval_denied` (a decision refused, e.g. `cap_missing`), `approval_timeout` (the wait timed out: rejected by default). Both chains: `expose_on` / `expose_off` (mgmt: the operator's change; host: the listener opened/closed). |
+| `ingest` | `AuditIngest` | no | (read-only) What mgmt noted about a host record as it stored it (issue #879). A host appends records only about workloads it has been assigned (`403 audit_object_foreign` otherwise); one it was assigned earlier still may, and every host dates its own records. mgmt keeps each such record and notes beside it what a reader should know. The note is mgmt's, like `seq` and `chain`: outside the hashed body, so the chain verifies with or without it, and `raw` keeps the record as the host signed it. Absent from most records. `tw audit` shows it as `⚠` in the text view and as `ingest` with `--json`. |
+| `kind` | `AuditKind` | yes | Host chain (netd/hostd): `allow`, `deny`, `egress`, `spawn`, `kill`, `principal`, `tenant_note` (source `tenant`, unverified), `container_start` (an object's container, ADR-032), `container_stop` (an object's container, ADR-032), `audit_dropped` (records refused before they were chained, e.g. tenant notes over their rate during a flood; `detail.n` and `detail.byReason` count them, so the gap is visible and the chain still verifies). mgmt chain: `audit_pruned` (audit retention deleted a chain's oldest records: the chain, how many, and the seq and hash of the last one deleted, its new checkpoint), `tenant_create`, `tenant_update`, `tenant_delete`, `tenant_purge_host` (a host removed a deleted tenant's files), `host_register`, `host_delete`, `host_cordon`, `host_uncordon`, `host_drain`, `release_import`, `release_artifact`, `upgrade_start`, `upgrade_step`, `upgrade_pause`, `upgrade_resume`, `upgrade_abort`, `deploy`, `undeploy`, `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`), `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`), `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046), `create`, `mint`, `remint`, `ready`, `kill`, `device_delete`, `purge`, `volume_key`, `secret_put` (a workload secret set; name only), `secret_delete`, `secret_release` (a workload's secrets released to its lease holder; names only), `custody_rotate` (`tw custody rotate` re-sealed every file custody entry under a new custody key and retired the old one; counts only), `store_create` (a platform store created, by its first write or an admin), `store_delete` (a platform store and its data key deleted), `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host), `store_repair` (an operator skipped the journal entry a degraded store stopped at, `tw d1 repair`), `store_retire` (a store's journal handed over to replicated DO storage, ADR-060; the head it froze at and the host), `store_recover` (a handed-over store rebuilt from its retired journal, `tw store recover`), `store_journal_purge` (mgmt deleted a retired store journal, 7 days after the hand-over), `store_rejournal` (a handed-over store's journal rebuilt from its live copy and pinned, `tw store rejournal`), `store_rejournal_release` (that pin removed, `tw store rejournal --release`), `queue_create` (a queue created, by its first use or an admin), `queue_delete` (a queue, its messages and its data key deleted), `queue_purge` (every message of a queue deleted), `d1_write` (an operator's SQL changed a D1 database; statement count only), `kv_put` (an admin wrote a Workers KV key; the namespace only, never the key), `kv_delete` (an admin deleted a Workers KV key; the namespace only), `telemetry_put` (the tenant's OTLP export set; endpoint and header names only), `telemetry_delete`, `telemetry_release` (the OTLP export config released to a workload's lease holder; once per host, workload and version), `notification_put` (the tenant's notification webhook set; its host and header names only), `notification_delete`, `notification_failed` (a notification was not delivered; the webhook's host and the error), `notification_test` (`tw notify test`; the origin and the outcome), `reap`, `reap_halted` (the reaper refused a reap reason that applies to more live objects than `tw-mgmt -reap-max-kills` lets one pass kill: the reason, the count, the cap and the oldest ten objects; nothing is killed for it until an operator acts), `preflight` (optional; dryRun deploys), `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written), `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed), `host_add`, `credential`, `obo_root`, `object_update`, `container_reserve`, `container_release`, `image_push` (a manifest pushed to the registry), `image_pin` (a deploy resolved its container images to digests, mirroring external ones), `image_public` (a public base image added or removed), `transfer` (a `_pool` node went to an object, ADR-031), `revoke` (an unused pooled key revoked). Public ingress (ADR-029), host chain: `public_request` (one per public request), `public_rejected` (per-minute summary of requests the limits refused, and of `not_public`/`bad_request` path refusals), `public_object_created` (a name admitted for a public create). Public ingress, mgmt chain: `public_name_claim` (a tenant took a public name on its tailnet, red-team H10), `public_name_release` (a tenant gave a public name up). Workflow approvals (ADR-040), host chain: `approval_requested` (a Workflow instance waits for an approval), `approval_decision` (approved or rejected, with the approver's identity), `approval_denied` (a decision refused, e.g. `cap_missing`), `approval_timeout` (the wait timed out: rejected by default). Both chains: `expose_on` / `expose_off` (mgmt: the operator's change; host: the listener opened/closed). |
 | `objectID` | string | no |  |
 | `prevHash` | string | yes | `""` for the first record of a chain. |
 | `seq` | integer (int64) | no | (read-only) |
 | `source` | `AuditSource` | no | `mgmt` for the mgmt chain; `host` for netd/hostd security records; `tenant` for a `tenant_note` written by tenant code (unverified content). |
 | `tenantID` | string | no |  |
 | `traceID` | string | no |  |
-| `ts` | string (date-time) | yes |  |
+| `ts` | string (date-time) | yes | When the record was made. A host record's own `ts` (kept in `raw`), unless mgmt indexed it at the edge of its window: see `ingest`. |
 
 #### `AuditSource`
 
@@ -4088,7 +4120,7 @@ A host's copy of a workload's Durable Object storage, last written at lease epoc
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `bundle` | string | yes | tar (optionally gzipped) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`. |
+| `bundle` | string | yes | Plain tar (never gzipped: a gzipped upload is `400 bad_bundle`) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`. |
 | `containerImages` | `ContainerImages` | no | Images `tw deploy` built and pushed, by class: `{"<Class>": {"image": ref, "images": {name: ref}}}` with `tw.local/<tenantID>/<repo>@sha256:…` refs (an index when built for several arches). They replace the class's Dockerfile `image` / `images` entries; every ref is then pinned like any other. |
 | `forceTakeover` | boolean | no | Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there). Not needed when the workload's DO storage is replicated to a bucket (`doReplication` `replicated`) and the new host uses the same bucket: such a move is audited with `doReplicated` (docs/do-replication.md). With it, placement may also pick a host without the bucket, where the objects start empty. |
 | `host` | string | no | Pin a host. |
@@ -4565,6 +4597,7 @@ A Workers KV key as `list()` returns it (ADR-037).
 | `cursor` | string | no | Pass as `cursor` for the next page (absent when `listComplete`). |
 | `keys` | array of `KVKey` | yes |  |
 | `listComplete` | boolean | yes |  |
+| `unreadable` | integer | no | Journal entries of the namespace that are not KV entries a reader can name (a key or metadata KV's rules refuse) and are left out of every page; absent when there are none. |
 
 #### `KVPut`
 
@@ -5849,6 +5882,7 @@ Enum: `tsnet`, `local-dev`
 | `actions` | array of `ReleaseNote` | no | Notes that need an operator action. |
 | `blockers` | array of string | yes | Why the run can't start; empty when it can. |
 | `breaking` | array of `ReleaseNote` | yes |  |
+| `downgrade` | boolean | no | The plan was asked for with `downgrade`: hosts newer than `to` have a step. |
 | `from` | object | yes |  |
 | `path` | array of string | no | Every release between the oldest running version and `to` that has a contract migration (each must be passed through). |
 | `steps` | array of `UpgradeStep` | yes |  |
@@ -5860,6 +5894,7 @@ Enum: `tsnet`, `local-dev`
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `canary` | string | no | The canary host (default: the first host in order). |
+| `downgrade` | boolean | no | Also install `to` on hosts that run a newer release (a fleet rollback; `tw upgrade fleet --downgrade`), and mark every push order as a downgrade. Without it such hosts are skipped, and tw-hostd refuses an order for a release older than the one it runs (`downgrade_refused`). mgmt itself is never downgraded by a run: `to` may not be older than this tw-mgmt. |
 | `dryRun` | boolean | no |  |
 | `hosts` | array of string | no | Upgrade only these hosts (default: every host below `to`). |
 | `settleSeconds` | integer | no | How long a host may take to re-register and settle (default 300). |
@@ -5872,6 +5907,7 @@ Enum: `tsnet`, `local-dev`
 |---|---|---|---|
 | `createdAt` | integer (int64) | yes |  |
 | `createdBy` | string | no |  |
+| `downgrade` | boolean | no | The run was started with `downgrade`; its push orders carry the mark. |
 | `id` | string | yes |  |
 | `plan` | `UpgradePlan` | no |  |
 | `reason` | string | no | Why the run is paused, failed or aborted. |

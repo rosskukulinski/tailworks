@@ -151,6 +151,10 @@ type devKVNamespace struct {
 	Name  string
 	Items map[string]kvwire.Item
 	Err   string
+
+	// Unreadable counts the journal entries Fold left out (a key or
+	// metadata KV refuses; issue #998).
+	Unreadable int
 }
 
 // kvNamespaces folds the workload's KV journals, sorted by name.
@@ -167,11 +171,11 @@ func (c *devConsole) kvNamespaces() []devKVNamespace {
 			data[i] = e.Data
 		}
 		ns := devKVNamespace{Name: sn.Name}
-		items, err := kvwire.Fold(data, c.now().Unix())
+		items, unreadable, err := kvwire.Fold(data, c.now().Unix())
 		if err != nil {
 			ns.Err = err.Error()
 		}
-		ns.Items = items
+		ns.Items, ns.Unreadable = items, unreadable
 		out = append(out, ns)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -414,6 +418,9 @@ func (c *devConsole) kvKeys(w http.ResponseWriter, r *http.Request) {
 	var errs []string
 	if ns.Err != "" {
 		errs = append(errs, "the namespace's journal has an entry tailworks can't read: "+ns.Err)
+	}
+	if ns.Unreadable > 0 {
+		errs = append(errs, fmt.Sprintf("%d unreadable entries in the namespace's journal (a key or metadata KV refuses) are left out", ns.Unreadable))
 	}
 	c.render(w, 200, "KV "+name, devKVKeysBody, errs, map[string]any{
 		"Name": name, "Prefix": prefix, "Cursor": cursor, "Next": next, "Rows": rows, "Total": total,

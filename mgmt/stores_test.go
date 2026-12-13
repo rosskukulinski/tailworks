@@ -45,24 +45,33 @@ func (s *storeEnv) journal(epoch int64, q string) string {
 
 // entry is a journal entry for the tests' stores: data as the value of a
 // kvwire entry for key ckey, since a kv store refuses any other entry
-// (#1046; other kinds take it as opaque bytes).
+// (#1046, #998; other kinds take it as opaque bytes).
 func entry(ckey, data string) map[string]any {
-	e := map[string]any{"data": kvwire.Encode(kvwire.Header{Key: ckey}, []byte(data))}
+	e := map[string]any{"data": kvwire.Encode(entryHeader(ckey), []byte(data))}
 	if ckey != "" {
 		e["ckey"] = ckey
 	}
 	return e
 }
 
+// entryHeader is the header of entry(ckey, …). An entry with no ckey (one
+// mgmt never compacts) still needs a key KV's rules accept (#998): "-".
+func entryHeader(ckey string) kvwire.Header {
+	if ckey == "" {
+		ckey = "-"
+	}
+	return kvwire.Header{Key: ckey}
+}
+
 // sizedEntry is an entry whose data is n bytes in all, for tests that
 // count store bytes.
 func sizedEntry(ckey string, c byte, n int) map[string]any {
-	return entry(ckey, strings.Repeat(string(c), n-len(kvwire.Encode(kvwire.Header{Key: ckey}, nil))))
+	return entry(ckey, strings.Repeat(string(c), n-len(kvwire.Encode(entryHeader(ckey), nil))))
 }
 
 // entryLen is the stored size of entry(ckey, data).
 func entryLen(ckey, data string) int {
-	return len(kvwire.Encode(kvwire.Header{Key: ckey}, []byte(data)))
+	return len(kvwire.Encode(entryHeader(ckey), []byte(data)))
 }
 
 // entryValue is the value of an entry read back.

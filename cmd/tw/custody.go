@@ -18,8 +18,10 @@ import (
 // verify the copy, and switch tw.json to setec custody, so the install can
 // run several mgmt replicas. Run with tailworks stopped: a write during the
 // copy would land in file custody only. File custody is left as it was.
+// tw custody rotate (custody_rotate.go) re-seals file custody under a new
+// key.
 
-const custodyUsage = "custody migrate --setec-url <url> [--dry-run]"
+const custodyUsage = "custody migrate --setec-url <url> [--dry-run] | custody rotate [--dry-run]"
 
 // custodyMigrateCmd is the exact command that moves the install in dir to
 // the setec at setecURL (issue #444): what tw up's custody refusal and
@@ -46,12 +48,19 @@ func cmdCustody(args []string) error {
 	// #444). Still accepted (setec only) so earlier scripts keep working.
 	to := f.String("to", "", "deprecated: setec is the only target; leave it out")
 	setecURL := f.String("setec-url", "", "migrate: the setec server URL to move file custody to (what tw up --setec-url would take)")
-	dryRun := f.Bool("dry-run", false, "migrate: map every entry and check setec, but write nothing")
+	dryRun := f.Bool("dry-run", false, "map every entry (migrate: and check setec), but write nothing")
 	pos, err := f.parse(args)
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 || pos[0] != "migrate" {
+	if len(pos) != 1 {
+		return needsSubcommand("custody")
+	}
+	switch pos[0] {
+	case "migrate":
+	case "rotate":
+		return cmdCustodyRotate(f, *dryRun, *setecURL, *to) // custody_rotate.go
+	default:
 		return needsSubcommand("custody")
 	}
 	if *to != "" && *to != "setec" {

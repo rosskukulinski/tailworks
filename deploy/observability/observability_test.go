@@ -40,10 +40,12 @@ func documented(t *testing.T) map[string]bool {
 }
 
 // notMetric matches what in PromQL names a label, not a metric: quoted
-// strings, matchers, by/without lists and label_values' label argument.
+// strings, matchers (a label, an operator and a quoted value: the value
+// keeps `metric == 1` from reading as one), by/without lists and
+// label_values' label argument.
 var notMetric = []*regexp.Regexp{
+	regexp.MustCompile(`\b[a-z_]+\s*(?:=~|!~|!=|=)\s*"(?:[^"\\]|\\.)*"`),
 	regexp.MustCompile(`"(?:[^"\\]|\\.)*"`),
-	regexp.MustCompile(`\b[a-z_]+\s*(?:=~|!~|!=|=)`),
 	regexp.MustCompile(`\b(?:by|without)\s*\([^)]*\)`),
 	regexp.MustCompile(`,\s*[a-z_]+\s*\)\s*$`),
 }
@@ -130,24 +132,4 @@ func TestDashboardsUseDocumentedMetrics(t *testing.T) {
 	}
 }
 
-func TestAlertsUseDocumentedMetrics(t *testing.T) {
-	doc := documented(t)
-	b, err := os.ReadFile("alerts.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var exprs []string
-	for _, line := range strings.Split(string(b), "\n") {
-		if s := strings.TrimSpace(line); strings.HasPrefix(s, "expr:") {
-			exprs = append(exprs, s)
-		}
-	}
-	if len(exprs) == 0 {
-		t.Fatal("no alert expressions")
-	}
-	for _, n := range refs(exprs) {
-		if !doc[n] {
-			t.Errorf("alerts.yaml uses %s, which docs/observability.md doesn't list", n)
-		}
-	}
-}
+// The alert rules are checked in alerts_test.go.

@@ -9,6 +9,8 @@ Revised: 2026-11-17 (follow-up to #121): the macOS process tier matches the
 strict Seatbelt profile at master adae38b (#171).
 Revised: 2026-11-24 (#333): §3.1 on side channels inside a workload's
 process; the §5 MAC-key claim holds against JavaScript only.
+Revised: 2026-12-13 (#913): §3 records the default tier and the trust
+statement (ADR-069).
 
 Companions: [`docs/security-model.md`](../docs/security-model.md) (the
 user-facing model; where this file and that one disagree, fix both),
@@ -29,7 +31,7 @@ code wins.
 |---|-------|----------------|
 | A1 | Per-object tailnet **node keys** / machine keys | hostd's 0700 state dirs, one `tsnet.Server` per object (netd); never inside a microVM guest |
 | A2 | Tenant **mint credentials** (OAuth client secret; Headscale API key) | tenant `oauthClientFile` / `apiKeyFile` paths (0600); mgmt reads them at use time |
-| A3 | mgmt **custody key** + custody secrets (sealed Worker secrets, microVM volume keys, warm keys) | `custody.key` (0600) in mgmt's state dir |
+| A3 | mgmt **custody key** + custody secrets (sealed Worker secrets, microVM volume keys, warm keys) | `custody.key` (0600) in mgmt's state dir; `tw custody rotate` re-seals every entry under a new key and retires the old one after an exposure (#971), and `tw doctor` reports the key's age |
 | A4 | **Caller identity** (`request.cf.tailscale.caller`, Node `x-tw-caller`) | set by netd/hostd from WhoIs |
 | A5 | **Object egress identity** (which node a `fetch()` leaves from) | platform `Egress` + per-object MAC + netd dialer |
 | A6 | **Capabilities / delegation** (grants' capMap, spawn `lim`) | tailnet policy + mgmt spawn checks + netd at the receiver |
@@ -221,6 +223,20 @@ without Landlock it confines nothing and the host is single-tenant. hostd's
 shared-host checks refuse the unconfined cases (§4.1); a host that confines
 files but not TCP is admitted as shared, and `tw status`/`tw doctor` say
 so.
+
+**The default tier and the trust statement**
+([ADR-069](../docs/design/adr/069-default-tier.md), #913). The process
+tier is the default on every host. It is a sandbox against bugs in code the
+operator trusts, not a boundary against code written to escape: a V8
+memory-safety bug or a speculative read yields the workload's process (its
+A10 and `MAC_KEY`, §3.1), and a sandbox escape yields tailworks' user on
+the host (the "process, Linux without Landlock" row is what that looks
+like). An operator who does not trust the code puts the workload on the
+microVM tier (`"tier": "microvm"` in tailworks.jsonc, or `tw tenant set
+<tenant> --tier microvm` for a tenant); a host that cannot run it refuses
+the deployment (`tier_unavailable`) rather than fall back. The side-channel
+posture is reported, not gated (above). docs/security-model.md "Isolation
+tiers" states the same for operators; where the two disagree, fix both.
 
 ### 3.1 Side channels inside a workload's process
 

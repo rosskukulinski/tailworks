@@ -606,7 +606,7 @@ func cmdDeploy(args []string) error {
 				ev.emit("public_wait", map[string]any{"url": p.URL, "detail": firstLine(s)})
 			}
 			if !*f.json && s != last {
-				fmt.Printf("  … waiting for %s from the public internet: %s\n", p.URL, tsafe(firstLine(s)))
+				fmt.Printf("  … waiting for %s from the public internet: %s\n", tsafe(p.URL), tsafe(firstLine(s)))
 				last = s
 			}
 		})
@@ -616,7 +616,7 @@ func cmdDeploy(args []string) error {
 		res.Timings["public"] = ms(d)
 		ev.emit("public", map[string]any{"url": p.URL})
 		if !*f.json {
-			fmt.Printf("✓ public     %s answers from the public internet (%.0fs)\n", p.URL, d.Seconds())
+			fmt.Printf("✓ public     %s answers from the public internet (%.0fs)\n", tsafe(p.URL), d.Seconds())
 		}
 	}
 	res.Timings["total"] = ms(time.Since(t0))

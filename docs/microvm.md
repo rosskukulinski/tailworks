@@ -91,7 +91,12 @@ tw doctor                                     # "microvm_tier: ok"
   CAP_SYS_CHROOT CAP_SETUID CAP_SETGID CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE
   CAP_DAC_READ_SEARCH CAP_MKNOD CAP_KILL CAP_SYS_RESOURCE CAP_IPC_LOCK`),
   `NoNewPrivileges`, and `Delegate=yes` for the per-VM cgroups. It listens on
-  `/run/tailworks/vmhelper.sock` and authorizes every connection by its peer uid;
+  `/run/tailworks/vmhelper.sock`, authorizes every connection by its peer uid
+  before reading anything from it, and refuses a sandboxed workload process
+  whatever its uid (process-tier workloads run as your user too). The marks
+  it looks for are `no_new_privs` plus a seccomp filter; the unit `tw up
+  --service` writes for tw-hostd sets neither, and a drop-in that adds both
+  makes the helper refuse tw-hostd as well;
 - adds you to the `kvm` group (tailworks itself doesn't depend on it);
 - reserves 2 MiB **huge pages** for guest RAM (`/etc/sysctl.d/60-tw-microvm.conf`;
   default enough for 4 VMs, at most ¼ of RAM; `--hugepages N`). Under nested

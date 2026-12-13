@@ -1071,6 +1071,41 @@ live, and shares the blob prefix until it is renamed.
 |----|------|------|
 | H-r2group | **Fixed** | `mgmt.TestRT_Hr2group_ReplicaNameReserved` (through the `/v1` API): new names of the shape are refused at the deploy and its dry run, and nothing is written; near-miss names and real replicas deploy; a preview alias that makes such a name is refused; a workload seeded as an older mgmt accepted it keeps deploying until it is undeployed. For every accepted name, mgmt's store scope equals hostd's blob group. Before: `POST /v1/deployments` for `web--r2` answered 202. `hostd.TestR2BlobPrefixIsTheReplicaGroup` drives the `r2API` handler with a directory backend. `replicaname.TestGroupMatchesHostdBlobPrefix` and `replicaname.FuzzGroup` show the shared parser strips exactly what hostd's expression stripped, so no replica's blobs move. |
 
+# Note 2026-12-12: H-vmhelper-tenant-reach fixed (audit-2026-12)
+
+This note records a finding of the December 2026 audit (`security/AUDIT.md`,
+processes workstream) on the microVM tier's root helper. It was withheld
+from the public report under the disclosure gate until this fix.
+
+**Finding (High; hostile tenant code; B1 tenant code ↔ platform; Linux
+hosts set up for the microVM tier).** `tw-vmhelper` runs as root and
+authorized each connection to its socket by the peer's uid alone, after
+reading the peer's first request. Process-tier workloads run as tw-hostd's
+user, and a workload that keeps unix sockets (a Node app in `listen:
+"unix"` mode) can connect to the helper's socket on a kernel whose Landlock
+does not restrict unix-socket connects (ABI < 9). Such tenant code was
+authorized as if it were hostd. The helper's per-request validation (I8)
+bounded what it could do to the microVM tier's availability on that host
+and hostd's warm base snapshots; it could not reach another tenant's VM, a
+volume key or the host, which is why High and not Critical.
+
+**Fix.** The helper decides before it reads anything from a connection,
+and refuses a peer that carries a sandbox's marks (no_new_privs and a
+seccomp filter: `procsb.Confined`) whatever its uid, as hostd's and mgmt's
+own sockets do (`procsb.Guard`). `Confined` judges the peer on its own
+rather than against the server's filter count: the helper is not the
+peer's ancestor, its unit (`NoNewPrivileges=yes`, no `SystemCallFilter=`)
+gives it no filters of its own, and tw-hostd's unit sets neither mark, so
+hostd is never refused and a later `SystemCallFilter=` on the helper's unit
+could not mask a workload. The refusal is written before the hang-up and
+the peer's first packet is drained unparsed, so an operator's `tw doctor`
+reads the reason rather than a connection reset. The socket's mode and the
+shared-host checks are unchanged; the connection caps and deadlines of
+#891 stay open.
+
+| ID | Verdict | Evidence |
+|----|------|------|
+| H-vmhelper-tenant-reach | **Fixed** | `helper.TestServeConnRefusesSandboxedPeer` and `helper.TestServeConnRefusesBeforeRead` (the refusal arrives before the client sends anything and the helper hangs up; the client reports the refusal; the sandbox check does not run for a uid that is not allowed; an allowed, unsandboxed peer still pings), `procsb.TestConfined` (an unsandboxed process is not confined, an unknown pid is, a child under the launcher is, and `Sandboxed` agrees). Linux only; run in the Lima VM (kernel 6.8, Landlock ABI 4). |
 # Note 2026-12-12: H-release-artifact-path fixed (audit-2026-12)
 
 This note records the Critical finding of the December 2026 audit's

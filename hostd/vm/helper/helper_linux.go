@@ -2,8 +2,8 @@
 
 // Package helper is tw-vmhelper's server: the privileged half of the
 // microVM tier. tw-hostd runs as a normal user and asks the helper (over
-// a root-owned unix socket, authorized by peer uid) to boot each VM. The
-// helper:
+// a root-owned unix socket, authorized by peer uid; a sandboxed workload
+// process is refused whatever its uid) to boot each VM. The helper:
 //
 //   - creates the VM's network namespace, its bridge and Firecracker's TAP
 //     (owned by the jail uid), opens hostd's TAP and passes its fd back;
@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/vm/helperapi"
+	"github.com/rosskukulinski/tailworks/internal/procsb"
 	"golang.org/x/sys/unix"
 )
 
@@ -83,6 +84,10 @@ type Server struct {
 	cfg    Config
 	log    *slog.Logger
 	cgroup string
+
+	// sandboxed judges a connecting process by pid (nil: procsb.Confined).
+	// Tests inject it.
+	sandboxed func(pid int) bool
 
 	mu    sync.Mutex
 	slots map[int]bool
@@ -240,18 +245,20 @@ func (s *Server) Close() {
 	}
 }
 
-func peerUID(c *net.UnixConn) (int, error) {
+// peerCred is the connecting process's uid and pid (SO_PEERCRED: fixed
+// when it connected).
+func peerCred(c *net.UnixConn) (uid, pid int, err error) {
 	rc, err := c.SyscallConn()
 	if err != nil {
-		return -1, err
+		return -1, 0, err
 	}
 	var cred *unix.Ucred
 	var cerr error
 	rc.Control(func(fd uintptr) { cred, cerr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED) })
 	if cerr != nil {
-		return -1, cerr
+		return -1, 0, cerr
 	}
-	return int(cred.Uid), nil
+	return int(cred.Uid), int(cred.Pid), nil
 }
 
 func (s *Server) allowed(uid int) bool {
@@ -259,6 +266,34 @@ func (s *Server) allowed(uid int) bool {
 		return true
 	}
 	return slices.Contains(s.cfg.AllowedUIDs, uid)
+}
+
+// sandboxedPeer reports whether the connecting process carries a
+// sandbox's marks (no_new_privs and a seccomp filter). The uid alone does
+// not say the peer is tw-hostd: process-tier workloads run as hostd's
+// user, and one that keeps unix sockets (a Node app in unix-listen mode)
+// can connect here on a kernel whose Landlock does not restrict
+// unix-socket connects. The marks are for life (filters are inherited and
+// never removed) and hostd carries neither, so the helper refuses a marked
+// peer as hostd's own sockets do (procsb.Guard). An unknown pid counts as
+// marked.
+func (s *Server) sandboxedPeer(pid int) bool {
+	if s.sandboxed != nil {
+		return s.sandboxed(pid)
+	}
+	return procsb.Confined(pid)
+}
+
+// refuse answers a connection the helper won't serve; the caller then hangs
+// up. The peer's first packet, if it sent one (a ping from tw doctor), is
+// consumed unparsed first: a unix socket closed with unread data resets the
+// connection, and the peer would read the reset instead of the refusal.
+// Its fds, if any, are discarded by the kernel. A peer that sends nothing
+// waits out a short deadline.
+func (s *Server) refuse(c *net.UnixConn, msg string) {
+	helperapi.WriteResponse(c, helperapi.Response{Code: helperapi.CodeUnauthorized, Error: msg})
+	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	c.Read(make([]byte, 1)) // SOCK_SEQPACKET: the rest of the packet is dropped
 }
 
 func errResp(op string, err error) helperapi.Response {
@@ -293,8 +328,20 @@ func (s *Server) serveConn(c *net.UnixConn) {
 		s.dropBases(c)
 		c.Close()
 	}()
-	uid, err := peerUID(c)
+	uid, pid, err := peerCred(c)
 	if err != nil {
+		return
+	}
+	// Decide before reading anything: a peer the helper won't serve gets
+	// one refusal, and none of its bytes are parsed.
+	if !s.allowed(uid) {
+		s.log.Warn("unauthorized helper client", "uid", uid, "pid", pid)
+		s.refuse(c, fmt.Sprintf("uid %d may not use the microVM helper (run `sudo tw host setup --microvm` as that user)", uid))
+		return
+	}
+	if s.sandboxedPeer(pid) {
+		s.log.Warn("sandboxed process refused by the helper", "uid", uid, "pid", pid)
+		s.refuse(c, "a sandboxed workload process may not use the microVM helper")
 		return
 	}
 	var vm *session
@@ -307,13 +354,6 @@ func (s *Server) serveConn(c *net.UnixConn) {
 	for {
 		req, fds, err := helperapi.ReadRequest(c)
 		if err != nil {
-			return
-		}
-		if !s.allowed(uid) {
-			closeAll(fds)
-			s.log.Warn("unauthorized helper client", "uid", uid, "op", req.Op)
-			helperapi.WriteResponse(c, helperapi.Response{Re: req.Op, Code: helperapi.CodeUnauthorized,
-				Error: fmt.Sprintf("uid %d may not use the microVM helper (run `sudo tw host setup --microvm` as that user)", uid)})
 			return
 		}
 		switch req.Op {

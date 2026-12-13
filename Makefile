@@ -73,6 +73,7 @@ test-go:
 .PHONY: test-js
 test-js:
 	npm test --silent
+	node --test hostd/gen/js/test/*.test.mjs
 	node --test js/cli/tailworks/test/*.test.js
 
 ## test-sdk: M5 SDK conformance (hermetic): real Cloudflare Agents SDK and Vercel AI SDK

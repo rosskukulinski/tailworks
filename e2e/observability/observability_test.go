@@ -409,9 +409,38 @@ func TestObservabilityHermetic(t *testing.T) {
 		`http_server_request_duration_seconds_count{http_request_method="GET",http_response_status_code="200",tw_tenant_id="` + tn.TenantID + `",tw_workload="obsprobe"}`,
 		`tw_invocations_total{tw_tenant_id="` + tn.TenantID + `",tw_workload="obsprobe",tw_object_class="Obj",tw_invocation_event="fetch",tw_invocation_outcome="ok"} 1`,
 		`http_client_request_duration_seconds_count{http_request_method="GET",http_response_status_code="200",tw_tenant_id="` + tn.TenantID + `",tw_workload="obsprobe"`,
+		// The host's own health (#901): heartbeating, not fenced.
+		"\ntw_platform_host_fenced 0\n",
+		"\ntw_platform_host_heartbeat_age_seconds ",
+		"\ntw_platform_host_audit_pending ",
+		"# TYPE tw_platform_host_restarts_total counter",
 	} {
 		if st != 200 || !strings.Contains(body, want) {
 			t.Fatalf("/metrics lacks %s:\n%s", want, body)
+		}
+	}
+	// mgmt's platform SLIs (#901), on its local socket (its tailnet node
+	// serves the same on port 9464): the one live host, the heartbeats it
+	// answered and their store statements, this replica, its clock, and
+	// the audit chain's write path.
+	mst, mb := e.do("GET", "/metrics", nil, nil)
+	for _, want := range []string{
+		`tw_platform_hosts{tw_host_status="live"} 1`,
+		`tw_platform_heartbeats_total{tw_heartbeat_outcome="ok"} `,
+		`tw_platform_heartbeat_duration_seconds_count `,
+		`tw_platform_store_op_duration_seconds_count{tw_store_op="update",tw_store_table="hosts"} `,
+		`tw_platform_store_op_duration_seconds_count{tw_store_op="commit"} `,
+		"\ntw_platform_replicas_live 1\n",
+		"\ntw_platform_replicas_ok 1\n",
+		"\ntw_platform_clock_ok 1\n",
+		"\ntw_platform_device_deletes_pending 0\n",
+		"\ntw_platform_audit_outbox ",
+		"\ntw_platform_audit_appended_total ",
+		"# TYPE tw_platform_api_errors_total counter",
+		"# TYPE tw_platform_reaper_kills_total counter",
+	} {
+		if mst != 200 || !strings.Contains(string(mb), want) {
+			t.Fatalf("mgmt /metrics lacks %s:\n%s", want, mb)
 		}
 	}
 

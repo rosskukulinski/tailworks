@@ -273,6 +273,7 @@ func (m *Mgmt) Start() error {
 	}
 	m.clockOK = true
 	m.checkClock()
+	sli.attach(m) // metrics_sli.go: the platform gauges read this Mgmt
 	if m.warmStore() != nil {
 		m.wg.Add(1)
 		go m.poolLoop()
@@ -3023,6 +3024,7 @@ func (m *Mgmt) Reap(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	sli.observeLiveObjects(live) // metrics_sli.go: tw.platform.objects
 	now := m.now().UnixMilli()
 	n := 0
 	for _, o := range live {
@@ -3049,6 +3051,7 @@ func (m *Mgmt) Reap(ctx context.Context) (int, error) {
 		if err != nil {
 			return n, err
 		}
+		sli.reaperKilled(reason, len(res.Killed)) // metrics_sli.go
 		n += len(res.Killed)
 	}
 	return n, nil

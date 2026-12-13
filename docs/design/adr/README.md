@@ -44,7 +44,7 @@ by its Date line: number it when it merges, or close it.
 | [007](007-microvm-isolation-firecracker-host-side-tailscale.md) | microVM isolation (Firecracker) with a host-side "Tailscale NIC", tailvisor-style | 2026-11-07 | Amended (2026-12-12): the microVM tier is built and opt-in; the default is the process tier (ADR-023, ADR-067) |
 | [009](009-hybrid-design.md) | Hybrid design: B's control/security model, A's upstream alignment | 2026-11-07 | Amended (2026-12-12): facets are the per-object mechanism; cluster mode was adopted as shipped (ADR-056) |
 | [010](010-behalf-delegation-node-bound-per-request.md) | On-behalf-of and delegation as node-bound, per-request, single-hop assertions; no bearer tokens | 2026-11-07 | Deferred, not built (RFC As built row "§4.6, §6") |
-| [011](011-leases-conditional-writes-durable-store.md) | Leases as conditional writes on a durable store; stateless controller replicas; no Raft | 2026-11-07 | Accepted |
+| [011](011-leases-conditional-writes-durable-store.md) | Leases as conditional writes on a durable store; stateless controller replicas; no Raft | 2026-11-07 | Amended (2026-12-12): what "stateless replicas" means as built is ADR-mgmt-replicas |
 | [012](012-mvp-single-host-per-tenant-namespace.md) | MVP is single-host per tenant namespace; v1 adopts upstream workerd cluster via public hooks | 2026-11-07 | Amended (2026-11-16, 2026-12-11, 2026-12-12): the MVP shipped without the async backup, see [#38](https://github.com/rosskukulinski/tailworks/issues/38); v1 is ADR-056 and ADR-060 |
 | [013](013-credentials.md) | Credentials: per-tenant WIF trust, scoped to auth keys for tailworks tags only; issuer key in KMS | 2026-11-07 | Superseded in part by ADR-042 (WIF and KMS); the scoping stands |
 | [014](014-local-dev-evaluates-real-policy.md) | Local dev evaluates real policy; outbound dependencies are declared | 2026-11-07 | Accepted |
@@ -59,7 +59,7 @@ by its Date line: number it when it merges, or close it.
 | [025](025-node-certificates-make-spawn-lim-real.md) | Node certificates make spawn `lim` real; audit provenance; host token | 2026-11-08 | Accepted |
 | [026](026-keyless-default.md) | Keyless by default: tailnet identity for every tailworks connection; WIF for minting; API keys only as an explicit fallback | 2026-11-08 | Superseded in part by ADR-042 (decision 3); decisions 1, 2 and 4 stand |
 | [027](027-spec-first-rest-v1.md) | Spec-first REST v1: OpenAPI 3.1 as the source of truth, real CRUD, pagination from day one, tsnet-only transport | 2026-11-08 | Accepted |
-| [028](028-database-lease-clock-hosts-fence-themselves.md) | The database is the lease clock, and hosts fence themselves for stateful namespaces | 2026-11-11 | Accepted |
+| [028](028-database-lease-clock-hosts-fence-themselves.md) | The database is the lease clock, and hosts fence themselves for stateful namespaces | 2026-11-11 | Amended (2026-12-12): the clock is sampled and extrapolated per replica (ADR-mgmt-replicas) |
 | [029](029-public-ingress-over-funnel-through-netd.md) | Public ingress over Funnel, through netd on a stable per-workload public node; tsidp deferred | 2026-11-13 | Accepted |
 | [030](030-microvm-snapshot-restore.md) | microVM snapshot restore: one shared base per host, private guest pages, no cross-tenant page sharing, hourly base rotation | 2026-11-13 | Accepted |
 | [031](031-pre-joined-node-pool.md) | Pre-joined node pool: assign an already-registered node to a new object by rename (and, if needed, retag) | 2026-11-13 | Accepted |

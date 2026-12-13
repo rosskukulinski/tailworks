@@ -231,10 +231,10 @@ func TestStoresLimits(t *testing.T) {
 	s := newStoreEnv(t)
 	h1 := s.e.asHost("h1")
 	h1.fail("POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{sizedEntry("a", 'x', StoreEntryMaxBytes+1)}}, 400, "store_limit")
-	// The spec bounds ckey (maxLength 1024), so the validator in the serving
-	// path refuses a longer one before the handler, naming the entry's ckey;
-	// the server's own bound (store_limit) is the second layer.
-	if st, eb := direct(t, s.e, "h1", "POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry(strings.Repeat("k", StoreCKeyMaxBytes+1), "v")}}); st != 400 || eb["code"] != "bad_request" || !strings.Contains(fmt.Sprint(eb["message"]), `"/entries/0/ckey"`) {
+	// The spec bounds ckey (maxLength 1024), but the append body is exempt
+	// from the request validator (validate_requests.go: the stores' hot
+	// write path), so the server's own bound answers.
+	if st, eb := direct(t, s.e, "h1", "POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry(strings.Repeat("k", StoreCKeyMaxBytes+1), "v")}}); st != 400 || eb["code"] != "store_limit" {
 		t.Fatalf("long ckey: %d %v", st, eb)
 	}
 	half := func(ckey string) map[string]any { return sizedEntry(ckey, 'y', StoreEntryMaxBytes) }

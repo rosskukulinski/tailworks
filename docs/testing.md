@@ -5,7 +5,7 @@ tailnet identities. Test it at two levels:
 
 | Level | Runs in | Use it for | Tools |
 |---|---|---|---|
-| Unit | workerd (vitest-plugin) or Node | your Worker and Durable Object logic, with callers and `ctx.tailnet` faked | [`@cloudflare/vitest-plugin`](#unit-tests-with-cloudflarevitest-plugin), [`@tailworks/tailnet/testing`](#twtailnettesting) |
+| Unit | workerd (vitest-plugin) or Node | your Worker and Durable Object logic, with callers and `ctx.tailnet` faked | [`@cloudflare/vitest-plugin`](#unit-tests-with-cloudflarevitest-plugin), [`@tailworks/tailnet/testing`](#tailworkstailnettesting) |
 | Black box | a real local tailworks (`tw dev`) | the app as deployed: `getCaller` verified by netd, real `ctx.tailnet`, per-object nodes, approvals, typed denials | [`tw dev --caller`, `@tailworks/tailnet/testing/dev`](#black-box-tests-tw-dev---caller-and-startdev) |
 
 Every template ships one black-box test, `test/app.test.js`, and an
@@ -81,7 +81,7 @@ Limits of `tw dev` today:
 - The embedded control plane names users itself (`user-<n>@…`). You can't
   pick a caller's login, so compare against `caller.login` / `caller.nodeId`
   instead of a fixed string. To test logic that depends on a specific login,
-  use a [unit test with `withCaller`](#twtailnettesting).
+  use a [unit test with `withCaller`](#tailworkstailnettesting).
 - There's no policy evaluator yet: every dev node can reach every other, and
   the only app capability granted is a test one. A tool or approval gated on
   your own capability is refused (`cap_missing`), which is what the `mcp` and

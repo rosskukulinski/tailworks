@@ -2,7 +2,7 @@
 
 `tw up` keeps mgmt's store in SQLite (`~/.tailworks/mgmt/mgmt.db`) and its
 secrets in file custody (`~/.tailworks/mgmt/custody`). This page covers
-four steps beyond that:
+four steps beyond that, and what the host fence assumes of the database:
 
 - move a running install's store to Postgres,
 - back up and restore an install whose store is Postgres,
@@ -27,6 +27,54 @@ Move to Postgres when:
 Postgres on its own is still one mgmt. If that mgmt stops, workloads keep
 serving, but new deploys, kills and store writes wait until it is back. Only
 several replicas (below) keep mgmt answering while one is down.
+
+## What the fence assumes of the database
+
+Every host heartbeats to mgmt once a second (`hostd.DefaultHeartbeat`,
+`hostd/timing_defaults.go`), and every heartbeat is a write to the store:
+the host's `last_seen` and the renewal of its leases, on the database's
+clock ([ADR-028](design/adr/028-database-lease-clock-hosts-fence-themselves.md)).
+While the database doesn't answer, no heartbeat succeeds on any replica.
+A host that has had no successful heartbeat for 30 s
+(`hostd.DefaultFenceAfter`, `hostd/host.go`) refuses requests to its
+workloads with Durable Objects and stops them, so that it has stopped
+before their 45 s leases (`mgmt.NamespaceLeaseTTL`, `mgmt/types.go`) can
+pass to another host. Stateless Workers and `"fence": "never"` classes
+keep serving; their KV, D1 and R2 stores answer reads from the host's
+copy and refuse writes ([`store_unavailable`](errors.md#store_unavailable))
+until the store is back.
+
+So the design assumes a **database failover of under 30 s**, counted from
+the moment the last successful heartbeat left the host (a slow round
+trip eats into it). A managed database's planned failover, and most
+unplanned ones, fit; a restore or a rebuild by hand does not. Within
+30 s nothing stops: writes fail with `store_unavailable` and `Retry-After`
+while it lasts, replicas withdraw themselves from `svc:tw-mgmt` after
+three failed checks and come back on the first success
+([services.md](services.md#mgmt-replicas-svctw-mgmt)), and towards the
+end of it `GET /v1/status` may show `clock.ok: false` ("store clock last
+sampled … ago": the clock is sampled every 5 s and the limit is 30 s, so
+the warning can come a few seconds before the fence). Longer than 30 s,
+expect **every stateful workload on every host to stop**, and to be
+redeployed by its host at its first successful heartbeat afterwards,
+about a minute until the objects rejoin; Durable Object storage is not
+lost. The window can't be raised on the host: a host refuses to start
+with a fence above 40 s (`hostd.MaxFenceAfter`), which keeps 5 s under
+the lease for heartbeat latency and clock-rate drift
+(`TestFenceBelowLease`, `hostd/fence_test.go`).
+
+Before you depend on this:
+
+- Prefer a database whose failover is measured in seconds, and run the
+  replicas close to it.
+- Classes that tolerate two instances for a few seconds, or an empty
+  start, can set `"fence": "never"` in `tailworks.jsonc`
+  ([hosts.md](hosts.md#where-a-workload-runs-placement-multi-host)) and
+  ride through any outage.
+- A database restore is not a failover: run `tw-mgmt restore-fence` after
+  it ([below](#back-up-and-restore-with-postgres)).
+- What it looks like while it happens, and what to do:
+  [operations.md](operations.md#a-host-fenced-its-stateful-workloads-heartbeat-lost).
 
 ## Move a tw up install to Postgres
 

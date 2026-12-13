@@ -196,7 +196,7 @@ func New(cfg Config) (*Mgmt, error) {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
 	if cfg.ReapInterval == 0 {
-		cfg.ReapInterval = 10 * time.Second
+		cfg.ReapInterval = DefaultReapInterval
 	}
 	if cfg.RevocationWindow == 0 {
 		cfg.RevocationWindow = 10 * time.Minute
@@ -2194,7 +2194,7 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 		return true, err
 	}
 	sp.mark(&sp.custody)
-	exp := m.now().Add(KeyExpiry - 15*time.Second).UnixMilli() // released only with ≥15 s of life left
+	exp := m.now().Add(KeyExpiry - credentialMinLife).UnixMilli() // released only with ≥ credentialMinLife of life left
 	killed := false
 	actx, ai := m.intend(ctx, AuditRecord{TenantID: t.ID, ObjectID: id, Kind: "mint"}, map[string]any{"keyID": k.ID, "tags": o.Tags,
 		"mode": t.MintMode, "ephemeral": o.Ephemeral})

@@ -47,7 +47,7 @@ const (
 	// DefaultWarmKeys is the warm-key pool cap (tw-mgmt -warm-keys).
 	DefaultWarmKeys = 5
 	// DefaultReapInterval is the reaper interval (tw-mgmt -reap-interval).
-	DefaultReapInterval = 10 * time.Second
+	DefaultReapInterval = mgmt.DefaultReapInterval
 )
 
 // Options mirrors tw-mgmt's flags, one field per flag (see cmd/tw-mgmt).

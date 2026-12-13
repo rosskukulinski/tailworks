@@ -20,7 +20,10 @@ GitHub.
 - **You run the machines.** [INSTALL.md](INSTALL.md): [macOS](INSTALL.md#macos)
   or [Linux](INSTALL.md#linux), then [upgrading.md](upgrading.md),
   [back up and restore](INSTALL.md#back-up-and-restore) and
-  [troubleshooting](troubleshooting.md). More than one machine:
+  [troubleshooting](troubleshooting.md). When the platform itself
+  misbehaves (a host `stale` or fenced, `lease_held`, a degraded store,
+  clock skew): [operations.md](operations.md), a runbook by symptom.
+  More than one machine:
   [hosts.md](hosts.md). Where each platform is
   tested: [install-testing.md](install-testing.md). Everything `tw up` runs,
   listens on and writes, on one page: [footprint.md](footprint.md).
@@ -70,6 +73,9 @@ GitHub.
 - Bring a wrangler project: [wrangler.md](wrangler.md)
 - Fix `tw up`, a first deploy that doesn't answer, `tw link` or a `tw doctor`
   warning: [troubleshooting.md](troubleshooting.md)
+- Diagnose a platform symptom (a host `stale` or fenced, a refused deploy,
+  a degraded store, clock skew, a replica that won't start):
+  [operations.md](operations.md)
 - Store secrets: [secrets.md](secrets.md)
 - Use KV, R2, D1: [kv.md](kv.md), [r2.md](r2.md), [d1.md](d1.md)
 - Send and consume messages: [queues.md](queues.md)

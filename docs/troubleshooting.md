@@ -6,7 +6,9 @@ answer](#my-first-deploy-doesnt-answer), [`tw link` or a linked
 machine](#tw-link-and-linked-machines), [`tw doctor`
 warns](#tw-doctor-warns). Every error code links to its entry in
 [errors.md](errors.md), and `tw docs show errors.md#<code>` prints it
-offline.
+offline. Platform-side symptoms (a host `stale` or fenced, a deploy
+refused with `lease_held`, a degraded store, clock skew, a replica that
+won't start) are in [operations.md](operations.md).
 
 ## `tw up` fails
 

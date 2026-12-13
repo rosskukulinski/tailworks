@@ -100,6 +100,10 @@ type Options struct {
 	// (mgmt.Config).
 	ReapInterval      time.Duration
 	DeviceDeleteDelay time.Duration
+
+	// ReapMaxKills caps a reaper pass per reason (mgmt.Config; 0 =
+	// mgmt.DefaultReapMaxKills, -1 = no cap).
+	ReapMaxKills int
 	// WarmKeys caps the warm-key pool (0 = off; the flag default is
 	// DefaultWarmKeys); WarmKeyTTL is a pooled key's expiry (0 =
 	// mgmt.DefaultWarmKeyTTL).
@@ -335,6 +339,7 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 		OperatorTailnet: self.Tailnet, OperatorControlURL: o.TSNetControlURL, NoMirror: o.NoMirror, WarmKeys: o.WarmKeys, WarmKeyTTL: o.WarmKeyTTL,
 		RevokeWarmKeysOnClose: o.RevokeWarmKeysOnClose, Version: o.Version, ReleaseDir: filepath.Join(o.StateDir, "releases"),
 		DOFailoverInterval: mgmt.DefaultDOFailoverInterval,
+		ReapMaxKills:       o.ReapMaxKills, // mgmt/reaper.go
 	}
 	switch o.RegistryDir {
 	case "off":

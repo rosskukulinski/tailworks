@@ -154,6 +154,7 @@ const (
 	AuditKindQueuePurge            AuditKind = "queue_purge"
 	AuditKindReady                 AuditKind = "ready"
 	AuditKindReap                  AuditKind = "reap"
+	AuditKindReapHalted            AuditKind = "reap_halted"
 	AuditKindReleaseArtifact       AuditKind = "release_artifact"
 	AuditKindReleaseImport         AuditKind = "release_import"
 	AuditKindRemint                AuditKind = "remint"
@@ -302,6 +303,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindReady:
 		return true
 	case AuditKindReap:
+		return true
+	case AuditKindReapHalted:
 		return true
 	case AuditKindReleaseArtifact:
 		return true
@@ -1175,6 +1178,27 @@ func (e QueueContentType) Valid() bool {
 	}
 }
 
+// Defines values for ReapHaltReason.
+const (
+	ParentDead   ReapHaltReason = "parent_dead"
+	PoolUnjoined ReapHaltReason = "pool_unjoined"
+	TTLExpired   ReapHaltReason = "ttl_expired"
+)
+
+// Valid indicates whether the value is a known member of the ReapHaltReason enum.
+func (e ReapHaltReason) Valid() bool {
+	switch e {
+	case ParentDead:
+		return true
+	case PoolUnjoined:
+		return true
+	case TTLExpired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReleaseEntrySource.
 const (
 	Builtin  ReleaseEntrySource = "builtin"
@@ -1804,6 +1828,7 @@ type AuditBatch struct {
 // `notification_failed` (a notification was not delivered; the webhook's host and the error),
 // `notification_test` (`tw notify test`; the origin and the outcome),
 // `reap`,
+// `reap_halted` (the reaper refused a reap reason that applies to more live objects than `tw-mgmt -reap-max-kills` lets one pass kill: the reason, the count, the cap and the oldest ten objects; nothing is killed for it until an operator acts),
 // `preflight` (optional; dryRun deploys),
 // `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
 // `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
@@ -1934,6 +1959,7 @@ type AuditRecord struct {
 	// `notification_failed` (a notification was not delivered; the webhook's host and the error),
 	// `notification_test` (`tw notify test`; the origin and the outcome),
 	// `reap`,
+	// `reap_halted` (the reaper refused a reap reason that applies to more live objects than `tw-mgmt -reap-max-kills` lets one pass kill: the reason, the count, the cap and the oldest ten objects; nothing is killed for it until an operator acts),
 	// `preflight` (optional; dryRun deploys),
 	// `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
 	// `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
@@ -4036,6 +4062,19 @@ type R2ObjectPage struct {
 	NextCursor nullable.Nullable[string] `json:"nextCursor"`
 }
 
+// ReapHalt A reap reason the reaper refused this pass.
+type ReapHalt struct {
+	// Candidates Live objects the reason applies to.
+	Candidates int `json:"candidates"`
+
+	// Objects The oldest ten of them.
+	Objects []string       `json:"objects"`
+	Reason  ReapHaltReason `json:"reason"`
+}
+
+// ReapHaltReason defines model for ReapHalt.Reason.
+type ReapHaltReason string
+
 // ReleaseArtifact defines model for ReleaseArtifact.
 type ReleaseArtifact struct {
 	Name    string `json:"name"`
@@ -4336,6 +4375,9 @@ type Status struct {
 	Ok                   bool           `json:"ok"`
 	PendingDeviceDeletes int            `json:"pendingDeviceDeletes"`
 
+	// Reaper The reaper (TTL expiry, dead parents, unjoined pool nodes). One replica at a time runs it, under the store lease `reaper`; `holder` says whether this one does. A reap reason that applies to more live objects than `maxKills` (tw-mgmt -reap-max-kills) is halted: nothing is killed for it, a `reap_halted` audit record is written, and `ok` is false (and the top-level `ok` with it) until an operator kills those objects or raises the cap. `halted` is computed from the store on each call, so every replica reports the same reasons.
+	Reaper *StatusReaper `json:"reaper,omitempty"`
+
 	// Replicas The mgmt replica registry (replicas sharing this store). `ok` is false (and the top-level `ok` with it) when this replica conflicts with another live one: file custody shared between replicas, or replicas with different custody. A replica refuses to start in that state; a conflict that appears later (a replica started with an older version, or a registry row edited) is reported here and logged.
 	Replicas *StatusReplicas `json:"replicas,omitempty"`
 	Tenants  int             `json:"tenants"`
@@ -4365,6 +4407,19 @@ type StatusClock struct {
 
 // StatusClockSource `postgres`: the server clock, sampled every 5 s; `local`: SQLite, one replica.
 type StatusClockSource string
+
+// StatusReaper The reaper (TTL expiry, dead parents, unjoined pool nodes). One replica at a time runs it, under the store lease `reaper`; `holder` says whether this one does. A reap reason that applies to more live objects than `maxKills` (tw-mgmt -reap-max-kills) is halted: nothing is killed for it, a `reap_halted` audit record is written, and `ok` is false (and the top-level `ok` with it) until an operator kills those objects or raises the cap. `halted` is computed from the store on each call, so every replica reports the same reasons.
+type StatusReaper struct {
+	Halted *[]ReapHalt `json:"halted,omitempty"`
+
+	// Holder This replica holds the reaper lease and runs the passes.
+	Holder bool `json:"holder"`
+
+	// MaxKills The most objects one pass kills for one reason (-1: no cap).
+	MaxKills int     `json:"maxKills"`
+	Message  *string `json:"message,omitempty"`
+	Ok       bool    `json:"ok"`
+}
 
 // StatusReplicas The mgmt replica registry (replicas sharing this store). `ok` is false (and the top-level `ok` with it) when this replica conflicts with another live one: file custody shared between replicas, or replicas with different custody. A replica refuses to start in that state; a conflict that appears later (a replica started with an older version, or a registry row edited) is reported here and logged.
 type StatusReplicas struct {

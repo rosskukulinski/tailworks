@@ -62,26 +62,3 @@ func TestPoolReapUnjoined(t *testing.T) {
 		}
 	}
 }
-
-// TestPoolReapReason: only pending or minted pool nodes past the deadline.
-func TestPoolReapReason(t *testing.T) {
-	t.Parallel()
-	const created = int64(1_000_000)
-	late := created + poolJoinDeadline.Milliseconds()
-	for _, tc := range []struct {
-		ns, status string
-		now        int64
-		want       string
-	}{
-		{PoolNamespace, StatusPending, late, "pool_unjoined"},
-		{PoolNamespace, StatusMinted, late, "pool_unjoined"},
-		{PoolNamespace, StatusMinted, late - 1, ""},
-		{PoolNamespace, StatusReady, late, ""},
-		{"SupportAgent", StatusMinted, late, ""},
-	} {
-		o := Object{Namespace: tc.ns, Status: tc.status, CreatedAt: created}
-		if got := poolReapReason(o, tc.now); got != tc.want {
-			t.Errorf("%s %s at +%d ms: %q, want %q", tc.ns, tc.status, tc.now-created, got, tc.want)
-		}
-	}
-}

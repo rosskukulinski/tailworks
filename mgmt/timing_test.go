@@ -65,4 +65,14 @@ func TestTimingRelations(t *testing.T) {
 	// still answers object_killed; once the device is gone it can't.
 	must(DefaultDeviceDeleteDelay < hostd.DefaultKillTombstone,
 		"mgmt.DefaultDeviceDeleteDelay %v must be < hostd.DefaultKillTombstone %v", DefaultDeviceDeleteDelay, hostd.DefaultKillTombstone)
+
+	// Reaper lease (issue #899): one replica reaps under the store lease
+	// "reaper", renewed every tick. The lease must outlive a tick that runs
+	// late, and a dead holder must be replaced no later than its replica
+	// row goes stale, so reaping resumes elsewhere by the time
+	// replicas.live drops.
+	must(reapLeaseTicks >= 2,
+		"mgmt.reapLeaseTicks %d must be ≥ 2 (the lease must outlive a late tick)", reapLeaseTicks)
+	must(reapLeaseTicks*DefaultReapInterval <= ReplicaLiveTTL,
+		"mgmt.reapLeaseTicks %d × mgmt.DefaultReapInterval %v must be ≤ mgmt.ReplicaLiveTTL %v", reapLeaseTicks, DefaultReapInterval, ReplicaLiveTTL)
 }

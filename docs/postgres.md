@@ -191,6 +191,16 @@ Hosts reach whichever replica is healthy:
 The tailnet policy and the health gate are in
 [services.md](services.md#mgmt-replicas-svctw-mgmt).
 
+One replica at a time runs the reaper (TTL expiry, sub-agents of a dead
+parent, pool nodes that never joined). Every replica's tick tries the
+store lease `reaper`; the holder keeps renewing it, and if it stops, another
+replica takes over within three reap intervals (`-reap-interval`, 10 s by
+default); a clean shutdown hands it over at once. `GET /v1/status` on a
+replica says whether it is the holder (`reaper.holder`). A pass refuses a
+reap reason that applies to more live objects than `-reap-max-kills`
+(100): `tw status` shows the halted reason until you kill those objects or
+raise the cap ([limits.md](limits.md#durable-objects)).
+
 **Custody comes first.** Secrets and the keys that seal store data stay in
 the custody they were created in. On an existing install, `tw up` refuses
 to change `--custody`. Move an install that started on file custody with

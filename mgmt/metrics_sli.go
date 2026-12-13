@@ -17,9 +17,10 @@ import (
 // _seconds one, so alert rules read naturally (#903).
 //
 // Nothing here adds a store scan: hosts are read at the scrape (one small
-// table, as GET /v1/status reads it); live objects by status come from the
-// list the reaper loads every tick anyway; the clock, replica and device
-// delete gauges are in-memory reads. Counters and histograms are fed from
+// table, as GET /v1/status reads it); objects by status are one aggregate
+// over the objects status index on every reaper tick (reaper.go
+// sampleLiveObjects); the clock, replica and device delete gauges are
+// in-memory reads. Counters and histograms are fed from
 // the paths they measure (the heartbeat handler, writeErr, the audit
 // outbox, the reaper) and from the store driver (sqlstore_metrics.go).
 var sli = newSLIMetrics(metrics.reg)
@@ -48,7 +49,7 @@ type sliMetrics struct {
 	auditOutbox atomic.Int64
 
 	mu      sync.Mutex
-	objects map[string]int // live objects by status, from the last reaper pass (nil: none yet)
+	objects map[string]int // live objects by status, from the last reaper tick (nil: none yet)
 }
 
 func newSLIMetrics(r *obs.Registry) *sliMetrics {
@@ -71,7 +72,7 @@ func newSLIMetrics(r *obs.Registry) *sliMetrics {
 	}
 	r.GaugeFunc("tw.platform.hosts", "{host}", "Registered hosts by status: live (heartbeated within the host lease TTL), stale (not), pending (added, never registered).",
 		[]string{"tw.host.status"}, s.hosts)
-	r.GaugeFunc("tw.platform.objects", "{object}", "Live objects by status (pending, minted, assigned, ready), as the reaper's last pass saw them.",
+	r.GaugeFunc("tw.platform.objects", "{object}", "Live objects by status (pending, minted, assigned, ready), counted on the last reaper tick.",
 		[]string{"tw.object.status"}, s.liveObjects)
 	r.GaugeFunc("tw.platform.audit.outbox", "{intent}", "Audit intents older than the drain delay that the last outbox drain found (0: every state change's record reached the chain).",
 		nil, func(emit func(float64, ...string)) { emit(float64(s.auditOutbox.Load())) })
@@ -126,7 +127,7 @@ func (s *sliMetrics) auditDrained(appended bool, err error) {
 	}
 }
 
-// reaperKilled records a reaper kill of n objects (service.go Reap).
+// reaperKilled records a reaper kill of n objects (reaper.go Reap).
 func (s *sliMetrics) reaperKilled(reason string, n int) {
 	if n > 0 {
 		s.reaperKills.Add(float64(n), reason)
@@ -138,16 +139,14 @@ func (s *sliMetrics) apiError(status int, code string) {
 	s.apiErrors.Add(1, strconv.Itoa(status), code)
 }
 
-// observeLiveObjects samples the reaper's list of live objects by status
-// (service.go Reap). Every live status gets a series, so a status with no
-// objects reads 0 rather than disappearing.
-func (s *sliMetrics) observeLiveObjects(live []Object) {
+// observeLiveObjects samples the objects by status (CountObjects, on every
+// reaper tick: reaper.go sampleLiveObjects). Every live status gets a
+// series, so a status with no objects reads 0 rather than disappearing;
+// the dead statuses are not reported.
+func (s *sliMetrics) observeLiveObjects(counts map[string]int) {
 	n := make(map[string]int, len(LiveStatuses))
 	for _, st := range LiveStatuses {
-		n[st] = 0
-	}
-	for _, o := range live {
-		n[o.Status]++
+		n[st] = counts[st]
 	}
 	s.mu.Lock()
 	s.objects = n
@@ -159,7 +158,7 @@ func (s *sliMetrics) liveObjects(emit func(float64, ...string)) {
 	n := s.objects
 	s.mu.Unlock()
 	if n == nil {
-		return // no reaper pass yet
+		return // no reaper tick yet
 	}
 	for _, st := range LiveStatuses {
 		emit(float64(n[st]), st)

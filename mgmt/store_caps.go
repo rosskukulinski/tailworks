@@ -37,6 +37,7 @@ var _ nameLocker = (*SQLStore)(nil)
 var _ poolStore = (*SQLStore)(nil)
 var _ publicNameStore = (*SQLStore)(nil)
 var _ queueStore = (*SQLStore)(nil)
+var _ reapStore = (*SQLStore)(nil)
 var _ retiredJournalPurger = (*SQLStore)(nil)
 var _ schemaStatusStore = (*SQLStore)(nil)
 var _ storeDegradedJournal = (*SQLStore)(nil)
@@ -71,6 +72,7 @@ var storeCapabilities = []storeCapability{
 	{"poolStore", reflect.TypeFor[poolStore]()},
 	{"publicNameStore", reflect.TypeFor[publicNameStore]()},
 	{"queueStore", reflect.TypeFor[queueStore]()},
+	{"reapStore", reflect.TypeFor[reapStore]()},
 	{"retiredJournalPurger", reflect.TypeFor[retiredJournalPurger]()},
 	{"schemaStatusStore", reflect.TypeFor[schemaStatusStore]()},
 	{"storeDegradedJournal", reflect.TypeFor[storeDegradedJournal]()},

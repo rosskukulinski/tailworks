@@ -1442,6 +1442,10 @@ type statusResult struct {
 
 	// UnsafeFlags: the saved unsafe tw up flags (up_unsafe.go).
 	UnsafeFlags []string `json:"unsafeFlags"`
+
+	// Reaper (status_reaper.go): mgmt's reaper, with the reap reasons it
+	// halted for applying to more objects than one pass may kill.
+	Reaper *mgmt.ReaperStatus `json:"reaper,omitempty"`
 }
 
 func cmdStatus(args []string) error {
@@ -1470,9 +1474,12 @@ func cmdStatus(args []string) error {
 	if r.Supervisor && s.mgmtHealthy(ctx) {
 		r.Mgmt = true
 		var st struct {
-			Pending int `json:"pendingDeviceDeletes"`
+			Pending int               `json:"pendingDeviceDeletes"`
+			Reaper  mgmt.ReaperStatus `json:"reaper"`
 		}
-		s.mgmt().Do(ctx, "GET", "/v1/status", nil, &st)
+		if s.mgmt().Do(ctx, "GET", "/v1/status", nil, &st) == nil {
+			r.Reaper = &st.Reaper // status_reaper.go
+		}
 		r.Pending = st.Pending
 		var tn struct {
 			Q    int     `json:"mintQueue"`
@@ -1560,10 +1567,14 @@ func remoteStatus(f *flags, s *state) error {
 	}
 	capv, resv := containerState(ctx, s.mgmt(), "")
 	degraded := degradedStores(ctx, s.mgmt(), "")
+	reaper := remoteReaper(ctx, s) // status_reaper.go
 	res := map[string]any{"linked": s.Link, "stateDir": s.Dir, "whoami": w, "hosts": hosts, "tenants": tenants, "healthy": live > 0 && failed == "",
 		"hostCapacity": capv, "containerReservations": resv}
 	if len(degraded) > 0 {
 		res["degradedStores"] = degraded
+	}
+	if reaper != nil {
+		res["reaper"] = reaper
 	}
 	if hostsErr != "" {
 		res["hostsError"] = hostsErr
@@ -1571,7 +1582,10 @@ func remoteStatus(f *flags, s *state) error {
 	if tenantsErr != "" {
 		res["tenantsError"] = tenantsErr
 	}
-	emit(f, res, func() { printRemoteStatus(s, w, hosts, hostsErr, tenants, tenantsErr, live, degraded, capv, resv) }) // status_view.go
+	emit(f, res, func() { // status_view.go, status_reaper.go
+		printRemoteStatus(s, w, hosts, hostsErr, tenants, tenantsErr, live, degraded, capv, resv)
+		printReaperHalted(reaper)
+	})
 	return remoteStatusErr(s, failed, live)
 }
 

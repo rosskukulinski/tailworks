@@ -1097,6 +1097,10 @@
           "type": "integer",
           "description": "the operator tenant's pooled preauthorized join keys in mgmt custody (per tenant: tenants[].warmKeys); tw down revokes them"
         },
+        "reaper": {
+          "type": "object",
+          "description": "mgmt's reaper (GET /v1/status reaper): ok, holder (this replica runs the passes), maxKills (tw-mgmt -reap-max-kills), halted[] (reasons that apply to more live objects than one pass may kill: reason, candidates, objects); absent when mgmt didn't answer"
+        },
         "workerInternet": {
           "type": "string",
           "enum": [

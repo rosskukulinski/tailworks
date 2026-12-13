@@ -7,8 +7,8 @@
 //     timestamped);
 //  3. extracts the config drive (/dev/vdb, a plain tar) into /run/tailworks/app;
 //  4. brings up lo and eth0 with the static address from guest.json;
-//  5. starts the pinned workerd on the delivered config and restarts it if
-//     it exits;
+//  5. starts the pinned workerd on the delivered config, as the unprivileged
+//     workerd user (unpriv_linux.go), and restarts it if it exits;
 //  6. reports boot, readiness and workerd exits to the host over vsock, and
 //     answers the host's ops (stats, fsscan, and in debug mode probe).
 //
@@ -109,9 +109,9 @@ func main() {
 		logf("not PID 1; refusing to run")
 		os.Exit(2)
 	}
-	if err := run(); err != nil {
-		logf("fatal: %v", err)
-	}
+	// run returns only on failure: its success paths supervise workerd (or
+	// the container) for the life of the VM.
+	logf("fatal: %v", run())
 	// PID 1 must never exit (the kernel panics; panic=1 reboots, which
 	// Firecracker turns into a VM exit). Power off cleanly instead.
 	unix.Sync()
@@ -123,10 +123,16 @@ func run() error {
 	if err := mounts(); err != nil {
 		return err
 	}
+	if err := workerdDirs(); err != nil {
+		return err
+	}
 	stage("mounts")
 	cfg, err := readConfigDrive("/dev/vdb")
 	if err != nil {
 		return fmt.Errorf("config drive: %w", err)
+	}
+	if err := lockConfigDrive("/dev/vdb"); err != nil {
+		logf("config drive: %v", err) // devtmpfs made it 0600 root:root; nothing else in the guest is root
 	}
 	stage("config")
 	if cfg.UnixNano > 0 {
@@ -140,7 +146,6 @@ func run() error {
 		return fmt.Errorf("network: %w", err)
 	}
 	stage("net")
-	os.MkdirAll(proto.DODir, 0o700)
 	g := &guest{cfg: cfg, out: make(chan proto.Msg, 256), waiters: map[int]chan int{}, loaded: make(chan struct{})}
 	if cfg.Pool && cfg.Container == nil {
 		// Warm-pool / snapshot-base VM: no tenant code yet. (Container
@@ -195,10 +200,7 @@ func (g *guest) warmup() {
 	}
 	g.mu.Lock()
 	g.exits = make(chan int, 1)
-	cmd := exec.Command(workerdBin, cfg.WarmupArgs...)
-	cmd.Dir = proto.AppDir
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.Env = []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "TZ=UTC"}
+	cmd := workerdCmd(cfg.WarmupArgs...)
 	err := cmd.Start()
 	if err == nil {
 		g.workerdPID = cmd.Process.Pid
@@ -357,6 +359,9 @@ func (g *guest) load(l *proto.Load) error {
 	if _, err := extractTar(bytes.NewReader(b), proto.AppDir, false); err != nil {
 		return fmt.Errorf("bundle: %w", err)
 	}
+	if err := handToWorkerd(proto.AppDir); err != nil {
+		return fmt.Errorf("bundle: %w", err)
+	}
 	g.mu.Lock()
 	g.cfg.WorkerdArgs, g.cfg.HealthCF, g.cfg.Debug, g.cfg.Volume = l.WorkerdArgs, l.HealthCF, l.Debug, l.Volume
 	g.cfg.PySnapshotSHA256 = l.PySnapshotSHA256
@@ -469,7 +474,7 @@ func mountVolume(dev string, format bool) error {
 		return fmt.Errorf("mount %s: %w", dev, err)
 	}
 	os.Chmod(proto.DODir, 0o700)
-	return nil
+	return ownDODir()
 }
 
 // formatVolume makes the DO filesystem on a new volume. It refuses a
@@ -548,8 +553,8 @@ func mounts() error {
 	return nil
 }
 
-// readConfigDrive extracts the tar on dev into proto.AppDir and parses
-// guest.json.
+// readConfigDrive extracts the tar on dev into proto.AppDir (workerd's
+// from then on) and parses guest.json.
 func readConfigDrive(dev string) (*proto.GuestConfig, error) {
 	f, err := os.Open(dev)
 	if err != nil {
@@ -562,6 +567,9 @@ func readConfigDrive(dev string) (*proto.GuestConfig, error) {
 	}
 	if cfgb == nil {
 		return nil, errors.New(proto.GuestConfigFile + " missing")
+	}
+	if err := handToWorkerd(proto.AppDir); err != nil {
+		return nil, err
 	}
 	var cfg proto.GuestConfig
 	if err := json.Unmarshal(cfgb, &cfg); err != nil {
@@ -1048,7 +1056,9 @@ func wbench(n int) map[string]float64 {
 	out := map[string]float64{}
 	for i := 0; i < n; i++ {
 		st := time.Now()
-		if err := exec.Command(workerdBin, "--version").Run(); err != nil {
+		cmd := workerdCmd("--version")
+		cmd.Stdout, cmd.Stderr = nil, nil
+		if err := cmd.Run(); err != nil {
 			out["error"] = 1
 		}
 		out[fmt.Sprintf("run%02d", i)] = float64(time.Since(st).Microseconds()) / 1000
@@ -1163,10 +1173,7 @@ func (g *guest) superviseWorkerd() {
 		g.mu.Lock()
 		g.sfx = sfx
 		g.mu.Unlock()
-		cmd := exec.Command(workerdBin, g.workerdArgv()...) // pysnap_linux.go: + a checked Pyodide snapshot
-		cmd.Dir = proto.AppDir
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		cmd.Env = []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "TZ=UTC"}
+		cmd := workerdCmd(g.workerdArgv()...) // pysnap_linux.go: + a checked Pyodide snapshot
 		g.mu.Lock()
 		err := cmd.Start()
 		if err == nil {

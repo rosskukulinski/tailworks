@@ -128,7 +128,15 @@ Add `"tier": "microvm"` to the app's `tailworks.jsonc`, then `tw deploy`.
 - is attached to its volume **alone**: a redeploy stops the old VM (which
   unmounts and releases the volume) before the new one starts, and the
   helper refuses a second attach (`volume_busy`) or an older epoch
-  (`volume_fenced`).
+  (`volume_fenced`);
+- runs **workerd as an unprivileged user** inside the guest (`workerd`, uid
+  1000). tw-guestd, the guest's PID 1, is root: it alone reads the config
+  drive (root-only once read), holds the control-channel token and mounts
+  the DO volume, which it hands to that user. After a V8 escape, tenant code
+  is an ordinary user in its own VM, not the VM's root; the VM is still what
+  separates it from the host and from other tenants. The first start of a
+  workload after an upgrade to this hands the files on its volume to that
+  user, once.
 
 **Fast starts.** tailworks keeps a small **warm pool** of pre-booted VMs that hold
 no tenant code (auto: 2 within the huge-page reservation; on a host you add
@@ -194,7 +202,8 @@ has its hashes and arch), and the source offers (`KERNEL-SOURCE.md`,
 `ROOTFS-SOURCE.md`). tw-hostd looks for the guest next to the release
 first, then in the npm guest package `@tailworks/vm-darwin-arm64` (only at
 tw's own version), then in `~/.tailworks/vm/`. A guest of another arch is
-refused.
+refused. Inside the guest, workerd runs as an unprivileged user, as on
+Linux ([Deploying in a microVM](#deploying-in-a-microvm)).
 
 ### Turn it on and check it
 

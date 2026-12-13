@@ -72,11 +72,14 @@ test-docs:
 # GO_TEST_SKIP: a go test -skip regexp (CI quarantines known failures with it; see ci.yml).
 # Read from the environment as-is, so a regexp's "$" survives make.
 # -timeout 20m: cmd/tw alone takes ~9-10 min under -race on CI; the default 10m is too tight.
+# ./e2e/...: without a build tag only the suites' own unit tests run (e2e/multimgmt's I3 oracle
+# and crash check, e2e/compat's report). A suite's scenarios are behind its tag (make e2e-*).
 GO_TEST_SKIP ?=
 export GO_TEST_SKIP
 test-go:
 	$(GO) test -race -count=1 -timeout 20m $(if $(GO_TEST_SKIP),-skip "$$GO_TEST_SKIP") ./netd/... ./internal/... ./cmd/... ./mgmt/... ./hostd/... ./security/... ./guest/... ./agent/... ./deploy/... ./docs/... ./schema/...
 	$(GO) test -race -count=1 -timeout 10m -tags twtestpanic -run 'TestPanicIsolation' ./hostd/
+	$(GO) test -race -count=1 $(if $(GO_TEST_SKIP),-skip "$$GO_TEST_SKIP") ./e2e/...
 
 .PHONY: test-js
 test-js:

@@ -128,11 +128,21 @@ function fill(s, groups) {
   return s.replace(/:([A-Za-z][A-Za-z0-9_]*)/g, (m, n) => (groups && groups[n] !== undefined ? groups[n] : m));
 }
 
+// onSite collapses runs of / and \ in a path destination's path part
+// (before any ?) to one /, as Cloudflare does, so a capture that starts
+// with / (a splat over an empty segment) can't make it //host/...: a
+// protocol-relative URL, an open redirect. External destinations keep theirs.
+function onSite(to) {
+  if (!to.startsWith("/")) return to;
+  const q = to.includes("?") ? to.indexOf("?") : to.length;
+  return to.slice(0, q).replace(/[\/\\]+/g, "/") + to.slice(q);
+}
+
 // matchRedirect is the first _redirects rule matching rawPath, if any.
 function matchRedirect(rawPath) {
   for (const r of REDIRECTS) {
     const m = r.rx.exec(rawPath);
-    if (m) return { to: fill(r.to, m.groups), status: r.status };
+    if (m) return { to: onSite(fill(r.to, m.groups)), status: r.status };
   }
   return null;
 }

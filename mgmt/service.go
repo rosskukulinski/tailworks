@@ -2219,8 +2219,18 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 		o.Status, o.KeyID, o.KeyExpires, o.UpdatedAt = StatusMinted, k.ID, exp, m.now().UnixMilli()
 		return nil
 	})
-	if err != nil && m.mintLanded(ctx, id, k.ID) {
-		err = nil // the commit landed; only its acknowledgement was lost
+	if err != nil {
+		landed, known := m.mintLanded(ctx, id, k.ID)
+		switch {
+		case landed:
+			err = nil // the commit landed; only its acknowledgement was lost
+		case !known:
+			// Neither could be read in time (#1053): undoing now would delete
+			// a landed commit's key and credential. The attempt is settled
+			// later, on a context of its own (mintundo.go).
+			m.reconcileMint(mintAttempt{tenant: t.ID, object: id, keyID: k.ID, custody: own, undo: undo}, err)
+			return true, err
+		}
 	}
 	if err != nil || killed {
 		undo()

@@ -2,6 +2,7 @@ package mgmt
 
 import (
 	"testing"
+	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd"
 )
@@ -60,6 +61,19 @@ func TestTimingRelations(t *testing.T) {
 		"mgmt.WarmKeyTakeMargin %v must be > mgmt.credentialMinLife %v", WarmKeyTakeMargin, credentialMinLife)
 	must(DefaultWarmKeyTTL >= 2*(WarmKeyTakeMargin+warmKeySafety),
 		"mgmt.DefaultWarmKeyTTL %v must be ≥ 2 × (mgmt.WarmKeyTakeMargin %v + mgmt.warmKeySafety %v)", DefaultWarmKeyTTL, WarmKeyTakeMargin, warmKeySafety)
+
+	// Mint outcome (#1053, mintundo.go): the landed check gets at least one
+	// retry within its budget, and a reconcile that times out every read
+	// still settles or gives up before the key it may leave behind expires,
+	// so its error line names a key that still exists.
+	must(mintReadBackoff < mintFinishTimeout,
+		"mgmt.mintReadBackoff %v must be < mgmt.mintFinishTimeout %v", mintReadBackoff, mintFinishTimeout)
+	var reconcileWorst time.Duration
+	for i, b := 0, mintReconcileBackoff; i < mintReconcileAttempts; i, b = i+1, min(2*b, mintReconcileMaxBackoff) {
+		reconcileWorst += b + mintFinishTimeout
+	}
+	must(reconcileWorst < KeyExpiry,
+		"a mint reconcile's worst case %v (mgmt.mintReconcileAttempts %d reads) must be < mgmt.KeyExpiry %v", reconcileWorst, mintReconcileAttempts, KeyExpiry)
 
 	// Kill tiers (#489): the device is deleted while the host's tombstone
 	// still answers object_killed; once the device is gone it can't.

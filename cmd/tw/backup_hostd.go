@@ -280,10 +280,7 @@ func restoreHostd(s *state, backup, safety string) error {
 	// the replaced DO storage and blobs back.
 	if mp := filepath.Join(safety, backupManifestName); !fileExists(mp) && fileExists(safety) {
 		m := backupManifest{V: 1, Version: version, CreatedAt: time.Now().UTC().Format(time.RFC3339), StateDir: s.Dir,
-			Store: "sqlite", Custody: custodyName(s.Cfg.Custody), Hostd: moved, NotIncluded: []string{}}
-		if !s.Cfg.storeIsSQLite() {
-			m.Store = "postgres"
-		}
+			Store: storeOfState(s), Custody: custodyOfState(s), Hostd: moved, NotIncluded: []string{}} // backup_joined.go: "none" on a joined host
 		b, _ := json.MarshalIndent(m, "", "  ")
 		if err := os.WriteFile(mp, append(b, '\n'), 0o600); err != nil {
 			return err

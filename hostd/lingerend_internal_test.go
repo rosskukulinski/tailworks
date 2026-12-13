@@ -151,8 +151,7 @@ func TestTombstoneEndsOutsideHostLock(t *testing.T) {
 			default:
 			}
 			st := time.Now()
-			e.h.mu.Lock()
-			e.h.mu.Unlock()
+			e.h.objectsOf("tn", "app") // takes h.mu
 			longest = max(longest, time.Since(st))
 			time.Sleep(time.Millisecond)
 		}

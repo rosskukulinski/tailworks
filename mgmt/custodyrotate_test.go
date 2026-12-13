@@ -227,4 +227,57 @@ func TestRotateFileCustody(t *testing.T) {
 		t.Fatal(err)
 	}
 	readsAll(nfc2)
+
+	// A custody.key.new that isn't a key (a crash while it was being
+	// written left it empty): mgmt refuses to start, a dry run says a run
+	// would remove it, and the run does, once every entry has read under
+	// the old key, then rotates as usual.
+	if err := os.WriteFile(CustodyNewKeyPath(dir), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenFileCustody(dir); !errors.Is(err, ErrCustodyRotationIncomplete) {
+		t.Fatalf("OpenFileCustody with an empty custody.key.new: %v", err)
+	}
+	rep, err = RotateFileCustody(ctx, e.store, dir, now, true)
+	if err != nil || rep.Resumed || len(rep.Warnings) != 1 || !strings.Contains(rep.Warnings[0], "unusable") || !strings.Contains(rep.Warnings[0], "a run removes it") {
+		t.Fatalf("dry run with an empty custody.key.new: %+v %v", rep, err)
+	}
+	if _, err := os.Stat(CustodyNewKeyPath(dir)); err != nil {
+		t.Fatalf("the dry run removed custody.key.new: %v", err)
+	}
+	rep, err = RotateFileCustody(ctx, e.store, dir, now, false)
+	if err != nil || rep.Resumed || !rep.Rotated || rep.Resealed != len(sorted) || len(rep.Warnings) != 1 || !strings.Contains(rep.Warnings[0], "removed") {
+		t.Fatalf("run with an empty custody.key.new: %+v %v", rep, err)
+	}
+	noNewKey()
+	nfc3, err := OpenFileCustody(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readsAll(nfc3)
+
+	// The same, but an entry is sealed under a key that is neither the
+	// current one nor readable from custody.key.new (the interrupted run's
+	// key, damaged since): refused, pointing at a backup, nothing removed.
+	other := make([]byte, 32)
+	for i := range other {
+		other[i] = byte(i)
+	}
+	ofc, err := newFileCustody(dir, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ofc.Put(ctx, sorted[0], before[sorted[0]]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(CustodyNewKeyPath(dir), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = RotateFileCustody(ctx, e.store, dir, now, false)
+	if err == nil || !strings.Contains(err.Error(), "restore the custody directory from a backup") || rep.Rotated {
+		t.Fatalf("entry under an unknown key beside a damaged custody.key.new: %+v %v", rep, err)
+	}
+	if _, err := os.Stat(CustodyNewKeyPath(dir)); err != nil {
+		t.Fatalf("custody.key.new removed although an entry may be under it: %v", err)
+	}
 }

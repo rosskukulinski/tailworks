@@ -141,23 +141,36 @@ func RotateFileCustody(ctx context.Context, st Store, dir string, now int64, dry
 		return rep, err
 	}
 	rep.Custody = CustodyFingerprint(old)
-	// cur seals under the new key, once there is one.
+	// cur seals under the new key, once there is one. A custody.key.new
+	// that isn't a usable key (a crash while it was being written, a mode
+	// someone changed) is removed only once every entry has proved to be
+	// under the old key, so nothing sealed under it can be lost.
 	var cur *FileCustody
+	var unusable error
 	switch newKey, err := readCustodyKey(newPath); {
 	case err == nil:
 		if cur, err = newFileCustody(dir, newKey); err != nil {
 			return rep, err
 		}
 		rep.Resumed = true
-	case !errors.Is(err, os.ErrNotExist):
-		return rep, err
+	case errors.Is(err, os.ErrNotExist):
+	default:
+		unusable = err
+	}
+	// maybeUnderUnusable explains a read failure when the unusable file
+	// may be the key the entry is under.
+	maybeUnderUnusable := func(err error) error {
+		if unusable == nil {
+			return err
+		}
+		return fmt.Errorf("%w; %s is unusable (%v) and may be the key it is sealed under: fix that file, or restore the custody directory from a backup", err, newPath, unusable)
 	}
 	reader := Custody(old)
 	if cur != nil {
 		reader = &eitherCustody{first: cur, second: old}
 	}
 	if rep.Backfilled, err = BackfillCustodyIndex(ctx, st, reader, now, dryRun); err != nil {
-		return rep, fmt.Errorf("backfill custody_names: %w", err)
+		return rep, maybeUnderUnusable(fmt.Errorf("backfill custody_names: %w", err))
 	}
 	if rep.Backfilled == nil {
 		rep.Backfilled = []string{}
@@ -202,7 +215,7 @@ func RotateFileCustody(ctx context.Context, st Store, dir string, now int64, dry
 				return rep, fmt.Errorf("custody entry %s: %w", n, err)
 			}
 		default:
-			return rep, fmt.Errorf("custody entry %s: %w", n, err)
+			return rep, maybeUnderUnusable(fmt.Errorf("custody entry %s: %w", n, err))
 		}
 		rep.Names = append(rep.Names, n)
 	}
@@ -210,6 +223,19 @@ func RotateFileCustody(ctx context.Context, st Store, dir string, now int64, dry
 	sort.Strings(todo)
 	if len(rep.Unmapped) > 0 {
 		return rep, fmt.Errorf("%w: %d of %d files in %s", ErrCustodyUnmapped, len(rep.Unmapped), len(files), old.SecretsDir())
+	}
+	if unusable != nil {
+		// Every entry read under the old key: nothing is sealed under
+		// the unusable file, so it only blocks mgmt from starting.
+		msg := fmt.Sprintf("%s was unusable (%v) and no entry is sealed under it", newPath, unusable)
+		if dryRun {
+			rep.Warnings = append(rep.Warnings, msg+"; a run removes it")
+		} else {
+			if err := os.Remove(newPath); err != nil {
+				return rep, err
+			}
+			rep.Warnings = append(rep.Warnings, msg+"; removed")
+		}
 	}
 	if dryRun {
 		return rep, nil

@@ -252,7 +252,7 @@ Advanced:
   -console-port int
     	serve the read-only data console (KV keys, D1 rows) on 127.0.0.1:<port>; 0 picks a free port, -1 turns it off (devconsole.go)
   -inspector-port int
-    	serve workerd's V8 inspector on 127.0.0.1:<port> for Chrome DevTools or VS Code; any local web page can attach while it runs, so pass it only while you debug (docs/dev-debugging.md)
+    	serve workerd's V8 inspector on 127.0.0.1:<port> for Chrome DevTools or VS Code, 0 picks a free port; any local web page can attach while it runs, so pass it only while you debug (docs/dev-debugging.md)
   -v	hostd logs to stderr
   -workerd string
     	workerd binary (default: $TW_WORKERD, the install's, or PATH)

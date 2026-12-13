@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,7 +71,8 @@ func TestWantSourceMap(t *testing.T) {
 			t.Errorf("mode %d upload %v: got %v %v, want %v %v", c.mode, c.upload, on, content, c.on, c.content)
 		}
 	}
-	if devSourceMapMode(0) != sourceMapDev || devSourceMapMode(9229) != sourceMapInline {
+	// -1: no --inspector-port; 0: --inspector-port 0, a free port.
+	if devSourceMapMode(-1) != sourceMapDev || devSourceMapMode(0) != sourceMapInline || devSourceMapMode(9229) != sourceMapInline {
 		t.Fatal("devSourceMapMode")
 	}
 }
@@ -146,10 +148,12 @@ func mustPort(t *testing.T, addr string) int {
 	return n
 }
 
-// TestDevParity runs `tw dev --json --inspector-port` on a template app
+// TestDevParity runs `tw dev --json --inspector-port 0` on a template app
 // that throws: the request record's stack points at src/…, req.url keeps
 // 127.0.0.1:<port> while the caller stays the dev user, and the inspector
-// lists the app's isolate.
+// lists the app's isolate. tw dev picks the inspector's port and reports it:
+// a port the test picked and freed could be taken by a parallel test
+// before tw dev bound it (#1080).
 func TestDevParity(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -177,11 +181,7 @@ export default {
   },
 };
 `), 0o644)
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
-	ip := ln.Addr().(*net.TCPAddr).Port
-	ln.Close()
-
-	cmd := exec.Command(filepath.Join(bin, "tw"), "dev", app, "--port", "0", "--json", "--inspector-port", strconv.Itoa(ip))
+	cmd := exec.Command(filepath.Join(bin, "tw"), "dev", app, "--port", "0", "--json", "--inspector-port", "0")
 	cmd.Env = os.Environ()
 	out, _ := cmd.StdoutPipe()
 	cmd.Stderr = os.Stderr
@@ -227,7 +227,8 @@ export default {
 	ready := next("ready", nil)
 	base, _ := ready["url"].(string)
 	insp := next("inspector", nil)
-	if insp["addr"] != "127.0.0.1:"+strconv.Itoa(ip) {
+	inspAddr, _ := insp["addr"].(string)
+	if ap, err := netip.ParseAddrPort(inspAddr); err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
 		t.Fatalf("inspector event: %v", insp)
 	}
 
@@ -257,14 +258,14 @@ export default {
 		t.Fatalf("stack not mapped:\n%s", stack)
 	}
 
-	// The inspector lists the app's isolate, behind the fixed port.
-	resp, err = http.Get("http://127.0.0.1:" + strconv.Itoa(ip) + "/json/list")
+	// The inspector lists the app's isolate, behind the proxy's port.
+	resp, err = http.Get("http://" + inspAddr + "/json/list")
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if !strings.Contains(string(b), "ws://127.0.0.1:"+strconv.Itoa(ip)+"/tenant") || strings.Contains(string(b), "/platform") {
+	if !strings.Contains(string(b), "ws://"+inspAddr+"/tenant") || strings.Contains(string(b), "/platform") {
 		t.Fatalf("/json/list (only the tenant target, issue #335): %s", b)
 	}
 

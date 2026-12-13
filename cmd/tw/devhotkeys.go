@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -119,8 +120,9 @@ func openBrowser(url string) error {
 }
 
 // devInteractive starts what `tw dev` adds after its ready line: the
-// inspector proxy (--inspector-port, devinspector.go), the dev console's
-// line (consoleURL, "" when it is off; devconsole.go) and the hotkeys.
+// inspector proxy (--inspector-port, devinspector.go; port 0 picks a free
+// one, a negative port means none), the dev console's line (consoleURL, ""
+// when it is off; devconsole.go) and the hotkeys.
 // quit closes on x/q (nil: no hotkeys); stop undoes both.
 func devInteractive(port int, target func() string, url, consoleURL string, json bool, out io.Writer, ev *events) (quit <-chan struct{}, stop func(), err error) {
 	var stops []func()
@@ -129,14 +131,15 @@ func devInteractive(port int, target func() string, url, consoleURL string, json
 			s()
 		}
 	}
-	if port > 0 {
+	if port >= 0 {
 		srv, addr, err := devInspector(port, target)
 		if err != nil {
 			return nil, stop, err
 		}
 		stops = append(stops, func() { srv.Close() })
+		_, bound, _ := net.SplitHostPort(addr) // the port picked, with --inspector-port 0
 		ev.emit("inspector", map[string]any{"addr": addr, "ws": "ws://" + addr})
-		fmt.Fprintf(out, "  inspector on %s · Chrome DevTools: chrome://inspect, Configure, add %s · VS Code: attach to port %d (docs/dev-debugging.md)\n", addr, addr, port)
+		fmt.Fprintf(out, "  inspector on %s · Chrome DevTools: chrome://inspect, Configure, add %s · VS Code: attach to port %s (docs/dev-debugging.md)\n", addr, addr, bound)
 	}
 	if consoleURL != "" {
 		ev.emit("console", map[string]any{"url": consoleURL})

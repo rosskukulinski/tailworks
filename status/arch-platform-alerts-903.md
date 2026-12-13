@@ -1,4 +1,4 @@
-Last update: 2026-12-13 PT. Prometheus alert rules for the platform events (issue #903, audit architecture-08), option (b).
+Last update: 2026-12-13 PT. Prometheus alert rules for the platform events (issue #903, audit architecture-08), option (b). PR opened after merging origin/master 7069d53e (no overlapping files; build and the affected tests rerun on the merged tree).
 
 # arch-platform-alerts-903
 

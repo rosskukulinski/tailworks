@@ -4042,6 +4042,7 @@ A host's copy of a workload's Durable Object storage, last written at lease epoc
 | `endpoint` | `Endpoint` | yes | The workload entry node (`_workload` object). |
 | `epoch` | integer (int64) | yes |  |
 | `error` | string | no |  |
+| `fence` | boolean | no | The workload is stateful: it has Durable Objects (or Workflows) in a class not marked `"fence": "never"`, so its host stops serving it when no heartbeat to mgmt has succeeded for the host's fence window (30 s, `hostd.DefaultFenceAfter`; ADR-028 §3), and redeploys it when mgmt answers again. The same boolean goes to hosts in each `Assignment`. Stateless workloads and `"fence": "never"` classes are false and keep serving while mgmt is down. `tw upgrade` warns when a deployment that is not stopped, superseded or failed has it. |
 | `host` | string | yes |  |
 | `maxDepth` | integer | no |  |
 | `maxLive` | integer | no |  |

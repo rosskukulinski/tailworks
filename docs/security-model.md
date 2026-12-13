@@ -317,9 +317,10 @@ put them on the microVM tier or on separate hosts.
 
 mgmt protects itself from its tailnet callers: each WhoIs node has its
 own request-rate bucket (hosts a larger one), and non-host callers share a
-bounded number of in-flight requests, so neither a script nor a flood
-from one admin's machine can starve the hosts' heartbeats. Over either
-limit is `429 rate_limited` ([limits.md](limits.md#management-api)).
+bounded number of in-flight requests, each caller at most a share of them,
+so neither a script nor a flood from one admin's machine can starve the
+hosts' heartbeats or crowd the other callers out. Over any of these limits
+is `429 rate_limited` ([limits.md](limits.md#management-api)).
 
 ## Egress
 

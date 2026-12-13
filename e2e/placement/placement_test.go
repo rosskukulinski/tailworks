@@ -252,6 +252,7 @@ func TestSmartPlacementHermetic(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		hostdtest.ReapLeftovers(t, dir) // #1110: the hosts stopped every workerd
 		if !t.Failed() || os.Getenv("TW_KEEP") == "" {
 			os.RemoveAll(dir)
 		}

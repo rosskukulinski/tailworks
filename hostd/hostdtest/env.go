@@ -148,6 +148,7 @@ func Start(t testing.TB, o Options) *Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		ReapLeftovers(t, dir) // leftovers.go (#1110): every host in dir is closed by now
 		if os.Getenv("TW_KEEP_INSTANCES") == "" {
 			os.RemoveAll(dir)
 		}

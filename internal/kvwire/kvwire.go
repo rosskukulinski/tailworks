@@ -120,6 +120,32 @@ func CheckMetadata(m string) error {
 	return nil
 }
 
+// CheckEntry checks that data is an entry a KV writer was allowed to
+// write: a v1 entry (Decode) whose key passes CheckKey and whose metadata
+// passes CheckMetadata. The writers (kv.js, mgmt's admin KV view) check
+// both before they encode, so an entry that fails here reached a journal
+// some other way (issue #998). The journal's gates refuse an append whose
+// entry fails it (mgmt's store API, hostd's host API), and Fold leaves
+// such an entry out.
+func CheckEntry(data []byte) error {
+	e, err := Decode(data)
+	if err != nil {
+		return err
+	}
+	return checkHeader(e.Header)
+}
+
+// checkHeader is CheckEntry's key and metadata part.
+func checkHeader(h Header) error {
+	if err := CheckKey(h.Key); err != nil {
+		return fmt.Errorf("kvwire: key: %w", err)
+	}
+	if err := CheckMetadata(h.Metadata); err != nil {
+		return fmt.Errorf("kvwire: metadata: %w", err)
+	}
+	return nil
+}
+
 // Item is a live key in a folded journal.
 type Item struct {
 	Key        string
@@ -130,13 +156,21 @@ type Item struct {
 
 // Fold replays decoded journal entry data (in seq order) into the live
 // keys at now (Unix seconds): later entries replace earlier ones, deletes
-// remove, and expired keys are left out.
-func Fold(entries [][]byte, now int64) (map[string]Item, error) {
-	out := map[string]Item{}
+// remove, and expired keys are left out. An entry that is not a v1 entry
+// fails the fold (nothing can be read past it). An entry whose key or
+// metadata the writer's checks refuse (CheckEntry; issue #998) is left
+// out and counted in unreadable: no API call could name its key, so one
+// such entry must not take the namespace's listing down with it.
+func Fold(entries [][]byte, now int64) (map[string]Item, int, error) {
+	out, unreadable := map[string]Item{}, 0
 	for _, d := range entries {
 		e, err := Decode(d)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+		if checkHeader(e.Header) != nil {
+			unreadable++
+			continue
 		}
 		if e.Delete {
 			delete(out, e.Key)
@@ -149,7 +183,7 @@ func Fold(entries [][]byte, now int64) (map[string]Item, error) {
 			delete(out, k)
 		}
 	}
-	return out, nil
+	return out, unreadable, nil
 }
 
 // Page lists folded keys like KV's list(): sorted by UTF-8 bytes, those

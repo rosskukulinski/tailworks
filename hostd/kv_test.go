@@ -343,5 +343,6 @@ func kvFold(p mgmtapi.StoreJournalPage, now int64) (map[string]kvwire.Item, erro
 	for i, e := range p.Entries {
 		data[i] = e.Data
 	}
-	return kvwire.Fold(data, now)
+	items, _, err := kvwire.Fold(data, now)
+	return items, err
 }

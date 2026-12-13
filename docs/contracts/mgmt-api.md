@@ -4543,6 +4543,7 @@ A Workers KV key as `list()` returns it (ADR-037).
 | `cursor` | string | no | Pass as `cursor` for the next page (absent when `listComplete`). |
 | `keys` | array of `KVKey` | yes |  |
 | `listComplete` | boolean | yes |  |
+| `unreadable` | integer | no | Journal entries of the namespace that are not KV entries a reader can name (a key or metadata KV's rules refuse) and are left out of every page; absent when there are none. |
 
 #### `KVPut`
 

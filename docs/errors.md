@@ -468,6 +468,12 @@ Fails the deploy · hostd. **When:** a `"runtime": "node"` workload has a secret
 ### python_unavailable
 503 · hostd. **When:** a Python Worker's deployment, when the host can't provide the pinned Pyodide bundles: fetching one failed (an offline host, or no route to `pyodide-capnp-bin.edgeworker.net`), or a fetched bundle's SHA-256 didn't match its pin. **Fix:** give the host internet access for the first Python deployment, or copy the bundles into its `-pyodide-dir` (default `<data-dir>/pyodide`), see [python.md](python.md#offline-hosts); a digest mismatch means the download was corrupted or the file changed upstream: retry, and report it if it persists.
 
+### queue_limit
+400 · mgmt, hostd. **When:** a queue send is too big: a message over 128 KB, a `sendBatch` over 100 messages or 256 KB, a `delaySeconds` over 43200, or a queue over 1 GiB of kept messages. In a Worker, `send()` throws `Error: [queue_limit] … (400)`. **Fix:** send smaller messages (store large payloads elsewhere and send a reference), or let consumers drain the queue.
+
+### queue_unavailable
+503 · hostd. **When:** a queue producer's send (or `metrics()`) couldn't reach mgmt through hostd. `send()` throws `Error: [queue_unavailable] … (503)`; nothing was enqueued. **Fix:** retry; check `tw status` for mgmt and the host.
+
 ### quota_unavailable
 503 · hostd. **When:** a container start needs a reservation against the tenant's container quotas in mgmt, and mgmt didn't answer: containers fail closed while mgmt is unreachable. Only a restart within a reservation the host already holds goes ahead. **Fix:** retry once the host reaches mgmt again; `tw host ls` shows whether mgmt still hears from it ([containers.md](containers.md)).
 
@@ -494,12 +500,6 @@ Fails the deploy · hostd. **When:** a `"runtime": "node"` workload has a secret
 
 ### remote_unsupported
 400 · cli. **When:** a command that runs only on the host that runs `tw up` (`tw logs --component`, `tw tenant add`, `tw backup`, `tw restore`, `tw upgrade rollback`) was run on a linked developer machine. **Fix:** run it on the host. A workload's log works from a linked machine: `tw logs <workload>`.
-
-### queue_limit
-400 · mgmt, hostd. **When:** a queue send is too big: a message over 128 KB, a `sendBatch` over 100 messages or 256 KB, a `delaySeconds` over 43200, or a queue over 1 GiB of kept messages. In a Worker, `send()` throws `Error: [queue_limit] … (400)`. **Fix:** send smaller messages (store large payloads elsewhere and send a reference), or let consumers drain the queue.
-
-### queue_unavailable
-503 · hostd. **When:** a queue producer's send (or `metrics()`) couldn't reach mgmt through hostd. `send()` throws `Error: [queue_unavailable] … (503)`; nothing was enqueued. **Fix:** retry; check `tw status` for mgmt and the host.
 
 ### replica_conflict
 409 · mgmt, cli. **When:** a deploy names a workload in a way that clashes with replica names (`tailworks.jsonc` `"replicas"`: replica *n* of `web` is the workload `web--r<n>`). One of: the name is a live replica (`web--r2`); a replica the deploy would create has the name of a separate workload; or a workload that is not a replica is being given a name ending in `--r<n>` with n ≥ 2 (also as a preview: `--preview-alias pr7--r2`). Those names belong to replicas: a replica shares its workload's stores, secrets and R2 objects, and tailworks tells one by its name. **Fix:** deploy the workload itself (`web`), not its replica; rename the workload or pick another `--preview-alias`; or undeploy the workload that holds the replica's name. A workload deployed under such a name by a release before this rule keeps deploying until it is undeployed; rename it when you can ([services.md](services.md#replicas-one-stateless-workload-on-several-hosts)).
@@ -558,6 +558,9 @@ Fails the deploy · hostd. **When:** a `"tier": "microvm"` deployment of a workl
 ### stop_timeout
 500 · cli. **When:** `tw down` waited 3 min for the supervisor to stop and killed it. **Fix:** `tw status`; `tw logs --component supervisor`.
 
+### storage_purging
+409 · mgmt, cli. **When:** `tw deploy` of a workload whose Durable Object storage was just purged (`tw undeploy --purge-storage`), while a live host that ran it still hasn't deleted it. The deploy waits up to 20 s for it first, so the new deployment can't resume the storage being deleted. **Fix:** retry; the hosts delete it at their next heartbeat. `tw host ls` shows whether a host is up; if one stays unreachable, `tw host rm` it.
+
 ### storage_quota_exceeded
 429 · mgmt, hostd. **When:** a write would take the tenant past one of its storage quotas (`missing: {quota, limit, used, requested}`): a KV, D1 or R2 write that grows its store past `maxStoreBytes` (the journals of all the tenant's stores together), a queue send past `maxQueueBytes` (all its queued messages), or a new store past `maxStores`. A write that doesn't grow its store (an overwrite with something no bigger, a delete) is never refused, so a full tenant can free space. The quotas are unlimited unless an operator set them. **Fix:** delete data the tenant no longer needs, consume or purge its queues (`tw queues purge`), or raise the quota: `tw tenant set <tenant> --max-store-bytes 20GiB` (`--max-queue-bytes`, `--max-stores`; `-` = unlimited). `tw tenant ls` shows each tenant's usage.
 
@@ -570,6 +573,12 @@ Fails the deploy · hostd. **When:** a `"tier": "microvm"` deployment of a workl
 ### store_degraded
 409 · hostd, mgmt. **When:** a platform store's object couldn't apply a journal entry while catching up (a D1 statement that fails on replay, which only non-deterministic SQL can do; an entry written by a newer tailworks; a corrupt entry). It stopped there instead of skipping the entry: it serves reads from what it applied before it, refuses writes, and tries the entry again on later syncs. A Worker's D1 call fails with `D1_ERROR: [store_degraded] …` naming the entry and SQLite's error. The host reports it to mgmt: `tw d1 ls` (`tw kv namespace ls`, `tw r2 bucket ls`), `tw status` and the console show the failing entry, and it is audited (`store_replay_failed`). **Fix:** an entry from a newer tailworks: upgrade tw-hostd. Otherwise, for D1, `tw d1 export <db> --output backup.sql` (it exports what applied, headed by a comment naming the failing entry), then either skip the entry with `tw d1 repair <db> --skip <seq> --yes` (the writes after it are kept), or rebuild: `tw d1 rm <db>`, `tw d1 create <db>` and `tw d1 execute <db> --file backup.sql` ([d1.md](d1.md), "Recovery").
 
+### store_journal_gone
+409 · mgmt, hostd. **When:** `tw store recover <kind> <name> --from-journal` (`POST …/stores/{kind}/{name}/recover`) for a store that handed over to replicated DO storage more than 7 days ago: mgmt keeps the retired journal that long, then deletes it ([ADR-060](design/adr/060-platform-stores-off-mgmt.md) REC.16a). `tw kv namespace ls` / `tw d1 ls` show the store's `retired.journalPurgedAt`. **Fix:** the store's data is its copy in the bucket. To go back to the state at the hand-over, restore a backup of mgmt's database from before the journal was deleted into a separate mgmt and read the store from there.
+
+### store_limit
+400 · mgmt, hostd. **When:** a platform store write is too big: an entry over 2 MiB, an append over 4 MiB or 128 entries, a compaction key over 1 KiB, or a store over 1 GiB. **Fix:** write less at once, or delete data you no longer need.
+
 ### store_not_degraded
 409 · mgmt. **When:** `tw d1 repair --skip <seq>` (`POST …/stores/{kind}/{name}/repair`) named an entry mgmt doesn't record the store as degraded at: the store isn't degraded, it healed, or it is degraded at another entry. A repair deletes exactly the entry a host reported it can't apply, nothing else. **Fix:** `tw d1 ls` shows the entry a degraded database stopped at; use that seq. If the host's report hasn't reached mgmt yet, a write to the database (or a read after a second) reports it again.
 
@@ -578,12 +587,6 @@ Fails the deploy · hostd. **When:** a `"tier": "microvm"` deployment of a workl
 
 ### store_replicated
 409 · mgmt, hostd. **When:** a platform store (a KV namespace or a D1 database) was handed over to replicated Durable Object storage ([ADR-060](design/adr/060-platform-stores-off-mgmt.md)): its data now lives in the workload's DO storage in the operator's bucket, and mgmt's journal of it is retired. mgmt refuses to read or append it, so a host that runs the workload *without* the bucket (after `--force-takeover`, or with `-do-bucket` turned off) refuses the store's reads and writes rather than serve an old copy; a Worker's call fails with `[store_replicated] …`. **Fix:** run the workload on a host with the same DO bucket (`tw deploy --replace`; placement picks one, [do-replication.md](do-replication.md)), where the store is served from the bucket. To go back to journaled storage, re-seed the journal from the live copy while the workload still runs with the bucket (ADR-060 I.13, not built yet).
-
-### store_journal_gone
-409 · mgmt, hostd. **When:** `tw store recover <kind> <name> --from-journal` (`POST …/stores/{kind}/{name}/recover`) for a store that handed over to replicated DO storage more than 7 days ago: mgmt keeps the retired journal that long, then deletes it ([ADR-060](design/adr/060-platform-stores-off-mgmt.md) REC.16a). `tw kv namespace ls` / `tw d1 ls` show the store's `retired.journalPurgedAt`. **Fix:** the store's data is its copy in the bucket. To go back to the state at the hand-over, restore a backup of mgmt's database from before the journal was deleted into a separate mgmt and read the store from there.
-
-### store_limit
-400 · mgmt, hostd. **When:** a platform store write is too big: an entry over 2 MiB, an append over 4 MiB or 128 entries, a compaction key over 1 KiB, or a store over 1 GiB. **Fix:** write less at once, or delete data you no longer need.
 
 ### store_unavailable
 503 · hostd, mgmt. **When:** a platform store couldn't reach mgmt's journal (through hostd). Writes fail; reads answer from the host's copy (after waiting at most 2 s for mgmt) if the store has caught up with the journal on this host before, and fail if it never has (a new host) or if they need the journal (a D1 `first-primary` session or a bookmark ahead of the host's copy). hostd also returns it when mgmt doesn't answer a journal read within 10 s. From the mgmt API it also means its database is unreachable. **Fix:** retry; check `tw status` for mgmt and the host.
@@ -636,20 +639,20 @@ Fails the deploy · hostd. **When:** a `"tier": "microvm"` deployment of a workl
 ### unknown_namespace
 404 · mgmt. **When:** `(workload, class)` is not declared in the workload's `tailworks.jsonc`. **Fix:** declare the class under `tailnet.objects`, redeploy.
 
+### unknown_object
+404 · netd, hostd, cli. **When:** no such object for this ID or name (or not in the tenant you named). **Fix:** `tw ls --all --tenant <tailnet>`.
+
 ### unknown_preview
 404 · mgmt, cli. **When:** `tw promote <workload> <preview>` named a preview the workload doesn't have, or one that is stopped (a promotion undeploys its preview). **Fix:** `tw previews <workload>` lists the running ones.
 
-### unknown_object
-404 · netd, hostd, cli. **When:** no such object for this ID or name (or not in the tenant you named). **Fix:** `tw ls --all --tenant <tailnet>`.
+### unknown_queue
+404 · mgmt. **When:** `tw queues info|rm|purge|messages` (or the API) named a queue the tenant doesn't have. A send or a consumer's first claim creates the queue, so this only comes from operator calls. **Fix:** `tw queues ls` for the names.
 
 ### unknown_secret
 404 · mgmt, cli. **When:** `tw secret rm` named a secret the workload doesn't have. **Fix:** `tw secret ls` lists the workload's secrets; check `--workload` (default: the app in the current directory).
 
 ### unknown_store
 404 · mgmt. **When:** the workload has no platform store of that kind and name (`tw kv namespace`, `GET …/stores/{kind}/{name}`). A store exists from its first write. **Fix:** check the name, or create it.
-
-### unknown_queue
-404 · mgmt. **When:** `tw queues info|rm|purge|messages` (or the API) named a queue the tenant doesn't have. A send or a consumer's first claim creates the queue, so this only comes from operator calls. **Fix:** `tw queues ls` for the names.
 
 ### unknown_tenant
 404 · mgmt, cli. **When:** no tenant with that tailnet or ID. **Fix:** `tw tenant ls`.
@@ -694,9 +697,6 @@ Fails the deploy · hostd. **When:** a `"tier": "microvm"` deployment of a workl
 
 ### workerd_broken
 1 · cli. **When:** `tw up` found workerd, but `workerd --version` does not run (a missing glibc on Linux; an unsigned or quarantined binary on macOS). `tw up` checks this before it mints mgmt's node key, since the host agent could not start any workload. **Fix:** the fix line names the cause; `tw doctor` runs the full check. Reinstall tailworks (`install.sh`), or point `--workerd <path>` / `$TW_WORKERD` at a workerd that runs.
-
-### storage_purging
-409 · mgmt, cli. **When:** `tw deploy` of a workload whose Durable Object storage was just purged (`tw undeploy --purge-storage`), while a live host that ran it still hasn't deleted it. The deploy waits up to 20 s for it first, so the new deployment can't resume the storage being deleted. **Fix:** retry; the hosts delete it at their next heartbeat. `tw host ls` shows whether a host is up; if one stays unreachable, `tw host rm` it.
 
 ### workload_purging
 409 · mgmt, cli. **When:** `tw deploy` of a workload name that was just forgotten (`tw undeploy --forget`), while a live host that ran it still hasn't deleted its old Durable Object storage. The deploy waits up to 20 s for it first, so the new deployment can't start on the old storage. **Fix:** retry; the hosts purge it at their next heartbeat. `tw host ls` shows whether a host is up; if one stays unreachable, `tw host rm` it.

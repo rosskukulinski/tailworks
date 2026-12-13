@@ -56,7 +56,11 @@ code wins.
   (workerd isolate, Node process, or microVM guest) is fully hostile (for
   example a prompt-injected agent). It must not reach A1–A3/A7 or forge
   A4–A6. Held by the tier's sandbox or VM (§3), the platform wrapper
-  (props, `request.cf`, create admission), and netd's egress guard.
+  (props, `request.cf`, create admission), and netd's egress guard. The
+  platform's unix sockets sit on this boundary too: hostd's and mgmt's
+  refuse a peer that carries a sandbox's marks (`procsb.Guard`), and so
+  does the root microVM helper, whatever the peer's uid, since process-tier
+  workloads run as hostd's user (`H-vmhelper-tenant-reach`).
 - **B2 Tenant ↔ tenant** on one host. One hostd process, one uid,
   per-tenant netd registries (one tailnet's netmap each), per-workload
   sandboxes, 0700 state dirs. A host without a working sandbox runs one

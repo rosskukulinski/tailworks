@@ -325,23 +325,52 @@ func (cn *Conn) Do(req Request, files []*os.File, timeout time.Duration) (Respon
 		}
 		oob = syscall.UnixRights(fds...)
 	}
-	if _, _, err := cn.c.WriteMsgUnix(b, oob, nil); err != nil {
-		return Response{}, nil, err
-	}
 	t := time.NewTimer(timeout)
 	defer t.Stop()
+	if _, _, err := cn.c.WriteMsgUnix(b, oob, nil); err != nil {
+		// A peer the helper won't serve is refused before it sends
+		// anything, and the helper hangs up: the write may fail before the
+		// refusal is read. Report the refusal, not the broken pipe.
+		if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
+			select {
+			case <-cn.closed:
+				if p, ok := cn.pending(); ok {
+					return answer(p)
+				}
+			case <-t.C:
+			}
+		}
+		return Response{}, nil, err
+	}
 	select {
 	case p := <-cn.resp:
-		if !p.r.OK {
-			closeFDs(p.fds)
-			return p.r, nil, &Err{Code: p.r.Code, Msg: p.r.Error}
-		}
-		return p.r, p.fds, nil
+		return answer(p)
 	case <-cn.closed:
+		if p, ok := cn.pending(); ok { // answered, then hung up
+			return answer(p)
+		}
 		return Response{}, nil, fmt.Errorf("helper connection closed: %v", cn.err)
 	case <-t.C:
 		return Response{}, nil, fmt.Errorf("helper %s: timeout after %v", req.Op, timeout)
 	}
+}
+
+// pending is the response the reader has queued, if any (non-blocking).
+func (cn *Conn) pending() (packet, bool) {
+	select {
+	case p := <-cn.resp:
+		return p, true
+	default:
+		return packet{}, false
+	}
+}
+
+func answer(p packet) (Response, []int, error) {
+	if !p.r.OK {
+		closeFDs(p.fds)
+		return p.r, nil, &Err{Code: p.r.Code, Msg: p.r.Error}
+	}
+	return p.r, p.fds, nil
 }
 
 // Close closes the connection (the helper then stops the VM).

@@ -215,6 +215,7 @@ func TestJoinedHostFleetUpgrade(t *testing.T) {
 		RestoreGeneration                                     int64
 		Next                                                  []string
 	}
+	t0 = time.Now()
 	b.mustJSON(&rb, "upgrade", "rollback", bk.Backup, "--yes")
 	if rb.From != targetV || rb.To != hostV || rb.Mode != "restore" || rb.Store != "none" || rb.Restored != bk.Backup ||
 		rb.Health != "ok" || rb.RestoreGeneration != 0 || len(rb.Next) > 0 || !strings.HasSuffix(rb.SafetyBackup, "-before-rollback") {
@@ -250,6 +251,7 @@ func TestJoinedHostFleetUpgrade(t *testing.T) {
 	if !st.Healthy || st.Mode != "joined" {
 		t.Fatalf("tw status on the joined host after tw upgrade rollback: %+v", st)
 	}
+	t.Logf("✓ tw upgrade rollback %s → %s on the joined host, store %s, in %v", targetV, hostV, rb.Store, time.Since(t0).Round(time.Second))
 }
 
 // joinNextPatch is v with its patch number one higher.

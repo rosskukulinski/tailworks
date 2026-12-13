@@ -1177,6 +1177,10 @@ type DeploymentView struct {
 	CreatedAt    int64         `json:"createdAt"`
 	// Containers are the container classes and their pinned images.
 	Containers []container.Class `json:"containers,omitempty"`
+	// Fence (ADR-028 §3): the workload has Durable Objects (or Workflows) in
+	// a class not marked "fence": "never", so its host stops serving it when
+	// no heartbeat to mgmt succeeds for the fence window (Deployment.Fence).
+	Fence bool `json:"fence"`
 	// Public (ADR-029): the public URL and routes; nil when tailnet-only.
 	Public *DeploymentPublicView `json:"public,omitempty"`
 	// Placement is why the deployment is on its host (ADR-033 draft).
@@ -1209,6 +1213,7 @@ func (m *Mgmt) GetDeployment(ctx context.Context, id string) (DeploymentView, er
 	v.DeploymentID, v.TenantID, v.Workload, v.Host, v.Epoch, v.Namespaces, v.CreatedAt = d.ID, d.TenantID, d.Workload, d.HostID, d.Epoch, d.Namespaces, d.CreatedAt
 	v.DeployedBy, v.Placement = d.DeployedBy, d.Placement
 	v.Containers = d.Containers
+	v.Fence = d.Fence
 	v.Status, v.Error = m.deploymentStatus(ctx, d)
 	if svc := workloadService(d.Namespaces); svc != "" {
 		t, _ := m.store.GetTenant(ctx, d.TenantID)

@@ -58,3 +58,28 @@ TW_MM_PG_PORT=55465` (OrbStack).
     PoolExclusive, PoolTags), PASS (43.5 s).
 - `sh scripts/check-changes.sh` → `ok (no upgrade-relevant paths changed)`:
   no release note.
+- After merging `origin/master` (with #1083, which also touched
+  `harness_test.go`'s `setupTenant`; no conflict):
+  - `make lint` → exit 0 (1 min 14 s).
+  - `make test` → exit 0 (6 min 19 s). The first run, while the machine's
+    load average was above 30, failed only `hostd`
+    `TestFenceClosesOpenWebSockets` ("not closed within 10 s of the
+    revoke"; the load-sensitive test of #653 and #799, in a package this
+    branch doesn't touch), so `test-js` didn't run; the rerun passed whole.
+  - `make e2e-multimgmt TW_MM_PG_NAME=tw-mm-pg-1065 TW_MM_PG_PORT=55465`
+    (seed 1, the full suite) → `ok … e2e/multimgmt 1398.202s`, 27 top-level
+    tests passed, none failed: S1–S12, S7a, the soak, H01–H24, `TestMMI3Check`
+    and `TestMM_HarnessRestartAfterExit` (2.6 s). No scenario replica exited
+    on its own in this run.
+- Not run by `make lint`: staticcheck with `-tags e2emultimgmt`. On this
+  package it reports two findings that predate this branch
+  (`chaos_test.go` `callAnyTrace` returns its error before the trace, ST1008;
+  `harness_test.go` `setecDelete` is unused, U1000); none in the new code.
+
+## Left as is
+
+- `h11_test.go` sets `c.replicas[1].cmd = nil // already exited` by hand
+  after the refused join, the workaround this fix makes unnecessary. It is
+  harmless (r1's log file is just not closed), and H11 never starts r1 again.
+- `stop` on a replica that already exited on its own still records a
+  SIGKILL for I3 (`c.kills`) and logs `=== stopped (killed)`, as before.

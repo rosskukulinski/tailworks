@@ -1,0 +1,6 @@
+go test fuzz v1
+string("ReportHostStatus")
+int(2)
+string("")
+string("")
+[]byte("{\"liveNodes\":0,\"leases\":[],\"bogus\":1}")

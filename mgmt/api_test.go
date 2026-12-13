@@ -30,7 +30,7 @@ import (
 // fakeTS is a fake Tailscale API: keys, devices, policy (with ETag),
 // token exchange.
 type fakeTS struct {
-	t   *testing.T
+	t   testing.TB
 	srv *httptest.Server
 	mu  sync.Mutex
 	// state
@@ -95,7 +95,7 @@ func (f *fakeTS) oauthScope(auth, scope string) bool {
 	return slices.Contains(f.oauthClients[id].scopes, scope)
 }
 
-func newFakeTS(t *testing.T) *fakeTS {
+func newFakeTS(t testing.TB) *fakeTS {
 	f := &fakeTS{t: t, keys: map[string]map[string]any{}, secrets: map[string]string{}, apiToken: "fake-api-token",
 		oauthClients: map[string]fakeOAuthClient{}, oauthTokens: map[string]string{}, refuseTags: map[string]bool{},
 		services: map[string]map[string]any{}}
@@ -301,7 +301,7 @@ const testTwJSONC = `// tailworks.jsonc
 
 // apiClient talks to mgmt over its unix socket (/v1).
 type apiClient struct {
-	t     *testing.T
+	t     testing.TB
 	hc    *http.Client
 	host  string // Tw-Host-ID
 	token string // Tw-Host-Token ("" = send none)
@@ -433,12 +433,12 @@ var specGaps = []string{
 	`response 410: response header "Tw-Error"`,
 }
 
-func specReporter(t *testing.T) func(error) { return specReporterAllow(t, nil) }
+func specReporter(t testing.TB) func(error) { return specReporterAllow(t, nil) }
 
 // specReporterAllow is specReporter with an opt-out: when allow holds a
 // function that accepts err, the violation is only logged. A security test
 // sends malformed requests on purpose (testEnv.expectSpecErr).
-func specReporterAllow(t *testing.T, allow *atomic.Pointer[func(error) bool]) func(error) {
+func specReporterAllow(t testing.TB, allow *atomic.Pointer[func(error) bool]) func(error) {
 	return func(err error) {
 		t.Helper()
 		if allow != nil {
@@ -484,10 +484,10 @@ func (e *testEnv) expectSpecErr(allow func(error) bool) { e.specAllow.Store(&all
 // newTestEnv is mgmt behind its /v1 API with a fake Tailscale API. keyFile
 // is an OAuth client file (client envOAuthClient, every scope) for
 // tenants: {"mintMode": "oauth", "oauthClientFile": e.keyFile}.
-func newTestEnv(t *testing.T) *testEnv { return newTestEnvWith(t, nil) }
+func newTestEnv(t testing.TB) *testEnv { return newTestEnvWith(t, nil) }
 
 // newTestEnvWith is newTestEnv with the Config adjusted by mutate.
-func newTestEnvWith(t *testing.T, mutate func(*Config)) *testEnv {
+func newTestEnvWith(t testing.TB, mutate func(*Config)) *testEnv {
 	ctx := context.Background()
 	dir, err := os.MkdirTemp("/tmp", "tw-mgmt-test-") // short path: unix socket limit
 	if err != nil {

@@ -1,0 +1,6 @@
+go test fuzz v1
+string("ReportStoreStatus")
+int(2)
+string("")
+string("epoch={epoch}")
+[]byte("{\"incarnation\":\"x\"}")

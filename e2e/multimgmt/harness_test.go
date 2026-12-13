@@ -251,8 +251,6 @@ var curSetec *mgmtpg.FakeSetec
 
 func setecDeletePrefix(prefix string) { curSetec.DeletePrefix(prefix) }
 
-func setecDelete(name string) { curSetec.Delete(name) }
-
 func newFakeSetec(t *testing.T) *mgmtpg.FakeSetec {
 	curSetec = mgmtpg.NewFakeSetec(t)
 	return curSetec

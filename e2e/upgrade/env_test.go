@@ -19,11 +19,9 @@ package upgrade
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -226,26 +224,4 @@ func (e *env) waitActive(id string, timeout time.Duration) deployment {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-}
-
-// hostStatus reads a hostd's local status (its push socket).
-func (e *env) hostWorkloads(id string) map[string]string {
-	sock := filepath.Join(e.dir, id, "run", "hostd.sock")
-	hc := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
-	}}}
-	resp, err := hc.Get("http://hostd/v1/status")
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-	var st struct {
-		Workloads []struct{ Workload, Status string }
-	}
-	json.NewDecoder(resp.Body).Decode(&st)
-	out := map[string]string{}
-	for _, w := range st.Workloads {
-		out[w.Workload] = w.Status
-	}
-	return out
 }

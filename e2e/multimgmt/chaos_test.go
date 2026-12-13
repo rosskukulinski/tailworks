@@ -112,11 +112,11 @@ func (g *rng) intn(n int) int {
 // callAny sends a request to a random running replica, as a load-balanced
 // svc:tw-mgmt would, and retries another replica on a transport error.
 func (c *cluster) callAny(g *rng, host, method, path string, body any) (int, []byte, int, error) {
-	st, b, i, err, _ := c.callAnyTrace(g, host, method, path, body)
+	st, b, i, _, err := c.callAnyTrace(g, host, method, path, body)
 	return st, b, i, err
 }
 
-func (c *cluster) callAnyTrace(g *rng, host, method, path string, body any) (int, []byte, int, error, []string) {
+func (c *cluster) callAnyTrace(g *rng, host, method, path string, body any) (int, []byte, int, []string, error) {
 	var lastErr error
 	var tries []string
 	tried := map[int]bool{}
@@ -146,13 +146,13 @@ func (c *cluster) callAnyTrace(g *rng, host, method, path string, body any) (int
 		tries = append(tries, fmt.Sprintf("r%d:%d:%d", i, st, time.Since(t0).Milliseconds()))
 		tried[i] = true
 		if err == nil {
-			return st, b, i, nil, tries
+			return st, b, i, tries, nil
 		}
 		c.eject(i, 10*time.Second)
 		lastErr = err
 		time.Sleep(100 * time.Millisecond)
 	}
-	return 0, nil, -1, lastErr, tries
+	return 0, nil, -1, tries, lastErr
 }
 
 type known struct {
@@ -198,7 +198,7 @@ func runWorkload(ctx context.Context, c *cluster, g *rng, s setup, h *history, w
 	}
 	do := func(op, arg, host, method, path string, body any) (int, []byte) {
 		st0 := time.Now()
-		st, b, rep, err, tries := c.callAnyTrace(g, host, method, path, body)
+		st, b, rep, tries, err := c.callAnyTrace(g, host, method, path, body)
 		r := opRec{T: st0.UnixMilli(), Op: op, Arg: arg, Replica: rep, Status: st, Ms: time.Since(st0).Milliseconds(), Attempts: tries}
 		if err != nil {
 			r.Err = err.Error()
@@ -862,7 +862,7 @@ func TestMM_S9_HotTenant(t *testing.T) {
 					op = "hot-spawn"
 				}
 				t0 := time.Now()
-				st, b, rep, err, tries := c.callAnyTrace(g, "h1", "POST", "/v1/objects", body)
+				st, b, rep, tries, err := c.callAnyTrace(g, "h1", "POST", "/v1/objects", body)
 				rec := opRec{T: t0.UnixMilli(), Op: op, Replica: rep, Status: st, Ms: time.Since(t0).Milliseconds(), Attempts: tries}
 				if err != nil {
 					rec.Err = err.Error()

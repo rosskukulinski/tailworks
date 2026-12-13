@@ -39,6 +39,11 @@ import (
 // re-executes itself from the prefix's new tw (same pid), which starts the
 // new tw-hostd, and the run sees B re-register at T and finishes.
 //
+// Then `tw upgrade rollback` on B (#1086) puts VERSION back with the
+// `tw backup` taken there before the run: tw.json and the host's hostd/
+// go back, and nothing of a control plane (no store, no restore fence, no
+// Postgres steps); B re-registers at VERSION.
+//
 // The host agent trusts only the release keys built into it, so every
 // binary here is built with the run's key in place of the pinned ones
 // (go build -overlay on internal/releasesig/allowed_signers).
@@ -131,6 +136,10 @@ func TestJoinedHostFleetUpgrade(t *testing.T) {
 	}
 	joinWaitHost(t, a, "h2")
 	pid := b.supervisorPID()
+	// B's backup at VERSION, for the rollback at the end: a fleet upgrade
+	// run takes none on the host.
+	var bk struct{ Backup string }
+	b.mustJSON(&bk, "backup")
 
 	// The run: T into the catalog, then the fleet upgrade.
 	a.must("upgrade", "import", relT)
@@ -198,6 +207,51 @@ func TestJoinedHostFleetUpgrade(t *testing.T) {
 	b.must("down")
 	b.must("up")
 	joinWaitHost(t, a, "h2")
+
+	// tw upgrade rollback on B with its backup (#1086): VERSION is back,
+	// with the backup's tw.json and hostd/, and nothing of a control plane.
+	var rb struct {
+		From, To, Mode, Store, Restored, SafetyBackup, Health string
+		RestoreGeneration                                     int64
+		Next                                                  []string
+	}
+	t0 = time.Now()
+	b.mustJSON(&rb, "upgrade", "rollback", bk.Backup, "--yes")
+	if rb.From != targetV || rb.To != hostV || rb.Mode != "restore" || rb.Store != "none" || rb.Restored != bk.Backup ||
+		rb.Health != "ok" || rb.RestoreGeneration != 0 || len(rb.Next) > 0 || !strings.HasSuffix(rb.SafetyBackup, "-before-rollback") {
+		t.Fatalf("tw upgrade rollback on the joined host: %+v", rb)
+	}
+	if _, err := os.Stat(filepath.Join(rb.SafetyBackup, "tw.json")); err != nil {
+		t.Fatalf("the rollback didn't keep tw.json first: %v", err)
+	}
+	for _, p := range []string{filepath.Join(rb.SafetyBackup, "mgmt"), filepath.Join(b.prefix, "mgmt", "mgmt.db")} {
+		if _, err := os.Stat(p); err == nil {
+			t.Fatalf("the rollback on the joined host wrote %s", p)
+		}
+	}
+	if v, pv := b.read("VERSION"), b.read("VERSION.prev"); v != hostV || pv != targetV {
+		t.Fatalf("B after tw upgrade rollback: VERSION %s, VERSION.prev %s", v, pv)
+	}
+	if v := b.installedVersion(); v != hostV {
+		t.Fatalf("B's tw is %s after tw upgrade rollback", v)
+	}
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+		plan.From.Hosts = nil
+		a.mustJSON(&plan, "upgrade", "fleet", targetV, "--plan")
+		v := plan.From.Hosts["h2"]
+		if v == hostV {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("mgmt says h2 runs %q after tw upgrade rollback, want %s", v, hostV)
+		}
+	}
+	joinWaitHost(t, a, "h2")
+	b.mustJSON(&st, "status")
+	if !st.Healthy || st.Mode != "joined" {
+		t.Fatalf("tw status on the joined host after tw upgrade rollback: %+v", st)
+	}
+	t.Logf("✓ tw upgrade rollback %s → %s on the joined host, store %s, in %v", targetV, hostV, rb.Store, time.Since(t0).Round(time.Second))
 }
 
 // joinNextPatch is v with its patch number one higher.

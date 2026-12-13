@@ -3202,7 +3202,9 @@ func (m *Mgmt) VerifyChain(ctx context.Context, chain string) ChainStatus {
 			pub, _ = decodeB64(host.AuditPubKey)
 		}
 	}
-	return VerifyChain(ctx, m.store, chain, pub)
+	st := VerifyChain(ctx, m.store, chain, pub)
+	sliEvents.chainVerified(st) // metrics_sli_events.go: tw.platform.audit.chain_ok
+	return st
 }
 
 // VerifyAll verifies every chain.

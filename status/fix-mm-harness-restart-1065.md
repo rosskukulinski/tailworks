@@ -72,12 +72,14 @@ TW_MM_PG_PORT=55465` (OrbStack).
     soak, the 12 H regressions, `TestMMI3Check` and
     `TestMM_HarnessRestartAfterExit` (2.6 s). No scenario replica exited on
     its own in this run.
-- After merging `origin/master` once more (PRs #1081, #1082 and #1092; none
-  touches `e2e/multimgmt`):
-  - `make lint` → exit 0 (58 s); `make test` → exit 0 (4 min 46 s).
+- After merging `origin/master` twice more (PRs #1081, #1082 and #1092, then
+  #1090 and #1094; none touches `e2e/multimgmt`), each time:
+  - `make lint` → exit 0 (58 s, then 53 s); `make test` → exit 0 (4 min
+    46 s, then 4 min 42 s).
   - `make e2e-multimgmt TW_MM_PG_NAME=tw-mm-pg-1065 TW_MM_PG_PORT=55465
     MM_RUN='TestMM_HarnessRestartAfterExit|TestMM_S2_RandomKills'` →
-    `ok … 112.892s`, both PASS. The full suite was not rerun for this merge.
+    both PASS (`ok … 112.892s`, then `ok … 108.765s`). The full suite was
+    not rerun after these two merges.
 - Not run by `make lint`: staticcheck with `-tags e2emultimgmt`. On this
   package it reports two findings that predate this branch
   (`chaos_test.go` `callAnyTrace` returns its error before the trace, ST1008;

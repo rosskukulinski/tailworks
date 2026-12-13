@@ -451,7 +451,7 @@ func homelabUpgrade(f *flags, s *state, want, from, prefixFlag string, planOnly,
 		plan.Warnings = append(plan.Warnings, noPrefixUpgrade(want)) // install_channel.go
 	}
 	if s.supervisorAlive() {
-		plan.Warnings = append(plan.Warnings, notActiveWarnings(snapshotDeployments(s))...)
+		plan.Warnings = append(plan.Warnings, preUpgradeWarnings(snapshotDeployments(s))...) // upgrade_fence.go: not active, fence (#909)
 	}
 	res := localResult{Plan: plan}
 	if planOnly {
@@ -496,12 +496,15 @@ func homelabUpgrade(f *flags, s *state, want, from, prefixFlag string, planOnly,
 		for _, l := range res.NotActiveBefore {
 			say("! %s: the health check won't count it", l)
 		}
+		warnFence(*f.json, prior) // upgrade_fence.go: one line on stderr when stateful workloads would pause (#909)
 	}
 	if err := stopTw(s, prefix, wasService, wasRunning); err != nil {
 		return err
 	}
 	instArgs := []string{filepath.Join(rel, "install.sh"), "--prefix", prefix, "--force"}
-	if allowUnsigned {
+	// install.sh checks the signature again when it can; without ssh-keygen
+	// it refuses a signed release (#885), and this tw verified it above.
+	if allowUnsigned || !releasesig.HaveSSHKeygen() {
 		instArgs = append(instArgs, "--allow-unsigned")
 	}
 	inst := exec.CommandContext(ctx, "sh", instArgs...)

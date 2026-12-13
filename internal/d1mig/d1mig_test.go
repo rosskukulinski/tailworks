@@ -37,6 +37,14 @@ SELECT 1`
 	if s := Split("  -- nothing\n/* here */ ;; "); len(s) != 0 {
 		t.Fatalf("comment-only: %q", s)
 	}
+	// Whitespace between comments is whatever TrimSpace trims: a form feed
+	// or a no-break space doesn't make a statement (found by FuzzSplit).
+	if s := Split("--\n\f/*"); len(s) != 0 {
+		t.Fatalf("form feed between comments: %q", s)
+	}
+	if s := Split("-- a\n\u00a0/* b */;\vSELECT 1"); !reflect.DeepEqual(s, []string{"SELECT 1"}) {
+		t.Fatalf("no-break space between comments: %q", s)
+	}
 }
 
 // fakeDB records batches; it fails a batch containing "FAIL".

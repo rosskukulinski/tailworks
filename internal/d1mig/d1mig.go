@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Query is one statement of a batch.
@@ -299,11 +301,12 @@ func isWordStart(c byte) bool {
 }
 func isWordChar(c byte) bool { return isWordStart(c) || c >= '0' && c <= '9' || c == '$' }
 
+// onlyComments reports whether s is only comments and whitespace, in the
+// sense of strings.TrimSpace (so a form feed or a no-break space between
+// two comments doesn't make a statement; found by FuzzSplit).
 func onlyComments(s string) bool {
 	for i := 0; i < len(s); {
 		switch {
-		case s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r':
-			i++
 		case strings.HasPrefix(s[i:], "--"):
 			for i < len(s) && s[i] != '\n' {
 				i++
@@ -315,7 +318,11 @@ func onlyComments(s string) bool {
 				return true
 			}
 		default:
-			return false
+			r, n := utf8.DecodeRuneInString(s[i:])
+			if !unicode.IsSpace(r) {
+				return false
+			}
+			i += n
 		}
 	}
 	return true

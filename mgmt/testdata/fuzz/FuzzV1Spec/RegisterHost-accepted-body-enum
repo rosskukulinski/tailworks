@@ -1,0 +1,6 @@
+go test fuzz v1
+string("RegisterHost")
+int(2)
+string("")
+string("")
+[]byte("{\"capacityNodes\":1,\"tiers\":[\"process\"],\"os\":\"plan9\"}")

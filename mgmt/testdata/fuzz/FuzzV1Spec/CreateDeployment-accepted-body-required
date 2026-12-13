@@ -1,0 +1,6 @@
+go test fuzz v1
+string("CreateDeployment")
+int(1)
+string("")
+string("dryRun=true")
+[]byte("{\"tenAntID\":\"{tenant}\",\"workload\":\"support\",\"bundle\":\"{bundle}\"}")

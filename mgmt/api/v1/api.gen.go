@@ -5342,6 +5342,13 @@ type Forbidden = Error
 // Gone `410 Gone`: the error plus the kill record. `tombstone` is absent only when the 410 is `delegation_invalid` for a spawn whose parent is dead (the parent's record is then at `GET /v1/objects/{parent}`).
 type Gone = TombstoneError
 
+// HostUnavailable The typed error catalog (docs/errors.md) shape. `code` is stable and machine-readable;
+// `missing` names what is absent (grant, cap, field, quota); `snippet`
+// is policy HuJSON to paste when a grant is missing; `doc_url` is
+// `https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#<code>` (the
+// code's heading in the typed error catalog); `trace_id` correlates with audit.
+type HostUnavailable = Error
+
 // LeaseLost The typed error catalog (docs/errors.md) shape. `code` is stable and machine-readable;
 // `missing` names what is absent (grant, cap, field, quota); `snippet`
 // is policy HuJSON to paste when a grant is missing; `doc_url` is
@@ -11994,6 +12001,15 @@ type GoneJSONResponse struct {
 	Body TombstoneError
 
 	Headers GoneResponseHeaders
+}
+
+type HostUnavailableResponseHeaders struct {
+	TwError *string
+}
+type HostUnavailableJSONResponse struct {
+	Body Error
+
+	Headers HostUnavailableResponseHeaders
 }
 
 type LeaseLostResponseHeaders struct {
@@ -18672,6 +18688,23 @@ func (response DecideApproval409JSONResponse) VisitDecideApprovalResponse(w http
 	return err
 }
 
+type DecideApproval502JSONResponse struct{ HostUnavailableJSONResponse }
+
+func (response DecideApproval502JSONResponse) VisitDecideApprovalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DecideApprovaldefaultJSONResponse struct {
 	Body       Error
 	Headers    ErrorResponseHeaders
@@ -18775,6 +18808,23 @@ func (response ExportD1404JSONResponse) VisitExportD1Response(w http.ResponseWri
 	return err
 }
 
+type ExportD1502JSONResponse struct{ HostUnavailableJSONResponse }
+
+func (response ExportD1502JSONResponse) VisitExportD1Response(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ExportD1defaultJSONResponse struct {
 	Body       Error
 	Headers    ErrorResponseHeaders
@@ -18868,6 +18918,23 @@ func (response QueryD1404JSONResponse) VisitQueryD1Response(w http.ResponseWrite
 		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
 	}
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryD1502JSONResponse struct{ HostUnavailableJSONResponse }
+
+func (response QueryD1502JSONResponse) VisitQueryD1Response(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -19114,6 +19181,23 @@ func (response GetWorkloadLogs404JSONResponse) VisitGetWorkloadLogsResponse(w ht
 		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
 	}
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkloadLogs502JSONResponse struct{ HostUnavailableJSONResponse }
+
+func (response GetWorkloadLogs502JSONResponse) VisitGetWorkloadLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }

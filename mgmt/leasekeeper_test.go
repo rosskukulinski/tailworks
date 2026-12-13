@@ -12,7 +12,7 @@ import (
 // than that (a loaded CI runner, -race) gets lease_lost mid-test. A
 // renewal that fails (the test moved the lease away) is what hostd would
 // see too; it changes nothing here.
-func keepLease(t *testing.T, m *Mgmt, host, tenant, workload string, epoch int64) {
+func keepLease(t testing.TB, m *Mgmt, host, tenant, workload string, epoch int64) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

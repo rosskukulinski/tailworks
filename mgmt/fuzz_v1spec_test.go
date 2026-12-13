@@ -3,12 +3,14 @@ package mgmt
 // FuzzV1Spec: differential fuzz of mgmt's /v1 and /mcp handlers against the
 // OpenAPI document (issue #950; security/audit-2026-12/fuzzing.md §5,
 // inventory rows 23 and 24). Input: tenants, admins, hosts and agents on the
-// tailnet (THREAT-MODEL.md boundaries B4, B6, B7). In production nothing
-// checks a request against api/openapi.yaml: the generated server binds the
-// parameters as strings, and each handler's typed decode and own checks are
-// the whole validation (the kin-openapi middleware of mgmt/api/v1/validate.go
-// is test-only). The spec is therefore a free oracle, and this harness is the
-// measurement issue #970 asks for.
+// tailnet (THREAT-MODEL.md boundaries B4, B6, B7). Until #970 nothing in
+// production checked a request against api/openapi.yaml: the generated
+// server bound the parameters as strings, and each handler's typed decode
+// and own checks were the whole validation. Since then the request validator
+// of mgmt/validate_requests.go refuses every spec-invalid request before the
+// handler, and this harness is its regression test: the spec is a free
+// oracle, and the kin-openapi verdict on each request is compared with the
+// server's.
 //
 // One input is (operation, principal, path parameters, query, body). The
 // harness picks the operation from the embedded spec (an unknown name is
@@ -37,15 +39,18 @@ package mgmt
 //   - a request the spec forbids (a path or query parameter outside its
 //     pattern, enum or bounds; a body that fails the request schema) is
 //     answered 4xx: never 2xx ("accepted") and never 5xx ("server-error").
+//     The bodies validate_requests.go exempts (specBodyExempt: the release
+//     artifact's raw bytes, the journal append's hot path) are the handler's
+//     to check, so a body-only violation there is not a miss.
 //
 // A miss is recorded once per (operation, kind). By default it is logged and
 // the seed run stays green; TW_FUZZ_STRICT=1 (make fuzz) makes it fatal.
-// A miss whose fix has landed (fuzzFixedMisses) is fatal either way.
-// TW_FUZZ_MISSES=<dir> writes each new (operation, kind) as a corpus file
-// there: that is how the seeds under testdata/fuzz/FuzzV1Spec were collected.
-// The "accepted" misses are the parameters whose spec pattern nothing
-// enforces at runtime (#970); they are tracked in issue #1045. The kvwire
-// 500 (#1046) is fixed, and its two seeds are its regression corpus.
+// A miss whose fix has landed is fatal either way: every "accepted" miss
+// (#970, #1045: the validator now refuses the request) and the ones in
+// fuzzFixedMisses. TW_FUZZ_MISSES=<dir> writes each new (operation, kind)
+// as a corpus file there: that is how the seeds under
+// testdata/fuzz/FuzzV1Spec were collected; the "accepted" seeds are the
+// validator's regression corpus, the kvwire 500's (#1046) its own.
 //
 // `go test -v -run '^FuzzV1Spec$' ./mgmt/` prints, at the end, the misses by
 // kind and, for every spec-invalid request from a caller the operation
@@ -679,6 +684,9 @@ func (env *fuzzSpecEnv) run(t *testing.T, in fuzzInput) {
 	}
 	// A request the spec forbids must be refused.
 	for _, k := range kinds {
+		if _, exempt := specBodyExempt[op.id]; exempt && strings.HasPrefix(k, "body:") {
+			continue // the handler alone checks this body (validate_requests.go)
+		}
 		switch {
 		case status/100 == 2:
 			env.miss(t, op, in, "accepted:"+k, answer+" for a request the spec refuses ("+k+")")
@@ -801,17 +809,17 @@ func clipString(s string) string {
 
 // fuzzFixedMisses are the (operation, kind) misses whose fix has landed, with
 // its issue: one of them again is a regression, fatal without
-// TW_FUZZ_STRICT.
+// TW_FUZZ_STRICT. Every "accepted" miss is one too (#970: the request
+// validator in the serving path), without being listed.
 var fuzzFixedMisses = map[string]string{
 	"GetKVValue server-error": "#1046", // a non-kvwire entry appended to a kv store
 }
 
 // miss records a divergence from the spec, once per (operation, kind): logged
-// by default so the seed run stays green while the fix is pending (issue
-// #1045 for "accepted"), fatal under TW_FUZZ_STRICT=1 (make fuzz) or when
-// it is in fuzzFixedMisses. With
-// TW_FUZZ_MISSES=<dir> the first input of each (operation, kind) is written
-// there as a corpus file.
+// by default so the seed run stays green while the fix is pending, fatal
+// under TW_FUZZ_STRICT=1 (make fuzz) or when its fix has landed ("accepted",
+// fuzzFixedMisses). With TW_FUZZ_MISSES=<dir> the first input of each
+// (operation, kind) is written there as a corpus file.
 func (env *fuzzSpecEnv) miss(t *testing.T, op *specOp, in fuzzInput, kind, detail string) {
 	t.Helper()
 	key := op.id + " " + kind
@@ -824,7 +832,11 @@ func (env *fuzzSpecEnv) miss(t *testing.T, op *specOp, in fuzzInput, kind, detai
 		writeCorpusFile(dir, key, in)
 	}
 	msg := fmt.Sprintf("%s %s (%s) as %s: %s: %s", op.method, op.path, op.id, fuzzPrincipals[in.principal], kind, detail)
-	if issue := fuzzFixedMisses[key]; issue != "" {
+	issue := fuzzFixedMisses[key]
+	if issue == "" && strings.HasPrefix(kind, "accepted:") {
+		issue = "#970"
+	}
+	if issue != "" {
 		t.Fatalf("%s (a regression of %s)", msg, issue)
 	}
 	if os.Getenv("TW_FUZZ_STRICT") != "" {

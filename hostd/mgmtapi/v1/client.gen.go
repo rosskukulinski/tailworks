@@ -3227,6 +3227,13 @@ type Forbidden = Error
 // Gone `410 Gone`: the error plus the kill record. `tombstone` is absent only when the 410 is `delegation_invalid` for a spawn whose parent is dead (the parent's record is then at `GET /v1/objects/{parent}`).
 type Gone = TombstoneError
 
+// HostUnavailable The typed error catalog (docs/errors.md) shape. `code` is stable and machine-readable;
+// `missing` names what is absent (grant, cap, field, quota); `snippet`
+// is policy HuJSON to paste when a grant is missing; `doc_url` is
+// `https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#<code>` (the
+// code's heading in the typed error catalog); `trace_id` correlates with audit.
+type HostUnavailable = Error
+
 // LeaseLost The typed error catalog (docs/errors.md) shape. `code` is stable and machine-readable;
 // `missing` names what is absent (grant, cap, field, quota); `snippet`
 // is policy HuJSON to paste when a grant is missing; `doc_url` is
@@ -12183,6 +12190,11 @@ type GetWorkloadLogsResponse404Headers struct {
 	TwError *string
 }
 
+// GetWorkloadLogsResponse502Headers the declared response headers of an HTTP 502 response for GetWorkloadLogs
+type GetWorkloadLogsResponse502Headers struct {
+	TwError *string
+}
+
 // GetWorkloadLogsResponseDefaultHeaders the declared response headers of an HTTP default response for GetWorkloadLogs
 type GetWorkloadLogsResponseDefaultHeaders struct {
 	TwError *string
@@ -12197,6 +12209,8 @@ type GetWorkloadLogsResponse struct {
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
+	// JSON502 the response for an HTTP 502 `application/json` response
+	JSON502 *HostUnavailable
 	// JSONDefault the response for an HTTP default `application/json` response
 	JSONDefault *Error
 	// Headers200 the parsed response headers for an HTTP 200 response
@@ -12207,6 +12221,8 @@ type GetWorkloadLogsResponse struct {
 	Headers403 *GetWorkloadLogsResponse403Headers
 	// Headers404 the parsed response headers for an HTTP 404 response
 	Headers404 *GetWorkloadLogsResponse404Headers
+	// Headers502 the parsed response headers for an HTTP 502 response
+	Headers502 *GetWorkloadLogsResponse502Headers
 	// HeadersDefault the parsed response headers for an HTTP default response
 	HeadersDefault *GetWorkloadLogsResponseDefaultHeaders
 }
@@ -12224,6 +12240,11 @@ func (r GetWorkloadLogsResponse) GetJSON403() *Forbidden {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r GetWorkloadLogsResponse) GetJSON404() *NotFound {
 	return r.JSON404
+}
+
+// GetJSON502 returns the response for an HTTP 502 `application/json` response
+func (r GetWorkloadLogsResponse) GetJSON502() *HostUnavailable {
+	return r.JSON502
 }
 
 // GetJSONDefault returns the response for an HTTP default `application/json` response
@@ -17299,6 +17320,13 @@ func ParseGetWorkloadLogsResponse(rsp *http.Response) (*GetWorkloadLogsResponse,
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 502:
+		var dest HostUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON502 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -17349,6 +17377,16 @@ func ParseGetWorkloadLogsResponse(rsp *http.Response) (*GetWorkloadLogsResponse,
 			headers.TwError = &value
 		}
 		response.Headers404 = &headers
+	case rsp.StatusCode == 502:
+		var headers GetWorkloadLogsResponse502Headers
+		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Tw-Error", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.TwError = &value
+		}
+		response.Headers502 = &headers
 	case true:
 		var headers GetWorkloadLogsResponseDefaultHeaders
 		if values := rsp.Header.Values("Tw-Error"); len(values) > 0 {

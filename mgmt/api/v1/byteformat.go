@@ -6,18 +6,22 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
-// schemaOpts are the schema options for every request and response the
-// Validator checks.
-//
 // kin-openapi checks `format: byte` with a regexp
 // (openapi3.FormatOfStringByte), which Go runs on its slow NFA matcher. A
-// multi-MiB value (a store journal append at mgmt's 4 MiB limit, base64
-// in JSON) took seconds to validate, and tens of seconds under -race on a
-// loaded CI runner: long enough for the workload lease of
-// TestStoresLimits (45 s, never heartbeated) to expire mid-test.
-// validBase64Chars accepts exactly the same strings in one pass.
-var schemaOpts = []openapi3.SchemaValidationOption{
-	openapi3.WithStringFormatValidator("byte", openapi3.NewCallbackValidator(validBase64Chars)),
+// multi-MiB value (a store journal append at mgmt's limit, base64 in JSON)
+// took seconds to validate, and tens of seconds under -race on a loaded CI
+// runner: long enough for the workload lease of TestStoresLimits (45 s,
+// never heartbeated) to expire mid-test. validBase64Chars accepts exactly
+// the same strings in one pass.
+//
+// It replaces kin-openapi's validator for the whole process rather than
+// per validation (openapi3.WithStringFormatValidator): a per-validation
+// format validator turns off the compiled-validator cache the
+// RequestValidator in mgmt's serving path relies on (request.go), and the
+// check is the same wherever the spec is validated (the test Middleware,
+// the fuzz harness, production).
+func init() {
+	openapi3.DefineStringFormatValidator("byte", openapi3.NewCallbackValidator(validBase64Chars))
 }
 
 // validBase64Chars is openapi3.FormatOfStringByte, `^[a-zA-Z0-9+/\-_]*=*$`

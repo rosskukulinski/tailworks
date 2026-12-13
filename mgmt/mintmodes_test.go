@@ -2,7 +2,9 @@ package mgmt
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,9 +42,10 @@ func TestRemovedMintModes(t *testing.T) {
 	var tn Tenant
 	c.ok("POST", "/v1/tenants", map[string]any{"tailnet": "t.ts.net", "mintMode": "oauth", "oauthClientFile": e.keyFile}, &tn)
 	c.fail("PATCH", "/v1/tenants/"+tn.ID, map[string]any{"mintMode": "apikey"}, 400, "mint_mode_removed")
-	// wifClientID is no longer in the spec, so the validator would flag the
-	// client; the server's typed refusal is checked directly.
-	if st, eb := direct(t, e, "", "PATCH", "/v1/tenants/"+tn.ID, map[string]any{"wifClientID": "k123"}); st != 400 || eb["code"] != "mint_mode_removed" {
+	// wifClientID is no longer in the spec, so the validator in the serving
+	// path refuses it before the handler (whose mint_mode_removed for it is
+	// the second layer): 400 bad_request naming the property.
+	if st, eb := direct(t, e, "", "PATCH", "/v1/tenants/"+tn.ID, map[string]any{"wifClientID": "k123"}); st != 400 || eb["code"] != "bad_request" || !strings.Contains(fmt.Sprint(eb["message"]), "wifClientID") {
 		t.Fatalf("wifClientID patch: %d %v", st, eb)
 	}
 

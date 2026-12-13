@@ -81,6 +81,22 @@ not this document's: see
 - **Errors** are the typed error catalog (docs/errors.md) shape
   `{code, message, missing?, snippet?, doc_url, trace_id}` and also set
   `Tw-Error: <code>`; `identity_pending` sets `Retry-After: 1`.
+- **Validation.** This document is enforced, not just described: once a
+  caller is authenticated and its role admitted, every request is checked
+  against its operation before the handler runs. Path, query and header
+  parameters (`pattern`, `enum`, bounds, `required`), the body's media
+  type, a `required` body, and the body schema (`required` fields,
+  `additionalProperties: false`, bounds, enums, `format: byte`) are all
+  checked; a violation is `400 bad_request` whose message names the
+  parameter or the body path. Property names match exactly (`tenantID`,
+  not `TenantID`: another letter case is an unknown property). Two bodies
+  are not schema-checked (their parameters are): `PUT
+  /v1/releases/{version}/artifacts/{name}` (raw bytes) and the stores'
+  write path `POST …/stores/{kind}/{name}/journal`, whose handler
+  enforces its own limits (1 to 128 entries, `after` ≥ 0, 2 MiB per
+  entry, 4 MiB per append, a 1024-byte `ckey`) and ignores unknown
+  fields, because checking a 1 MiB append would cost a third of the
+  handler's time. `/mcp` is checked the same way.
 - **Body limits.** Requests from the `host` role are capped at **1 MiB**
   except `POST /v1/audit` (batches; 64 MiB). Admin uploads (`POST
   /v1/deployments` bundles) keep the 64 MiB limit. Over the cap is
@@ -683,6 +699,7 @@ get `403 no_identity`; use `tw link` from your own machine.
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
 | 409 | `Error` | The request conflicts with the resource's current state. |
+| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ### `GET /v1/tenants/{id}/workloads/{workload}/logs` — Read (or follow) a workload's workerd / node log (`tw logs` from a linked machine)
@@ -730,6 +747,7 @@ Only the workload's own app log: the daemons' logs
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
+| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ### `POST /v1/tenants/{id}/workloads/{workload}/policy` — Add what a bundle needs to the tailnet policy (`tw policy --apply`), or plan it with dryRun
@@ -1923,6 +1941,7 @@ entry. A read: logged, not audited.
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
+| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ### `POST /v1/tenants/{id}/workloads/{workload}/d1/{name}/query` — Run SQL on a D1 database (`tw d1 execute`, `tw d1 migrations apply`)
@@ -1964,6 +1983,7 @@ statement count, never the SQL); a read is logged.
 | 400 | `Error` | Malformed request, body, filter or cursor. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
+| 502 | `Error` | mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ### `GET /v1/tenants/{id}/workloads/{workload}/stores` — List a workload's stores
@@ -3335,8 +3355,10 @@ granted is a tool result with `isError: true` and the tailworks error `cap_missi
 |---|---|---|
 | 200 | object | The JSON-RPC response. |
 | 202 | — | A notification was accepted. |
+| 400 | `Error` | The body is not a JSON object (the typed `bad_request`, not a JSON-RPC error; a JSON-RPC message that is an object but not a valid request is answered `200` with the JSON-RPC error). |
 | 401 | `Error` | No identity on the connection (WhoIs failed), or the local-dev socket was used without `Tw-Host-Token`. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
+| default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
 
 ## Registry
 

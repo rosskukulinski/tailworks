@@ -81,6 +81,22 @@ info:
     - **Errors** are the typed error catalog (docs/errors.md) shape
       `{code, message, missing?, snippet?, doc_url, trace_id}` and also set
       `Tw-Error: <code>`; `identity_pending` sets `Retry-After: 1`.
+    - **Validation.** This document is enforced, not just described: once a
+      caller is authenticated and its role admitted, every request is checked
+      against its operation before the handler runs. Path, query and header
+      parameters (`pattern`, `enum`, bounds, `required`), the body's media
+      type, a `required` body, and the body schema (`required` fields,
+      `additionalProperties: false`, bounds, enums, `format: byte`) are all
+      checked; a violation is `400 bad_request` whose message names the
+      parameter or the body path. Property names match exactly (`tenantID`,
+      not `TenantID`: another letter case is an unknown property). Two bodies
+      are not schema-checked (their parameters are): `PUT
+      /v1/releases/{version}/artifacts/{name}` (raw bytes) and the stores'
+      write path `POST …/stores/{kind}/{name}/journal`, whose handler
+      enforces its own limits (1 to 128 entries, `after` ≥ 0, 2 MiB per
+      entry, 4 MiB per append, a 1024-byte `ckey`) and ignores unknown
+      fields, because checking a 1 MiB append would cost a third of the
+      handler's time. `/mcp` is checked the same way.
     - **Body limits.** Requests from the `host` role are capped at **1 MiB**
       except `POST /v1/audit` (batches; 64 MiB). Admin uploads (`POST
       /v1/deployments` bundles) keep the 64 MiB limit. Over the cap is
@@ -648,6 +664,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/HostUnavailable" }
         default: { $ref: "#/components/responses/Error" }
 
   /v1/tenants/{id}/approvals:
@@ -734,6 +751,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "502": { $ref: "#/components/responses/HostUnavailable" }
         default: { $ref: "#/components/responses/Error" }
 
   /v1/tenants/{id}/notifications:
@@ -2083,6 +2101,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/HostUnavailable" }
         default: { $ref: "#/components/responses/Error" }
 
   /v1/tenants/{id}/workloads/{workload}/d1/{name}/export:
@@ -2117,6 +2136,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/HostUnavailable" }
         default: { $ref: "#/components/responses/Error" }
 
   # ----------------------------------------------------------------- queues
@@ -4063,8 +4083,14 @@ paths:
             application/json:
               schema: { type: object }
         "202": { description: A notification was accepted. }
+        "400":
+          description: The body is not a JSON object (the typed `bad_request`, not a JSON-RPC error; a JSON-RPC message that is an object but not a valid request is answered `200` with the JSON-RPC error).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        default: { $ref: "#/components/responses/Error" }
     get:
       tags: [mcp]
       operationId: MCPStream
@@ -4854,6 +4880,18 @@ components:
             code: precondition_failed
             message: "If-Match \"3f9a…\" does not match the current ETag \"8c21…\""
             doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#precondition_failed
+            trace_id: 7f3a…
+    HostUnavailable:
+      description: "mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address."
+      headers:
+        Tw-Error: { schema: { type: string, const: host_unavailable } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            code: host_unavailable
+            message: "host h1 did not answer: dial tcp 100.64.0.7:7443: i/o timeout"
+            doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#host_unavailable
             trace_id: 7f3a…
 
   schemas:

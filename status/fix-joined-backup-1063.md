@@ -306,7 +306,8 @@ Run on this branch after merging origin/master (`fa7477a6`; master had not
 moved when the PR was opened), 2026-12-13, macOS arm64, Go 1.27.5. Each
 `make` suite started only with the 1-minute load average at or under 16.
 
-- `make lint`: exit 0. Tail (and the changes-check line):
+- `make lint` (run again on the final code): exit 0. Tail (and the
+  changes-check line):
 
   ```text
   check-changes: ok (needs: cli-json; found in changes/fix-joined-backup-1063.md)

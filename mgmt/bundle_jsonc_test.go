@@ -191,18 +191,15 @@ func TestAPIDeployRefusesUnboundedJSONC(t *testing.T) {
 		}
 	}
 	// A request that names its namespaces needs no classes from
-	// tailworks.jsonc, but the deploy still reads the file (containers) and
-	// refuses it. The dry run skips an unreadable tailworks.jsonc when
-	// namespaces are given, as it does for a syntax error; it must not fail
-	// with a 5xx either.
+	// tailworks.jsonc, but the deploy and its dry run still refuse a file
+	// that is there and can't be read (#1089).
 	ns := map[string]any{"tenantID": tn.TenantID, "workload": "support", "namespaces": []ClassConfig{{Class: "A", Tags: []string{"tag:ttest"}}},
 		"bundle": makeBundle(t, map[string]string{"tailworks.jsonc": strings.Repeat("[", 1_000_000), "wrangler.jsonc": wrangler, "index.js": "export default {}"})}
-	r := c.fail("POST", "/v1/deployments", ns, 400, "bad_bundle")
-	if m, _ := r["message"].(string); !strings.Contains(m, "tailworks.jsonc: 1000000 '[' and '{' characters (at most 100000)") {
-		t.Errorf("POST /v1/deployments with namespaces: message %q", m)
-	}
-	if st, eb := c.do("POST", "/v1/deployments?dryRun=true", ns, nil); st >= 500 {
-		t.Errorf("POST /v1/deployments?dryRun=true with namespaces: %d %v", st, eb)
+	for _, path := range []string{"/v1/deployments", "/v1/deployments?dryRun=true"} {
+		r := c.fail("POST", path, ns, 400, "bad_bundle")
+		if m, _ := r["message"].(string); !strings.Contains(m, "tailworks.jsonc: 1000000 '[' and '{' characters (at most 100000)") {
+			t.Errorf("POST %s with namespaces: message %q", path, m)
+		}
 	}
 	var as []Assignment
 	h1.items("/v1/hosts/h1/assignments", &as)

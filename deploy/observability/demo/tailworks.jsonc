@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/rosskukulinski/tailworks/master/schema/tailworks.schema.json",
+  "tailnet": {
+    "tags": ["tag:tw-wl-otel-demo"],
+    "connects": ["tag:otel"],
+    "objects": {
+      "Counter": { "tags": ["tag:tw-otel-demo-counter"], "egress": "workload" }
+    }
+  }
+}

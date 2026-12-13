@@ -1,0 +1,12 @@
+{
+  "name": "otel-demo",
+  "main": "src/index.js",
+  "compatibility_date": "2026-04-01",
+  "durable_objects": { "bindings": [{ "name": "COUNTER", "class_name": "Counter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Counter"] }],
+  "vars": {
+    // A tailnet peer the workload may reach (its grant is in the README):
+    // GET /egress fetches it.
+    "EGRESS_URL": "http://otel:3000/api/health"
+  }
+}

@@ -548,8 +548,9 @@ export function wrapPlainClass(C: any, name: string, bindings: BindingMap, opts:
         if (tw && oname && opts.node && !killedMark(ctx)) {
           // The object's node comes up only if its creation was admitted
           // (RT3-06/07); fetch answers the refusal below. A killed object
-          // asks for none (#153): fetch answers 410.
-          const p = tw.call("ensure", { as: { class: name, name: oname } }).then((r) => {
+          // asks for none (#153): fetch answers 410. wake: this is the
+          // instance starting in workerd (hostd counts tw.do.wakeups).
+          const p = tw.call("ensure", { as: { class: name, name: oname }, wake: true }).then((r) => {
             if (r && !r.ok) {
               const err = TailnetError.from((r as any).error);
               if (err.code === "create_not_admitted") (this as any).__tw_denied = err;

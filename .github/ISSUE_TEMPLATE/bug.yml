@@ -1,0 +1,89 @@
+name: Bug report
+description: tw or tailworks did something wrong.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [troubleshooting](https://github.com/rosskukulinski/tailworks/blob/master/docs/troubleshooting.md) first.
+        Security problems go through [SECURITY.md](https://github.com/rosskukulinski/tailworks/blob/master/SECURITY.md), not an issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The exact command
+      description: The command you ran and its output.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: tw version
+      description: Output of `tw version`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: tw doctor --json
+      description: Output of `tw doctor --json`. It names no secrets.
+      value: |
+        <details><summary>tw doctor --json</summary>
+
+        ```json
+
+        ```
+
+        </details>
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS arm64
+        - Linux arm64
+        - Linux amd64
+    validations:
+      required: true
+  - type: dropdown
+    id: tier
+    attributes:
+      label: Tier
+      options:
+        - process
+        - microVM
+        - Node
+        - Python
+        - not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: control
+    attributes:
+      label: Coordination server
+      options:
+        - Tailscale
+        - Headscale
+        - none (no tailnet)
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - npm
+        - tarball
+        - source
+    validations:
+      required: true

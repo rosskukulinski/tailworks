@@ -8,32 +8,34 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23222'/%3E%3Ctext x='8' y='12' font-size='10' text-anchor='middle' fill='%23fff' font-family='sans-serif'%3Et%3C/text%3E%3C/svg%3E">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="/ui/">tw</a>
-  <nav>
-    {{if or .Who.Admin .Who.TenantGrants}}<a href="/ui/"{{if eq .Path "/ui/"}} class="cur"{{end}}>Overview</a>
-    <a href="/ui/objects"{{if eq .Path "/ui/objects"}} class="cur"{{end}}>Objects</a>
-    <a href="/ui/audit"{{if eq .Path "/ui/audit"}} class="cur"{{end}}>Audit log</a>{{end}}
-    <a href="/ui/approvals"{{if eq .Path "/ui/approvals"}} class="cur"{{end}}>Approvals</a>
-  </nav>
-  <div class="who" title="The tailnet identity of this connection (WhoIs)">
-    Signed in as <span class="mono">{{.Who.Actor}}</span>{{if .Who.Admin}} · admin{{end}}
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+<aside class="side">
+  <a class="brand" href="/ui/{{if not (or .Who.Admin .Who.TenantGrants)}}approvals{{end}}"><span class="logo" aria-hidden="true">tw</span><span>tailworks</span></a>
+  {{template "sidenav" .}}
+  <div class="side-foot">
+    <div class="who" title="The tailnet identity of this connection (WhoIs)">
+      <span class="avatar" aria-hidden="true">{{initial .Who.Actor}}</span>
+      <span class="who-text"><span class="who-name mono">{{or .Who.Actor "unknown"}}</span><span class="who-role">{{if .Who.Admin}}Admin{{else if .Who.TenantGrants}}Tenant admin{{else}}Approver{{end}}</span></span>
+    </div>
+    <span id="live-state" class="live">Updates need JavaScript; reload to refresh</span>
   </div>
-</header>
+</aside>
+<div class="shell">
 {{if .Flash}}<div class="flash ok" role="status">{{.Flash}}</div>{{end}}
 {{if .FlashErr}}<div class="flash bad" role="alert">{{.FlashErr}}</div>{{end}}
-<main>
+<main id="main">
 {{template "content" .}}
 </main>
 <footer>
-  <span id="live-state" class="live">Updates need JavaScript; reload to refresh</span>
-  <span>·</span>
   <span>tw-mgmt {{if .Status.Version}}<span class="mono">{{.Status.Version}}</span>{{else}}(version unknown){{end}}</span>
   <span>·</span>
   <span>Page rendered {{.Now}}</span>
   <span>·</span>
   <span>Nothing is stored in this browser</span>
 </footer>
+</div>
+</div>
 <script src="/ui/static/app.js"></script>
 </body>
 </html>{{end}}
@@ -44,7 +46,7 @@
 
 {{define "objrows"}}{{/* . is []object (tree order, Level set) */}}
 {{range .}}<tr class="{{if not .Live}}dim{{end}}">
-  <td class="tree mono">{{range seq .Level}}<span class="ind"></span>{{end}}{{if .Level}}<span class="elbow">└</span>{{end}}<a href="/ui/objects/{{.ObjectID}}" title="{{.ObjectID}}">{{if .NodeName}}{{.NodeName}}{{else}}{{short .ObjectID}}{{end}}</a></td>
+  <td class="tree mono">{{range seq .Level}}<span class="ind"></span>{{end}}{{if .Level}}<span class="elbow">└</span>{{end}}<a class="primary" href="/ui/objects/{{.ObjectID}}" title="{{.ObjectID}}">{{if .NodeName}}{{.NodeName}}{{else}}{{short .ObjectID}}{{end}}</a></td>
   <td>{{.DisplayNS}}</td>
   <td>{{template "status" .Status}}</td>
   <td class="mono">{{if .MagicDNS}}<a href="http://{{.MagicDNS}}/" rel="noreferrer">{{.MagicDNS}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
@@ -62,7 +64,7 @@
 {{range .Records}}<tr>
   <td class="mono nowrap">{{stampStr .TS}}</td>
   <td class="mono">{{if eq .Source "tenant"}}~{{end}}{{.Kind}}</td>
-  <td class="mono">{{if .ObjectID}}<a href="/ui/objects/{{.ObjectID}}" title="{{.ObjectID}}">{{with index $.Names .ObjectID}}{{.}}{{else}}{{short .ObjectID}}{{end}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+  <td class="mono nowrap">{{if .ObjectID}}<a href="/ui/objects/{{.ObjectID}}" title="{{.ObjectID}}">{{with index $.Names .ObjectID}}{{.}}{{else}}{{short .ObjectID}}{{end}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
   <td>{{describe . $.Names}}</td>
   <td class="mono muted">{{.Chain}}</td>
   <td class="mono">{{if .TraceID}}<a href="/ui/audit?trace={{.TraceID}}" title="Show every record of this trace">{{short .TraceID}}</a>{{end}}</td>
@@ -74,3 +76,82 @@
 {{define "chains"}}{{/* . is []chainStatus */}}
 {{range .}}<span class="chain"><span class="mono">{{.Chain}}</span> <span class="badge {{if .OK}}ok{{else}}bad{{end}}">{{.Summary}}</span> <span class="muted small">{{.Records}} records</span></span>{{else}}<span class="muted">No audit chains yet.</span>{{end}}
 {{end}}
+
+
+{{define "sidenav"}}{{/* . is base. Groups and icons: nav.go */}}<nav class="sidenav" aria-label="Main">
+  <ul>
+    {{if or .Who.Admin .Who.TenantGrants}}<li><a href="/ui/"{{if eq .Nav "overview"}} aria-current="page"{{end}}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Overview</a></li>
+  </ul>
+  <p class="nav-group">Workloads</p>
+  <ul>
+    <li><a href="/ui/deployments"{{if eq .Nav "deployments"}} aria-current="page"{{end}}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14 4.75v6.5L8 14.5 2 11.25v-6.5z"/><path d="M2 4.75 8 8l6-3.25M8 8v6.5"/></svg>Deployments</a></li>
+    <li><a href="/ui/objects"{{if eq .Nav "objects"}} aria-current="page"{{end}}><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3.5" r="2"/><circle cx="3.5" cy="12.5" r="2"/><circle cx="12.5" cy="12.5" r="2"/><path d="M7 5.2 4.5 10.7M9 5.2l2.5 5.5"/></svg>Objects</a></li>
+  </ul>
+  <p class="nav-group">Infrastructure</p>
+  <ul>
+    {{if .Who.Admin}}<li><a href="/ui/hosts"{{if eq .Nav "hosts"}} aria-current="page"{{end}}><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="4.5" rx="1"/><rect x="2" y="9" width="12" height="4.5" rx="1"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/></svg>Hosts</a></li>{{end}}
+    <li><a href="/ui/tenants"{{if eq .Nav "tenants"}} aria-current="page"{{end}}><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.8 1.7 2.7 3.7 2.7 6S9.8 12.3 8 14c-1.8-1.7-2.7-3.7-2.7-6S6.2 3.7 8 2z"/></svg>Tenants</a></li>
+  </ul>
+  <p class="nav-group">Governance</p>
+  <ul>{{end}}
+    <li><a href="/ui/approvals"{{if eq .Nav "approvals"}} aria-current="page"{{end}}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>Approvals</a></li>
+    {{if or .Who.Admin .Who.TenantGrants}}<li><a href="/ui/audit"{{if eq .Nav "audit"}} aria-current="page"{{end}}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13M6.5 8.5h4M6.5 11h4"/></svg>Audit log</a></li>{{end}}
+  </ul>
+</nav>{{end}}
+
+{{define "crumbs"}}{{/* . is a list of label, href pairs; the last label is this page */}}<nav class="breadcrumbs" aria-label="Breadcrumb"><ol>{{range .}}<li>{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span aria-current="page">{{.Label}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}
+
+{{define "deptable"}}{{/* . has Deployments and DepsHidden (overview, deployments) */}}<div class="tbl">
+  <table>
+    <thead><tr><th>Workload</th><th>Status</th><th>Address</th><th>Tenant</th><th>Host</th><th>Deployed by</th><th>Deployed</th><th>Deployment ID</th></tr></thead>
+    <tbody>
+    {{range .Deployments}}<tr>
+      <td class="nowrap"><a class="primary" href="/ui/deployments/{{.DeploymentID}}">{{.Workload}}</a> <a class="chip" href="/ui/tenants/{{.TenantID}}/workloads/{{.Workload}}/logs" title="Logs of {{.Workload}}">Logs</a></td>
+      <td>{{template "status" .Status}}{{if .Error}}<div class="small bad-text" title="{{.Error}}">{{errSummary .Error}}</div>{{end}}</td>
+      <td class="mono">{{if .Endpoint.MagicDNS}}<a href="http://{{.Endpoint.MagicDNS}}/" rel="noreferrer">{{.Endpoint.MagicDNS}}</a> {{template "status" .Endpoint.Status}}{{if eq .Status "failed"}}<div class="small muted">node up; the deployment failed</div>{{end}}{{else}}<span class="muted">—</span>{{end}}</td>
+      <td class="mono"><a href="/ui/tenants/{{.TenantID}}">{{.TenantID}}</a></td>
+      <td class="mono"><a href="/ui/hosts/{{.Host}}">{{.Host}}</a></td>
+      <td>{{or .DeployedBy "—"}}</td>
+      <td class="small">{{since .CreatedAt}}</td>
+      <td class="mono muted">{{.DeploymentID}}</td>
+    </tr>{{else}}<tr><td colspan="8" class="empty">{{if .DepsHidden.Hidden}}No deployments are running ({{.DepsHidden.Hidden}}).{{else}}There are no deployments yet. Run <span class="mono">tw deploy</span> to create one.{{end}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  </div>{{end}}
+
+{{define "hosttable"}}{{/* . is []host */}}<div class="tbl">
+  <table>
+    <thead><tr><th>Host</th><th>Status</th><th>Last heartbeat</th><th>Nodes (live / capacity)</th><th>Offers</th><th>Pool</th><th>Push</th><th>Leases</th><th>Node ID</th></tr></thead>
+    <tbody>
+    {{range .}}<tr>
+      <td class="mono"><a class="primary" href="/ui/hosts/{{.HostID}}">{{.HostID}}</a>{{if .DNSName}}<div class="sub-line">{{.DNSName}}</div>{{end}}</td>
+      <td>{{template "status" .Status}}</td>
+      <td class="small">{{since .LastSeen}}</td>
+      <td class="mono">{{.LiveNodes}}/{{.CapacityNodes}}</td>
+      <td class="small">{{join .Tiers}}</td>
+      <td class="small">{{or .Pool "—"}}</td>
+      <td class="mono">{{.PushTransport}}</td>
+      <td class="mono">{{len .Leases}}</td>
+      <td class="mono muted" title="{{.NodeID}}">{{if .NodeID}}{{short .NodeID}}{{else}}—{{end}}</td>
+    </tr>{{else}}<tr><td colspan="9" class="empty">There are no hosts: add one with <span class="mono">tw host add</span>, then run tw-hostd on it.</td></tr>{{end}}
+    </tbody>
+  </table>
+  </div>{{end}}
+
+{{define "tenanttable"}}{{/* . is []tenant */}}<div class="tbl">
+  <table>
+    <thead><tr><th>Tailnet</th><th title="How mgmt gets node keys from this tailnet's control plane (oauth, headscale, …)">Mint mode</th><th>Max objects</th><th>Registrations / min</th><th>Effective / min</th><th title="Objects waiting for a node key (registration throttle)">Mint queue</th><th>Pool / tier</th><th>Created</th></tr></thead>
+    <tbody>
+    {{range .}}<tr>
+      <td class="mono"><a class="primary" href="/ui/tenants/{{.TenantID}}">{{.Tailnet}}</a><div class="sub-line">{{.TenantID}}</div></td>
+      <td class="mono">{{.MintMode}}</td>
+      <td class="mono">{{.MaxObjects}}</td>
+      <td class="mono">{{.RegistrationsPerMinute}}</td>
+      <td class="mono">{{printf "%.1f" .EffectiveRegistrationsPerMinute}}</td>
+      <td class="mono">{{.MintQueue}}</td>
+      <td class="small">{{or .Pool "—"}} / {{or .Tier "—"}}</td>
+      <td class="small">{{since .CreatedAt}}</td>
+    </tr>{{else}}<tr><td colspan="8" class="empty">There are no tenants yet.</td></tr>{{end}}
+    </tbody>
+  </table>
+  </div>{{end}}

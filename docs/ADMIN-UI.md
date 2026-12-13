@@ -55,7 +55,23 @@ are in [Browser-origin guard](#browser-origin-guard-csrf-dns-rebinding).
 
 ## Pages
 
-- **`/ui/` overview**: summary tiles (hosts online, deployments, tenants,
+A sidebar on every page lists the areas in groups: **Overview**;
+**Workloads** (Deployments, Objects); **Infrastructure** (Hosts, for
+admins only, and Tenants); **Governance** (Approvals, Audit log). The item
+for the page's area is marked current, including on its detail and logs
+pages. A caller who may only approve sees just Approvals. The sidebar's
+foot shows who you are connected as, your role, and whether the page is
+refreshing live. On a narrow screen the sidebar becomes a top bar. Detail
+pages carry breadcrumbs back to their list, and their page-level actions
+(**Logs**, **Open** the node's address) sit at the right of the title.
+Links navigate and buttons act: buttons are bordered or filled, links
+are in the accent colour (underlined in running text), and links that
+leave the console for a node's MagicDNS address carry a ↗.
+
+- **`/ui/deployments`**, **`/ui/hosts`** (admins), **`/ui/tenants`**: the
+  same deployments, hosts and tenants tables as the overview, each on its
+  own page (stopped deployments hidden unless `?all=1`).
+- **`/ui/` overview**: summary tiles (each opens its list page) (hosts online, deployments, tenants,
   objects with pending device deletes, and an audit tile only when the
   chain fails verification); then
   **deployments**, **hosts**, **tenants**, **objects** and **recent

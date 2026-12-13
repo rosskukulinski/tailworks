@@ -1,0 +1,15 @@
+{{define "content"}}
+<div class="page-head"><div>
+  <h1>Deployments</h1>
+  <p class="hint">The most recent deployment of each workload. Open one for its endpoint, objects and logs, or to undeploy it.</p>
+</div></div>
+
+{{range .Errors}}<div class="flash bad">{{.}}</div>{{end}}
+
+<section id="deployments" data-live="deployments">
+  <div class="sect-head"><div>
+    <h2>Workloads <span class="count">{{len .Deployments}}</span></h2>
+  </div>{{template "hidetoggle" .DepsHidden}}</div>
+  {{template "deptable" .}}
+</section>
+{{end}}

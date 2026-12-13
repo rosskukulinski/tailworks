@@ -49,6 +49,10 @@ func Handler(api *http.Client, baseURL string) http.Handler {
 	u := &ui{api: api, apiURL: strings.TrimSuffix(baseURL, "/"), pages: parsePages(), now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ui/{$}", u.overview)
+	// lists.go
+	mux.HandleFunc("GET /ui/deployments", u.deploymentsList)
+	mux.HandleFunc("GET /ui/hosts", u.hostsList)
+	mux.HandleFunc("GET /ui/tenants", u.tenantsList)
 	mux.HandleFunc("GET /ui/objects", u.objects) // search.go
 	mux.HandleFunc("GET /ui/objects/{id}", u.object)
 	mux.HandleFunc("POST /ui/objects/{id}/kill", u.killForm)
@@ -227,6 +231,9 @@ func parsePages() map[string]*template.Template {
 		"join":     func(s []string) string { return strings.Join(s, ", ") },
 		"pretty":   prettyJSON,
 		"describe": describe,
+		// nav.go: breadcrumbs and the sidebar's avatar letter.
+		"crumbs":  crumbs,
+		"initial": initial,
 		// errtext.go: a deployment error folded for display.
 		"errLines":   errLines,
 		"errSummary": errSummary,
@@ -251,7 +258,9 @@ func parsePages() map[string]*template.Template {
 	}
 	layout := template.Must(template.New("layout").Funcs(funcs).ParseFS(templateFS, "templates/layout.html"))
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"overview", "object", "objects", "deployment", "host", "tenant", "audit", "approvals", "logs", "error"} {
+	for _, name := range []string{"overview", "object", "objects", "deployment", "host", "tenant", "audit", "approvals", "logs", "error",
+		"deployments", "hosts", "tenants", // lists.go
+	} {
 		t := template.Must(layout.Clone())
 		pages[name] = template.Must(t.ParseFS(templateFS, "templates/"+name+".html"))
 	}
@@ -267,10 +276,13 @@ type base struct {
 	Flash    string // ?ok=
 	FlashErr string // ?err=
 	Now      string
+
+	// Nav is the sidebar item this page belongs to (nav.go).
+	Nav string
 }
 
 func (u *ui) base(r *http.Request, title string) base {
-	b := base{Title: title, Path: r.URL.Path, Now: stamp(u.now().UnixMilli())}
+	b := base{Title: title, Path: r.URL.Path, Now: stamp(u.now().UnixMilli()), Nav: navSection(r.URL.Path)}
 	if who, ok := r.Context().Value(whoKey{}).(whoAmI); ok {
 		b.Who = who
 	} else {

@@ -196,6 +196,52 @@ func TestAssetsAutoTrailingSlash(t *testing.T) {
 	c.status("/binding/nope", 404, "")
 }
 
+// TestAssetsHTMLRedirectEncoded: html_handling redirects keep the path
+// percent-encoded, so a file whose name holds "%", "?", "#" or non-ASCII
+// redirects to a URL that comes back to it (issue #1008).
+func TestAssetsHTMLRedirectEncoded(t *testing.T) {
+	odd := map[string]string{
+		"100%.html":         "pct",
+		"q?.html":           "qmark",
+		"a#b.html":          "hash",
+		"caf\u00e9.html":    "cafe",
+		"\u65e5/index.html": "sun",
+	}
+	for _, tc := range []struct {
+		mode  string
+		cases [][3]string
+	}{
+		{"auto-trailing-slash", [][3]string{
+			{"/100%25.html", "/100%25", "pct"},
+			{"/q%3F.html", "/q%3F", "qmark"},
+			{"/a%23b.html", "/a%23b", "hash"},
+			{"/caf%C3%A9.html", "/caf%C3%A9", "cafe"},
+			{"/%E6%97%A5/index.html", "/%E6%97%A5/", "sun"},
+			{"/100%25.html?x=1", "/100%25?x=1", "pct"},
+		}},
+		{"drop-trailing-slash", [][3]string{
+			{"/100%25.html", "/100%25", "pct"},
+			{"/q%3F.html", "/q%3F", "qmark"},
+			{"/a%23b.html", "/a%23b", "hash"},
+			{"/%E6%97%A5/index.html", "/%E6%97%A5", "sun"},
+		}},
+		{"force-trailing-slash", [][3]string{
+			{"/100%25.html", "/100%25/", "pct"},
+			{"/q%3F.html", "/q%3F/", "qmark"},
+			{"/a%23b.html", "/a%23b/", "hash"},
+			{"/%E6%97%A5", "/%E6%97%A5/", "sun"},
+		}},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			c := startAssetsWith(t, "", map[string]any{"directory": "public", "html_handling": tc.mode}, odd)
+			for _, rc := range tc.cases {
+				c.redirect(rc[0], rc[1])
+				c.file(rc[1], rc[2], "") // the Location comes back to the file
+			}
+		})
+	}
+}
+
 // TestAssets404PageWorkerFirst: run_worker_first patterns,
 // drop-trailing-slash, and 404-page through env.ASSETS.
 func TestAssets404PageWorkerFirst(t *testing.T) {
@@ -330,7 +376,7 @@ const testHeaders = `/*
 // run_worker_first paths.
 func TestAssetsRedirects(t *testing.T) {
 	c := startAssetsWith(t, assetsWorker, map[string]any{"directory": "public", "binding": "ASSETS", "run_worker_first": []string{"/api/*"}},
-		map[string]string{"_redirects": testRedirects + "/api/x /never\n"})
+		map[string]string{"_redirects": testRedirects + "/api/x /never\n/strip/* /:splat 302\n"})
 	cases := []struct {
 		path, loc string
 		code      int
@@ -342,6 +388,9 @@ func TestAssetsRedirects(t *testing.T) {
 		{"/u/42/card?x=1", "/people/42?tab=card", 302},
 		{"/ext/a/b", "https://example.com/a/b", 302},
 		{"/about", "/never", 301},
+		// A splat over an empty segment must not make //host (#1007).
+		{"/strip//evil.example/x", "/evil.example/x", 302},
+		{"/strip//evil.example/x?q=1", "/evil.example/x?q=1", 302},
 	}
 	for _, k := range cases {
 		if r := c.get(k.path); r.code != k.code || r.h.Get("location") != k.loc {

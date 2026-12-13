@@ -128,11 +128,21 @@ function fill(s, groups) {
   return s.replace(/:([A-Za-z][A-Za-z0-9_]*)/g, (m, n) => (groups && groups[n] !== undefined ? groups[n] : m));
 }
 
+// onSite collapses runs of / and \ in a path destination's path part
+// (before any ?) to one /, as Cloudflare does, so a capture that starts
+// with / (a splat over an empty segment) can't make it //host/...: a
+// protocol-relative URL, an open redirect. External destinations keep theirs.
+function onSite(to) {
+  if (!to.startsWith("/")) return to;
+  const q = to.includes("?") ? to.indexOf("?") : to.length;
+  return to.slice(0, q).replace(/[\/\\]+/g, "/") + to.slice(q);
+}
+
 // matchRedirect is the first _redirects rule matching rawPath, if any.
 function matchRedirect(rawPath) {
   for (const r of REDIRECTS) {
     const m = r.rx.exec(rawPath);
-    if (m) return { to: fill(r.to, m.groups), status: r.status };
+    if (m) return { to: onSite(fill(r.to, m.groups)), status: r.status };
   }
   return null;
 }
@@ -157,12 +167,15 @@ function applyHeaders(h, rawPath) {
   for (const [k, v] of custom) h.set(k, v);
 }
 
+// encodePath percent-encodes a decoded path segment by segment.
+const encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+
 async function serveFile(req, env, file, status, rawPath) {
   const etag = '"' + MANIFEST[file] + '"';
   const h = new Headers({ "content-type": contentType(file), etag, "cache-control": "public, max-age=0, must-revalidate" });
   applyHeaders(h, rawPath);
   if (status === 200 && etagMatches(req.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers: h });
-  const r = await env.FILES.fetch("http://assets" + file.split("/").map(encodeURIComponent).join("/"));
+  const r = await env.FILES.fetch("http://assets" + encodePath(file));
   if (!r.ok) return new Response("asset unavailable", { status: 500 });
   if (r.headers.get("content-length")) h.set("content-length", r.headers.get("content-length"));
   return new Response(req.method === "HEAD" ? null : r.body, { status, headers: h });
@@ -208,7 +221,12 @@ export default {
     }
     const r = resolve(p);
     if (r?.serve) return serveFile(req, env, r.serve, 200, raw);
-    if (r?.redirect) return redirect(url, r.redirect);
+    // resolve works on the decoded path, so its redirect target is
+    // re-encoded segment by segment, as Cloudflare's asset worker does
+    // (encodePath): "%", "?", "#" and non-ASCII in a file name stay
+    // escaped (issue #1008). _redirects destinations are not: the tenant
+    // writes those already encoded.
+    if (r?.redirect) return redirect(url, encodePath(r.redirect));
     // A miss. With a Worker, the router hands it to the Worker, except a
     // browser navigation in single-page-application mode, which gets
     // index.html (Cloudflare's assets_navigation_prefers_asset_serving).

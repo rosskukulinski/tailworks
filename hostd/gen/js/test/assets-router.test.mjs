@@ -17,9 +17,12 @@
 //   - placeholder and splat captures round-trip into the destination;
 //   - a Location never carries CR or LF; ETag / If-None-Match as documented.
 //
-// Findings (issues #1007 and #1008) are gated: TW_FUZZ_STRICT=1 fails
-// them, by default they are reported as diagnostics so make test stays
-// green, as the Go fuzz harnesses do (security/audit-2026-12/fuzzing.md §2).
+// Open findings are gated: TW_FUZZ_STRICT=1 fails them, by default they
+// are reported as diagnostics so make test stays green, as the Go fuzz
+// harnesses do (security/audit-2026-12/fuzzing.md §2). None is open now:
+// the fixed findings (issue #1007, a path destination stays on this site;
+// issue #1008, html_handling redirects keep the path encoded) are plain
+// assertions.
 //
 // The rules' regexps are compiled here as hostd/bundle/assetrules.go
 // compilePattern does; the fixture of the Go ↔ JS differential
@@ -314,6 +317,14 @@ async function run(sc, cfg = sc.cfg) {
 // left to right; anything else stays.
 const fillModel = (s, groups) => s.replace(/:([A-Za-z][A-Za-z0-9_]*)/g, (m, n) => (groups && n in groups ? groups[n] : m));
 
+// destModel: a filled _redirects destination. A path destination's runs of
+// / and \ before any ? collapse to one /, as on Cloudflare (issue #1007).
+function destModel(to) {
+  if (!to.startsWith("/")) return to;
+  const q = to.includes("?") ? to.indexOf("?") : to.length;
+  return to.slice(0, q).replace(/[\/\\]+/g, "/") + to.slice(q);
+}
+
 function firstRedirect(cfg, rawPath) {
   for (const r of cfg.redirects) {
     const m = new RegExp(r.re).exec(rawPath);
@@ -451,7 +462,7 @@ test("run_worker_first, then the first matching redirect rule, with the destinat
         }
         const fr = firstRedirect(sc.cfg, raw);
         if (!fr) continue;
-        const to = fillModel(fr.rule.to, fr.groups);
+        const to = destModel(fillModel(fr.rule.to, fr.groups));
         if (fr.rule.status !== 200) {
           assert.equal(o.status, fr.rule.status, `${raw}: rule ${fr.rule.from} -> ${fr.rule.to} ${fr.rule.status}`);
           assert.equal(o.headers.location, to.includes("?") ? to : to + o.url.search, `${raw}: Location`);
@@ -501,7 +512,7 @@ test("placeholder and splat captures round-trip into the destination, substitute
         const r = await router({}, cfg);
         const res = await r.fetch(new Request("http://assets.test" + filled.path), filesEnv({}, []), { props: {} });
         assert.equal(res.status, status, `${p.from} on ${filled.path}`);
-        assert.equal(res.headers.get("location"), "/r/" + p.names.map((n) => filled.values[n]).join("/"), `${p.from} on ${filled.path}`);
+        assert.equal(res.headers.get("location"), destModel("/r/" + p.names.map((n) => filled.values[n]).join("/")), `${p.from} on ${filled.path}`);
       },
     ),
     { numRuns: RUNS * 3 },
@@ -549,8 +560,6 @@ test("ETag: If-None-Match with the file's ETag, W/ it, or * gives 304; another v
   );
 });
 
-// --- findings -------------------------------------------------------------------
-
 test("a redirect to a path destination stays on this site", async () => {
   await fc.assert(
     fc.asyncProperty(scenarioArb, async (sc) => {
@@ -561,25 +570,26 @@ test("a redirect to a path destination stays on this site", async () => {
         if (!fr || !fr.rule.to.startsWith("/")) continue;
         const loc = o.headers.location;
         const u = tryURL(loc, o.url);
-        gate(u !== null && u.origin === o.url.origin, "path-destination-off-site", `rule ${fr.rule.from} -> ${fr.rule.to}: ${o.url.pathname} redirects to ${loc} (issue #1007)`);
+        assert.ok(u !== null && u.origin === o.url.origin, `rule ${fr.rule.from} -> ${fr.rule.to}: ${o.url.pathname} redirects to ${loc}`);
       }
     }),
     { numRuns: RUNS },
   );
 });
 
-// Committed example (issue #1007): with a splat capture starting with "/",
-// a path destination becomes protocol-relative and sends the browser
-// off-site. Cloudflare's rules engine collapses runs of slashes in a
-// relative destination after substitution; assets.js does not.
-test("finding: a splat starting with a slash makes a path destination protocol-relative", async () => {
+// Committed example (issue #1007): a splat capture starting with "/" must
+// not make a path destination protocol-relative (//host/...), which would
+// send the browser off-site. As on Cloudflare, runs of slashes collapse.
+test("a splat starting with a slash does not make a path destination protocol-relative", async () => {
   const cfg = { htmlHandling: "none", notFound: "none", runWorkerFirst: false, assetsOnly: true, redirects: [{ from: "/docs/*", re: "^/docs/(?<splat>.*)$", to: "/:splat", status: 302 }], headers: [] };
   const r = await router({}, cfg);
   const res = await r.fetch(new Request("http://assets.test/docs//evil.example/x"), filesEnv({}, []), { props: {} });
   assert.equal(res.status, 302);
   const loc = res.headers.get("location");
-  gate(!loc.startsWith("//"), "path-destination-off-site", `/docs//evil.example/x redirects to ${loc} (issue #1007)`);
+  assert.equal(loc, "/evil.example/x");
 });
+
+// --- findings -------------------------------------------------------------------
 
 // html_handling may redirect twice (drop-trailing-slash: /x.html/ -> /x.html
 // -> /x), so the chain is followed; it must end at a file.
@@ -593,50 +603,66 @@ test("an html_handling redirect chain ends at a file", async () => {
       for (const o of out) {
         if (!isRedirect(o) || o.q.method !== "GET") continue;
         const f = await follow(r, env, o.url, { props: { router: sc.routerMode } });
-        gate(!f.broken && f.res.status === 200, "html-redirect-dead-end", `${f.chain.join(" -> ")} answers ${f.res.status} (issue #1008)`);
+        assert.ok(!f.broken && f.res.status === 200, `${f.chain.join(" -> ")} answers ${f.res.status} (issue #1008)`);
       }
     }),
     { numRuns: RUNS },
   );
 });
 
-// Committed example (issue #1008): html_handling redirects carry the
-// decoded path, so a file whose name holds "%", "?" or "#" redirects to a
-// URL that does not come back to it.
-test("finding: html_handling redirects emit the decoded path", async () => {
-  const manifest = { "/100%.html": "a".repeat(32), "/q?.html": "b".repeat(32), "/a#b.html": "c".repeat(32) };
-  const cfg = { htmlHandling: "auto-trailing-slash", notFound: "none", runWorkerFirst: false, assetsOnly: true, redirects: [], headers: [] };
-  const r = await router(manifest, cfg);
-  const env = filesEnv(manifest, []);
-  for (const [p, want] of [
+// Regression (issue #1008): html_handling works on the decoded path, and
+// its redirect target is re-encoded segment by segment (as Cloudflare's
+// asset worker does), so a file whose name holds "%", "?", "#" or
+// non-ASCII redirects to a URL that comes back to it, with the request's
+// query kept. Before the fix the Location was the decoded name (/100%,
+// /q?, /a#b), and a name outside Latin-1 made Node's Headers throw.
+const ODD = {
+  "/100%.html": "a".repeat(32),
+  "/q?.html": "b".repeat(32),
+  "/a#b.html": "c".repeat(32),
+  "/caf\u00e9.html": "d".repeat(32),
+  "/\u65e5/index.html": "e".repeat(32),
+};
+const ODD_REDIRECTS = {
+  "auto-trailing-slash": [
     ["/100%25.html", "/100%25"],
     ["/q%3F.html", "/q%3F"],
     ["/a%23b.html", "/a%23b"],
-  ]) {
-    const res = await r.fetch(new Request("http://assets.test" + p), env, { props: {} });
-    assert.equal(res.status, 307, p);
-    const loc = res.headers.get("location");
-    const hop = await r.fetch(new Request(new URL(loc, "http://assets.test")), env, { props: {} });
-    gate(loc === want && hop.status === 200, "html-redirect-dead-end", `${p} redirects to ${loc} (want ${want}), which answers ${hop.status} (issue #1008)`);
-  }
-});
-
-// Committed example (issue #1008): the same redirect for a file name
-// outside Latin-1.
-// workerd sends the decoded name as raw UTF-8 in the Location (browsers
-// tolerate it); Node's Headers, a WebIDL ByteString, throw a TypeError.
-// A percent-encoded Location would be ASCII in both.
-test("finding: a non-ASCII file name's html_handling redirect is not percent-encoded", async () => {
-  const manifest = { "/\u65e5/index.html": "d".repeat(32) };
-  const cfg = { htmlHandling: "auto-trailing-slash", notFound: "none", runWorkerFirst: false, assetsOnly: true, redirects: [], headers: [] };
-  const r = await router(manifest, cfg);
-  let loc = null;
-  let err = null;
-  try {
-    const res = await r.fetch(new Request("http://assets.test/%E6%97%A5/index.html"), filesEnv(manifest, []), { props: {} });
-    loc = res.headers.get("location");
-  } catch (e) {
-    err = e;
-  }
-  gate(loc === "/%E6%97%A5/", "html-redirect-dead-end", `/%E6%97%A5/index.html: ${err ? `the router threw ${err.name}: ${err.message}` : `Location ${loc}`} (issue #1008)`);
-});
+    ["/caf%C3%A9.html", "/caf%C3%A9"],
+    ["/caf%c3%a9.html", "/caf%C3%A9"],
+    ["/%E6%97%A5/index.html", "/%E6%97%A5/"],
+    ["/%E6%97%A5", "/%E6%97%A5/"],
+    ["/100%25.html?x=1", "/100%25?x=1"],
+  ],
+  "drop-trailing-slash": [
+    ["/100%25.html", "/100%25"],
+    ["/q%3F.html", "/q%3F"],
+    ["/a%23b.html", "/a%23b"],
+    ["/caf%C3%A9.html", "/caf%C3%A9"],
+    ["/%E6%97%A5/index.html", "/%E6%97%A5"],
+    ["/%E6%97%A5/", "/%E6%97%A5"],
+  ],
+  "force-trailing-slash": [
+    ["/100%25.html", "/100%25/"],
+    ["/q%3F", "/q%3F/"],
+    ["/a%23b.html", "/a%23b/"],
+    ["/caf%C3%A9.html", "/caf%C3%A9/"],
+    ["/%E6%97%A5/index.html", "/%E6%97%A5/"],
+    ["/%E6%97%A5", "/%E6%97%A5/"],
+  ],
+};
+for (const [mode, cases] of Object.entries(ODD_REDIRECTS)) {
+  test(`html_handling ${mode} redirects keep the path percent-encoded`, async () => {
+    const cfg = { htmlHandling: mode, notFound: "none", runWorkerFirst: false, assetsOnly: true, redirects: [], headers: [] };
+    const r = await router(ODD, cfg);
+    const env = filesEnv(ODD, []);
+    for (const [p, want] of cases) {
+      const res = await r.fetch(new Request("http://assets.test" + p), env, { props: {} });
+      assert.equal(res.status, 307, p);
+      const loc = res.headers.get("location");
+      assert.equal(loc, want, p);
+      const hop = await r.fetch(new Request(new URL(loc, "http://assets.test")), env, { props: {} });
+      assert.equal(hop.status, 200, `${p} -> ${loc}`);
+    }
+  });
+}

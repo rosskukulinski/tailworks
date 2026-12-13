@@ -1155,13 +1155,15 @@ host may read only its own `{id}`.
 
 `ReportHostStatus` · role **host** · audited: no
 
-Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-matches). The reply lists the leases that are no longer held
-(`revoke`) and the objects killed in the last 10 min in namespaces
-this host holds (`revokeObjects`; they repeat until the window passes,
-so the host's kill must be idempotent). Replaces
-`POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+Every second. Renews the host lease (TTL 10 s) and every namespace
+lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+still matches; one statement for all of them). The reply lists the
+leases that are no longer held (`revoke`), the objects killed in the
+last 10 min in namespaces this host holds (`revokeObjects`; they
+repeat until the window passes, so the host's kill must be
+idempotent) and `assignmentsVersion`, which lets a host whose
+assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -4480,6 +4482,7 @@ Enum: `pending`, `live`, `stale`, `draining`
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `assignmentsChanged` | boolean | no | A hint to re-list assignments (set when a push could not be delivered). |
+| `assignmentsVersion` | string | no | Identifies the host's assignments (issue #898): it changes when a deployment joins or leaves them or a lease changes epoch, and only then. A host whose last `GET /v1/hosts/{id}/assignments` was answered at this version has nothing new to list; hostd still lists every 10 heartbeats, and whenever a push or a failed heartbeat asks for it. Opaque: compare for equality. Absent from an older mgmt: list every time. |
 | `purgeDOStorage` | array of `WorkloadPurge` | no | Workloads (`tw undeploy --purge-storage`) whose Durable Object storage this host must delete (`do/`, `do.img`, `do.epoch`, and the workload's DO replication data in the bucket); repeated until the host reports them in `purgedDOStorage`. |
 | `purgeTenants` | array of string | no | Deleted tenants whose local state this host must remove (`tenants/<id>/`, R2 blobs); repeated until the host reports them in `purgedTenants`. |
 | `purgeWorkloads` | array of `WorkloadPurge` | no | Forgotten workloads (`tw undeploy --forget`) whose local state this host must remove: `tenants/<tenant>/workloads/<workload>/` and the workload's DO replication data in the bucket; repeated until the host reports them in `purgedWorkloads`. |

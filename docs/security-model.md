@@ -433,8 +433,9 @@ is `429 rate_limited` ([limits.md](limits.md#management-api)).
   webhook reaches public addresses only (loopback, private, link-local,
   CGNAT and the machine's own addresses are refused before any connection,
   on the address actually dialled), and a tailnet name must resolve to a
-  tailnet node other than mgmt's own. `tw notify test` says only `refused
-  by policy`, `unreachable` or the HTTP status. The operator allows a LAN
+  tailnet node other than mgmt's own, reached through mgmt's node only
+  (never the host's network). `tw notify test` says only `refused by
+  policy`, `unreachable` or the HTTP status. The operator allows a LAN
   notifier with `tw up --webhook-allow <cidr>`.
 
 ## Trust boundaries

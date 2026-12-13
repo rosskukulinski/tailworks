@@ -135,13 +135,18 @@ type Config struct {
 
 	// Webhook egress (webhook_dial.go, ADR-047 §5): WebhookAllow lists the
 	// networks a tenant's webhook may be delivered to although the default
-	// policy refuses them (tw-mgmt -webhook-allow); TailnetIPs are mgmt's
-	// own node's addresses, never a webhook target; TailnetResolve
-	// resolves a tailnet name to the addresses TailnetDial reaches (nil: a
-	// tailnet name is unreachable as a webhook target).
-	WebhookAllow   []netip.Prefix
-	TailnetIPs     []netip.Addr
-	TailnetResolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	// policy refuses them (tw-mgmt -webhook-allow). A webhook to a tailnet
+	// name or address is resolved by TailnetResolve and dialled by
+	// TailnetOnlyDial, through mgmt's node only: not TailnetDial, which
+	// dials an address that is no peer on the host's network. Without
+	// TailnetOnlyDial it is resolved and checked like any other name, on
+	// the host's network. TailnetSelf lists mgmt's own node's addresses
+	// (its tailnet IPs, AllowedIPs and hosted Services' VIPs), never a
+	// webhook target.
+	WebhookAllow    []netip.Prefix
+	TailnetResolve  func(ctx context.Context, host string) ([]netip.Addr, error)
+	TailnetOnlyDial func(ctx context.Context, network, addr string) (net.Conn, error)
+	TailnetSelf     func(ctx context.Context) ([]netip.Prefix, error)
 }
 
 // Mgmt is tw-mgmt's core: tenants, deployments, objects, the mint broker

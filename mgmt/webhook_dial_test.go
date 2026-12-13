@@ -57,10 +57,12 @@ func TestWebhookDialPolicy(t *testing.T) {
 	if sink.count() != 0 {
 		t.Fatalf("the loopback sink got %d requests", sink.count())
 	}
-	// This machine's own address, public or not, and mgmt's own tailnet
-	// address (even reached by a name on the host's network).
+	// This machine's own address, public or not, and mgmt's own node: its
+	// tailnet address and the VIP of a Service it hosts (even reached by a
+	// name on the host's network).
 	e.m.webhooks.hostAddrs = func() []netip.Addr { return []netip.Addr{netip.MustParseAddr("203.0.113.7")} }
-	e.m.webhooks.tailnetIPs = []netip.Addr{netip.MustParseAddr("100.111.0.1")}
+	own := []netip.Prefix{netip.MustParsePrefix("100.111.0.1/32"), netip.MustParsePrefix("100.111.0.50/32")}
+	e.m.webhooks.tailnetSelf = func(context.Context) ([]netip.Prefix, error) { return own, nil }
 	e.m.webhooks.lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
 		if host == "mgmt.example.test" {
 			return []netip.Addr{netip.MustParseAddr("100.111.0.1")}, nil
@@ -78,18 +80,26 @@ func TestWebhookDialPolicy(t *testing.T) {
 	if res := e.m.deliver(context.Background(), Webhook{URL: srv.URL + "/hook"}, testEvent); !res.Delivered || res.Status != 200 || sink.count() != 1 {
 		t.Fatalf("allowed: %+v (%d requests)", res, sink.count())
 	}
-	for _, u := range []string{"http://100.111.0.1/", "http://mgmt.example.test/v1/tenants"} {
-		if res := e.m.deliver(context.Background(), Webhook{URL: u}, testEvent); res.Error != webhookRefused {
+	for _, u := range []string{"http://100.111.0.1/", "http://100.111.0.50/", "http://mgmt.example.test/v1/tenants"} {
+		if res := e.m.deliver(context.Background(), Webhook{URL: u}, testEvent); res.Error != webhookRefused || !strings.Contains(res.detail, "mgmt's own tailnet node") {
 			t.Errorf("%s with 100.64.0.0/10 allowed: %+v", u, res)
 		}
 	}
+	// So is the Tailscale service address, which this machine's own
+	// Tailscale client would answer.
+	if res := e.m.deliver(context.Background(), Webhook{URL: "http://100.100.100.100/"}, testEvent); res.Error != webhookRefused || !strings.Contains(res.detail, "Tailscale service address") {
+		t.Errorf("100.100.100.100 with 100.64.0.0/10 allowed: %+v", res)
+	}
 	// The dialer's Control checks the connect address once more (dial only
 	// ever hands it checked addresses; this is the second line).
-	if err := e.m.webhooks.control("tcp", "10.0.0.5:80", nil); !errors.Is(err, errWebhookRefused) {
+	if err := e.m.webhooks.control("10.0.0.5:80", nil); !errors.Is(err, errWebhookRefused) {
 		t.Errorf("control(10.0.0.5): %v", err)
 	}
-	if err := e.m.webhooks.control("tcp", "203.0.113.7:80", nil); err != nil {
+	if err := e.m.webhooks.control("203.0.113.7:80", nil); err != nil {
 		t.Errorf("control(allowed 203.0.113.7): %v", err)
+	}
+	if err := e.m.webhooks.control("100.111.0.1:80", own); !errors.Is(err, errWebhookRefused) {
+		t.Errorf("control(mgmt's own 100.111.0.1): %v", err)
 	}
 }
 
@@ -139,31 +149,48 @@ func TestWebhookHostnamePolicy(t *testing.T) {
 }
 
 // TestWebhookTailnetPath (#878): a tailnet name (one label, *.ts.net) or
-// address goes through mgmt's own node, after mgmt resolved it with the
-// node's resolver and checked every answer: it must be a tailnet address,
-// and not mgmt's own. A one-label name the tailnet's DNS answers with a
-// LAN address (tsnet's dial would otherwise send it to the host's network)
-// is refused, and so is mgmt's own node by any name, allowlist or not.
+// address goes through mgmt's own node (Config.TailnetOnlyDial, never
+// TailnetDial), after mgmt resolved it with the node's resolver and
+// checked every answer: it must be a tailnet address, not mgmt's own node
+// (its addresses, a Service VIP it hosts), not the Tailscale service
+// address, and not this machine's own Tailscale client unless the operator
+// allowed it. A one-label name the tailnet's DNS answers with a LAN
+// address is refused (tsnet's dial would send it to the host's network),
+// and so is any other name that resolves to a tailnet address (on the
+// host's network this machine's Tailscale client would carry it).
 func TestWebhookTailnetPath(t *testing.T) {
 	t.Parallel()
 	sink, srv := newSink(t)
 	var mu sync.Mutex
 	var dialed []string
 	e := newTestEnvWith(t, func(c *Config) {
-		c.TailnetIPs = []netip.Addr{netip.MustParseAddr("100.111.0.1"), netip.MustParseAddr("fd7a:115c:a1e0::1")}
-		c.WebhookAllow = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10")} // doesn't open mgmt's own node
-		c.TailnetDial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c.TailnetSelf = func(context.Context) ([]netip.Prefix, error) {
+			return []netip.Prefix{
+				netip.MustParsePrefix("100.111.0.1/32"),
+				netip.MustParsePrefix("fd7a:115c:a1e0::1/128"),
+				netip.MustParsePrefix("100.111.0.50/32"), // the VIP of svc:tw-mgmt, which this replica hosts
+			}, nil
+		}
+		c.TailnetOnlyDial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			mu.Lock()
 			dialed = append(dialed, addr)
 			mu.Unlock()
 			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		}
+		c.TailnetDial = func(context.Context, string, string) (net.Conn, error) {
+			t.Error("a webhook used TailnetDial (tsnet.Server.Dial), which can leave through the host's network")
+			return nil, errors.New("not for webhooks")
 		}
 		c.TailnetResolve = func(_ context.Context, host string) ([]netip.Addr, error) {
 			switch host {
 			case "chat-bot", "chat-bot.t.ts.net":
 				return []netip.Addr{netip.MustParseAddr("100.111.0.2")}, nil
 			case "tw-mgmt", "tw-mgmt.t.ts.net":
+				return []netip.Addr{netip.MustParseAddr("100.111.0.50")}, nil
+			case "tw-mgmt-1":
 				return []netip.Addr{netip.MustParseAddr("100.111.0.1")}, nil
+			case "my-laptop": // this machine's own Tailscale client
+				return []netip.Addr{netip.MustParseAddr("100.111.0.9")}, nil
 			case "printer": // not a tailnet node: the tailnet's DNS forwarded it
 				return []netip.Addr{netip.MustParseAddr("192.168.1.50")}, nil
 			case "both":
@@ -172,7 +199,33 @@ func TestWebhookTailnetPath(t *testing.T) {
 			return nil, errors.New("no such host")
 		}
 	})
-	for _, u := range []string{"http://tw-mgmt/v1/tenants", "http://tw-mgmt.t.ts.net/ui", "http://100.111.0.1/", "http://[fd7a:115c:a1e0::1]:80/", "http://printer/", "http://both/"} {
+	e.m.webhooks.hostAddrs = func() []netip.Addr {
+		return []netip.Addr{netip.MustParseAddr("192.168.1.20"), netip.MustParseAddr("100.111.0.9")}
+	}
+	// A name outside the tailnet that resolves to a tailnet address: on the
+	// host's network this machine's own Tailscale client would carry it.
+	e.m.webhooks.lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if host == "notifier.corp.example" {
+			return []netip.Addr{netip.MustParseAddr("100.111.0.2")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	refused := []string{
+		"http://tw-mgmt/v1/tenants",
+		"http://tw-mgmt.t.ts.net/ui",
+		"http://tw-mgmt-1/v1/tenants",
+		"http://100.111.0.1/",
+		"http://100.111.0.50/",
+		"http://[fd7a:115c:a1e0::1]:80/",
+		"http://100.100.100.100/",
+		"http://[fd7a:115c:a1e0::53]/",
+		"http://printer/",
+		"http://both/",
+		"http://notifier.corp.example/hook",
+		"http://my-laptop:8080/hook",
+		"http://100.111.0.9:8080/hook",
+	}
+	for _, u := range refused {
 		res := e.m.deliver(context.Background(), Webhook{URL: u}, testEvent)
 		if res.Delivered || res.Error != webhookRefused {
 			t.Errorf("%s: %+v", u, res)
@@ -187,13 +240,8 @@ func TestWebhookTailnetPath(t *testing.T) {
 	if n != 0 || sink.count() != 0 {
 		t.Fatalf("refused targets were dialled: %v (%d requests)", dialed, sink.count())
 	}
-	for u, want := range map[string]string{
-		"http://chat-bot/hook":                 "100.111.0.2:80",
-		"https://chat-bot.t.ts.net:8443/hook":  "100.111.0.2:8443",
-		"http://100.111.0.2:8080/hook":         "100.111.0.2:8080",
-		"http://[fd7a:115c:a1e0::2]/hook":      "[fd7a:115c:a1e0::2]:80",
-		"http://100.111.0.2/hook?token=s3cret": "100.111.0.2:80",
-	} {
+	deliver := func(u, want string) {
+		t.Helper()
 		mu.Lock()
 		dialed = nil
 		mu.Unlock()
@@ -206,11 +254,70 @@ func TestWebhookTailnetPath(t *testing.T) {
 			if res.Delivered || res.Error != webhookUnreachable || len(got) != 1 || got[0] != want {
 				t.Errorf("%s: %+v dialed %v", u, res, got)
 			}
-			continue
+			return
 		}
 		if !res.Delivered || len(got) != 1 || got[0] != want {
 			t.Errorf("%s: %+v dialed %v, want %s", u, res, got, want)
 		}
+	}
+	for u, want := range map[string]string{
+		"http://chat-bot/hook":                 "100.111.0.2:80",
+		"https://chat-bot.t.ts.net:8443/hook":  "100.111.0.2:8443",
+		"http://100.111.0.2:8080/hook":         "100.111.0.2:8080",
+		"http://[fd7a:115c:a1e0::2]/hook":      "[fd7a:115c:a1e0::2]:80",
+		"http://100.111.0.2/hook?token=s3cret": "100.111.0.2:80",
+	} {
+		deliver(u, want)
+	}
+
+	// The operator allows the tailnet range: this machine's own Tailscale
+	// client is reached; mgmt's own node and the Tailscale service address
+	// still aren't, and a tailnet name still can't lead to the LAN.
+	e.m.webhooks.allow = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48"), netip.MustParsePrefix("192.168.0.0/16")}
+	deliver("http://my-laptop:8080/hook", "100.111.0.9:8080")
+	for _, u := range refused[:len(refused)-2] {
+		if res := e.m.deliver(context.Background(), Webhook{URL: u}, testEvent); res.Error != webhookRefused {
+			t.Errorf("%s with the tailnet range allowed: %+v", u, res)
+		}
+	}
+}
+
+// TestWebhookTailnetSelfFails (#878): when mgmt can't read its own node's
+// addresses, a webhook to a tailnet address is not delivered (unreachable,
+// the error in the log) rather than delivered unchecked; a webhook to any
+// other address doesn't depend on it.
+func TestWebhookTailnetSelfFails(t *testing.T) {
+	t.Parallel()
+	sink, srv := newSink(t)
+	var dialed int
+	var mu sync.Mutex
+	e := newTestEnvWith(t, func(c *Config) {
+		allowLoopbackWebhooks(c)
+		c.TailnetSelf = func(context.Context) ([]netip.Prefix, error) { return nil, errors.New("localapi: status: EOF") }
+		c.TailnetOnlyDial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			mu.Lock()
+			dialed++
+			mu.Unlock()
+			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		}
+		c.TailnetResolve = func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("100.111.0.2")}, nil
+		}
+	})
+	for _, u := range []string{"http://chat-bot/hook", "http://100.111.0.2/hook"} {
+		res := e.m.deliver(context.Background(), Webhook{URL: u}, testEvent)
+		if res.Delivered || res.Error != webhookUnreachable || !strings.Contains(res.detail, "own tailnet addresses") {
+			t.Errorf("%s: %+v", u, res)
+		}
+	}
+	mu.Lock()
+	n := dialed
+	mu.Unlock()
+	if n != 0 || sink.count() != 0 {
+		t.Fatalf("dialled %d times, %d requests", n, sink.count())
+	}
+	if res := e.m.deliver(context.Background(), Webhook{URL: srv.URL + "/hook"}, testEvent); !res.Delivered || sink.count() != 1 {
+		t.Fatalf("the host-network webhook: %+v (%d requests)", res, sink.count())
 	}
 }
 

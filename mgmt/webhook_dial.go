@@ -12,22 +12,38 @@ package mgmt
 // it would be a port scanner too.
 //
 // So by default a webhook reaches a public internet address, over the
-// host's network, or a tailnet address that is not mgmt's own node, over
-// mgmt's node. Everything else is refused before any connection is made,
-// on the address actually dialled: a name is resolved here, every answer
-// is checked, the whole name is refused if one answer is, and only the
-// checked addresses are dialled (the dialer's Control checks the connect
-// address once more). A tailnet name is resolved by the node's own
-// resolver (Config.TailnetResolve): tsnet's dial would otherwise fall back
-// to the host's resolver and dial the answer on the host's network.
-// Redirects are never followed. The classes refused on the host's network
-// are netd's (netd/publicip, the SSRF guard of B11: one classifier, so the
-// two guards can't disagree) plus this machine's own addresses.
+// host's network, or a tailnet address that is not mgmt's own node,
+// through mgmt's node. Everything else is refused before any connection
+// is made, on the address actually dialled: a name is resolved here, every
+// answer is checked, the whole name is refused if one answer is, and only
+// the checked addresses are dialled. Redirects are never followed.
 //
-// An operator who runs a notifier on the LAN re-enables those networks
-// with tw-mgmt -webhook-allow (tw up --webhook-allow), a list of CIDRs.
-// It applies to the host's network only: mgmt's own tailnet addresses are
-// never a webhook target.
+//   - The host's network: netd's classes (netd/publicip, the SSRF guard of
+//     B11: one classifier, so the two guards can't disagree) and this
+//     machine's own addresses are refused, and the dialer's Control checks
+//     the connect address once more.
+//   - The tailnet: the name is resolved by the node's own resolver
+//     (Config.TailnetResolve), every answer must be a tailnet address, and
+//     the connection is made through the node only (Config.TailnetOnlyDial).
+//     Not tsnet.Server.Dial (Config.TailnetDial), which asks the host's
+//     resolver for a name MagicDNS doesn't know and dials an address that
+//     is no peer of the node on the host's network, where a 100.x address
+//     is the CGNAT network or this machine's own Tailscale client. Refused
+//     there too: this machine's own addresses (its own Tailscale
+//     client's). A tailnet address is never dialled on the host's network
+//     (a name outside the tailnet that resolves to one), allowlist or not.
+//
+// mgmt's own node (Config.TailnetSelf: its addresses and the VIPs of the
+// Tailscale Services it hosts, which its netstack delivers to mgmt's own
+// listeners with mgmt as the caller) is refused on both paths, and so is
+// the Tailscale service address (100.100.100.100), which the dialling node
+// (mgmt's, or this machine's Tailscale client) answers itself.
+//
+// An operator who runs a notifier on the LAN or on this machine re-enables
+// those addresses with tw-mgmt -webhook-allow (tw up --webhook-allow), a
+// list of CIDRs. It never opens mgmt's own node or the Tailscale service
+// address, a tailnet name still has to resolve to tailnet addresses, and a
+// tailnet address still goes through mgmt's node only.
 //
 // What a tenant learns from a failure is one of three things: refused by
 // policy, unreachable, or the webhook's HTTP status. The transport's
@@ -41,6 +57,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -63,6 +80,10 @@ var errWebhookRefused = errors.New("webhook destination refused by policy")
 func webhookRefusal(addr netip.Addr, why string) error {
 	return fmt.Errorf("%w: %s is %s", errWebhookRefused, addr, why)
 }
+
+// tailscaleServiceIPs are the Tailscale service address (MagicDNS and the
+// node's own services), which the dialling node answers itself.
+var tailscaleServiceIPs = []netip.Addr{netip.MustParseAddr("100.100.100.100"), netip.MustParseAddr("fd7a:115c:a1e0::53")}
 
 // ParseWebhookAllow parses tw-mgmt's -webhook-allow: CIDRs or single
 // addresses, comma-separated ("192.168.1.0/24, 10.0.0.7"). Empty is none.
@@ -114,27 +135,24 @@ func isTailnetAddr(a netip.Addr) bool {
 // hostAddrs.
 type webhookDialer struct {
 	allow         []netip.Prefix                                                    // Config.WebhookAllow
-	tailnetIPs    []netip.Addr                                                      // Config.TailnetIPs: mgmt's own node, never a target
-	tailnetDial   func(ctx context.Context, network, addr string) (net.Conn, error) // Config.TailnetDial
+	tailnetDial   func(ctx context.Context, network, addr string) (net.Conn, error) // Config.TailnetOnlyDial
 	tailnetLookup func(ctx context.Context, host string) ([]netip.Addr, error)      // Config.TailnetResolve
+	tailnetSelf   func(ctx context.Context) ([]netip.Prefix, error)                 // Config.TailnetSelf: mgmt's own node, never a target
 	lookup        func(ctx context.Context, host string) ([]netip.Addr, error)      // the host's resolver
 	hostAddrs     func() []netip.Addr                                               // this machine's interface addresses, read at each check
 }
 
 func newWebhookDialer(cfg Config) *webhookDialer {
-	d := &webhookDialer{
+	return &webhookDialer{
 		allow:         cfg.WebhookAllow,
-		tailnetDial:   cfg.TailnetDial,
+		tailnetDial:   cfg.TailnetOnlyDial,
 		tailnetLookup: cfg.TailnetResolve,
+		tailnetSelf:   cfg.TailnetSelf,
 		hostAddrs:     publicip.InterfaceAddrs,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		},
 	}
-	for _, a := range cfg.TailnetIPs {
-		d.tailnetIPs = append(d.tailnetIPs, canonAddr(a))
-	}
-	return d
 }
 
 // client is the http.Client for one delivery: every connection goes
@@ -183,21 +201,26 @@ func (d *webhookDialer) dial(ctx context.Context, network, addr string) (net.Con
 		return nil, fmt.Errorf("resolving %s: no addresses", host)
 	}
 	for i, a := range addrs {
-		a = canonAddr(a)
-		addrs[i] = a
-		var why string
-		if tailnet {
-			why = d.tailnetBlocked(a)
-		} else {
-			why = d.hostBlocked(a)
+		addrs[i] = canonAddr(a)
+	}
+	// mgmt's own node's addresses are tailnet addresses: a public webhook
+	// doesn't wait on the node's LocalAPI.
+	var own []netip.Prefix
+	if slices.ContainsFunc(addrs, isTailnetAddr) {
+		if own, err = d.ownNode(ctx); err != nil {
+			return nil, err
 		}
-		if why != "" {
+	}
+	for _, a := range addrs {
+		if why := d.blocked(a, tailnet, own); why != "" {
 			return nil, webhookRefusal(a, why)
 		}
 	}
 	dialer := d.tailnetDial
 	if !tailnet {
-		dialer = (&net.Dialer{Control: d.control}).DialContext
+		dialer = (&net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
+			return d.control(address, own)
+		}}).DialContext
 	}
 	var last error
 	for _, a := range addrs {
@@ -213,64 +236,61 @@ func (d *webhookDialer) dial(ctx context.Context, network, addr string) (net.Con
 	return nil, last
 }
 
-// tailnetBlocked returns why a may not be dialled through mgmt's node:
-// only a tailnet address, and not mgmt's own. The allowlist doesn't apply.
-func (d *webhookDialer) tailnetBlocked(a netip.Addr) string {
-	switch {
-	case !isTailnetAddr(a):
-		return "not a tailnet address (a tailnet name must resolve to one)"
-	case d.isOwnTailnetIP(a):
-		return "mgmt's own tailnet address"
+// ownNode returns mgmt's own node's prefixes (Config.TailnetSelf), read
+// at each delivery to a tailnet address: a Service's VIP can be assigned
+// after mgmt starts. An error fails the delivery (unreachable) rather
+// than skip the check.
+func (d *webhookDialer) ownNode(ctx context.Context) ([]netip.Prefix, error) {
+	if d.tailnetSelf == nil {
+		return nil, nil
 	}
-	return ""
+	own, err := d.tailnetSelf(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reading mgmt's own tailnet addresses: %w", err)
+	}
+	return own, nil
 }
 
-// hostBlocked returns why a may not be dialled from the host's network:
-// netd's classes (publicip.Blocked) and this machine's own addresses,
-// unless the operator allowed the network; mgmt's own tailnet addresses
-// whatever the allowlist says.
-func (d *webhookDialer) hostBlocked(a netip.Addr) string {
-	if d.isOwnTailnetIP(a) {
-		return "mgmt's own tailnet address"
+// blocked returns why a may not be dialled, through mgmt's node (tailnet)
+// or on the host's network, or "" if it may. own is mgmt's own node.
+func (d *webhookDialer) blocked(a netip.Addr, tailnet bool, own []netip.Prefix) string {
+	// Never, whatever the allowlist says.
+	if slices.ContainsFunc(own, func(p netip.Prefix) bool { return p.Contains(a) }) {
+		return "mgmt's own tailnet node"
 	}
-	why := publicip.Blocked(a)
-	if why == "" {
-		for _, h := range d.hostAddrs() {
-			if canonAddr(h) == a {
-				why = "an address of this machine"
-				break
-			}
-		}
+	if slices.Contains(tailscaleServiceIPs, a) {
+		return "the Tailscale service address, which the dialling node answers itself"
 	}
-	if why == "" {
+	var why string
+	switch {
+	case tailnet && !isTailnetAddr(a):
+		return "not a tailnet address (a tailnet name must resolve to one)"
+	case !tailnet && d.tailnetDial != nil && isTailnetAddr(a):
+		// A name that resolves to one: on the host's network this
+		// machine's own Tailscale client would carry it, as the machine.
+		return "a tailnet address on the host's network (tailnet addresses are reached through mgmt's node only)"
+	case !tailnet:
+		why = publicip.Blocked(a)
+	}
+	// Unless the operator allowed the network.
+	if why == "" && slices.ContainsFunc(d.hostAddrs(), func(h netip.Addr) bool { return canonAddr(h) == a }) {
+		why = "an address of this machine"
+	}
+	if why == "" || slices.ContainsFunc(d.allow, func(p netip.Prefix) bool { return p.Contains(a) }) {
 		return ""
-	}
-	for _, p := range d.allow {
-		if p.Contains(a) {
-			return ""
-		}
 	}
 	return why
 }
 
-func (d *webhookDialer) isOwnTailnetIP(a netip.Addr) bool {
-	for _, ip := range d.tailnetIPs {
-		if ip == a {
-			return true
-		}
-	}
-	return false
-}
-
 // control checks the address the host-network dialer is about to connect
 // to, in case it isn't the one dial checked.
-func (d *webhookDialer) control(_, address string, _ syscall.RawConn) error {
+func (d *webhookDialer) control(address string, own []netip.Prefix) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return err
 	}
 	a := canonAddr(ap.Addr())
-	if why := d.hostBlocked(a); why != "" {
+	if why := d.blocked(a, false, own); why != "" {
 		return webhookRefusal(a, why)
 	}
 	return nil

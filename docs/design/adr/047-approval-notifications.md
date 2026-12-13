@@ -77,14 +77,22 @@ tenant's OTLP export, whose custody pattern it reuses).
    the mgmt machine's own addresses are refused before any connection, on
    the address actually dialled (the name is resolved, every answer
    checked, a name with one refused answer refused whole, and the checked
-   addresses dialled). A tailnet name is resolved by mgmt's own node
-   (tsnet's dial would otherwise fall back to host DNS and the host's
-   network for a name MagicDNS doesn't know) and must resolve to a tailnet
-   address other than mgmt's own node, whose API would otherwise see mgmt
-   itself as the caller. The operator re-enables networks on the host
-   side with `tw-mgmt -webhook-allow` (`tw up --webhook-allow`); mgmt's
-   own node never. Redirects are not followed, and each attempt has a
-   10 s timeout. `mgmt/webhook_dial.go`.
+   addresses dialled). A tailnet name is resolved by mgmt's own node and
+   must resolve to tailnet addresses, and the connection goes through the
+   node's netstack only: `tsnet.Server.Dial` falls back to host DNS for a
+   name MagicDNS doesn't know and to the host's network for an address
+   that is no peer of the node (where a `100.x` address is the CGNAT
+   network or the machine's own Tailscale client). Refused on that path:
+   mgmt's own node (its addresses and the VIPs of the Tailscale Services
+   it hosts, which its netstack delivers to mgmt's own listeners with
+   mgmt as the caller), the Tailscale service address `100.100.100.100`,
+   and the machine's own addresses; and a tailnet address is never
+   dialled on the host's network (a name outside the tailnet that
+   resolves to one). The operator re-enables a refused network with
+   `tw-mgmt -webhook-allow` (`tw up --webhook-allow`); never mgmt's own
+   node, `100.100.100.100`, or a tailnet address on the host's network.
+   Redirects are not followed, and each attempt has a 10 s timeout.
+   `mgmt/webhook_dial.go`, `internal/mgmtd/webhooktailnet.go`.
 6. **Delivery.** 3 attempts (2 s and 8 s apart). A final failure is
    audited (`notification_failed`, with the origin and the error, never
    the URL). Sets, deletes and tests are audited (`notification_put`,

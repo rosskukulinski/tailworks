@@ -264,19 +264,22 @@ within seconds of the wait starting:
   tailnet identity, with their own grant.
 - **Your own notifier** (email, paging, routing per app): point the
   webhook at it and read the JSON. A tailnet name (`http://notifier/hook`),
-  a `*.ts.net` name or a `100.x` address is dialed over mgmt's tailnet
-  node, and must resolve to a tailnet node other than mgmt's own; anything
-  else over the tailworks host's network, where by default only public
-  addresses are reached: loopback, private (RFC 1918, ULA), link-local,
-  CGNAT and the mgmt machine's own addresses are refused before any
-  connection, so a tenant can't use mgmt to probe the operator's network
-  (`tw notify test` then says `refused by policy`). A notifier on the
-  operator's LAN needs the operator's say-so: `tw up --webhook-allow
-  192.168.1.0/24` (tw-mgmt `-webhook-allow`; CIDRs or addresses,
-  comma-separated, saved in tw.json), and the webhook names it by IP or by
-  a dotted name (`http://notifier.lan/hook`; a one-label name is looked up
-  as a tailnet name). Redirects are never followed. Add a credential with
-  `--header authorization` (read from stdin, never shown again).
+  a `*.ts.net` name or a `100.x` address is dialed through mgmt's tailnet
+  node only, and must resolve to another tailnet node: never mgmt's own,
+  and not the mgmt machine's own Tailscale address unless the operator
+  allows it (below). Anything else goes over the tailworks host's network,
+  where by default only public addresses are reached: loopback, private
+  (RFC 1918, ULA), link-local, CGNAT and the mgmt machine's own addresses
+  are refused before any connection, so a tenant can't use mgmt to probe
+  the operator's network (`tw notify test` then says `refused by
+  policy`). A notifier on the operator's LAN, or on the mgmt machine,
+  needs the operator's say-so: `tw up --webhook-allow 192.168.1.0/24`
+  (or `127.0.0.1`; tw-mgmt `-webhook-allow`; CIDRs or addresses,
+  comma-separated, saved in tw.json), and the webhook names it by IP or
+  by a dotted name (`http://notifier.lan/hook`; a one-label name is
+  looked up as a tailnet name). mgmt's own node is never a target.
+  Redirects are never followed. Add a credential with `--header
+  authorization` (read from stdin, never shown again).
 - `tw notify test` reports one of three outcomes: delivered (with the HTTP
   status), `refused by policy`, or `unreachable` (any DNS, connection, TLS
   or timeout failure); the detail is in mgmt's log, for the operator.

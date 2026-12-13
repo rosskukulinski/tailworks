@@ -161,18 +161,36 @@ code wins.
   checked, a name with one refused answer refused whole, the checked
   addresses dialled, and the dialer's `Control` checks again; the host
   side uses netd's `publicip` classifier, B11's, plus the machine's own
-  addresses). A tailnet name is resolved by mgmt's node's own resolver,
-  because tsnet's dial would otherwise fall back to host DNS and the host
-  network for a name MagicDNS doesn't know. Redirects are never followed.
-  The operator's `-webhook-allow` CIDRs re-enable networks on the host
-  side (a notifier on the LAN); mgmt's own tailnet addresses never. The
-  test's answer and the audit record say only `refused by policy`,
-  `unreachable` or the webhook's HTTP status; the transport error goes to
-  mgmt's log. **Residual:** a tailnet peer of mgmt's node is dialled as
-  `tag:tw-mgmt`, so a tenant admin can send that fixed POST to any
-  tailnet node mgmt's grants reach and learn, from the status or from how
-  long the test takes, whether something answers there; the public
-  internet can be probed the same way, as from anywhere. The timing of
+  addresses). A tailnet name is resolved by mgmt's node's own resolver
+  and must resolve to tailnet addresses, and the connection goes through
+  the node's netstack only (`internal/mgmtd/webhooktailnet.go`):
+  `tsnet.Server.Dial` falls back to host DNS for a name MagicDNS doesn't
+  know and to the host's network for an address that is no peer, where
+  a `100.x` address is the CGNAT network or the machine's own Tailscale
+  client, which would carry the request as the machine's identity, not
+  `tag:tw-mgmt`. On that path mgmt's own node is refused (its addresses
+  and the VIPs of the Services it hosts, e.g. a replica's `svc:` VIP: its
+  netstack delivers those to mgmt's own listeners, where the caller is
+  mgmt itself, a local admin), and so are `100.100.100.100` and the
+  machine's own addresses; a tailnet address is never dialled on the
+  host's network (a name outside the tailnet that resolves to one).
+  Redirects are never followed. The operator's `-webhook-allow` CIDRs
+  re-enable a refused network (a notifier on the LAN or on the mgmt
+  machine); never mgmt's own node, `100.100.100.100` or a tailnet address
+  on the host's network. The test's answer and the audit record say only
+  `refused by policy`, `unreachable` or the webhook's HTTP status; the
+  transport error goes to mgmt's log. **Residual:** a tailnet peer of
+  mgmt's node is dialled as `tag:tw-mgmt`, so a tenant admin can send
+  that fixed POST to any tailnet node mgmt's grants reach and learn, from
+  the status or from how long the test takes, whether something answers
+  there; the public internet can be probed the same way, as from
+  anywhere. That includes hosts' push port, whose API admits mgmt's
+  node: the event's fixed body is no push order (`/v1/push/kill` needs
+  an `objectID`, `/v1/push/upgrade` a release's name, version and digest;
+  `/v1/push/assignments` only starts a sync, and `/v1/push/probe`
+  measures nothing without targets). Other mgmt replicas see a
+  `tag:tw-mgmt` caller, an admin only if the policy grants `tag:tw-mgmt`
+  the admin capability (tailworks' grants don't). The timing of
   `unreachable` (connection refused vs. timeout) is not equalised.
 - **B11 Workload → internet (egress).** On by default
   (ADR-049); `tailnet.egress.internet` turns it off or

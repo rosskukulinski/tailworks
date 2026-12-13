@@ -270,8 +270,6 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 	self := mgmt.SelfInfo{}
 	var selfTags []string // for the loopback descriptor: tw up checks them
 	var selfFunnel bool
-	var selfIPs []netip.Addr // mgmt's own node: never a webhook target (webhookdns.go)
-	var tailnetResolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	if o.TSNetService != "" {
 		if o.TSNetHostname == "" {
 			return nil, errors.New("-tsnet-service needs -tsnet-hostname")
@@ -332,7 +330,6 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 			self.Tailnet = st.CurrentTailnet.MagicDNSSuffix
 		}
 		self.HTTPS = o.TSNetTLS && len(ts.CertDomains()) > 0
-		selfIPs, tailnetResolve = st.TailscaleIPs, tailnetResolver(lc, self.Tailnet) // webhookdns.go
 		tags := []string{}
 		if st.Self.Tags != nil {
 			tags = st.Self.Tags.AsSlice()
@@ -378,7 +375,11 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 	}
 	if ts != nil {
 		mcfg.TailnetDial = ts.Dial // kill/assignment pushes to hosts' own nodes
-		mcfg.TailnetIPs, mcfg.TailnetResolve = selfIPs, tailnetResolve
+		// Webhooks to tailnet names and addresses: through the node only
+		// (webhooktailnet.go).
+		if err := setWebhookTailnet(&mcfg, ts, self.Tailnet); err != nil {
+			return nil, err
+		}
 	}
 	m, err := mgmt.New(mcfg)
 	if err != nil {

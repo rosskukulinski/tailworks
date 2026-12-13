@@ -354,11 +354,23 @@ func newCluster(t *testing.T, r *run, n int) *cluster {
 	return c
 }
 
+// start runs replica i. A replica whose process exited on its own (a crash,
+// or a store it couldn't reach at start) is finished first, as stop does,
+// and started again; one whose process is still alive fails the test.
 func (c *cluster) start(i int) {
 	c.t.Helper()
 	rp := c.replicas[i]
-	if rp.cmd != nil {
-		c.t.Fatalf("replica %d already running", i)
+	c.repMu.Lock()
+	prev, exited := rp.cmd, rp.exited
+	c.repMu.Unlock()
+	if prev != nil {
+		select {
+		case <-exited:
+			c.t.Logf("replica %d exited on its own (%v; see r%d.log); starting it again", i, prev.ProcessState, i)
+			c.finish(rp, fmt.Sprintf("exited (%v)", prev.ProcessState))
+		default:
+			c.t.Fatalf("replica %d already running", i)
+		}
 	}
 	os.MkdirAll(rp.dir, 0o700)
 	lf, err := os.OpenFile(filepath.Join(c.r.dir, fmt.Sprintf("r%d.log", i)), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -410,11 +422,19 @@ func (c *cluster) stop(i int, sig syscall.Signal) {
 		rp.cmd.Process.Kill()
 		<-rp.exited
 	}
-	fmt.Fprintf(rp.log, "=== stopped (%v) %s\n", sig, time.Now().UTC().Format(time.RFC3339Nano))
+	c.finish(rp, fmt.Sprintf("stopped (%v)", sig))
+}
+
+// finish forgets rp's process once it has exited (rp.exited is closed):
+// it notes how in the replica's log and closes the log, drops the client's
+// idle connections and removes the socket, so start can run a new process.
+// stop uses it, and so does start for a process that exited on its own.
+func (c *cluster) finish(rp *replica, how string) {
+	fmt.Fprintf(rp.log, "=== %s %s\n", how, time.Now().UTC().Format(time.RFC3339Nano))
 	rp.log.Close()
 	c.repMu.Lock()
 	rp.cmd = nil
-	if hc := c.clients[i]; hc != nil {
+	if hc := c.clients[rp.i]; hc != nil {
 		hc.CloseIdleConnections()
 	}
 	c.repMu.Unlock()

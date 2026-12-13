@@ -376,6 +376,11 @@ type AuditRecord struct {
 	Hash      string          `json:"hash"`
 	HostSig   string          `json:"hostSig,omitempty"`
 	Raw       json.RawMessage `json:"raw,omitempty"` // host records: the record exactly as submitted (hash input)
+
+	// Ingest is what mgmt noted about a host record when it stored it
+	// (issue #879; audit_ingest_checks.go): mgmt's, like Seq and Chain,
+	// outside the hashed body. Nil on most records.
+	Ingest *AuditIngest `json:"ingest,omitempty"`
 }
 
 // Error is a typed API error (the typed error catalog shape, docs/errors.md).

@@ -194,6 +194,14 @@ listen on any other port, or a native module's own listener, fails with
 ABI < 4 such a listen returns 0, but the socket never listens. Without a
 sandbox (`-sandbox none`) the app binds its port itself, as before.
 
+## Cron triggers
+
+A Node app has no `scheduled()` handler. It declares path crons in
+`node.crons` (`[{"path": "/api/cron", "schedule": "0 3 * * *"}]`), and on
+each schedule the host sends `GET <path>` to the app with a signed cron
+header that `getCron(req)` from `@tailworks/node` verifies. See
+[cron-triggers.md](cron-triggers.md#node-runtime-path-crons).
+
 ## Supervision and logs
 
 - **Restarts.** On exit, the app restarts with exponential backoff (250 ms,

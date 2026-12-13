@@ -2219,8 +2219,18 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 		o.Status, o.KeyID, o.KeyExpires, o.UpdatedAt = StatusMinted, k.ID, exp, m.now().UnixMilli()
 		return nil
 	})
-	if err != nil && m.mintLanded(ctx, id, k.ID) {
-		err = nil // the commit landed; only its acknowledgement was lost
+	if err != nil {
+		landed, known := m.mintLanded(ctx, id, k.ID)
+		switch {
+		case landed:
+			err = nil // the commit landed; only its acknowledgement was lost
+		case !known:
+			// Neither could be read in time (#1053): undoing now would delete
+			// a landed commit's key and credential. The attempt is settled
+			// later, on a context of its own (mintundo.go).
+			m.reconcileMint(mintAttempt{tenant: t.ID, object: id, keyID: k.ID, custody: own, undo: undo}, err)
+			return true, err
+		}
 	}
 	if err != nil || killed {
 		undo()
@@ -3100,6 +3110,9 @@ type hostAuditRecord struct {
 // verification, never spliced into history. A batch that starts behind
 // the head (a retry after a lost response) resumes after the record that
 // is the head. Anything else is 400 and nothing of the batch is stored.
+// A record from a host that lost the object's workload, or dated outside
+// mgmt's window, is stored with mgmt's note beside it (#879;
+// audit_ingest_checks.go).
 func (m *Mgmt) IngestAudit(ctx context.Context, hostID string, recs []json.RawMessage) (int, ChainStatus, error) {
 	chain := "host:" + hostID
 	// Every host record must be signed by the key the host registered
@@ -3118,7 +3131,8 @@ func (m *Mgmt) IngestAudit(ctx context.Context, hostID string, recs []json.RawMe
 	}
 	// A host may only write records about objects of workloads it has been
 	// assigned (now or earlier): records naming another tenant's objects are
-	// attribution forgery, whatever the chain says (RT3-05).
+	// attribution forgery, whatever the chain says (RT3-05). "Earlier" is
+	// noted on the record (auditIngestChecks, below).
 	served := map[string]bool{}
 	servedBy := func(o Object) bool {
 		k := o.TenantID + "/" + o.Workload
@@ -3189,6 +3203,7 @@ func (m *Mgmt) IngestAudit(ctx context.Context, hostID string, recs []json.RawMe
 			}
 		}
 	}
+	checks := m.newAuditIngestChecks(hostID) // audit_ingest_checks.go
 	for i := start; i < len(parsed); i++ {
 		r := parsed[i]
 		tenant := ""
@@ -3199,9 +3214,10 @@ func (m *Mgmt) IngestAudit(ctx context.Context, hostID string, recs []json.RawMe
 			}
 			tenant, obj = o.TenantID, &o
 		}
-		if _, err := m.store.AppendAudit(ctx, AuditRecord{Chain: chain, TS: fmt.Sprint(r.TS), TenantID: tenant, ObjectID: r.ObjectID,
+		ts, note := checks.record(ctx, r.TS, obj)
+		if _, err := m.store.AppendAudit(ctx, AuditRecord{Chain: chain, TS: ts, TenantID: tenant, ObjectID: r.ObjectID,
 			Kind: r.Kind, TraceID: r.TraceID, ActingFor: r.ActingFor, PrevHash: r.PrevHash, Hash: r.Hash, HostSig: r.HostSig,
-			Raw: canons[i]}); err != nil {
+			Raw: canons[i], Ingest: note}); err != nil {
 			return i, ChainStatus{}, err
 		}
 		m.notifyHostRecord(obj, r.Kind, recs[i]) // notify.go
@@ -3217,7 +3233,9 @@ func (m *Mgmt) VerifyChain(ctx context.Context, chain string) ChainStatus {
 			pub, _ = decodeB64(host.AuditPubKey)
 		}
 	}
-	return VerifyChain(ctx, m.store, chain, pub)
+	st := VerifyChain(ctx, m.store, chain, pub)
+	sliEvents.chainVerified(st) // metrics_sli_events.go: tw.platform.audit.chain_ok
+	return st
 }
 
 // VerifyAll verifies every chain.

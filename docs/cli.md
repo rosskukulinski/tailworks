@@ -1332,7 +1332,7 @@ Same flags as [tw image public ls](#tw-image-public-ls).
 back up mgmt's store, custody and DO storage, online
 
 ```text
-tw backup: back up this install while it runs: mgmt's store (a consistent SQLite copy), custody, the ID secret, mgmt's node state and tw.json, and this host's Durable Object storage (each database a consistent copy) and fs R2 bytes, into a new directory (tw restore puts it back); --hostd=false copies the control plane only
+tw backup: back up this machine while it runs: mgmt's store (a consistent SQLite copy), custody, the ID secret, mgmt's node state and tw.json, and this host's Durable Object storage (each database a consistent copy) and fs R2 bytes, into a new directory (tw restore puts it back); other hosts take their own tw backup; --hostd=false copies the control plane only
 
 usage: tw backup [--out <dir>] [--hostd=false]
 
@@ -1370,7 +1370,7 @@ tw upgrade: upgrade tailworks: on a tw up machine, back up, install a newer rele
 
 subcommands:
   tw upgrade [<version>] [--from <tarball|dir>] [--plan] [--yes] [--allow-unsigned]
-  tw upgrade fleet [<version>] [--plan] [--yes] [--hosts <host>,…] [--canary <host>] [--soak <d>] [--settle <d>] [--no-wait]
+  tw upgrade fleet [<version>] [--plan] [--yes] [--hosts <host>,…] [--canary <host>] [--soak <d>] [--settle <d>] [--no-wait] [--downgrade]
   tw upgrade fleet status|pause|resume|abort [<run-id>]
   tw upgrade import <tarball>…|<version> [--platform <os>-<arch>,…]
   tw upgrade releases
@@ -1394,7 +1394,7 @@ Advanced:
   -prefix string
     	the install.sh prefix to upgrade (default: the one that owns --state-dir)
 
-also accepted, for one release (now tw upgrade fleet): --canary --fleet --hosts --no-wait --settle --soak
+also accepted, for one release (now tw upgrade fleet): --canary --downgrade --fleet --hosts --no-wait --settle --soak
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 ```
 
@@ -1404,6 +1404,8 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 flags:
   -canary string
     	the canary host (default: the first)
+  -downgrade
+    	also install <version> on hosts that run a newer release (a fleet rollback; without it they are skipped, and a host refuses an older release)
   -hosts string
     	only these hosts (comma-separated)
   -no-wait
@@ -1694,17 +1696,18 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 
 ### tw custody
 
-move secrets to setec to run several mgmt replicas
+move secrets to setec, or rotate the custody key
 
 ```text
-tw custody: move this install's secrets and store keys from file custody to setec, so it can run several mgmt replicas: every entry is mapped to its name (refused if one can't be), copied, read back, and tw.json switched; run with tailworks stopped
+tw custody: this install's secrets and store keys at rest: migrate moves them from file custody to setec, so it can run several mgmt replicas (every entry is mapped to its name, refused if one can't be, copied, read back, and tw.json switched); rotate re-seals every file custody entry under a new key and retires the old one (after a state-directory exposure, or when tw doctor says the key is old); both run with tailworks stopped
 
 subcommands:
   tw custody migrate --setec-url <url> [--dry-run]
+  tw custody rotate [--dry-run]
 
 flags:
   -dry-run
-    	migrate: map every entry and check setec, but write nothing
+    	map every entry (migrate: and check setec), but write nothing
   -setec-url string
     	migrate: the setec server URL to move file custody to (what tw up --setec-url would take)
   -to string
@@ -1714,6 +1717,10 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 ```
 
 #### tw custody migrate
+
+Same flags as [tw custody](#tw-custody).
+
+#### tw custody rotate
 
 Same flags as [tw custody](#tw-custody).
 
@@ -1743,4 +1750,4 @@ them, and secrets and `node.env` can't use them.
 | `TW_RELEASE_SIGNERS` | an `allowed_signers` file that replaces the pinned release keys. For tests and private builds; a host's self-upgrade (`tw-hostd`) ignores it. |  | tw, scripts |
 | `TW_ALLOW_UNSIGNED` | `1`: the per-invocation form of `--allow-unsigned`, for a build you made yourself. Don't export it in a shell profile: every later `get.sh`, `install.sh` and `tw upgrade` would skip the release signature check ([security-model.md](security-model.md)). A host's self-upgrade ignores it. | `--allow-unsigned` | tw, scripts |
 
-For debugging and the test harness only: `TW_KEEP_INSTANCES`, when set, keeps a workload instance's directory after it stops; its VM disks and tenant secrets stay on disk, so never set it on a production host. `TW_TEST_LINK_NAME` is the name `tw link` discovers instead of `tw-mgmt`, for hermetic tests.
+For debugging and the test harness only: `TW_KEEP_INSTANCES`, when set, keeps a workload instance's directory after it stops; its VM disks and tenant secrets stay on disk, so never set it on a production host. `TW_TEST_LINK_NAME` is the name `tw link` discovers instead of `tw-mgmt`, for hermetic tests. `TW_TEST_PANIC_HOSTD` is TestPanicIsolation's fault injector: `<tenantID>/<role>` makes hostd's guarded goroutine for that tenant and role panic. Read only by a `-tags twtestpanic` test build; a release build never reads it.

@@ -47,9 +47,7 @@ export GOTOOLCHAIN=local
 
 # <pkg> <Fuzz> <issue> <why>, one per line.
 SKIP='
-hostd/bundle FuzzStripJSONC #922 StripJSONC accepts what hujson refuses (FZ-02): the strict differential fails on committed seeds
-mgmt FuzzBundleTar #1005 mgmt reads config files hostd does not (by base name, from refused tars; gzip is #1006): the gates fail on committed seeds
-mgmt FuzzV1Spec #1045 the spec differential fails on committed seeds: spec-invalid requests mgmt accepts (the #970 measurement) and the kvwire 500 (#1046)
+mgmt FuzzV1Spec #1045 the spec differential fails on committed seeds: spec-invalid requests mgmt accepts (the #970 measurement)
 '
 
 FUZZ_TIME=${FUZZ_TIME:-15s}

@@ -35,7 +35,7 @@ printed anywhere.
 409 · mgmt. **When:** a credential (auth key) was requested for an object that already has a node. **Fix:** nothing to do; hostd retries by rejoining. Report it if it repeats.
 
 ### already_running
-409 · cli. **When:** `tw up` finds a supervisor already running from this state dir, or `tw restore` or `tw custody migrate` was run while tailworks runs. **Fix:** `tw status`; `tw down` first if you meant to restart, restore or move custody.
+409 · cli. **When:** `tw up` finds a supervisor already running from this state dir, or `tw restore`, `tw custody migrate` or `tw custody rotate` was run while tailworks runs. **Fix:** `tw status`; `tw down` first if you meant to restart, restore, move custody or rotate its key.
 
 ### already_stopped
 409 · cli. **When:** `tw undeploy <workload>` of a workload whose latest deployment is already undeployed. **Fix:** `tw ls --all` to see what is live.
@@ -59,7 +59,7 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 500 · cli. **When:** `tw backup` could not copy the store, custody, `tw.json`, a Durable Object database or an R2 blob (a full disk, an unreadable file); nothing is left in `--out`. **Fix:** free space or fix the permission it names, then `tw backup` again.
 
 ### bad_bundle
-400 · mgmt. **When:** a deploy bundle has no `tailworks.jsonc`, or neither `tailnet.tags` nor `tailnet.objects`. **Fix:** add `"tailnet": { "tags": ["tag:tw-wl-<name>"] }` to `tailworks.jsonc` (`tw init` templates show the shape).
+400 · mgmt. **When:** a deploy bundle is gzip-compressed (a bundle is a plain tar, which is what `tw deploy` uploads; hosts can't unpack a gzipped one), has no `tailworks.jsonc`, or neither `tailnet.tags` nor `tailnet.objects`. **Fix:** upload the tar uncompressed; add `"tailnet": { "tags": ["tag:tw-wl-<name>"] }` to `tailworks.jsonc` (`tw init` templates show the shape).
 
 ### bad_cursor
 400 · mgmt. **When:** a `cursor` query parameter does not decode. **Fix:** pass `nextCursor` from the previous page unchanged, with the same filters.
@@ -103,8 +103,11 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### custody_migrate_failed
 500 · cli. **When:** `tw custody migrate` could not read an entry from file custody, or could not write, or read back the same value from, setec; `tw.json` still names file custody. **Fix:** fix the cause it names (setec unreachable, its grants), then run `tw custody migrate` again. Entries already copied with the same value are kept.
 
+### custody_rotate_failed
+500 · cli. **When:** `tw custody rotate` could not read an entry from file custody, write it under the new key, read it back, or replace `custody.key`. When the error says the rotation is unfinished, `custody.key.new` is next to the old key with some entries sealed under each, and tw-mgmt refuses to start until it is finished. **Fix:** fix the cause it names (a full disk, a damaged entry), then run `tw custody rotate` again: it finishes where it stopped. Before the new key was written, custody is as it was ([secrets.md](secrets.md#rotating-the-custody-key)).
+
 ### custody_unmapped
-409 · cli. **When:** `tw custody migrate` found file custody entries that no store row and no `custody_names` entry names, so it can't tell setec what to call them, and copied nothing. Nothing in tailworks reads such an entry: it is left by an interrupted write, or by data deleted before custody names were indexed. **Fix:** move the listed files out of `<state>/mgmt/custody/secrets`, then run `tw custody migrate` again; or keep file custody ([postgres.md](postgres.md#move-file-custody-to-setec)).
+409 · cli. **When:** `tw custody migrate` or `tw custody rotate` found file custody entries that no store row and no `custody_names` entry names, so it can't tell setec what to call them, or re-seal them under their names, and copied or re-sealed nothing. Nothing in tailworks reads such an entry: it is left by an interrupted write, or by data deleted before custody names were indexed. **Fix:** move the listed files out of `<state>/mgmt/custody/secrets`, then run the command again; or leave file custody as it is ([postgres.md](postgres.md#move-file-custody-to-setec)).
 
 ### d1_error
 400 · mgmt, cli. **When:** a statement of `tw d1 execute`, `tw d1 migrations apply` or `POST …/d1/{name}/query` failed: SQLite's error (syntax, constraint, no such table) or a D1 limit (statement over 100 KB, over 100 parameters, a value over 2 MB, a result over 16 MiB, one write over 2 MiB encoded). Nothing of the batch was applied (a failing migration isn't recorded). In a Worker the same failures throw `D1_ERROR: …`, as on Cloudflare. **Fix:** fix the SQL; split a large import into several files or batches.
@@ -141,6 +144,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### doctor_failed
 1 · cli. **When:** `tw doctor` had at least one failing check. **Fix:** each failing line prints its own `fix:`.
+
+### downgrade_refused
+409 · hostd. **When:** a fleet upgrade run ordered `tw-hostd` (`POST /v1/push/upgrade`) to install a release older than the one it runs, and the run was not started as a downgrade. The host refuses so that a wrong or compromised tw-mgmt can't roll it back to a release with a known bug; the run pauses at once with the host's reason (`tw upgrade fleet status`), and mgmt writes a `deny` audit record. Versions compare as `MAJOR.MINOR.PATCH` (a `-dirty` or commit suffix is ignored); a host whose version isn't one at all (a `dev` build) never refuses. **Fix:** to roll the hosts back on purpose, start the run with `tw upgrade fleet <version> --downgrade` (mgmt itself goes back first, with `tw upgrade rollback` on its machine, [upgrading.md](upgrading.md#roll-a-fleet-back)); if you didn't mean to go back, `tw upgrade fleet abort`, and check why the run's target is older than what the host runs.
 
 ### egress_unenforced
 409 · hostd. **When:** a `"runtime": "node"` deployment on a host with no process sandbox that already serves other tenants: the Node runtime's egress proxy is cooperative there, which would be a cross-tenant SSRF vector. **Fix:** use the workerd runtime, a single-tenant host, Linux with Landlock, or (tenants not isolated) `tw up --insecure-shared-host`.
@@ -215,7 +221,7 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 400 · mgmt. **When:** a PATCH touched a field the caller may not change (IDs, tailnet, creation time). **Fix:** send only the mutable fields (`tw tenant set`, `PATCH /v1/objects/{id}`).
 
 ### internal
-500 · mgmt, cli. **When:** an unexpected error with no better code; the CLI wraps any untyped error this way. **Fix:** the detail is redacted but usually names the cause; `tw logs --component mgmt|hostd`; report it with the `trace_id`.
+500 · mgmt, hostd, cli. **When:** an unexpected error with no better code; the CLI wraps any untyped error this way. From hostd: a bug (a Go panic) while serving the request, which hostd recovered; the host's log has the stack and `tw_host_panics_total` counts it. **Fix:** the detail is redacted but usually names the cause; `tw logs --component mgmt|hostd`; report it with the `trace_id` (for a hostd panic, with the log's stack).
 
 ### internet_egress_unavailable
 403 · netd. **When:** a Worker (or Node app) called an internet destination, such as `https://api.github.com/`, and internet egress is turned off by config: the workload's `tailnet.egress.internet` is `false` or `[]`, the host isn't on its allowlist, or the host's operator runs `tw up --worker-internet=off` (or `tw-hostd -worker-internet=off`). Internet egress is on by default ([tailworks-jsonc.md](tailworks-jsonc.md#tailnetegressinternet)). An internet destination is a public IP, or a name that is not a tailnet name (a bare short name, a name under a tailnet's MagicDNS suffix, or any `*.ts.net` name); a refused one is never looked up in DNS. **Fix:** allow the host in `tailnet.egress.internet` (or remove the setting) and redeploy, or put a gateway for the API on your tailnet and call that ([recipes.md](recipes.md#call-an-internet-api)). A tailnet name that isn't in the netmap is [`peer_not_visible`](#peer_not_visible) instead, and a private or metadata address is [`forbidden_destination`](#forbidden_destination).

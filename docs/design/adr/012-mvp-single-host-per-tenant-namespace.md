@@ -1,7 +1,7 @@
 # ADR-012: MVP is single-host per tenant namespace; v1 adopts upstream workerd cluster via public hooks
 
 **Date:** 2026-11-07
-**Status:** Amended (2026-11-16, 2026-12-11 and 2026-12-12; see below).
+**Status:** Amended (2026-11-16, 2026-12-11, 2026-12-12 and 2026-12-13; see below).
 Accepted 2026-11-07; async backup not built, see [#38](https://github.com/rosskukulinski/tailworks/issues/38). Amended 2026-11-16:
 the single-host MVP is built (one host holds a namespace's lease, ADR-011 and
 ADR-028), but DO storage is a host-local directory with no encrypted backup,
@@ -30,3 +30,18 @@ inherits the OPS-1 stall exit this decision said v1 must wait for
 [INSTALL.md](../../INSTALL.md#what-is-durable-where): with a DO bucket, RPO 0
 and automatic failover for stateful workloads; without one, host-local disk
 and manual backup.
+**Amendment (2026-12-13, issue #905, decided by the maintainer):** The
+manual backup is per machine, and a fleet has no single backup. `tw backup`
+covers the machine it runs on: on the mgmt machine the control plane and
+that machine's `hostd/` (the Durable Object storage and fs R2 bytes of the
+workloads placed there); on a host joined with `tw up --join`, that host's
+`hostd/` alone. An operator with several hosts runs `tw backup` on each of
+them and keeps the backups together; `backup.json` in each names the
+workloads it holds, and a joined host's backup is put back by hand, with
+tailworks stopped there ([INSTALL.md](../../INSTALL.md#several-hosts)). A
+mgmt-driven fleet backup (one run that asks every host for its `hostd/`
+backup, with a fleet manifest) waits for a second multi-host operator. With
+a DO bucket, process-tier workloads' Durable Objects and their KV, D1 and R2
+indexes are in the bucket on every host (ADR-056, ADR-060), and the bucket
+is what to back up; microVM volumes and Node.js data directories stay
+outside `tw backup` on every host, as the 2026-11-16 note says.

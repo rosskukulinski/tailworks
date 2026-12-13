@@ -48,6 +48,17 @@ const (
 // never left the dead process (and, at most, an unreferenced custody
 // entry). Nothing deletes it; it expires at the API within KeyExpiry
 // (5 min).
+//
+// Not tolerated, by design: a key whose commit outcome mgmt could not read
+// back (#1053, mgmt/mintundo.go). It stays live, with its custody entry,
+// until a reconcile on a fresh context reads the object: kept when the
+// object holds it, else deleted. That takes seconds once the store answers
+// again, well inside the quiescence this check follows, so a second live
+// key here is a reconcile still running, which the replica's log shows as
+// "mint outcome unknown; reconciling" without its "mint outcome
+// reconciled". The custody half of I3 (every minted object's credential is
+// releasable) is what #1053 broke: an unknown outcome was undone, and the
+// landed commit's object kept a key without its custody entry.
 func mmI3Check(live []mmKey, referenced map[string]bool, kills map[int][]time.Time) (dup, tolerated []string) {
 	byObject := map[string][]mmKey{}
 	for _, k := range live {

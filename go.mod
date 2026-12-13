@@ -20,21 +20,22 @@ require (
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 	golang.org/x/time v0.16.0
+	gopkg.in/yaml.v3 v3.0.1
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e
 	modernc.org/sqlite v1.64.0
 
-	// tailscale.com is pinned to main commit 5030108 (2026-11-07), not a tag.
-	// Why: the design spikes (RFC "Prototype results") ran on that commit,
-	// and M0 took it as is. No feature we use needs it: the tree builds and
-	// vets against v1.104.5. But v1.104.x branched from main on 2026-09-30,
-	// so any 1.104 tag would roll back five weeks of main under netd, which
-	// reaches into tsnet, ipn and gVisor internals (docs/RELEASING.md, "Upstream advisories").
-	// Un-pin: move to the first tagged release cut from main after 5030108
-	// (v1.106.0) once `make lint test e2e-placement` and `make e2e-real` pass.
-	// From then on, tagged releases only, taken within two weeks of each one
-	// (Dependabot's "tailscale" group). hujson, peercred and gvisor have no
-	// tags; they follow whatever tailscale.com requires.
-	tailscale.com v1.107.0-pre
+	// tailscale.com follows tagged releases (#917): the newest stable tag,
+	// never a -pre tag or a main commit. A bump is its own PR (Dependabot's
+	// "tailscale" group opens it the Monday after a release, or do it by
+	// hand), merged once `make e2e-mixed-client` (the stock-client gate),
+	// `make e2e-headscale`, `make e2e-placement` and `make e2e-real` pass.
+	// The stock Tailscale client in e2e/headscale/stock-client.txt stays on
+	// this tag's minor: Headscale v0.29.7 can't connect clients of different
+	// minors, so a bump that crosses a minor moves it in the same PR. The
+	// policy, its gates and the 2026-12-10 misdiagnosis it comes from are in
+	// docs/RELEASING.md, "The tailscale.com dependency". hujson, peercred
+	// and gvisor have no tags; they follow whatever tailscale.com requires.
+	tailscale.com v1.106.5
 )
 
 require (
@@ -83,7 +84,7 @@ require (
 	github.com/tailscale/certstore v0.1.1-0.20260409135935-3638fb84b77d // indirect
 	github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55 // indirect
 	github.com/tailscale/web-client-prebuilt v0.0.0-20260917222731-e0ed2d0d0fea // indirect
-	github.com/tailscale/wireguard-go v0.0.0-20261121000637-a8c4fbf26d6c // indirect
+	github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889 // indirect
 	github.com/vmware-labs/yaml-jsonpath v0.3.2 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
@@ -99,7 +100,6 @@ require (
 	golang.org/x/tools v0.53.0 // indirect
 	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
 	kernel.org/pub/linux/libs/security/libcap/psx v1.2.78 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

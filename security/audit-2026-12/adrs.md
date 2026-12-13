@@ -372,7 +372,7 @@ may well be right as a default for `tw up` on a laptop. It is wrong that it
 has no ADR, no stated alternatives, and no answer to "what should an
 operator do who does not trust the code".
 
-**Superseding ADR thesis (`ADR-default-tier`).** "The process tier is the
+**Superseding ADR thesis (`ADR-069` (drafted as ADR-069)).** "The process tier is the
 default because it runs everywhere; it is a sandbox against bugs, not a
 boundary against hostile code. A workload that runs code its owner does not
 trust (generated code, a shared agent, a public route that reaches a DO)
@@ -987,7 +987,7 @@ Filed 2026-12-12 as #913–#915, #917–#920 (label `audit-2026-12`; tracking #8
 - ADRs: 007, 023 (and none: the default has no ADR)
 - Evidence: RFC As built §1/§4.8 "Differs" (ADR-007 says microVMs; the default is the process tier); `docs/security-model.md:70` "Don't run code you don't trust on it"; #333, #334, #338 (no frozen clock, no host-mitigation check, no V8 sandbox in the shipped workerd); #530 removed `-default-tier` as "not an isolation floor"; the README's flagship use case is agents.
 - Already known: partially: the residuals are disclosed in `docs/security-model.md` ("Side channels inside a workload", "Side channels") and THREAT-MODEL §3.1; the decision itself is recorded nowhere.
-- What to change: draft `ADR-default-tier`: the process tier is the default because it runs everywhere and is a sandbox against bugs, not a boundary against hostile code; a workload running code its owner does not trust declares `"tier": "microvm"` and a host without it refuses (`tier_unavailable`, as today); `tw deploy` warns when an agent template or a public route lands on the process tier of a multi-tenant host; the host's side-channel posture becomes a `tw doctor` check (#334 option 1) and a placement input. Amend ADR-007's status to say the microVM tier is opt-in.
+- What to change: draft `ADR-069` (drafted as ADR-069): the process tier is the default because it runs everywhere and is a sandbox against bugs, not a boundary against hostile code; a workload running code its owner does not trust declares `"tier": "microvm"` and a host without it refuses (`tier_unavailable`, as today); `tw deploy` warns when an agent template or a public route lands on the process tier of a multi-tenant host; the host's side-channel posture becomes a `tw doctor` check (#334 option 1) and a placement input. Amend ADR-007's status to say the microVM tier is opt-in.
 - Done when: ADR merged with status updated in the index; ADR-007 amended; follow-up issues filed for the deploy warning and the doctor check.
 - Suites to run: n/a (design)
 - Labels: audit-2026-12, documentation, needs-decision

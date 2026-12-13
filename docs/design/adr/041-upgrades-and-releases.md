@@ -360,7 +360,11 @@ per contract:
       artifact digest. hostd downloads the tarball from mgmt over the
       tailnet, verifies it, stages it, and asks its supervisor to restart
       it on the new version: the systemd unit, or `tw up`'s supervisor.
-      The host reports back by heartbeat, with its new `version`.
+      The host reports back by heartbeat, with its new `version`. It
+      refuses an order for a release older than the one it runs unless the
+      order is marked `downgrade`, which mgmt sets only for a run started
+      with `tw upgrade fleet --downgrade` (#886): mgmt orders, it doesn't
+      decide that a host goes back.
     - **vmhelper** is root-owned. The run pauses on hosts whose helper
       needs an upgrade (`needs_operator: sudo tw host setup --microvm`)
       unless the host was set up with `--allow-helper-upgrade`, which

@@ -388,6 +388,29 @@
               },
               "detail": {
                 "type": "object"
+              },
+              "ingest": {
+                "type": "object",
+                "description": "mgmt's note on a host record (GET /v1/audit AuditIngest, issue #879): the host had lost the object's workload, or the record's time was indexed at the edge of mgmt's window",
+                "properties": {
+                  "servedByStale": {
+                    "type": "boolean"
+                  },
+                  "assignedTo": {
+                    "type": "string"
+                  },
+                  "tsOriginal": {
+                    "type": "string"
+                  },
+                  "tsClamp": {
+                    "type": "string",
+                    "enum": [
+                      "past",
+                      "future",
+                      "invalid"
+                    ]
+                  }
+                }
               }
             },
             "required": [
@@ -2791,6 +2814,10 @@
           "items": {
             "$ref": "#/$defs/kvKey"
           }
+        },
+        "unreadable": {
+          "type": "integer",
+          "description": "journal entries left out of keys because KV can't name them (a key or metadata KV refuses); absent when none"
         }
       },
       "required": [
@@ -3817,6 +3844,28 @@
         "switched": { "type": "boolean" }
       },
       "required": ["from", "to", "dryRun", "files", "names", "backfilled", "copied", "present", "verified", "switched"]
+    },
+    "custody rotate": {
+      "type": "object",
+      "description": "tw custody rotate: every file custody entry mapped to its name and re-sealed under a new custody key (--dry-run: what would be re-sealed), read back under it, the old key retired (rotated), the names indexed in custody_names; resumed and present when the run finished an interrupted one; on setec custody nothing is rotated and message says why",
+      "properties": {
+        "custody": { "type": "string" },
+        "dryRun": { "type": "boolean" },
+        "resumed": { "type": "boolean" },
+        "files": { "type": "integer" },
+        "names": { "type": "array", "items": { "type": "string" } },
+        "backfilled": { "type": "array", "items": { "type": "string" } },
+        "unmapped": { "type": "array", "items": { "type": "string" } },
+        "partial": { "type": "array", "items": { "type": "string" } },
+        "resealed": { "type": "integer" },
+        "present": { "type": "integer" },
+        "verified": { "type": "integer" },
+        "rotated": { "type": "boolean" },
+        "audited": { "type": "boolean" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "message": { "type": "string" }
+      },
+      "required": ["custody", "dryRun", "resumed", "files", "names", "backfilled", "resealed", "present", "verified", "rotated", "audited"]
     },
     "upgrade": {
       "type": "object",

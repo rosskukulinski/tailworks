@@ -47,6 +47,7 @@ func TestPlatformMetrics(t *testing.T) {
 		"# TYPE tw_platform_store_errors_total counter",
 		"# TYPE tw_platform_audit_drain_failures_total counter",
 		"# TYPE tw_platform_reaper_kills_total counter",
+		"# TYPE tw_platform_mint_unknown_total counter",
 		"# TYPE tw_platform_hosts gauge",
 		"# TYPE tw_platform_objects gauge",
 		"# TYPE tw_platform_audit_outbox gauge",

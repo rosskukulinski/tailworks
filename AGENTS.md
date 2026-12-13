@@ -165,6 +165,7 @@ goes red, fixing it comes before landing anything else.
    | locks / leader election | `make e2e-locks` |
    | Queues | `make e2e-queues` |
    | logs, metrics, traces | `make e2e-observability` |
+   | a parser that has a fuzz harness (`git grep -l '^func Fuzz'`), or a new harness | `make fuzz FUZZ=<name> FUZZ_TIME=60s` (strict mode; docs/testing.md "Fuzzing tailworks itself") |
    | templates, `js/packages`, SDK compat | `make templates-typecheck test-sdk` |
    | wrangler config or bundling | `make e2e-wrangler` |
    | how a Cloudflare project runs unmodified: wrangler config or bundling, assets, bindings (D1, KV, R2, Queues, Workflows, Durable Objects), `nodejs_compat`, the runtime wrapper (`hostd/gen`) | `make e2e-compat` |

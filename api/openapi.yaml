@@ -2780,13 +2780,15 @@ paths:
       operationId: ReportHostStatus
       summary: Heartbeat (replace the host's reported status)
       description: |
-        Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-        in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-        matches). The reply lists the leases that are no longer held
-        (`revoke`) and the objects killed in the last 10 min in namespaces
-        this host holds (`revokeObjects`; they repeat until the window passes,
-        so the host's kill must be idempotent). Replaces
-        `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+        Every second. Renews the host lease (TTL 10 s) and every namespace
+        lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+        still matches; one statement for all of them). The reply lists the
+        leases that are no longer held (`revoke`), the objects killed in the
+        last 10 min in namespaces this host holds (`revokeObjects`; they
+        repeat until the window passes, so the host's kill must be
+        idempotent) and `assignmentsVersion`, which lets a host whose
+        assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+        Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
       x-tw-role: host
       requestBody:
         required: true
@@ -6073,6 +6075,16 @@ components:
         revoke: { type: array, items: { type: string }, description: Lease entries that are no longer held. }
         revokeObjects: { type: array, items: { type: string }, description: Object IDs killed in the last 10 min in namespaces this host holds; kill idempotently. }
         assignmentsChanged: { type: boolean, description: A hint to re-list assignments (set when a push could not be delivered). }
+        assignmentsVersion:
+          type: string
+          description: |
+            Identifies the host's assignments (issue #898): it changes when a
+            deployment joins or leaves them or a lease changes epoch, and
+            only then. A host whose last `GET /v1/hosts/{id}/assignments`
+            was answered at this version has nothing new to list; hostd
+            still lists every 10 heartbeats, and whenever a push or a
+            failed heartbeat asks for it. Opaque: compare for equality.
+            Absent from an older mgmt: list every time.
         purgeTenants:
           type: array
           description: |

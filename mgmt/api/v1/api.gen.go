@@ -3056,6 +3056,15 @@ type HostStatusResponse struct {
 	// AssignmentsChanged A hint to re-list assignments (set when a push could not be delivered).
 	AssignmentsChanged *bool `json:"assignmentsChanged,omitempty"`
 
+	// AssignmentsVersion Identifies the host's assignments (issue #898): it changes when a
+	// deployment joins or leaves them or a lease changes epoch, and
+	// only then. A host whose last `GET /v1/hosts/{id}/assignments`
+	// was answered at this version has nothing new to list; hostd
+	// still lists every 10 heartbeats, and whenever a push or a
+	// failed heartbeat asks for it. Opaque: compare for equality.
+	// Absent from an older mgmt: list every time.
+	AssignmentsVersion *string `json:"assignmentsVersion,omitempty"`
+
 	// PurgeDOStorage Workloads (`tw undeploy --purge-storage`) whose Durable Object
 	// storage this host must delete (`do/`, `do.img`, `do.epoch`, and
 	// the workload's DO replication data in the bucket); repeated

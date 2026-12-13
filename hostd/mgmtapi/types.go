@@ -259,6 +259,10 @@ type HeartbeatResponse struct {
 	RevokeObjects []string `json:"revokeObjects"`
 	// AssignmentsChanged hints that a push could not be delivered.
 	AssignmentsChanged bool `json:"assignmentsChanged,omitempty"`
+	// AssignmentsVersion identifies this host's assignments (#898): while
+	// it equals the version of the last listing there is nothing new to
+	// list (hostd/assignsync.go). "" from an older mgmt: list every time.
+	AssignmentsVersion string `json:"assignmentsVersion,omitempty"`
 
 	// PurgeTenants are deleted tenants whose local state (tenants/<id>/,
 	// R2 blobs) this host must remove; repeated until reported purged.

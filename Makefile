@@ -44,11 +44,13 @@ templates-typecheck: js-build
 
 ## bench: per-node memory and request load of a netd registry at N = 10/100/500 (BenchmarkRegistryNodes;
 ## hermetic testcontrol, full peer visibility; results in docs/limits.md "Hosts"). BENCH_NODES picks
-## sizes, e.g. BENCH_NODES='10|100'.
+## sizes, e.g. BENCH_NODES='10|100'. Then the mgmt heartbeat path, N hosts x D deployments on SQLite
+## (and Postgres with TW_TEST_POSTGRES_DSN; BenchmarkHeartbeat, docs/limits.md "Control plane").
 BENCH_NODES ?= 10|100|500
 .PHONY: bench
 bench:
 	$(GO) test -run '^$$' -bench 'RegistryNodes/N=($(BENCH_NODES))$$' -benchtime=1x -timeout 60m ./netd/
+	$(GO) test -run '^$$' -bench 'Heartbeat' -benchtime 2s -timeout 30m ./mgmt/
 
 ## test: hermetic unit + integration tests (testcontrol + local DERP/STUN + stock workerd).
 .PHONY: test

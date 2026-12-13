@@ -260,6 +260,11 @@ type Deployment struct {
 	// deployment as an assignment (leasesince.go, #565).
 	LeaseSince int64 `json:"-"`
 
+	// CronLast (not stored): the workload's last cron minute any host
+	// reported, when the store read the deployment as an assignment
+	// (cronlast.go, #600; 0 = none).
+	CronLast int64 `json:"-"`
+
 	// Public is the deployment's public ingress spec (nil: tailnet-only).
 	Public *DeploymentPublic `json:"-"`
 	// Placement is why the deployment is on its host (nil for deployments

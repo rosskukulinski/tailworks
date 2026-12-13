@@ -132,6 +132,9 @@ tailnet or minting involved):
 RHEL/Alma/Rocky 8–9 and Amazon Linux 2 were not run in the matrix; they are
 refused for their glibc version.
 
+**WSL2: not tested.** No row of the matrix runs Linux under WSL2 on
+Windows, so whether tailworks works there is unknown.
+
 **Lima notes.** Debian 11's genericcloud image doesn't boot under Lima's
 `vmType: vz`; use qemu. To run the matrix on a published release:
 `make e2e-linux LINUX_RELEASE=vX.Y.Z` (downloads its linux tarballs and

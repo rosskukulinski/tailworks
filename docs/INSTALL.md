@@ -2,22 +2,18 @@
 
 tailworks runs on **macOS (Apple silicon)** and **Linux (arm64 and amd64, glibc
 ≥ 2.35)**. Each has a self-contained release tarball and the same
-`install.sh`; nothing needs root. With Node.js, [npm](#install-with-npm)
-installs the same binaries: `npx tailworks …` or `npm install -g tailworks`. Windows isn't supported, not even for
-the `tw` CLI alone. Every prerequisite is in [one table](#prerequisites).
+`install.sh`. No root is needed, except on Linux for the one-time `sudo tw
+host setup --microvm` of the [microVM tier](microvm.md#linux-firecracker-kvm)
+and `sudo loginctl enable-linger` to keep the
+[systemd service](#run-tailworks-as-a-systemd-user-service) running after
+logout. With Node.js, [npm](#install-with-npm)
+installs the same binaries: `npx tailworks …` or `npm install -g tailworks`.
+Every prerequisite is in [one table](#prerequisites).
 
-The path through this page: install on [macOS](#macos) or [Linux](#linux),
-then your first deploy (the [README quick start](../README.md#quick-start),
-and [troubleshooting](troubleshooting.md) if it doesn't answer), then
-[upgrade](#upgrade), [back up](#back-up-and-restore) and
-[uninstall](#uninstall) when the time comes. More than one machine (`tw
-host add`, placement, sizing): [hosts.md](hosts.md). How workloads are
-isolated: [security-model.md](security-model.md#isolation-tiers). The
-words (tenant, workload, tier, …) are explained in
-[concepts.md](concepts.md). Where each platform is tested, and what was
-measured there: [install-testing.md](install-testing.md). What `tw up` runs,
-the ports and devices it adds and the files it writes, on one page:
-[footprint.md](footprint.md).
+After the install: your first deploy is the
+[README quick start](../README.md#quick-start),
+[troubleshooting](troubleshooting.md) covers what it doesn't answer, and
+[upgrading.md](upgrading.md) covers upgrades.
 
 ## Prerequisites
 
@@ -32,7 +28,13 @@ the ports and devices it adds and the files it writes, on one page:
 | Use the Linux microVM tier | `/dev/kvm`, cgroups v2, systemd and a one-time sudo setup ([details](microvm.md#linux-firecracker-kvm)). |
 | Use the macOS microVM tier or containers | Apple silicon, the release's microVM guest (npm: the `@tailworks/vm-darwin-arm64` package), and for containers `brew install erofs-utils`; no setup ([details](microvm.md#macos-virtualizationframework)). |
 
-Windows isn't supported, not even as a CLI client.
+Windows isn't supported, not even for the CLI. WSL2 is untested.
+
+## Try it without a tailnet
+
+`tw dev` runs an app on your machine with no tailnet, no credential and no
+`tw up`: [dev-debugging.md](dev-debugging.md#try-it-without-a-tailnet)
+(offline: `tw docs show dev-debugging.md#try-it-without-a-tailnet`).
 
 ## Install with npm
 
@@ -42,6 +44,12 @@ If you have Node.js, npm installs tailworks without the tarball steps:
 npx tailworks init hello && cd hello && npx tailworks dev    # try it, nothing installed globally
 npm install -g tailworks && tw doctor                        # or install tw (and tailworks) on your PATH
 ```
+
+State is in `~/.tailworks` (or `--state-dir`) either way: only the
+binaries live in npm's directory, so switching between npm and the tarball
+keeps your apps, keys and stores.
+
+### Details
 
 The `tailworks` package is a small shim. npm installs it with one platform
 package as an optional dependency: `@tailworks/cli-darwin-arm64`,
@@ -54,9 +62,6 @@ same ones. Neither package has an install script.
 
 How it differs from a tarball install:
 
-- **State** is where it always is: `~/.tailworks` (or `--state-dir`). Only
-  the binaries live in npm's directory, so switching between npm and the
-  tarball keeps your apps, keys and stores.
 - **Upgrade with npm:** `tw backup && tw down && npm install -g tailworks@latest && tw up`.
   `tw upgrade` refuses (`npm_install`), because npm owns the directory;
   `tw upgrade --plan`, `tw version --check` and `tw doctor` print the npm
@@ -72,7 +77,7 @@ How it differs from a tarball install:
   version's copy until you `tw up` again from the new one.
 - **The microVM tier is opt-in.** The platform packages leave out the
   microVM guest (the guest kernel and image, and on Linux Firecracker and
-  its jailer: about 265 MB), so the process tier is all you get by default.
+  its jailer: 274 MB on macOS), so the process tier is all you get by default.
   For the microVM tier and containers (`ctx.container`, the Sandbox SDK),
   add the guest package for your platform, at the same version as
   `tailworks`:
@@ -98,8 +103,10 @@ How it differs from a tarball install:
   `containers` row) names the package to add.
 - **`--omit=optional`** (or `--no-optional`) skips the platform package,
   and `tw` then says so. Reinstall without it.
-- **Size:** about 120 MB to download and 400 MB on disk, mostly workerd;
-  the guest package adds about 90 MB to download and 265 MB on disk.
+- **Size** (v0.8.0): the platform package is 132 MB to download and
+  470 MB on disk on macOS (146 MB and 488 MB for `cli-linux-amd64`), mostly
+  workerd; the guest package adds 87 MB to download and 274 MB on disk on
+  macOS (93 MB and 307 MB for `vm-linux-amd64`).
 
 `npm create tailworks` runs `tw init` when `tw` is on your PATH. Without
 it, it copies the template and names the app's workload and tags after the
@@ -118,13 +125,10 @@ no Go, no Node.js, no Homebrew packages.
 ### What you need
 
 - macOS 14 or later on Apple silicon (arm64). For Linux, see [Linux](#linux).
-- A tailnet you control, where you are an **admin** (`autogroup:admin`).
-- An **OAuth client** (admin console › Settings › Trust credentials; scope
-  Auth Keys write with tag `tag:tw`) saved in a 0600 file:
-  [The OAuth client](#the-oauth-client). No browser login, no Funnel, no
-  HTTPS needed.
-- A policy snippet in your tailnet policy (tagOwners: `tag:tw` owns
-  `tag:tw-mgmt` and `tag:tw-host`; [below](#the-oauth-client)).
+- A tailnet where you are an **admin** (`autogroup:admin`), or a
+  [Headscale](#self-hosted-control-headscale) server.
+- About 10 minutes. You create the OAuth client and paste one `tagOwners`
+  line along the way ([The OAuth client](#the-oauth-client)).
 
 tailworks **never uses your Mac's Tailscale app or tailscaled**, its login, its
 state, or its LocalAPI. Every tailworks node (mgmt's own node and every object
@@ -137,12 +141,13 @@ connection, which is exactly the identity mgmt wants to see.
 
 ### 1. Get the release
 
-The tarball is self-contained (darwin-arm64: about 165 MB compressed,
-585 MB installed, 220 MB of it the microVM guest; the linux tarballs are
-about 10% larger): the Go binaries `tw`, `tw-mgmt` and
-`tw-hostd` (static, `CGO_ENABLED=0`; esbuild is built into
-`tw`, so deploys need no Node.js), the pinned `workerd` (1.20261121.1, from
-npm `@cloudflare/workerd-darwin-arm64`), the app templates and the
+The tarball is self-contained (v0.8.0 darwin-arm64: 216 MB to download,
+748 MB installed, 274 MB of it the microVM guest; linux-arm64 and
+linux-amd64 are 226 MB and 238 MB to download): the Go binaries `tw`,
+`tw-mgmt` and `tw-hostd` (static, `CGO_ENABLED=0`; esbuild is built into
+`tw`, so deploys need no Node.js), the workerd the release pins (from npm
+`@cloudflare/workerd-darwin-arm64`; `tw version` prints it, and the
+changelog names it for each release), the app templates and the
 `node_modules` they need (vendored, so `tw init` and `tw deploy` work
 offline).
 
@@ -231,8 +236,9 @@ it sends: [security-model.md](security-model.md#telemetry-and-the-update-check).
 
 tailworks mints a Tailscale auth key for every node it runs (mgmt's own node,
 this host's node, every object), so it needs **one** credential: an OAuth
-client of your tailnet. `tw up` without one prints how to create it and
-exits.
+client of your tailnet. On a terminal, `tw up` without one asks for its
+Client Secret (step 3 below); without a terminal, or with `--json`, it
+prints how to create one and exits.
 
 Two machines appear below: the **host** (runs `tw up`: mgmt, the host
 agent, your apps' nodes) and a **developer machine** (your laptop: `tw
@@ -279,50 +285,59 @@ Funnel, no HTTPS requirement.**
    | **Policy File › Write** (recommended), or **Read** | With Write, `tw up` adds the snippet and `tw deploy` (or `tw policy --apply`) each app's `tag:tw*` tagOwners, grants and Service auto-approval, and for a new app the grant that lets the tailnet's users call it ([tailworks-jsonc.md](tailworks-jsonc.md#tags-and-tw-init)); both show the lines and ask first, and only ever add. With Read you paste the lines yourself, and `tw deploy` still preflights your app's grants and `spawn()` checks sub-agent tags/caps against the policy. With neither, deploy says `preflight skipped` and `spawn()` answers `policy_unavailable`. |
    | **Services › Write** | A workload with `tailnet.service` (a Tailscale Service: a stable name and VIP, [services.md](services.md)) fails to deploy with `service_api_failed`. |
 
-3. **Start tailworks** and paste the **Client Secret** when asked:
+3. **Start tailworks:** run `tw up`, paste the **Client Secret** when
+   asked, answer `y` when it offers to add the missing policy lines, and
+   open the tailworks admin console URL it prints
+   (`http://tw-mgmt.<tailnet>.ts.net/ui/`).
    ```sh
    tw up
    ```
-   On a terminal, `tw up` prints the `tagOwners` and grants the policy
-   lacks and asks before writing them. Without a terminal, or with
-   `--json`, it only prints them: automation passes `--apply-policy --yes`
-   (a bare `--yes` never writes the policy), and `--apply-policy=false`
-   never asks or writes. It merges them into the policy
-   (comments kept, nothing changed or removed), has the control plane
-   validate the result, and writes it with `If-Match`, retrying once if
-   someone saved the policy in the meantime. A tag that is already in
-   `tagOwners` keeps its owners (`tag:tw-mgmt` and `tag:tw-host` only
-   gain `tag:tw`). If the client has no Policy File › Write scope, `tw up`
-   doesn't ask (with `--apply-policy` it says why) and goes on printing the
-   lines. Answering `n` goes on the same way, unless `tag:tw` doesn't own
-   `tag:tw-mgmt` yet: then nothing can be minted and `tw up` stops with
-   `policy_missing_tag_owners`. With `--apply-policy`, declining stops
-   `tw up` (`cancelled`) before anything is minted.
+   What it checks and saves, and how to run it without a terminal:
+   [What `tw up` checks](#what-tw-up-checks).
 
-   It saves the secret to `~/.config/tailworks/oauth.env` (mode 0600; the
-   client ID is part of the secret) and installs a login service (a macOS
-   LaunchAgent or a systemd user unit; `--service=false` skips it). With
-   no terminal (automation), write the file yourself, with the single line
-   `TS_OAUTH_CLIENT_SECRET=tskey-client-…`, or pass
-   `--oauth-client-file <file>`. A file other users can read is tightened
-   to 0600. On Linux the file must not live under `/etc`, `/opt` or
-   another OS dir the process sandbox lets workloads read
-   (`sandbox_layout_unsafe`); `~/.config/tailworks/` is the place.
+#### What `tw up` checks
 
-   Before minting anything, `tw up` exchanges the client for an access
-   token (a wrong or revoked secret stops here: `oauth_exchange_failed`),
-   reads the tailnet name from the client's devices (or from mgmt's node
-   once it joins; `--tailnet` overrides), and, if the client can read the
-   policy, checks that `tag:tw` owns `tag:tw-mgmt` and `tag:tw-host`.
-   If not, or if the control plane refuses the first key with
-   `requested tags … are invalid or not permitted`, it stops with
-   **`policy_missing_tag_owners`** and the exact tagOwners snippet;
-   nothing is minted. Then the client mints mgmt's node key
-   (`tag:tw-mgmt`) and, through mgmt, the host's (`tag:tw-host`); both
-   join with no login. Tailworks stores the file's **path** and the client's
-   public ID only; `tw-mgmt` re-reads the secret at each token exchange
-   (cached until shortly before it expires; a 401 triggers one fresh
-   exchange) and never logs it.
+On a terminal, `tw up` prints the `tagOwners` and grants the policy
+lacks and asks before writing them. Without a terminal, or with
+`--json`, it only prints them: automation passes `--apply-policy --yes`
+(a bare `--yes` never writes the policy), and `--apply-policy=false`
+never asks or writes. It merges them into the policy
+(comments kept, nothing changed or removed), has the control plane
+validate the result, and writes it with `If-Match`, retrying once if
+someone saved the policy in the meantime. A tag that is already in
+`tagOwners` keeps its owners (`tag:tw-mgmt` and `tag:tw-host` only
+gain `tag:tw`). If the client has no Policy File › Write scope (only
+Read, say), `tw up` doesn't ask (with `--apply-policy` it says why) and
+goes on printing the lines for you to paste. Answering `n` goes on the
+same way, unless `tag:tw` doesn't own `tag:tw-mgmt` yet: then nothing
+can be minted and `tw up` stops with `policy_missing_tag_owners`. With
+`--apply-policy`, declining stops `tw up` (`cancelled`) before anything
+is minted.
+
+It saves the secret to `~/.config/tailworks/oauth.env` (mode 0600; the
+client ID is part of the secret) and installs a login service (a macOS
+LaunchAgent or a systemd user unit; `--service=false` skips it). With
+no terminal (automation), write the file yourself, with the single line
+`TS_OAUTH_CLIENT_SECRET=tskey-client-…`, or pass
+`--oauth-client-file <file>`. A file other users can read is tightened
+to 0600. On Linux the file must not live under `/etc`, `/opt` or
+another OS dir the process sandbox lets workloads read
+(`sandbox_layout_unsafe`); `~/.config/tailworks/` is the place.
+
+Before minting anything, `tw up` exchanges the client for an access
+token (a wrong or revoked secret stops here: `oauth_exchange_failed`),
+reads the tailnet name from the client's devices (or from mgmt's node
+once it joins; `--tailnet` overrides), and, if the client can read the
+policy, checks that `tag:tw` owns `tag:tw-mgmt` and `tag:tw-host`.
+If not, or if the control plane refuses the first key with
+`requested tags … are invalid or not permitted`, it stops with
+**`policy_missing_tag_owners`** and the exact tagOwners snippet;
+nothing is minted. Then the client mints mgmt's node key
+(`tag:tw-mgmt`) and, through mgmt, the host's (`tag:tw-host`); both
+join with no login. Tailworks stores the file's **path** and the client's
+public ID only; `tw-mgmt` re-reads the secret at each token exchange
+(cached until shortly before it expires; a 401 triggers one fresh
+exchange) and never logs it.
 
 mgmt serves its API on its node over plain HTTP on `:80` (WireGuard
 encrypts it; WhoIs authenticates every request) and, when the tailnet has
@@ -501,12 +516,6 @@ When `tw up` fails, a first deploy doesn't answer, `tw link` can't reach
 mgmt or `tw doctor` warns: [troubleshooting.md](troubleshooting.md)
 (offline: `tw docs show troubleshooting.md`). Every error code is in
 [errors.md](errors.md).
-
-## Try it without a tailnet
-
-`tw dev` runs an app on your machine with no tailnet, no credential and no
-`tw up`: [dev-debugging.md](dev-debugging.md#try-it-without-a-tailnet)
-(offline: `tw docs show dev-debugging.md#try-it-without-a-tailnet`).
 
 ## Isolation
 

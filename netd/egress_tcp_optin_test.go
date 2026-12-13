@@ -71,7 +71,7 @@ func TestInternetEgressTCPOptIn(t *testing.T) {
 		"e": {TCP: true},                                                                    // tailnet.egress.tcp: true
 		"f": {TCP: true, TCPAllow: []string{"api.example.com:80"}},                          // tailnet.egress.tcp: ["api.example.com:80"]
 		"g": {TCP: true, FlowKey: "wl-g", FlowRate: 0.001, FlowBurst: 2},                    // a cap that never refills in the test
-		"h": {TCP: true, FlowKey: "wl-h", FlowRate: 5, FlowBurst: 2},                        // full again after 400 ms
+		"h": {TCP: true, FlowKey: "wl-h", FlowRate: 1, FlowBurst: 2},                        // full again after 2 s
 		"i": {Allow: []string{"api.example.com"}, TCP: true, FlowKey: "wl-i", FlowRate: -1}, // the host's cap, turned off for this policy
 	}
 	logs := &recHandler{}
@@ -223,14 +223,16 @@ func TestInternetEgressTCPOptIn(t *testing.T) {
 			t.Fatalf("the episode was logged %d times, want once", n)
 		}
 		// The episode ends once the bucket is full again, and is reported
-		// once with its count: object h refills in 400 ms.
+		// once with its count: object h refills in 2 s. Its burst and the
+		// refusal must come within 1 s (a token at 1/s), which is the bound
+		// under test, with a margin for a loaded runner.
 		for i := range 2 {
 			if st := httpOver(t, "h", "api.example.com:80"); st != 200 {
 				t.Fatalf("h: flow %d of the burst: HTTP %d", i+1, st)
 			}
 		}
 		refused(t, "h", "api.example.com:80", netd.CodeInternetFlowLimit)
-		time.Sleep(600 * time.Millisecond)
+		time.Sleep(2500 * time.Millisecond)
 		if st := httpOver(t, "h", "api.example.com:80"); st != 200 {
 			t.Fatalf("h: after the refill: HTTP %d", st)
 		}
@@ -246,7 +248,7 @@ func TestInternetEgressTCPOptIn(t *testing.T) {
 				got = &eps[i]
 			}
 		}
-		if got == nil || got.Refused != 1 || got.Object != "h" || got.Dst != "api.example.com:80" || got.Rate != 5 || got.Burst != 2 || got.To.Before(got.From) {
+		if got == nil || got.Refused != 1 || got.Object != "h" || got.Dst != "api.example.com:80" || got.Rate != 1 || got.Burst != 2 || got.To.Before(got.From) {
 			t.Fatalf("episode for wl-h: %+v (all: %+v)", got, eps)
 		}
 		for _, ev := range eps {

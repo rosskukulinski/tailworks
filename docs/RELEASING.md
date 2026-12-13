@@ -221,7 +221,11 @@ scripts/release-notes.sh v0.1.0 v0.2.0
    dependencies on each other and the templates' `^0.2.0` ranges together.
    `make test` (`TestNPMVersions`) fails if any of them differs from
    `VERSION`.
-4. **Check, tag and push.** After the release commit is on master (or
+4. **Check, tag and push.** First check that the latest run of
+   `.github/workflows/letsencrypt.yml` on master is green (or start one with
+   `gh workflow run letsencrypt.yml` and wait for it). It runs the suites
+   that need Let's Encrypt certificates, which the release run skips (see
+   step 5). Then, after the release commit is on master (or
    `release-0.N`), from a checkout of it:
 
    ```sh
@@ -256,7 +260,11 @@ scripts/release-notes.sh v0.1.0 v0.2.0
      real-tailnet suites, including `e2e-linux` on every distro row (amd64
      natively on a hosted runner) and `e2e-linux-vm` from the tarballs. The
      Linux jobs run alongside `tailnet`; `mac-cli` waits for it (both write
-     policy);
+     policy). These test builds get no Let's Encrypt certificates (#1060),
+     so `TestE2EPublic` (Funnel), `TestRealServiceHTTPS` and the https
+     subtest of `TestE2EService` skip here. Those run once a week, and by
+     hand, in `letsencrypt.yml` on the dedicated tailnet 3, where they
+     can't use up tailnet 1's weekly certificate budget (step 4);
    - `release`: a **draft** GitHub release with the tarballs,
      `SHA256SUMS`, `SHA256SUMS.sig` (see [Signing](#signing)) and the
      notes from `release-notes.sh`.
@@ -441,7 +449,7 @@ cache under a lock. Budget memory for the dev VM (16 GiB), the nested-virt VM
 - The runner's `.env` sets `PATH` (Homebrew first) and, when the Lima VMs
   are named differently, `TW_DEV_VM`, `TW_E2E_VM_PREFIX` and `LINUX_VM`.
 - Security: the repository is public, so the runner must only ever run
-  release.yml. Fork pull requests need approval for every outside
+  release.yml and letsencrypt.yml. Fork pull requests need approval for every outside
   contributor (Settings → Actions), and the `release` environment, which
   holds the signing key and the tailnet API keys, deploys only from `v*`
   tags and master.
@@ -449,6 +457,10 @@ cache under a lock. Budget memory for the dev VM (16 GiB), the nested-virt VM
   name), `TW_E2E_TAILNET1_API_KEY`, `TW_E2E_TAILNET2_API_KEY`. Tailscale
   API keys expire: rotate them with
   `gh secret set TW_E2E_TAILNET1_API_KEY --env release` before they do.
+- Certificate tailnet secrets (`release` environment, for letsencrypt.yml):
+  `TW_E2E_TAILNET3` (tailnet 3's name) and `TW_E2E_TAILNET3_API_KEY`.
+  Tailnet 3's setup is in
+  [install-testing.md](install-testing.md#the-certificate-tailnet-tailnet-3).
 
 ## Signing
 

@@ -39,6 +39,7 @@ import (
 
 	"github.com/rosskukulinski/tailworks/e2e/cliflow"
 	"github.com/rosskukulinski/tailworks/hostd"
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
 	"github.com/rosskukulinski/tailworks/netd"
 	"github.com/rosskukulinski/tailworks/netd/nettest"
@@ -49,7 +50,7 @@ func TestE2EReplicas(t *testing.T) {
 	if keyFile == "" || tailnet == "" {
 		t.Skip("TW_E2E_API_KEY_FILE / TW_E2E_TAILNET not set")
 	}
-	if !allowedTailnets[tailnet] {
+	if !allowedTailnets[tailnet] && !acmecache.CertTailnet(tailnet) { // tailnet 3 (#1060)
 		t.Fatalf("refusing to run against tailnet %q (not in the allow list)", tailnet)
 	}
 	wd, err := nettest.WorkerdBinary()

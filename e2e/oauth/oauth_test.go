@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/e2e/cliflow"
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/policy"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
 	"github.com/rosskukulinski/tailworks/mgmt"
@@ -264,9 +265,13 @@ func TestE2EOAuth(t *testing.T) {
 	// else requests it). Wait for it, then link over https.
 	// If ACME fails (Let's Encrypt via Tailscale; seen transiently), the
 	// product falls back to plain HTTP on :80, and so must the link.
+	// Only the weekly certificate run gets certificates (#1060): elsewhere a
+	// test build doesn't prefetch, and the first link names http:// so its
+	// handshake doesn't ask for one either.
+	certs := acmecache.TestCerts()
 	cw := time.Now()
 	certReady := false
-	for time.Since(cw) < 4*time.Minute && !certReady {
+	for certs && time.Since(cw) < 4*time.Minute && !certReady {
 		lb, _ := os.ReadFile(filepath.Join(state, "logs", "mgmt.log"))
 		certReady = strings.Contains(string(lb), "HTTPS certificate ready")
 		if strings.Count(string(lb), "HTTPS certificate prefetch failed") >= 4 {
@@ -275,7 +280,9 @@ func TestE2EOAuth(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	}
 	res.Numbers["cert_wait_after_scenario_ms"] = float64(time.Since(cw).Milliseconds())
-	if certReady {
+	if !certs {
+		res.Notes = append(res.Notes, "tw link over https not checked: "+acmecache.SkipReason)
+	} else if certReady {
 		res.Pass("https_cert_prefetched", fmt.Sprintf("mgmt's certificate ready %v after the scenario", time.Since(cw).Round(time.Second)))
 	} else {
 		res.Notes = append(res.Notes, "mgmt's HTTPS certificate was NOT issued (ACME error in mgmt.log): link_https must fall back to http")
@@ -289,12 +296,16 @@ func TestE2EOAuth(t *testing.T) {
 		Tenants                                  []struct{ TenantID, MintMode string }
 	}
 	var lk link
-	d := dev.MustJSON(&lk, "link", cfg.MgmtDNSName, "--tsnet-dir", filepath.Join(work, "cli-node"), "--tsnet-hostname", testPrefix+"cli",
+	target := cfg.MgmtDNSName
+	if !certs {
+		target = "http://" + target
+	}
+	d := dev.MustJSON(&lk, "link", target, "--tsnet-dir", filepath.Join(work, "cli-node"), "--tsnet-hostname", testPrefix+"cli",
 		"--control-url", prodControl, "--tsnet-authkey-file", cliKey, "--tsnet-tags", cliflow.TestTag)
 	res.Numbers["link_https_ms"] = float64(d.Milliseconds())
 	tracker.Track(lk.NodeID, "cli-node")
 	check("link_no_scheme_https_first", lk.Admin && lk.Scheme == wantScheme && lk.Endpoint == wantScheme+"://"+cfg.MgmtDNSName && len(lk.Tenants) == 1 && lk.Tenants[0].MintMode == "oauth",
-		fmt.Sprintf("%+v in %v (no scheme given: https first, http if no certificate)", lk, d.Round(time.Millisecond)))
+		fmt.Sprintf("%+v in %v (no scheme given: https first, http if no certificate; http:// given without %s=1)", lk, d.Round(time.Millisecond), acmecache.CertsEnv))
 	dev2 := &cliflow.Env{T: t, BinDir: bin, StateDir: filepath.Join(work, "dev2-state"), WorkDir: work, Res: res}
 	cli2Key := keyTo("cli2", []string{cliflow.TestTag})
 	var lk2 link

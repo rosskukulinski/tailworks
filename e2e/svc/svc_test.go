@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/rosskukulinski/tailworks/e2e/cliflow"
+	"github.com/rosskukulinski/tailworks/internal/acmecache"
 	"github.com/rosskukulinski/tailworks/internal/tsapi"
 	"github.com/rosskukulinski/tailworks/netd"
 	"github.com/rosskukulinski/tailworks/netd/nettest"
@@ -71,7 +72,7 @@ func TestE2EService(t *testing.T) {
 	if keyFile == "" || tailnet == "" {
 		t.Skip("TW_E2E_API_KEY_FILE / TW_E2E_TAILNET not set")
 	}
-	if !allowedTailnets[tailnet] {
+	if !allowedTailnets[tailnet] && !acmecache.CertTailnet(tailnet) { // tailnet 3 (#1060)
 		t.Fatalf("refusing to run against tailnet %q (not in the allow list)", tailnet)
 	}
 	wd, err := nettest.WorkerdBinary()
@@ -275,33 +276,38 @@ func TestE2EService(t *testing.T) {
 	// (publicly trusted) certificate, terminated by tailworks, so the
 	// caller is still the client. The first certificate took 35 s to 4 min
 	// (ACME dns-01) in the runs so far.
-	t0 := time.Now()
-	var hbody map[string]any
-	var hraddr string
-	var herr error
-	for time.Since(t0) < 10*time.Minute {
-		var code int
-		code, hraddr, hbody, herr = getURL(httpsURL, 20*time.Second)
-		if herr == nil && code == 200 {
-			break
+	// Only the weekly certificate run gets certificates (#1060): elsewhere
+	// this subtest skips and the http:// checks above and below still run.
+	t.Run("https", func(t *testing.T) {
+		acmecache.SkipWithoutCerts(t)
+		t0 := time.Now()
+		var hbody map[string]any
+		var hraddr string
+		var herr error
+		for time.Since(t0) < 10*time.Minute {
+			var code int
+			code, hraddr, hbody, herr = getURL(httpsURL, 20*time.Second)
+			if herr == nil && code == 200 {
+				break
+			}
+			if herr == nil {
+				herr = fmt.Errorf("status %d", code)
+			}
+			time.Sleep(time.Second)
 		}
-		if herr == nil {
-			herr = fmt.Errorf("status %d", code)
+		if herr != nil {
+			t.Fatalf("%s not served within 10m: %v", httpsURL, herr)
 		}
-		time.Sleep(time.Second)
-	}
-	if herr != nil {
-		t.Fatalf("%s not served within 10m: %v", httpsURL, herr)
-	}
-	if !isVIP(hraddr) || !strings.HasSuffix(hraddr, ":443") {
-		t.Fatalf("%s answered from %s, not a Service VIP on :443", httpsURL, hraddr)
-	}
-	if hc, _ := hbody["caller"].(map[string]any); hc["nodeId"] != clientID {
-		t.Fatalf("caller via https on the Service = %v, want %s", hc, clientID)
-	}
-	res.Numbers["service_https_first_ok_ms"] = float64(time.Since(t0).Milliseconds())
-	res.Pass("service_https_caller_identity", "VIP "+hraddr+" caller "+clientID)
-	t.Logf("https through %s (VIP %s) %v after the http one, caller %s", svcName, hraddr, time.Since(t0).Round(time.Millisecond), clientID)
+		if !isVIP(hraddr) || !strings.HasSuffix(hraddr, ":443") {
+			t.Fatalf("%s answered from %s, not a Service VIP on :443", httpsURL, hraddr)
+		}
+		if hc, _ := hbody["caller"].(map[string]any); hc["nodeId"] != clientID {
+			t.Fatalf("caller via https on the Service = %v, want %s", hc, clientID)
+		}
+		res.Numbers["service_https_first_ok_ms"] = float64(time.Since(t0).Milliseconds())
+		res.Pass("service_https_caller_identity", "VIP "+hraddr+" caller "+clientID)
+		t.Logf("https through %s (VIP %s) %v after the http one, caller %s", svcName, hraddr, time.Since(t0).Round(time.Millisecond), clientID)
+	})
 
 	// 2. Redeploy: same name, same VIP, still served.
 	var dep2 depRes

@@ -4390,6 +4390,9 @@ paths:
         (it downloads its tarball from `GET /v1/releases/{version}/artifacts/{name}`, installs it
         and restarts), wait for it to re-register at `to` and settle, uncordon. A failed gate
         pauses the run. Only one run may be active (`409 exists`). Audited `upgrade_start`.
+        Hosts that run a release newer than `to` are skipped unless `downgrade` is set; a host
+        refuses an order for an older release that isn't marked so (`downgrade_refused`), and the
+        run pauses with its reason.
       x-tw-role: admin
       x-tw-audit: true
       requestBody:
@@ -5869,6 +5872,13 @@ components:
         canary: { type: string, description: "The canary host (default: the first host in order)." }
         soakSeconds: { type: integer, minimum: 0, maximum: 86400, description: How long to watch the canary before the rest (default 300). }
         settleSeconds: { type: integer, minimum: 10, maximum: 3600, description: How long a host may take to re-register and settle (default 300). }
+        downgrade:
+          type: boolean
+          description: >-
+            Also install `to` on hosts that run a newer release (a fleet rollback; `tw upgrade fleet
+            --downgrade`), and mark every push order as a downgrade. Without it such hosts are skipped,
+            and tw-hostd refuses an order for a release older than the one it runs (`downgrade_refused`).
+            mgmt itself is never downgraded by a run: `to` may not be older than this tw-mgmt.
       additionalProperties: false
     UpgradePlan:
       type: object
@@ -5887,6 +5897,7 @@ components:
         actions: { type: array, items: { $ref: "#/components/schemas/ReleaseNote" }, description: Notes that need an operator action. }
         blockers: { type: array, items: { type: string }, description: Why the run can't start; empty when it can. }
         warnings: { type: array, items: { type: string } }
+        downgrade: { type: boolean, description: "The plan was asked for with `downgrade`: hosts newer than `to` have a step." }
     UpgradeStep:
       type: object
       required: [kind, status]
@@ -5914,6 +5925,7 @@ components:
         createdBy: { type: string }
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
+        downgrade: { type: boolean, description: "The run was started with `downgrade`; its push orders carry the mark." }
     Lease:
       type: object
       required: [namespace, epoch]

@@ -83,6 +83,8 @@ type upgradeFleetOpts struct {
 	noWait        *bool
 	planOnly, yes *bool
 	names         []string // the fleet-only ones (not --plan, --yes)
+	// downgrade: a fleet rollback (upgrade_downgrade.go).
+	downgrade *bool
 }
 
 // upgradeFleetFlags registers the fleet-only flags on f; planOnly and yes
@@ -98,12 +100,20 @@ func upgradeFleetFlags(f *flags, planOnly, yes *bool) *upgradeFleetOpts {
 	o.soak = f.Duration("soak", mgmt.DefaultUpgradeSoak, "watch the canary this long before the other hosts")
 	o.settle = f.Duration("settle", mgmt.DefaultUpgradeSettle, "how long a host may take to come back and settle")
 	o.noWait = f.Bool("no-wait", false, "start the run and return (tw upgrade fleet status follows it)")
-	o.names = []string{"canary", "hosts", "no-wait", "settle", "soak"}
+	o.downgrade = downgradeFlag(f) // upgrade_downgrade.go
+	o.names = []string{
+		"canary",
+		"downgrade",
+		"hosts",
+		"no-wait",
+		"settle",
+		"soak",
+	}
 	return o
 }
 
 func (o *upgradeFleetOpts) request(want string) mgmt.UpgradeRequest {
-	req := mgmt.UpgradeRequest{To: want, Hosts: splitComma(*o.hosts), Canary: *o.canary}
+	req := mgmt.UpgradeRequest{To: want, Hosts: splitComma(*o.hosts), Canary: *o.canary, Downgrade: *o.downgrade}
 	so, se := int(o.soak.Seconds()), int(o.settle.Seconds())
 	req.SoakSeconds, req.SettleSeconds = &so, &se
 	return req

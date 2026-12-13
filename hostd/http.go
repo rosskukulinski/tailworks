@@ -39,6 +39,9 @@ var errStatus = map[string]int{
 	"bad_object_name": 400,
 	// Approvals (approvals.go): nothing is waiting for that decision.
 	"approval_not_pending": 409,
+	// Self-upgrade (upgrade_downgrade.go): an order for an older release
+	// that is not marked as a downgrade.
+	ErrDowngradeRefused: 409,
 }
 
 func writeAPIError(w http.ResponseWriter, e *apiError) {

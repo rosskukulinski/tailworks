@@ -6,6 +6,7 @@ labelled `dataplane-chaos`.
 - Containers, pooled nodes and snapshot restore (#423, `make e2e-dataplane-vm`): [ledger/containers.md](ledger/containers.md)
 - Cron triggers and DO alarms (#419, scenarios `cron`, `alarms`): [ledger/cron-alarms.md](ledger/cron-alarms.md)
 - Deploys, rollback and secrets (#421, scenarios `deploys-hosts`, `deploys-mgmt`, `deploys-mixed`): [ledger/deploys.md](ledger/deploys.md)
+- FMEA nemeses (#904, `TestDataplaneFMEA*`: a control-plane blackhole, ENOSPC on a host and on mgmt, a panic in one tenant's registry): [ledger/fmea.md](ledger/fmea.md)
 - R2 buckets (#420, `TestR2`): [ledger/r2.md](ledger/r2.md)
 - Routing (#422, `TestRouting`): [ledger/routing.md](ledger/routing.md)
 - Workflows and approvals (#418, scenarios `workflows`, `workflows-move`): [ledger/workflows.md](ledger/workflows.md)

@@ -469,6 +469,7 @@ func decodeMeta(b []byte) (*objectMeta, error) {
 }
 
 func (r *Registry) join(o *Object, slot *slotTicket) {
+	testPanicHook(r.cfg.StateRoot, o.id) // twtestpanic builds only (e2e/dataplane FMEA nemesis, #904)
 	if r.sem.wait(r.ctx, slot) != nil {
 		o.fail(ErrClosed)
 		return

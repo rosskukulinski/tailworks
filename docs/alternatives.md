@@ -3,7 +3,7 @@
 Where tailworks fits next to other ways to run Workers-style code and to
 give agents a network identity, and when to pick something else.
 
-**Facts about other projects are as of 2026-11-24**, each taken from the
+**Facts about other projects are as of 2026-12-12**, each taken from the
 source linked in its row. They go stale quickly; the linked source wins
 over this page. "Not stated" means the linked source doesn't say, not that
 the answer is no. If a row is wrong or out of date, please
@@ -38,6 +38,11 @@ its own node on your tailnet, with its own name and tags
 - **The audit trail is hash-chained**, so truncation and gaps show
   ([security model](security-model.md#secrets-and-state)).
 
+Self-hosted workerd's own list of services on
+[workerd.dev](https://workerd.dev/) has none of these: it covers running
+Workers, Durable Objects and their bindings, not who may call an object or
+what it may reach.
+
 That is the whole claim. tailworks is not a faster or more scalable way to
 run Workers, and several of the projects below are ahead of it on storage
 durability and scale.
@@ -51,10 +56,10 @@ the network, so that a network policy can tell one from another?
 | | Self-hosted | Workers API | Per-workload network identity | Durability model | Licence | Source |
 |---|---|---|---|---|---|---|
 | **tailworks** | Yes: macOS or Linux hosts on a Tailscale or Headscale tailnet | Stock workerd; surface by surface in [COMPAT.md](COMPAT.md) | Yes: a tailnet node per workload and per Durable Object | Durable Object storage is on one host's disk with no replication. D1 and KV writes and the R2 index are journaled to the control plane and survive a host loss; failover is manual ([COMPAT.md](COMPAT.md#do-storage)) | BSD-3-Clause | this repo |
-| **celld** | Yes: nodes that share one object storage bucket form a fleet | Its own runtime: "Every node embeds V8 and executes Wrangler bundles". Deploys from a supported subset of the wrangler config. Lists Workers, Durable Objects, KV, Queues, D1, R2, Workflows, Cron Triggers, static assets, Dynamic Workers, and Containers (experimental) | Not stated. Nodes authenticate to each other with a fleet HMAC, and the README says to put node addresses on "a trusted private network or an encrypted overlay such as WireGuard or Tailscale" | A SQLite database per object. With two or more nodes a write is durable once followers hold it on disk, and is uploaded to the bucket afterwards; a single node uploads to the bucket before acknowledging. Ownership moves to another node by a conditional bucket write | Apache-2.0 | [README](https://github.com/denoland/celld), [guarantees](https://github.com/denoland/celld/blob/main/docs/guarantees.md) |
-| **workerd on its own** | Yes: one binary, configured in Cap'n Proto; the README suggests systemd | The reference implementation. You write the config and supply the backends for bindings yourself | No | Durable Objects on the instance's local disk (`localDisk`, marked experimental in the config schema). The main branch also has a cluster mode behind `--experimental`: instances share a bucket, and each object has one owner at a time (see [Upstream](#upstream-workerd-and-multi-node-durable-objects)). How writes are acknowledged in cluster mode: not verified | Apache-2.0 | [README](https://github.com/cloudflare/workerd), [`workerd.capnp`](https://github.com/cloudflare/workerd/blob/main/src/workerd/server/workerd.capnp) |
-| **OpenOrange** | Yes: you run the Rivet control plane and worker-node containers (the README also describes a mode that Rivet operates in your cloud account) | A reimplementation: it "implements the Workers API on Node.js" and "does not run workerd". Reads your wrangler config. KV, D1, Queues, Cron Triggers, Hyperdrive and Rate Limiting are listed as drop-in; Durable Objects, Workflows and Cache as partial | Not stated | Each Durable Object is a Rivet Actor with its own SQLite database; "S3 stores each object's SQLite data" | Apache-2.0 | [README](https://github.com/rivet-dev/open-orange) |
-| **Rivet** | Yes ("S3 is the only dependency"); also a managed cloud, and a control plane in your own VPC | No: its own actor API (RivetKit) on Node.js and Bun. The README calls it "an open-source alternative to Cloudflare Durable Objects" | Not stated. Clients get JWTs scoped to the actors they may reach | SQLite per actor, backed by S3 or another object store; "If a node goes down, its Actors move elsewhere with their state intact" | Apache-2.0 | [README](https://github.com/rivet-dev/rivet) |
+| **workerd on its own** | Yes: `npx workerd serve ./app/wrangler.json`, or the `cloudflare/workerd` Docker image; several instances pointed at one object store bucket form a cluster (experimental). Cap'n Proto config remains for full control | The reference implementation; reads a `wrangler.json` directly. workerd.dev lists Workers, Durable Objects and Facets as supported, and KV, Queues, D1, R2, Workflows, Cron Triggers, static assets, the Cache API, Secrets Store, Rate limits, Dynamic Workers and Python Workers as experimental. Of these, tailworks doesn't offer tenant code [Facets](COMPAT.md#facets), [Dynamic Workers](COMPAT.md#worker-loaders), [Rate limits](COMPAT.md#ratelimits), [Secrets Store](COMPAT.md#secrets-store) or the [Cache API](COMPAT.md#cache-api) | No. Cluster peers authenticate with a shared cluster key; the README says peer traffic is "unencrypted" and to run peers "on a private network (VPC, WireGuard, Tailscale)" | A SQLite database per object, on local disk or, in a cluster, in the bucket. "Each Durable Object has one leader at a time, any process can take a request for it, and when a leader dies another process picks its objects up from the bucket", and "workerd acknowledges a write only after the bucket holds it". "Clusters are experimental." | Apache-2.0 | [workerd.dev](https://workerd.dev/), [guarantees](https://workerd.dev/docs/guarantees/), [README](https://github.com/cloudflare/workerd) |
+| **celld** | Archived on 2026-12-10. Its README: "There will be no more releases of celld. We are merging our celld efforts into workerd." | See the workerd row | Not applicable | Not applicable | Not stated: the archived repository holds only its README | [README](https://github.com/denoland/celld) |
+| **OpenOrange** | Yes: you run the Rivet control plane and worker-node containers (the README also lists Rivet Cloud, fully managed, and a mode that Rivet operates in your cloud account) | A reimplementation: it "implements the Workers API on Node.js" and "does not run workerd". Reads your wrangler config. KV, D1, Queues, Cron Triggers, Hyperdrive and Rate Limiting are listed as drop-in; Durable Objects, Workflows, Cache and the Worker Loader as partial | Not stated | Each Durable Object is a Rivet Actor with its own SQLite database; "S3 stores each object's SQLite data" | Apache-2.0 | [README](https://github.com/rivet-dev/open-orange) |
+| **Rivet** | Yes ("S3 is the only dependency"); also a managed cloud, and a control plane in your own VPC | No: its own actor API (RivetKit) on Node.js and Bun (and Rust). The README calls it "an open-source alternative to Cloudflare Durable Objects" | Not stated. Clients get JWTs scoped to the actors they may reach | SQLite per actor, backed by S3 or another object store; "If a node goes down, its Actors move elsewhere with their state intact" | Apache-2.0 | [README](https://github.com/rivet-dev/rivet) |
 | **Cloudflare Mesh + Workers VPC** | No: a Cloudflare service. You run connectors on your machines, and "All Mesh traffic routes through Cloudflare's global network" | Yes: Workers on Cloudflare reach your private network through a Workers VPC binding (Workers VPC is in beta) | Not today. "the target service sees a Worker making a request. It doesn't know which agent is calling". Identity-aware routing, where "eventually each agent gets a distinct identity", is described as being built | Not applicable (a network product; storage is Cloudflare's) | Service; open source not stated | [Mesh announcement, 2026-04-14](https://blog.cloudflare.com/mesh/), [Workers VPC docs](https://developers.cloudflare.com/workers-vpc/) |
 | **Cloudflare Agents SDK on Cloudflare** | Not stated. The SDK is built for Cloudflare's network ("No infrastructure to manage"). Its core also runs on tailworks ([COMPAT.md](COMPAT.md#agents-sdk)) | Yes: "Each agent is a Durable Object" | As Workers on Cloudflare (the row above) | Cloudflare's Durable Object storage. Cloudflare's 2024 description: each change is forwarded to five followers and confirmed once three have it, and responses are held until then | SDK: MIT. Platform: service | [Agents docs](https://developers.cloudflare.com/agents/), [SDK repo](https://github.com/cloudflare/agents), [storage post, 2024-09-26](https://blog.cloudflare.com/sqlite-in-durable-objects/) |
 | **Coolify, Dokploy** (run it in a container) | Yes | No. They deploy containers, databases and Compose stacks, not Workers. You could run workerd in a container yourself | Not stated | Whatever the container and its volumes give you; not verified | Coolify: Apache-2.0. Dokploy: Apache-2.0, with a separately licensed `/proprietary` directory | [Coolify](https://github.com/coollabsio/coolify), [Dokploy](https://github.com/Dokploy/dokploy), [Dokploy licence](https://github.com/Dokploy/dokploy/blob/canary/LICENSE.MD) |
@@ -62,17 +67,19 @@ the network, so that a network policy can tell one from another?
 
 ### What each is better at
 
-- **celld** has multi-node Durable Objects with replicated storage today,
-  which tailworks does not. If you need an object to survive the loss of a
-  host without manual steps, look there first. Its authors have joined
-  Cloudflare and the two teams say they are "merging workerd and celld"
-  ([announcement, 2026-10-09](https://blog.cloudflare.com/deno-joins-cloudflare/)),
-  so check that post for where the project is heading.
-- **workerd on its own** is the smallest thing that runs a Worker. If one
-  machine, no per-object identity and your own process supervision are
-  enough, you don't need anything on top. Its README warns that "workerd
-  is not a hardened sandbox" and must run inside one; that applies to
-  tailworks' process tier too ([Isolation tiers](security-model.md#isolation-tiers)).
+- **workerd on its own** is the smallest thing that runs a Worker. If no
+  per-object identity and your own process supervision are enough, you
+  don't need anything on top. Its experimental cluster mode has multi-node
+  Durable Objects with their storage in a shared bucket, which tailworks
+  does not: if you need an object to survive the loss of a host without
+  manual steps, look there first ([workerd.dev](https://workerd.dev/)).
+  Its README warns that "workerd is not a hardened sandbox" and says to run
+  possibly-malicious code inside a virtual machine or another sandbox; that
+  applies to tailworks' process tier too
+  ([Isolation tiers](security-model.md#isolation-tiers)).
+- **celld** is archived and will have no more releases. Its authors joined
+  Cloudflare ([announcement, 2026-10-09](https://blog.cloudflare.com/deno-joins-cloudflare/)),
+  and its README says they are merging their celld efforts into workerd.
 - **OpenOrange** targets AWS, Google Cloud, Azure or your own servers with
   storage in S3, and lists bindings tailworks doesn't have (Hyperdrive,
   pluggable Workers AI). It runs on Node.js rather than
@@ -108,14 +115,14 @@ does not aim to build a competing distributed Durable Objects layer.
 Cloudflare has said it will make "workerd self-hosting a first-class
 supported way to build and run apps using the Workers programming model",
 merging code and ideas from celld into workerd
-([2026-10-09](https://blog.cloudflare.com/deno-joins-cloudflare/)). That
-post describes today's workerd Durable Objects as "only in a
-single-instance way". As of 2026-11-24, workerd's main branch already has
-a cluster mode behind `--experimental`, in which instances "work together
-in a cluster, to distribute Durable Objects among them" using a shared
-bucket
-([`ClusterConfig` in `workerd.capnp`](https://github.com/cloudflare/workerd/blob/main/src/workerd/server/workerd.capnp)).
-tailworks does not use it yet.
+([2026-10-09](https://blog.cloudflare.com/deno-joins-cloudflare/)). celld
+has since been archived, and [workerd.dev](https://workerd.dev/) describes
+workerd's cluster mode: "Point several workerd processes at one object
+store bucket and they form a cluster. Each Durable Object has one leader at
+a time, any process can take a request for it, and when a leader dies
+another process picks its objects up from the bucket. The bucket is the
+coordinator: no membership protocol or consensus service. Clusters are
+experimental." tailworks does not use it yet.
 
 The intent: when multi-node Durable Objects are a supported part of
 workerd, tailworks adopts them for storage and placement, and keeps doing
@@ -143,9 +150,9 @@ Until then, the storage story is single-host
   ([COMPAT.md](COMPAT.md#fetch)). Use Cloudflare.
 - **You need Durable Objects to survive a host loss today.** Object
   storage is on one host with no replication, and failover is manual
-  ([COMPAT.md](COMPAT.md#do-storage), [locks](COMPAT.md#locks)). celld,
-  Rivet and Cloudflare all replicate object storage or keep it in object
-  storage.
+  ([COMPAT.md](COMPAT.md#do-storage), [locks](COMPAT.md#locks)). workerd's
+  experimental cluster mode, Rivet and Cloudflare all replicate object
+  storage or keep it in object storage.
 - **You write Python Workers that need Cloudflare-only pieces.** Python
   Workers run ([python.md](python.md)), with Durable Objects, KV, R2 and D1
   cron triggers, Queues, static assets and packages vendored by

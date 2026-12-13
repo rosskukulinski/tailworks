@@ -93,7 +93,9 @@ on:
         default: ""
 
 # Read-only by default; only the release job (which drafts the release and
-# uploads the tarballs) gets contents: write.
+# uploads the tarballs) gets contents: write, and only the build job gets
+# id-token: write and attestations: write, to attest the tarballs' build
+# provenance (issue #888).
 permissions:
   contents: read
 
@@ -427,6 +429,10 @@ jobs:
     # The signing key is this environment's secret: only these jobs see it.
     environment: release
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # attest-build-provenance signs with Sigstore via GitHub's OIDC token
+      attestations: write
     env:
       VERSION: ${{ needs.setup.outputs.version }}
     steps:
@@ -481,6 +487,19 @@ jobs:
       # kernel's and rootfs's source offers next to a microVM guest.
       - name: License files in every tarball
         run: sh scripts/check-release-notices.sh dist/*.tar.gz
+      # Build provenance (issue #888): a signed SLSA statement, stored by
+      # GitHub, that this run of release.yml on a GitHub-hosted runner
+      # produced these files. The SSH signature says a release key signed
+      # the release; this says which workflow run built it. Anyone checks
+      # it with `gh attestation verify <file> -R <owner>/<repo>` (INSTALL.md,
+      # "Verify a release"); the release job does, after the upload. A
+      # rehearsal attests its -rc tarballs too (they are never published).
+      - name: Attest the build provenance of the tarballs and SHA256SUMS
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/tailworks-*.tar.gz
+            dist/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dist
@@ -991,3 +1010,13 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 ||
             gh release create "$TAG" --draft --verify-tag --title "tw $TAG" --notes-file "$RUNNER_TEMP/notes.md"
           gh release upload "$TAG" dist/tailworks-*.tar.gz dist/SHA256SUMS dist/SHA256SUMS.sig --clobber
+      # Every uploaded file has the build job's provenance attestation
+      # (issue #888), checked the way INSTALL.md tells a user to: the draft
+      # is reviewed with it in place.
+      - name: Verify the build provenance of the uploaded files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in dist/tailworks-*.tar.gz dist/SHA256SUMS; do
+            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          done

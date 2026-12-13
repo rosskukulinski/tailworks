@@ -173,9 +173,28 @@ ssh-keygen -Y verify -f allowed_signers -I tw-release -n tw-release -s SHA256SUM
 
 `ssh-keygen` ships with OpenSSH on macOS and Linux. A good release prints
 `Good "tw-release" signature`. `install.sh` refuses an unsigned or badly
-signed release unless you pass `--allow-unsigned`, which is meant for
-tarballs you built yourself. A local build (`make release`, version
+signed release, and a signed one it can't check because `ssh-keygen` is
+missing (install OpenSSH: `apt install openssh-client`, `dnf install
+openssh`), unless you pass `--allow-unsigned`, which is meant for tarballs
+you built yourself. A local build (`make release`, version
 `x.y.z-<commit>`) is unsigned, and `install.sh` installs it with a warning.
+
+Every published release also carries a [build provenance
+attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds):
+a signed statement, stored by GitHub, that the release workflow
+(`.github/workflows/release.yml`) of this repository built that exact file
+on a GitHub-hosted runner. The signature above says a release key signed
+the release; this says which workflow run built it. Check it with the
+[GitHub CLI](https://cli.github.com) (`gh` 2.49 or later):
+
+```sh
+gh attestation verify SHA256SUMS -R rosskukulinski/tailworks --signer-workflow rosskukulinski/tailworks/.github/workflows/release.yml
+gh attestation verify tailworks-*-darwin-arm64.tar.gz -R rosskukulinski/tailworks
+```
+
+It prints `Verification succeeded!` (`--format json` shows the run, the
+commit and the tag). Releases up to v0.8.0 were published before the
+attestation step and have none.
 
 The binaries are **unsigned except for an ad-hoc signature** (`codesign -s -`,
 required to run arm64 code). Files copied with `scp`, `curl` or `tar` are not

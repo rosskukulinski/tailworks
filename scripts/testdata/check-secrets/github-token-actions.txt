@@ -1,0 +1,2 @@
+ghs_000000000000000000000000000000000000
+check-secrets fixture: not a real GitHub Actions token

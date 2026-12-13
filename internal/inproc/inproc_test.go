@@ -85,8 +85,10 @@ func TestClientIsHostPrincipal(t *testing.T) {
 	if h.Status != "live" || h.NodeID != "" || h.Push == nil || h.Push.Port != 0 {
 		t.Fatalf("embedded host view: %+v push %+v", h, h.Push)
 	}
-	// Heartbeats and assignments work as the host.
-	if _, err := c.Heartbeat(ctx, "h1", mgmtapi.HeartbeatRequest{Leases: []mgmtapi.Lease{}}); err != nil {
+	// Heartbeats and assignments work as the host. The heartbeat is what
+	// hostd sends (host.go): containers is always a list, as mgmt's request
+	// validator requires (the spec has no null there).
+	if _, err := c.Heartbeat(ctx, "h1", mgmtapi.HeartbeatRequest{Leases: []mgmtapi.Lease{}, Containers: []mgmtapi.RunningContainer{}}); err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
 	if _, err := c.Assignments(ctx, "h1"); err != nil {

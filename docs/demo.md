@@ -1,5 +1,8 @@
 # The launch demo
 
+This page is the script behind the recording; to run tailworks yourself,
+start with the [quick start](../README.md#quick-start).
+
 `scripts/demo.sh` runs the same ten steps every time, on a real tailnet: an
 MCP server and an agent are deployed, a device on the tailnet asks the agent
 to call a tool, one grant is narrowed and the same call is denied, the grant

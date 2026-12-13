@@ -98,7 +98,8 @@ type GuestConfig struct {
 	// CtlToken authenticates guestd to the host: the first line of every
 	// control connection ("hello") carries it, and the host refuses a
 	// connection without it (random per boot; guestd keeps it in memory,
-	// and container processes can't read the config drive).
+	// and neither workerd, an unprivileged user in the guest, nor container
+	// processes can read the config drive, root-only once guestd read it).
 	CtlToken string `json:"ctlToken,omitempty"`
 	// Container, if set, makes this a container guest: no workerd; guestd
 	// mounts the image + scratch as an overlay root and runs the image's

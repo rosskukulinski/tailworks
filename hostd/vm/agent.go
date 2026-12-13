@@ -70,6 +70,11 @@ type agent struct {
 	// ctlConns counts the control connections accepted this boot (> 1:
 	// guestd reconnected after its connection died).
 	ctlConns int
+	// handshakes counts the guest connections waiting for their first line
+	// (route), at most maxGuestHandshakes at once; handshakeRefused: this
+	// boot has logged a refusal (one line, not one per connection).
+	handshakes       atomic.Int32
+	handshakeRefused atomic.Bool
 
 	mu      sync.Mutex
 	ctl     net.Conn
@@ -120,6 +125,8 @@ func tokenEqual(got, want string) bool {
 
 // ---- control channel ----
 
+// acceptCtl takes every guest connection and routes it; route caps how
+// many may wait for their first line at once (maxGuestHandshakes).
 func (m *agent) acceptCtl(ln net.Listener) {
 	for {
 		c, err := ln.Accept()
@@ -139,10 +146,21 @@ func (m *agent) acceptCtl(ln net.Listener) {
 // replaces the current control channel; an unauthenticated one never
 // touches it.
 func (m *agent) route(c net.Conn) {
+	// A connection costs a 64 KiB reader until its first line (at most 30 s
+	// here): a guest gets maxGuestHandshakes of them at once, no more.
+	if m.handshakes.Add(1) > maxGuestHandshakes {
+		m.handshakes.Add(-1)
+		if m.log != nil && m.handshakeRefused.CompareAndSwap(false, true) {
+			m.log.Warn("refusing guest vsock connections: too many waiting for their first line", "max", maxGuestHandshakes)
+		}
+		c.Close()
+		return
+	}
 	br := bufio.NewReaderSize(c, 64<<10)
 	c.SetReadDeadline(time.Now().Add(30 * time.Second))
 	line, err := br.ReadSlice('\n')
 	c.SetReadDeadline(time.Time{})
+	m.handshakes.Add(-1)
 	if err != nil {
 		c.Close()
 		return
@@ -267,17 +285,14 @@ func (m *agent) readCtl(c io.Reader) {
 	}
 }
 
+// setGuestStages merges a guest report's stage times into Info, within
+// the bounds of agentbounds.go (the guest chooses the keys).
 func (m *agent) setGuestStages(st map[string]float64) {
 	if len(st) == 0 {
 		return
 	}
 	m.mu.Lock()
-	if m.info.GuestStages == nil {
-		m.info.GuestStages = map[string]float64{}
-	}
-	for k, v := range st {
-		m.info.GuestStages[k] = v
-	}
+	m.info.GuestStages = mergeGuestStages(m.info.GuestStages, st)
 	m.mu.Unlock()
 }
 

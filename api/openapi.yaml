@@ -6210,6 +6210,14 @@ components:
         error: { type: string }
         tier: { $ref: "#/components/schemas/Tier" }
         namespaces: { type: array, items: { $ref: "#/components/schemas/ClassConfig" } }
+        fence:
+          type: boolean
+          description: >-
+            The workload is stateful: it has Durable Objects (or Workflows) in a class not marked `"fence": "never"`,
+            so its host stops serving it when no heartbeat to mgmt has succeeded for the host's fence window (30 s,
+            `hostd.DefaultFenceAfter`; ADR-028 §3), and redeploys it when mgmt answers again. The same boolean goes to
+            hosts in each `Assignment`. Stateless workloads and `"fence": "never"` classes are false and keep serving
+            while mgmt is down. `tw upgrade` warns when a deployment that is not stopped, superseded or failed has it.
         workloadTags: { type: array, items: { type: string } }
         maxLive: { type: integer }
         maxDepth: { type: integer }

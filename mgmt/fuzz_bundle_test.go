@@ -13,6 +13,11 @@ package mgmt_test
 //   - a bundle that BundleCrons, BundleContainers or BundleQueues refuses,
 //     hostd refuses too: they share hostd's validators and, since #922, its
 //     JSONC parser (hujson), so mgmt is never the stricter one;
+//   - a config that hostd's JSONC reader (bundle.StandardJSON) refuses, for
+//     its syntax or for going past its size or bracket bound, every mgmt
+//     reader of that file refuses too: since #1062 mgmt parses configs only
+//     through that reader, so it never hands hujson (whose recursion is
+//     fatal a million levels deep) a document hostd wouldn't parse;
 //   - mgmt reads the same files out of the tar as hostd does (FuzzBundleTar).
 //
 // Fixed, and pinned by FuzzBundleTar's seeds (testdata/fuzz/FuzzBundleTar):
@@ -63,6 +68,11 @@ func FuzzBundleReaders(f *testing.F) {
 	// A line comment at EOF without a newline: hujson refuses it, and since
 	// #922 so does hostd (the FZ-02 divergence).
 	f.Add(`{"name":"w","main":"index.js"}`, `{"tier":"microvm"}//`)
+	// Past hostd's bracket bound but shallow, so hujson and encoding/json
+	// read it: mgmt did before #1062 (and died on a million '['). Every mgmt
+	// reader of the file refuses it now, as hostd does.
+	f.Add(`{"name":"w","main":"index.js","triggers":{"crons":["0 * * * *"]},"pad":[`+strings.Repeat("[],", 100_000)+`[]]}`, `{"tailnet":{"tags":["tag:app"]}}`)
+	f.Add(`{"name":"w","main":"index.js"}`, `{"tailnet":{"tags":["tag:app"]},"pad":[`+strings.Repeat("[],", 100_000)+`[]]}`)
 	// tailworks.jsonc names a class without a binding: hostd refuses, mgmt calls it stateful.
 	f.Add(`{"name":"w","main":"index.js"}`, `{"tailnet":{"objects":{"Ghost":{"tags":["tag:g"]}}}}`)
 	// A field only mgmt reads, mistyped: mgmt refuses the deploy, hostd would run it.
@@ -89,6 +99,8 @@ func FuzzBundleReaders(f *testing.F) {
 		crons, cronsErr := mgmt.BundleCrons(b)
 		ctrs, ctrsErr := mgmt.BundleContainers(b)
 		queues, queuesErr := mgmt.BundleQueues(b)
+		_, servicesErr := mgmt.BundleServices(b)
+		workflows := mgmt.BundleWorkflows(b)
 
 		// BundleConfig is ParseTwConfig of the bundle's tailworks.jsonc, no more.
 		if tw == "" {
@@ -97,6 +109,16 @@ func FuzzBundleReaders(f *testing.F) {
 			}
 		} else if direct, directErr := mgmt.ParseTwConfig([]byte(tw)); (cfgErr == nil) != (directErr == nil) || !reflect.DeepEqual(cfg, direct) {
 			t.Fatalf("BundleConfig = %+v, %v\nParseTwConfig = %+v, %v", cfg, cfgErr, direct, directErr)
+		}
+
+		// A config hostd's reader refuses, every mgmt reader of that file
+		// refuses (#1062). (Not BundleCrons for wrangler.jsonc: a Node app's
+		// crons come from tailworks.jsonc, so it may not read wrangler.jsonc.)
+		if _, err := bundle.StandardJSON([]byte(tw)); tw != "" && err != nil && (cfgErr == nil || ctrsErr == nil || !stateful) {
+			t.Fatalf("hostd's reader refuses tailworks.jsonc (%v), mgmt reads it: BundleConfig %v, BundleContainers %v, BundleStateful %v (%s)", err, cfgErr, ctrsErr, stateful, why)
+		}
+		if _, err := bundle.StandardJSON([]byte(wrangler)); wrangler != "" && err != nil && (ctrsErr == nil || queuesErr == nil || servicesErr == nil || workflows != nil || !stateful) {
+			t.Fatalf("hostd's reader refuses wrangler.jsonc (%v), mgmt reads it: BundleContainers %v, BundleQueues %v, BundleServices %v, BundleWorkflows %q, BundleStateful %v (%s)", err, ctrsErr, queuesErr, servicesErr, workflows, stateful, why)
 		}
 
 		app, perr := bundle.Parse(files)

@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/tailscale/hujson"
-
 	"github.com/rosskukulinski/tailworks/internal/approvecap"
 )
 
@@ -32,7 +30,7 @@ func BundleWorkflows(bundle []byte) []string {
 				Name string `json:"name"`
 			} `json:"workflows"`
 		}
-		std, err := hujson.Standardize(b)
+		std, err := standardJSON(b)
 		if err != nil || json.Unmarshal(std, &w) != nil {
 			return nil
 		}

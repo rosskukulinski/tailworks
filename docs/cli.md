@@ -1694,17 +1694,18 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 
 ### tw custody
 
-move secrets to setec to run several mgmt replicas
+move secrets to setec, or rotate the custody key
 
 ```text
-tw custody: move this install's secrets and store keys from file custody to setec, so it can run several mgmt replicas: every entry is mapped to its name (refused if one can't be), copied, read back, and tw.json switched; run with tailworks stopped
+tw custody: this install's secrets and store keys at rest: migrate moves them from file custody to setec, so it can run several mgmt replicas (every entry is mapped to its name, refused if one can't be, copied, read back, and tw.json switched); rotate re-seals every file custody entry under a new key and retires the old one (after a state-directory exposure, or when tw doctor says the key is old); both run with tailworks stopped
 
 subcommands:
   tw custody migrate --setec-url <url> [--dry-run]
+  tw custody rotate [--dry-run]
 
 flags:
   -dry-run
-    	migrate: map every entry and check setec, but write nothing
+    	map every entry (migrate: and check setec), but write nothing
   -setec-url string
     	migrate: the setec server URL to move file custody to (what tw up --setec-url would take)
   -to string
@@ -1714,6 +1715,10 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 ```
 
 #### tw custody migrate
+
+Same flags as [tw custody](#tw-custody).
+
+#### tw custody rotate
 
 Same flags as [tw custody](#tw-custody).
 

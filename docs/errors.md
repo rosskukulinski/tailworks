@@ -35,7 +35,7 @@ printed anywhere.
 409 · mgmt. **When:** a credential (auth key) was requested for an object that already has a node. **Fix:** nothing to do; hostd retries by rejoining. Report it if it repeats.
 
 ### already_running
-409 · cli. **When:** `tw up` finds a supervisor already running from this state dir, or `tw restore` or `tw custody migrate` was run while tailworks runs. **Fix:** `tw status`; `tw down` first if you meant to restart, restore or move custody.
+409 · cli. **When:** `tw up` finds a supervisor already running from this state dir, or `tw restore`, `tw custody migrate` or `tw custody rotate` was run while tailworks runs. **Fix:** `tw status`; `tw down` first if you meant to restart, restore, move custody or rotate its key.
 
 ### already_stopped
 409 · cli. **When:** `tw undeploy <workload>` of a workload whose latest deployment is already undeployed. **Fix:** `tw ls --all` to see what is live.
@@ -103,8 +103,11 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### custody_migrate_failed
 500 · cli. **When:** `tw custody migrate` could not read an entry from file custody, or could not write, or read back the same value from, setec; `tw.json` still names file custody. **Fix:** fix the cause it names (setec unreachable, its grants), then run `tw custody migrate` again. Entries already copied with the same value are kept.
 
+### custody_rotate_failed
+500 · cli. **When:** `tw custody rotate` could not read an entry from file custody, write it under the new key, read it back, or replace `custody.key`. When the error says the rotation is unfinished, `custody.key.new` is next to the old key with some entries sealed under each, and tw-mgmt refuses to start until it is finished. **Fix:** fix the cause it names (a full disk, a damaged entry), then run `tw custody rotate` again: it finishes where it stopped. Before the new key was written, custody is as it was ([secrets.md](secrets.md#rotating-the-custody-key)).
+
 ### custody_unmapped
-409 · cli. **When:** `tw custody migrate` found file custody entries that no store row and no `custody_names` entry names, so it can't tell setec what to call them, and copied nothing. Nothing in tailworks reads such an entry: it is left by an interrupted write, or by data deleted before custody names were indexed. **Fix:** move the listed files out of `<state>/mgmt/custody/secrets`, then run `tw custody migrate` again; or keep file custody ([postgres.md](postgres.md#move-file-custody-to-setec)).
+409 · cli. **When:** `tw custody migrate` or `tw custody rotate` found file custody entries that no store row and no `custody_names` entry names, so it can't tell setec what to call them, or re-seal them under their names, and copied or re-sealed nothing. Nothing in tailworks reads such an entry: it is left by an interrupted write, or by data deleted before custody names were indexed. **Fix:** move the listed files out of `<state>/mgmt/custody/secrets`, then run the command again; or leave file custody as it is ([postgres.md](postgres.md#move-file-custody-to-setec)).
 
 ### d1_error
 400 · mgmt, cli. **When:** a statement of `tw d1 execute`, `tw d1 migrations apply` or `POST …/d1/{name}/query` failed: SQLite's error (syntax, constraint, no such table) or a D1 limit (statement over 100 KB, over 100 parameters, a value over 2 MB, a result over 16 MiB, one write over 2 MiB encoded). Nothing of the batch was applied (a failing migration isn't recorded). In a Worker the same failures throw `D1_ERROR: …`, as on Cloudflare. **Fix:** fix the SQL; split a large import into several files or batches.

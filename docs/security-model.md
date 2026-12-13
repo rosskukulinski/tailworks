@@ -450,6 +450,10 @@ is `429 rate_limited` ([limits.md](limits.md#management-api)).
   value ([secrets.md](secrets.md)).
 - The state directory (`~/.tailworks`) holds node keys and the custody key.
   Back it up like a secret ([INSTALL.md](INSTALL.md#back-up-and-restore)).
+  Once a copy of it may have left your hands, `tw custody rotate` re-seals
+  every secret under a new custody key
+  ([secrets.md](secrets.md#rotating-the-custody-key)); `tw doctor` warns
+  when the key is more than a year old.
   On Linux, keep it, the run dir and every credential file outside the
   OS dirs the process sandbox lets workloads read (`/usr`, `/lib*`, `/bin`,
   `/sbin`, `/etc`, `/opt`, `/nix/store`, `/run/current-system`); tailworks

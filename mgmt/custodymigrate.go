@@ -161,8 +161,9 @@ func asCustodyIndexStore(st Store) (custodyIndexStore, error) {
 // rows imply whose entry is in fc, so the index covers entries written
 // before it existed. It returns the names added (with dryRun, the names it
 // would add). The ID secret is install-wide and stays out of the index
-// (it is named by its secret_choice row).
-func BackfillCustodyIndex(ctx context.Context, st Store, fc *FileCustody, now int64, dryRun bool) ([]string, error) {
+// (it is named by its secret_choice row). fc is file custody, or a
+// rotation's reader of it (custodyrotate.go).
+func BackfillCustodyIndex(ctx context.Context, st Store, fc Custody, now int64, dryRun bool) ([]string, error) {
 	s, err := asCustodyIndexStore(st)
 	if err != nil {
 		return nil, err

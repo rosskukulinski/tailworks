@@ -51,39 +51,66 @@ type FileCustody struct {
 	aead cipher.AEAD
 }
 
-// OpenFileCustody opens (creating if needed) a custody dir.
+// OpenFileCustody opens (creating if needed) a custody dir. It refuses a
+// custody whose key rotation was interrupted (custody.key.new beside
+// custody.key, custodyrotate.go): some entries are sealed under each key,
+// so neither key reads them all; `tw custody rotate` finishes the job.
 func OpenFileCustody(dir string) (*FileCustody, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "secrets"), 0o700); err != nil {
 		return nil, err
 	}
 	os.Chmod(dir, 0o700)
-	keyPath := filepath.Join(dir, "custody.key")
-	key, err := os.ReadFile(keyPath)
-	if errors.Is(err, os.ErrNotExist) {
-		key = make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
+	keyPath := CustodyKeyPath(dir)
+	if _, err := os.Stat(CustodyNewKeyPath(dir)); err == nil {
+		return nil, fmt.Errorf("%w: %s is next to %s; finish it with tw custody rotate (tailworks stopped)", ErrCustodyRotationIncomplete, CustodyNewKeyPath(dir), keyPath)
+	}
+	if _, err := os.Stat(keyPath); errors.Is(err, os.ErrNotExist) {
+		if err := writeCustodyKey(keyPath); err != nil {
 			return nil, err
 		}
-		f, err := os.OpenFile(keyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := f.Write(key); err != nil {
-			f.Close()
-			return nil, err
-		}
-		if err := f.Close(); err != nil {
-			return nil, err
-		}
-	} else if err != nil {
+	}
+	key, err := readCustodyKey(keyPath)
+	if err != nil {
 		return nil, err
 	}
-	if st, err := os.Stat(keyPath); err != nil || st.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("custody key %s must be mode 0600", keyPath)
+	return newFileCustody(dir, key)
+}
+
+// writeCustodyKey writes a new random key to path (0600, never over an
+// existing file).
+func writeCustodyKey(path string) error {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(key); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// readCustodyKey reads the key at path, refusing one other users can read.
+func readCustodyKey(path string) ([]byte, error) {
+	key, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if st, err := os.Stat(path); err != nil || st.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("custody key %s must be mode 0600", path)
 	}
 	if len(key) != 32 {
-		return nil, fmt.Errorf("custody key %s: want 32 bytes", keyPath)
+		return nil, fmt.Errorf("custody key %s: want 32 bytes", path)
 	}
+	return key, nil
+}
+
+// newFileCustody is the custody in dir sealing under key.
+func newFileCustody(dir string, key []byte) (*FileCustody, error) {
 	blk, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err

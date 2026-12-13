@@ -134,6 +134,7 @@ const (
 	AuditKindContainerStop         AuditKind = "container_stop"
 	AuditKindCreate                AuditKind = "create"
 	AuditKindCredential            AuditKind = "credential"
+	AuditKindCustodyRotate         AuditKind = "custody_rotate"
 	AuditKindD1Write               AuditKind = "d1_write"
 	AuditKindDeny                  AuditKind = "deny"
 	AuditKindDeploy                AuditKind = "deploy"
@@ -242,6 +243,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindCreate:
 		return true
 	case AuditKindCredential:
+		return true
+	case AuditKindCustodyRotate:
 		return true
 	case AuditKindD1Write:
 		return true
@@ -1859,6 +1862,7 @@ type AuditIngestTSClamp string
 // `secret_put` (a workload secret set; name only),
 // `secret_delete`,
 // `secret_release` (a workload's secrets released to its lease holder; names only),
+// `custody_rotate` (`tw custody rotate` re-sealed every file custody entry under a new custody key and retired the old one; counts only),
 // `store_create` (a platform store created, by its first write or an admin),
 // `store_delete` (a platform store and its data key deleted),
 // `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),
@@ -2001,6 +2005,7 @@ type AuditRecord struct {
 	// `secret_put` (a workload secret set; name only),
 	// `secret_delete`,
 	// `secret_release` (a workload's secrets released to its lease holder; names only),
+	// `custody_rotate` (`tw custody rotate` re-sealed every file custody entry under a new custody key and retired the old one; counts only),
 	// `store_create` (a platform store created, by its first write or an admin),
 	// `store_delete` (a platform store and its data key deleted),
 	// `store_replay_failed` (a store's object stopped its replay at a journal entry it can't apply; the entry's seq, the error and the host),

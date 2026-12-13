@@ -662,7 +662,8 @@ func cmdLogs(args []string) error {
 func cmdUndeploy(args []string) error {
 	f := newFlags("undeploy")
 	reason := f.String("reason", "", "why (recorded in audit)")
-	forget := f.Bool("forget", false, "then delete its Durable Object storage, stores, queues only it uses, secrets and deployment history, and release its killed names (no undo)")
+	forget := f.Bool("forget", false, "then delete its Durable Object storage, stores, queues only it uses, secrets, deployment history and the tailnet policy entries tailworks wrote that nothing else needs, and release its killed names (no undo)")
+	keepPolicy := f.Bool("keep-policy", false, "with --forget: leave the tailnet policy entries tailworks wrote for it in place")
 	yes := yesFlag(f)
 	tenantF := tenantFlag(f)
 	pos, err := f.parse(args)
@@ -699,7 +700,7 @@ func cmdUndeploy(args []string) error {
 	}
 	d := deps[len(deps)-1]
 	if d.Status == "stopped" && *forget {
-		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, "", 0, time.Now())
+		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, *keepPolicy, "", 0, time.Now())
 	}
 	if d.Status == "stopped" {
 		return fail("already_stopped", pos[0]+" is already undeployed ("+d.DeploymentID+")")
@@ -718,7 +719,7 @@ func cmdUndeploy(args []string) error {
 		return err
 	}
 	if *forget {
-		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, d.DeploymentID, len(kr.Killed), t0)
+		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, *keepPolicy, d.DeploymentID, len(kr.Killed), t0)
 	}
 	res := map[string]any{"workload": pos[0], "deploymentID": d.DeploymentID, "result": kr, "timingsMs": map[string]float64{"total": ms(time.Since(t0))}}
 	emit(f, res, func() {

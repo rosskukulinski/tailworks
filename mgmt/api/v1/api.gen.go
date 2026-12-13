@@ -140,6 +140,7 @@ const (
 	AuditKindObjectUpdate          AuditKind = "object_update"
 	AuditKindOboRoot               AuditKind = "obo_root"
 	AuditKindPolicyApply           AuditKind = "policy_apply"
+	AuditKindPolicyRemove          AuditKind = "policy_remove"
 	AuditKindPreflight             AuditKind = "preflight"
 	AuditKindPrincipal             AuditKind = "principal"
 	AuditKindPublicNameClaim       AuditKind = "public_name_claim"
@@ -272,6 +273,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindOboRoot:
 		return true
 	case AuditKindPolicyApply:
+		return true
+	case AuditKindPolicyRemove:
 		return true
 	case AuditKindPreflight:
 		return true
@@ -1796,6 +1799,7 @@ type AuditBatch struct {
 // `reap`,
 // `preflight` (optional; dryRun deploys),
 // `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
+// `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
 // `host_add`,
 // `credential`,
 // `obo_root`,
@@ -1924,6 +1928,7 @@ type AuditRecord struct {
 	// `reap`,
 	// `preflight` (optional; dryRun deploys),
 	// `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
+	// `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
 	// `host_add`,
 	// `credential`,
 	// `obo_root`,
@@ -5089,6 +5094,12 @@ type WorkloadForgotten struct {
 	// Objects Killed and failed objects deleted.
 	Objects int `json:"objects"`
 
+	// PolicyNotRemoved Why entries tailworks wrote for the workload, and that nothing else needs, stay in the tailnet policy, with the entries: not an admin, no Policy File write, a conflict, or tags the policy still uses.
+	PolicyNotRemoved *string `json:"policyNotRemoved,omitempty"`
+
+	// PolicyRemoved The tailnet policy entries removed (HuJSON), when any were.
+	PolicyRemoved *string `json:"policyRemoved,omitempty"`
+
 	// Queues Tenant queues deleted (the ones no other workload declares), with their messages.
 	Queues int `json:"queues"`
 
@@ -5567,6 +5578,9 @@ type PullQueueMessagesParams struct {
 // ForgetWorkloadParams defines parameters for ForgetWorkload.
 type ForgetWorkloadParams struct {
 	Reason *string `form:"reason,omitempty" json:"reason,omitempty"`
+
+	// KeepPolicy Leave the tailnet policy entries tailworks wrote for the workload in place.
+	KeepPolicy *bool `form:"keepPolicy,omitempty" json:"keepPolicy,omitempty"`
 }
 
 // ListWorkloadDeploymentsParams defines parameters for ListWorkloadDeployments.
@@ -9211,6 +9225,19 @@ func (siw *ServerInterfaceWrapper) ForgetWorkload(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "reason"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reason", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "keepPolicy" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "keepPolicy", r.URL.Query(), &params.KeepPolicy, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "keepPolicy"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keepPolicy", Err: err})
 		}
 		return
 	}

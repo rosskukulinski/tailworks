@@ -69,7 +69,7 @@ func FuzzDescribe(f *testing.F) {
 	f.Add("deny", "o", "", "lease_lost", `{}`)
 	f.Add("deny", "o", "", "lease_lost", `{"message":""}`)
 	f.Add("deny", "o", "", "", `null`)
-	f.Add("weird", "o", "", "", `{"a":{"b":[1,2,{"c":"‮"}]},"<":"&>"}`)
+	f.Add("weird", "o", "", "", "{\"a\":{\"b\":[1,2,{\"c\":\"\u202e\"}]},\"<\":\"&>\"}")
 	f.Add("notification_test", "", "", "", `{"origin":"https://x","delivered":"yes","error":null}`)
 	f.Fuzz(func(t *testing.T, kind, objectID, actingFor, code, detail string) {
 		var d map[string]any

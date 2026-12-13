@@ -102,7 +102,9 @@ seven packages, `./mgmt/` with `-run '^Fuzz'` only): all `ok`. The same with
 the committed #1005/#1006 seeds by design (skip-listed in `scripts/fuzz.sh`).
 Unit tests of the packages changed: `go test ./internal/auditfmt/
 ./internal/svcbind/ ./internal/d1mig/ ./hostd/bundle/` ok. `make lint` ok
-(see the PR). The full suite ran in CI only.
+(a first run failed staticcheck ST1018 on two seeds written with raw U+202E,
+U+00A0 and U+2028 characters; they are `\u` escapes now). The full suite ran
+in CI only.
 
 Campaigns, `go test -run '^$' -fuzz '^<Name>$' -fuzztime 45s -parallel 2 ./<pkg>/`
 (the two re-runs after harness fixes with `-parallel 1`; `FuzzSplit`'s final

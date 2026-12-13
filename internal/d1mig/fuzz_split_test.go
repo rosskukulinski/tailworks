@@ -116,7 +116,7 @@ func FuzzSplit(f *testing.F) {
 	f.Add("a;;b;;;c")
 	f.Add("")
 	f.Add(";")
-	f.Add(" SELECT 1 ; SELECT 2")
+	f.Add("\u00a0SELECT 1\u00a0;\u2028SELECT 2")
 	f.Add("SELECT 1 --\n;SELECT 2")
 	f.Add("x /*;*/ y; z")
 	f.Add("SELECT 1; /* trailing")

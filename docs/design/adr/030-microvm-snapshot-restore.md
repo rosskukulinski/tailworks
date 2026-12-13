@@ -82,4 +82,13 @@
 2. ~~Confirm: no guest-page sharing across tenants, ever (no File backend, no KSM, across tenants).~~ **Decided (Ross, 2026-11-13): confirmed.**
 3. ~~Base rotation: required, and how often?~~ **Decided (Ross, 2026-11-13): yes, at start and hourly.** On rotation, idle pool VMs restored from the old base are discarded, and its files are removed after a 30 s grace.
 
+**Consequences.** A warm-pool miss restores in tens of milliseconds
+(28–100 ms measured) instead of a ~0.6 s cold boot; the pool still boots to
+refill unless `-vm-snapshot-refill`. The residual, (d) kernel secrets cloned
+into every VM restored from one base, was analysed, measured
+(`vm.TestSnapshotKernelState`) and disclosed (`security/LEDGER.md` H24,
+[#157](https://github.com/rosskukulinski/tailworks/issues/157), `docs/security-model.md`) rather than assumed away; hourly
+rotation bounds it. No guest pages are shared across tenants, so the memory
+saving is the base only.
+
 **Open.** Bare-metal numbers. A per-restore KASLR re-randomization isn't possible with snapshots (and direct `vmlinux` boot has no slide to re-randomize); accepting (d) is the price of restore. `net_secret` could be re-keyed by a guest kernel patch, which tailworks doesn't build; (d) is analysed above and disclosed in `docs/security-model.md`.

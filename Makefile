@@ -73,6 +73,7 @@ test-go:
 .PHONY: test-js
 test-js:
 	npm test --silent
+	node --test hostd/gen/js/test/*.test.mjs
 	node --test js/cli/tailworks/test/*.test.js
 
 ## test-sdk: M5 SDK conformance (hermetic): real Cloudflare Agents SDK and Vercel AI SDK
@@ -80,6 +81,21 @@ test-js:
 .PHONY: test-sdk
 test-sdk: deps
 	$(GO) test -tags sdk -count=1 -v -timeout 10m ./e2e/sdk/...
+
+## fuzz: every Go fuzz target (func Fuzz* in a *_test.go) for FUZZ_TIME each (default 15s, about 10 min in
+## all) in strict mode (TW_FUZZ_STRICT=1), inputs and logs into fuzz-artifacts/, exit 1 on a crash (scripts/fuzz.sh,
+## #933). FUZZ='<name> ...' picks targets; FUZZ_SHARDS=n FUZZ_SHARD=i runs the i-th of n slices (nightly.yml:
+## 3 x 120s); FUZZ_RACE=1 adds -race. The harnesses are plain Go tests, so this needs no deps.
+.PHONY: fuzz
+fuzz:
+	sh scripts/fuzz.sh
+
+## fuzz-cover: per-function statement coverage of the package under test from a target's corpus: its seeds plus
+## what the engine grew under $(go env GOCACHE)/fuzz, which go test -run alone never replays (scripts/fuzz-cover.sh,
+## #935). FUZZ=<name> (default: every target); `make fuzz FUZZ=<name> FUZZ_TIME=60s` first grows the corpus.
+.PHONY: fuzz-cover
+fuzz-cover:
+	sh scripts/fuzz-cover.sh
 
 ## test-images: ADR-032 D3 on the developer machine: tw deploy's image builder for real (docker
 ## buildx, both arches, alias contexts from tailworks' registry) and the registry conformance run with
@@ -645,6 +661,21 @@ e2e-linux: $(if $(LINUX_RELEASE),,release)
 cli-docs:
 	TW_UPDATE_CLI_DOCS=1 $(GO) test ./cmd/tw -run '^TestCLIReferenceUpToDate$$' -count=1
 
+## site: build the docs site (VitePress over docs/, README.md and the other
+## top-level docs; site/.vitepress/config.mts) into site/.vitepress/dist, and
+## fail on a dead link or anchor. Needs the npm registry the first time
+## (npm ci in site/), so it isn't part of lint-docs; CI's site job runs it.
+## The URL base is in site/base.mjs. `make site-dev` serves it with live reload.
+.PHONY: site
+site:
+	@[ -d site/node_modules ] || npm ci --prefix site --no-audit --no-fund
+	npm run --prefix site build
+
+.PHONY: site-dev
+site-dev:
+	@[ -d site/node_modules ] || npm ci --prefix site --no-audit --no-fund
+	npm run --prefix site dev
+
 ## api: regenerate everything derived from api/openapi.yaml (the /v1 source of truth):
 ## Go server interfaces + types + embedded spec (mgmt/api/v1), the Go client
 ## (hostd/mgmtapi/v1) and docs/contracts/mgmt-api.md. oapi-codegen is pinned as a
@@ -691,6 +722,12 @@ demo-test: deps build
 .PHONY: install-test
 install-test:
 	sh scripts/install_test.sh
+
+## check-secrets-test: scripts/check-secrets.sh flags each credential shape in scripts/testdata/check-secrets/
+## and passes the documented placeholders (hermetic; issue #889). lint runs it before check-secrets.
+.PHONY: check-secrets-test
+check-secrets-test:
+	sh scripts/check-secrets-test.sh
 
 ## npm-cli-test: the tw CLI's npm packages: built from signed tarballs, npm install -g, the
 ## tailworks shim runs tw (hermetic, fake releases, offline npm; issue #240).
@@ -747,6 +784,7 @@ lint: api-check compat-check changes-check
 	$(GO) vet -tags e2equeues ./e2e/queues/...
 	$(GO) vet -tags e2eobs ./e2e/observability/...
 	$(GO) vet -tags e2emultimgmt ./e2e/multimgmt/...
+	@sh scripts/check-secrets-test.sh
 	@sh scripts/check-secrets.sh
 
 # The lint tools come from tools/go.mod (a separate module, so their

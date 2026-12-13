@@ -378,7 +378,8 @@ per contract:
     of its embedded mgmt.
 - **Restore must not reuse lease epochs.** Lock fencing tokens (#26) and the
   ADR-028 fences are built from epochs. Every restore, including the
-  automatic rollback and a future SQLite→Postgres store copy (not built),
+  automatic rollback and the SQLite→Postgres store copy (`tw-mgmt migrate
+  --from sqlite`, `mgmt/storecopy.go`),
   raises each lease's epoch past anything handed out before the backup by
   writing a restore generation into `schema_meta`.
 

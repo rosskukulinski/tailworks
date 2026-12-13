@@ -2,7 +2,7 @@
 // Object or Node process on the tailnet. Copy this file into the app that
 // takes the lock; it depends on nothing but fetch.
 //
-//   const locks = lockClient({ url: "http://locks" }); // the lock workload's MagicDNS name
+//   const locks = lockClient({ url: "http://<lock workload>" }); // its MagicDNS name (tw deploy prints it)
 //   await locks.withLock("job:nightly-report", async (l) => {
 //     await db.write(report, { fencingToken: l.token }); // the store refuses older tokens
 //   });
@@ -57,7 +57,7 @@ export class LockError extends Error {
 }
 
 export interface LockClientOptions {
-  /** Base URL of the lock workload, e.g. "http://locks" or "http://locks.<tailnet>.ts.net". */
+  /** Base URL of the lock workload: "http://<lock workload>", its MagicDNS name or full name. */
   url: string;
   fetch?: typeof fetch;
   /** Lease length to ask for (the service caps it at its MAX_TTL_MS). */

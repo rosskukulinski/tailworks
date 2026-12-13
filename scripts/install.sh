@@ -12,8 +12,10 @@
 #
 # The release must be signed: SHA256SUMS.sig, an SSH signature of SHA256SUMS
 # by a key pinned below (ssh-keygen -Y verify). Local builds (a version with
-# a "-" suffix, as `make release` stamps) may be unsigned; the check is
-# skipped, with a warning, when ssh-keygen is missing. No sudo, nothing outside the prefix is touched (your shell profile
+# a "-" suffix, as `make release` stamps) may be unsigned. Without ssh-keygen
+# a signed release is refused, as get.sh does (install OpenSSH, or
+# --allow-unsigned); tw upgrade and tw-hostd verify the signature in Go
+# first and pass --allow-unsigned on such a machine. No sudo, nothing outside the prefix is touched (your shell profile
 # included: it prints the PATH line to add). Re-running is safe. An upgrade
 # keeps the version it replaces as bin.prev/share.prev/VERSION.prev (a
 # re-install of the same version keeps the older .prev), and copies this
@@ -160,7 +162,8 @@ else
 	if [ -n "${TW_RELEASE_SIGNERS:-}" ]; then cat "$TW_RELEASE_SIGNERS" >"$signers"; else printf '%s\n' "$SIGNERS" >"$signers"; fi
 	grep -q '^tw-release ' "$signers" || { rm -f "$signers"; die "this install.sh pins no release signing key, so it can't check SHA256SUMS.sig (--allow-unsigned to install anyway)"; }
 	if ! command -v ssh-keygen >/dev/null 2>&1; then
-		say "WARNING: no ssh-keygen (OpenSSH): can't check SHA256SUMS.sig (see INSTALL.md, \"Verify a release\")"
+		rm -f "$signers"
+		die "needs ssh-keygen (OpenSSH) to check SHA256SUMS.sig: install OpenSSH, or pass --allow-unsigned to install without checking the signature (see INSTALL.md, \"Verify a release\")"
 	elif ! ssh-keygen -Y verify -f "$signers" -I tw-release -n tw-release -s "$SRC/SHA256SUMS.sig" <"$SRC/SHA256SUMS" >/dev/null 2>&1; then
 		rm -f "$signers"
 		die "SHA256SUMS.sig is not a valid signature by a tw release key: refusing to install"

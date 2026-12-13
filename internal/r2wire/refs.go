@@ -1,10 +1,5 @@
 package r2wire
 
-import (
-	"encoding/json"
-	"fmt"
-)
-
 // Refs replays index entries, in journal order, into the blobs the index
 // names (live objects' blobs and the parts of unfinished multipart
 // uploads), as store-r2.js's apply does, for the R2 sweep
@@ -17,34 +12,12 @@ type Refs struct {
 	parts   map[string]map[int64]string // upload → part number → wanted blob
 }
 
-type refEntry struct {
-	V   *int   `json:"v"`
-	O   string `json:"o"`
-	K   string `json:"k"`
-	ID  string `json:"id"`
-	N   int64  `json:"n"`
-	Up  string `json:"up"`
-	Blb string `json:"blob"`
-	Row struct {
-		Blobs []struct {
-			ID string `json:"id"`
-		} `json:"blobs"`
-	} `json:"row"`
-}
-
 // Add applies one entry. An entry with a newer v or an unknown op is an
 // error wrapping ErrNewer, as in Fold: skipping it could miss a blob.
 func (f *Refs) Add(data []byte) error {
-	var e refEntry
-	if err := json.Unmarshal(data, &e); err != nil {
-		return fmt.Errorf("r2wire: entry: %w", err)
-	}
-	v := 1
-	if e.V != nil {
-		v = *e.V
-	}
-	if v > Version {
-		return fmt.Errorf("%w: index entry v%d (this one reads up to v%d); upgrade tw-mgmt", ErrNewer, v, Version)
+	e, err := decodeEntry(data)
+	if err != nil {
+		return err
 	}
 	if f.objects == nil {
 		f.objects = map[string][]string{}
@@ -82,8 +55,6 @@ func (f *Refs) Add(data []byte) error {
 		ps[e.N] = e.Blb
 	case "mpx":
 		delete(f.parts, e.ID)
-	default:
-		return fmt.Errorf("%w: unknown index entry op %q (v%d); upgrade tw-mgmt", ErrNewer, e.O, v)
 	}
 	return nil
 }

@@ -89,9 +89,11 @@ type Config struct {
 	// resolver). Tests substitute a hermetic stand-in.
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
-	// HostAddrs are this host's own addresses (never dialled). Nil: the
-	// host's interface addresses.
-	HostAddrs []netip.Addr
+	// HostAddrs returns this host's own addresses, which are never
+	// dialled. It is asked on every check, so an address the host acquires
+	// after the proxy started is refused too (#884). Nil: the host's
+	// interface addresses, read on each check.
+	HostAddrs func() []netip.Addr
 	// Activity is called as intercepted requests and internet flows pass
 	// (the container's inactivity timer).
 	Activity func() (done func())
@@ -122,7 +124,6 @@ type Proxy struct {
 	denies     int
 	audited    map[string]bool
 	closed     bool
-	hostAddrs  map[netip.Addr]bool
 	allow      publicip.Allowlist
 }
 
@@ -133,7 +134,7 @@ func New(cfg Config) (*Proxy, error) {
 		return nil, err
 	}
 	p := &Proxy{cfg: cfg, ca: c, names: map[string]netip.Addr{}, addrs: map[netip.Addr]string{}, conns: map[net.Conn]struct{}{},
-		audited: map[string]bool{}, hostAddrs: map[netip.Addr]bool{}}
+		audited: map[string]bool{}}
 	p.log = cfg.Log
 	if p.log == nil {
 		p.log = slog.New(slog.DiscardHandler)
@@ -147,12 +148,8 @@ func New(cfg Config) (*Proxy, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		}
 	}
-	hosts := cfg.HostAddrs
-	if hosts == nil {
-		hosts = interfaceAddrs()
-	}
-	for _, a := range hosts {
-		p.hostAddrs[a.Unmap()] = true
+	if p.cfg.HostAddrs == nil {
+		p.cfg.HostAddrs = publicip.InterfaceAddrs
 	}
 	p.allow = publicip.ParseAllowlist(cfg.Allow)
 	return p, nil
@@ -712,29 +709,13 @@ func (p *Proxy) blocked(a netip.Addr) string {
 	if why := publicip.Blocked(a); why != "" {
 		return why
 	}
-	p.mu.Lock()
-	host := p.hostAddrs[a]
-	p.mu.Unlock()
-	if host {
-		return "an address of this host"
-	}
-	return ""
-}
-
-func interfaceAddrs() []netip.Addr {
-	as, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil
-	}
-	var out []netip.Addr
-	for _, a := range as {
-		if pn, ok := a.(*net.IPNet); ok {
-			if ip, ok := netip.AddrFromSlice(pn.IP); ok {
-				out = append(out, ip.Unmap())
-			}
+	// Asked each time, not copied at New: the host's addresses change (#884).
+	for _, h := range p.cfg.HostAddrs() {
+		if h.Unmap() == a {
+			return "an address of this host"
 		}
 	}
-	return out
+	return ""
 }
 
 // prefixConn reads from r (buffered or replayed bytes first).
@@ -798,6 +779,13 @@ func sniff(c net.Conn) (string, []byte, error) {
 	c.SetReadDeadline(time.Time{})
 	if !got {
 		return "", nil, errors.New("no TLS ClientHello")
+	}
+	// serveTLS mints a leaf certificate for the name and matches intercepts
+	// against it, so it must be a DNS host name (RFC 6066 §3): one Lookup
+	// would resolve (validHostName), at most 253 bytes, not a wildcard
+	// pattern. Anything else is treated as no SNI (#945, FuzzSniffHello).
+	if len(sni) > 253 || strings.HasPrefix(sni, "*.") || !validHostName(strings.ToLower(sni)) {
+		sni = ""
 	}
 	return sni, rec.buf.Bytes(), nil
 }

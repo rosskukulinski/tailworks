@@ -38,6 +38,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 )
 
 // ExecArg is the launcher's argv[1].
@@ -163,6 +164,18 @@ type HostSockets struct {
 	// (no AF_UNIX sockets), so a host with every workload sandboxed may
 	// still be shared; the hostd process itself gains nothing from it.
 	Tailscaled string
+
+	// VMHelper is the root microVM helper's socket (tw-vmhelper,
+	// /run/tailworks/vmhelper.sock) if this user can connect to it (""
+	// otherwise), and VMHelperMode its mode. hostd itself needs it (the
+	// helper allows hostd's uid), so it is not root-equivalent for hostd
+	// and no dedicated user avoids it; like Tailscaled it matters when a
+	// workload keeps AF_UNIX. The helper refuses a sandboxed peer whatever
+	// its uid; this is the detection half, so the operator sees the socket
+	// where tailscaled's is listed.
+	VMHelper     string
+	VMHelperMode os.FileMode
+
 	// Hard are container-engine sockets this user can connect to and
 	// container-engine groups it is in: root-equivalent for the hostd
 	// process itself, so a shared host needs a dedicated user.
@@ -170,4 +183,26 @@ type HostSockets struct {
 }
 
 // Empty reports whether nothing risky was found.
-func (h HostSockets) Empty() bool { return h.Tailscaled == "" && len(h.Hard) == 0 }
+func (h HostSockets) Empty() bool { return h.ViaUnix() == "" && len(h.Hard) == 0 }
+
+// ViaUnix describes the sockets this user can reach that a workload could
+// use only through AF_UNIX, each with what it grants: the system
+// tailscaled's (the host's tailnet identity) and the root microVM
+// helper's (with its mode). "" when neither is reachable. Every workload
+// under Landlock+seccomp is denied AF_UNIX, except a Node app in listen
+// "unix" mode, so these decide whether such a host may be shared; Hard
+// does not depend on the sandbox.
+func (h HostSockets) ViaUnix() string {
+	var parts []string
+	if h.Tailscaled != "" {
+		parts = append(parts, h.Tailscaled+" (the host's tailnet identity)")
+	}
+	if h.VMHelper != "" {
+		s := h.VMHelper + " (the root microVM helper"
+		if h.VMHelperMode != 0 {
+			s += fmt.Sprintf(", mode %#o", h.VMHelperMode.Perm())
+		}
+		parts = append(parts, s+")")
+	}
+	return strings.Join(parts, " and ")
+}

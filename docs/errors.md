@@ -232,6 +232,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### killed
 410 · netd, mgmt, cli. **When:** the object was killed: in-flight flows were RST, the node closed, and its tombstone answers new requests for the tombstone window; `tw kill` of an object that is already killed. **Fix:** a killed name stays killed while its workload is deployed (redeploys and rollbacks keep the kill). To use the name again, `tw undeploy <workload>` and deploy it again: that releases every name the workload had (the release is audited as `purge`), and on the host that ran it the objects come back with their Durable Object storage. `tw down --purge` releases every killed name of the tenant on this machine.
 
+### lease_changed
+409 · mgmt. **When:** `tw deploy --replace` was moving the workload's lease to another host and the lease changed under it: another deploy, a `tw host drain` or a failover moved it first. This request moved nothing. **Fix:** `tw ls` to see where the workload runs now, then deploy again.
+
 ### lease_held
 409 · mgmt. **When:** another host holds the namespace lease a host tried to take. **Fix:** nothing; placement picks the lease holder. To move a workload off a live holder, redeploy with `--replace` (or `tw host drain <id>` to move everything off that host). If the holder is gone for good, `tw host rm <id> --force`.
 
@@ -267,6 +270,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### missing_tools
 1 · cli. **When:** `tw host setup --microvm` needs `ip`, `cryptsetup`, `losetup`, `mkfs.ext4` and one is missing. **Fix:** `apt-get install iproute2 cryptsetup-bin util-linux e2fsprogs` (Debian/Ubuntu) or `dnf install iproute cryptsetup util-linux e2fsprogs` (Fedora).
+
+### move_unconfirmed
+409 · mgmt, cli. **When:** `tw deploy --replace` would move a workload with Durable Objects (or Workflows) off a host that is live, and its DO storage isn't replicated to a bucket: that storage stays on the old host's disk, so on the new host its objects would start empty. The message names both hosts and why the workload counts as stateful. **Fix:** keep it where it is (`tw deploy --host <host>`), or confirm the move with `tw deploy --replace --force-takeover` (audited) and accept the empty start. Classes that tolerate an empty start or two instances can set `"fence": "never"` in `tailworks.jsonc`. With DO storage replicated to a bucket the move needs no confirmation ([do-replication.md](do-replication.md#moves-and-automatic-failover)).
 
 ### name_prefix_required
 409 · mgmt, cli. **When:** a tenant was created on a tailnet that already has a tenant, without a `namePrefix` that differs from every other tenant's there (and doesn't start with another's followed by a hyphen), or with a prefix an unprefixed tenant's existing workload names already use. **Fix:** `tw tenant add <tailnet> --owner-tag <tag> --name-prefix <p>` with an unused prefix ([teams.md](teams.md)).
@@ -477,6 +483,9 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 ### store_conflict
 409 · mgmt. **When:** a platform store journal append named a head (`after`) or incarnation that is no longer current: another writer (a replica, an admin) appended first, or the store was deleted. **Fix:** nothing for app code: the store object catches up and retries on its own. A client of the REST API reads the journal from its `after` and retries.
 
+### store_corrupt
+1 · mgmt, cli. **When:** mgmt's SQLite database (`<state>/mgmt/mgmt.db`) fails SQLite's integrity check. tw-mgmt runs `PRAGMA integrity_check` (`quick_check` on a database over 64 MiB) every time it opens the store and refuses to start on a failure, instead of serving a database that fails at the first read or write to reach the damaged page; `tw restore` refuses a backup that fails it the same way. `tw doctor` (`store_integrity`) runs the check read-only, so it also works while tailworks runs. The message lists what SQLite found. Postgres has no equivalent check (the server guards its own pages): its `store_integrity` row is a connection and clock probe. **Fix:** copy the damaged `mgmt.db` (and its `-wal` file, if any) aside, then restore a backup: `tw down`, `tw restore <backup> --yes` (your latest `tw backup`, or the one `tw upgrade` kept under `<state>/backups`), `tw up` ([INSTALL.md](INSTALL.md#restore-tw-restore)); with Postgres, see [postgres.md](postgres.md#back-up-and-restore-with-postgres). If the backup is old, `sqlite3 mgmt.db ".recover"` on the copy can salvage rows written since; check them before you trust them.
+
 ### store_degraded
 409 · hostd, mgmt. **When:** a platform store's object couldn't apply a journal entry while catching up (a D1 statement that fails on replay, which only non-deterministic SQL can do; an entry written by a newer tailworks; a corrupt entry). It stopped there instead of skipping the entry: it serves reads from what it applied before it, refuses writes, and tries the entry again on later syncs. A Worker's D1 call fails with `D1_ERROR: [store_degraded] …` naming the entry and SQLite's error. The host reports it to mgmt: `tw d1 ls` (`tw kv namespace ls`, `tw r2 bucket ls`), `tw status` and the console show the failing entry, and it is audited (`store_replay_failed`). **Fix:** an entry from a newer tailworks: upgrade tw-hostd. Otherwise, for D1, `tw d1 export <db> --output backup.sql` (it exports what applied, headed by a comment naming the failing entry), then either skip the entry with `tw d1 repair <db> --skip <seq> --yes` (the writes after it are kept), or rebuild: `tw d1 rm <db>`, `tw d1 create <db>` and `tw d1 execute <db> --file backup.sql` ([d1.md](d1.md), "Recovery").
 
@@ -515,6 +524,9 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 
 ### tailnet_required
 400 · cli. **When:** the tailnet could not be determined from the OAuth client (it can't list devices, and mgmt's node hasn't joined yet), or the Headscale profile was used without `--tailnet` (its `dns.base_domain`). Tailworks never bootstraps from the machine's own Tailscale login. **Fix:** `tw up --tailnet <name> …`.
+
+### takeover_unconfirmed
+409 · mgmt, cli. **When:** a deploy would move a workload with Durable Objects off a host that has stopped heartbeating but is still registered (`stale` in `tw host ls`): it may still be serving the objects from its own disk, so a second copy could run. mgmt refuses until you say the host is gone; a workload whose DO storage is replicated to a bucket moves by itself once the lease expires instead. **Fix:** if the host is gone for good, `tw host rm <id> --force` (its objects are killed and its leases released), or redeploy with `--force-takeover` (audited): the objects start empty on the new host. If it is coming back, wait: it fences its stateful workloads 30 s after its last successful heartbeat and redeploys them when it reconnects ([operations.md](operations.md#a-host-fenced-its-stateful-workloads-heartbeat-lost)).
 
 ### tenant_forbidden
 403 · mgmt, cli. **When:** a tenant admin (`github.com/rosskukulinski/tailworks/cap/tenant-admin`) asked for a tenant or action that no single grant value names, called an admin-only route (hosts, tenant settings, releases, upgrades, status), or holds the capability but every value is invalid (missing `tenants` or `actions`, a wildcard, an unknown action or field). **Fix:** add the printed grant (`snippet`) to the tailnet policy, or ask an admin; `tw whoami` lists what your values allow and why any grant nothing ([teams.md](teams.md)).
@@ -576,7 +588,7 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 409 · mgmt, cli. **When:** `tw upgrade fleet pause|resume|abort` on a run that isn't running (pause), paused (resume) or active (abort). **Fix:** `tw upgrade fleet status` shows the run's state.
 
 ### upstream_unavailable
-503 · netd, hostd. **When:** the platform upstream (workerd or node behind netd) is not answering; or the host has had no successful heartbeat to mgmt within the fence window (30 s) after a stall or a cut-off, so a workload with Durable Objects refuses requests and egress until mgmt confirms its lease ([locks.md](locks.md)). **Fix:** it is restarting or crashed; `tw logs <workload>`. After a stall, retry: the host serves again after its next heartbeat, or the workload has moved to another host.
+503 · netd, hostd. **When:** the platform upstream (workerd or node behind netd) is not answering; or the host has had no successful heartbeat to mgmt within the fence window (30 s) after a stall or a cut-off, so a workload with Durable Objects refuses requests and egress until mgmt confirms its lease ([locks.md](locks.md)). **Fix:** it is restarting or crashed; `tw logs <workload>`. After a stall, retry: the host serves again after its next heartbeat, or the workload has moved to another host. A public (Funnel) client gets this code with a fixed detail that names nothing on the host (no socket path, workload name or stall reason); the cause is in the host's own log (tw-hostd).
 
 ### usermod_failed
 1 · cli. **When:** `tw host setup --microvm` could not add the user to the `kvm` group. **Fix:** `sudo usermod -aG kvm <user>` and log in again.

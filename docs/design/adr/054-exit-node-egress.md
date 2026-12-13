@@ -10,6 +10,7 @@ per workload", with a different carrier: the host's own node.
 
 
 
+**Context.**
 - Internet egress (ADR-049) leaves from the **host's own network**:
   `hostd.DirectInternet()` is the host dialer and the host resolver, for
   Workers through `netd/internet.go` and for containers through

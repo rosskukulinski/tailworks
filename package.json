@@ -26,6 +26,7 @@
     "agents": "0.35.0",
     "ai": "7.1.1",
     "esbuild": "0.28.2",
+    "fast-check": "4.11.0",
     "mcp-handler": "2.5.0",
     "postgres": "4.2.0",
     "typescript": "7.0.2",

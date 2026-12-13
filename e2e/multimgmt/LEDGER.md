@@ -65,6 +65,11 @@ FIX_MODE: fix
 
 ## Fix queue (fix mode: these come before open hypotheses, in order)
 
+The model these F-rows add up to, with the invariants and their tests,
+is [ADR-mgmt-replicas](../../docs/design/adr/mgmt-replicas.md); its
+Decision section cites each F-row by ID. F15–F22 are under Findings
+below.
+
 | ID | Fix | For | Regression test (must fail before, pass after) | Status |
 |---|---|---|---|---|
 | F1 | Postgres/SQLite clock for lease acquire/renew/expiry, host `last_seen`/liveness, expiry windows; `Store.Now` hook for tests | H10 | `TestMM_H10_LeaseClockSkew` (0–20 s, both directions) | **DONE**: fails before (same 10/15 s thresholds), passes after; `make test-go`, `make test-pg`, `make lint` green |
@@ -234,6 +239,9 @@ would go wrong, and which invariant it threatens.
   - **Probe:** concurrent create of the same name through 2 replicas.
 
 ## Findings
+
+The fixes below (F1–F22) are consolidated in
+[ADR-mgmt-replicas](../../docs/design/adr/mgmt-replicas.md).
 
 ### H02: CONFIRMED (P0). A double mint destroys the object's credential.
 

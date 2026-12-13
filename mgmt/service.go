@@ -196,7 +196,7 @@ func New(cfg Config) (*Mgmt, error) {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
 	if cfg.ReapInterval == 0 {
-		cfg.ReapInterval = 10 * time.Second
+		cfg.ReapInterval = DefaultReapInterval
 	}
 	if cfg.RevocationWindow == 0 {
 		cfg.RevocationWindow = 10 * time.Minute
@@ -259,6 +259,7 @@ func LoadOrCreateSecret(path string) ([]byte, error) {
 
 // Start re-queues pending objects and runs the reaper until Close.
 func (m *Mgmt) Start() error {
+	m.logStoreCapabilities() // store_caps.go (#906)
 	if err := m.sweepPending(m.ctx); err != nil {
 		return err
 	}
@@ -273,6 +274,7 @@ func (m *Mgmt) Start() error {
 	}
 	m.clockOK = true
 	m.checkClock()
+	sli.attach(m) // metrics_sli.go: the platform gauges read this Mgmt
 	if m.warmStore() != nil {
 		m.wg.Add(1)
 		go m.poolLoop()
@@ -1176,6 +1178,10 @@ type DeploymentView struct {
 	CreatedAt    int64         `json:"createdAt"`
 	// Containers are the container classes and their pinned images.
 	Containers []container.Class `json:"containers,omitempty"`
+	// Fence (ADR-028 §3): the workload has Durable Objects (or Workflows) in
+	// a class not marked "fence": "never", so its host stops serving it when
+	// no heartbeat to mgmt succeeds for the fence window (Deployment.Fence).
+	Fence bool `json:"fence"`
 	// Public (ADR-029): the public URL and routes; nil when tailnet-only.
 	Public *DeploymentPublicView `json:"public,omitempty"`
 	// Placement is why the deployment is on its host (ADR-033 draft).
@@ -1208,6 +1214,7 @@ func (m *Mgmt) GetDeployment(ctx context.Context, id string) (DeploymentView, er
 	v.DeploymentID, v.TenantID, v.Workload, v.Host, v.Epoch, v.Namespaces, v.CreatedAt = d.ID, d.TenantID, d.Workload, d.HostID, d.Epoch, d.Namespaces, d.CreatedAt
 	v.DeployedBy, v.Placement = d.DeployedBy, d.Placement
 	v.Containers = d.Containers
+	v.Fence = d.Fence
 	v.Status, v.Error = m.deploymentStatus(ctx, d)
 	if svc := workloadService(d.Namespaces); svc != "" {
 		t, _ := m.store.GetTenant(ctx, d.TenantID)
@@ -2194,7 +2201,7 @@ func (m *Mgmt) mintOne(ctx context.Context, t Tenant, id string, th *Throttle) (
 		return true, err
 	}
 	sp.mark(&sp.custody)
-	exp := m.now().Add(KeyExpiry - 15*time.Second).UnixMilli() // released only with ≥15 s of life left
+	exp := m.now().Add(KeyExpiry - credentialMinLife).UnixMilli() // released only with ≥ credentialMinLife of life left
 	killed := false
 	actx, ai := m.intend(ctx, AuditRecord{TenantID: t.ID, ObjectID: id, Kind: "mint"}, map[string]any{"keyID": k.ID, "tags": o.Tags,
 		"mode": t.MintMode, "ephemeral": o.Ephemeral})
@@ -3023,6 +3030,7 @@ func (m *Mgmt) Reap(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	sli.observeLiveObjects(live) // metrics_sli.go: tw.platform.objects
 	now := m.now().UnixMilli()
 	n := 0
 	for _, o := range live {
@@ -3049,6 +3057,7 @@ func (m *Mgmt) Reap(ctx context.Context) (int, error) {
 		if err != nil {
 			return n, err
 		}
+		sli.reaperKilled(reason, len(res.Killed)) // metrics_sli.go
 		n += len(res.Killed)
 	}
 	return n, nil

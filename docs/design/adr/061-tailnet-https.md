@@ -1,9 +1,14 @@
-# ADR-tailnet-https (Proposed): A workload can also be served on https:// on the tailnet, and request.url says how it was reached
+# ADR-061: A workload can also be served on https:// on the tailnet, and request.url says how it was reached
 
 **Date:** 2026-11-24
-**Status:** Proposed (branch `tailnet-https-360`, issue
-[#360](https://github.com/rosskukulinski/tailworks/issues/360)). Gets a
-number when it merges (AGENTS.md rule 5).
+**Status:** Accepted; built and shipped in tailworks 0.6.0 (PR #402, issue
+[#360](https://github.com/rosskukulinski/tailworks/issues/360)), then
+extended to Tailscale Services by #761 (`svc:<name>` on :443, TLS terminated
+by tailworks; see the amendment under "Left out"). Drafted as
+`ADR-tailnet-https` on branch `tailnet-https-360` and numbered 2026-12-12
+(issue #920). Tests: `hostd:TestTailnetHTTPS`,
+`hostd:TestTailnetHTTPSUnavailable`, `netd:TestTailnetHTTPSListener`; user
+docs: [tailworks-jsonc.md](../../tailworks-jsonc.md#tailnethttps).
 
 ## Context
 
@@ -62,6 +67,11 @@ number when it merges (AGENTS.md rule 5).
   only and prints a note.
 - Headscale issues no ts.net certificates, so the deploy fails there with
   `tailnet_https_unavailable`.
+
+**Amendment (#749, PR #761):** Tailscale Services (`svc:<name>`,
+[services.md](../../services.md)) are now served on :443 as well when
+`tailnet.https` is on, with TLS terminated by tailworks; per-object (facet)
+nodes still stay `http://`.
 
 ## Consequences
 

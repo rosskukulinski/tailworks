@@ -41,7 +41,7 @@ func openSQL(ctx context.Context, dsn string) (*SQLStore, error) {
 	var s *SQLStore
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		dsn, maxConns := takeMaxConns(dsn)
-		db, err := sql.Open("pgx", withSessionLimits(dsn))
+		db, err := openMetered("pgx", withSessionLimits(dsn)) // sqlstore_metrics.go
 		if err != nil {
 			return nil, err
 		}
@@ -57,7 +57,7 @@ func openSQL(ctx context.Context, dsn string) (*SQLStore, error) {
 		if f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600); err == nil {
 			f.Close() // create 0600 up front; SQLite gives -wal/-shm the same mode
 		}
-		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate")
+		db, err := openMetered("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate")
 		if err != nil {
 			return nil, err
 		}
@@ -65,6 +65,10 @@ func openSQL(ctx context.Context, dsn string) (*SQLStore, error) {
 		// every read-modify-write transaction without SQLITE_BUSY.
 		db.SetMaxOpenConns(1)
 		s = &SQLStore{db: db, d: dialectSQLite}
+		if err := s.sqliteIntegrityOnOpen(ctx, path); err != nil { // sqlite_integrity.go (#907)
+			db.Close()
+			return nil, err
+		}
 	}
 	if err := s.db.PingContext(ctx); err != nil {
 		s.db.Close()

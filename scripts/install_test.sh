@@ -3,8 +3,9 @@
 # a same-version repair keeps the older .prev, another version over a running
 # tw is refused (install.sh and get.sh), --uninstall --purge removes it all;
 # install.sh and get.sh refuse a release that isn't signed by a pinned key
-# (issue #71). Hermetic (fake releases in a temp dir, signed by a throwaway
-# key that TW_RELEASE_SIGNERS pins); run: sh scripts/install_test.sh
+# (issue #71), and a signed one when ssh-keygen is missing (issue #885).
+# Hermetic (fake releases in a temp dir, signed by a throwaway key that
+# TW_RELEASE_SIGNERS pins); run: sh scripts/install_test.sh
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
@@ -140,6 +141,28 @@ rm -rf "$P"
 mkrel 0.3.0 "$T/good"
 sh "$T/good/install.sh" >"$T/out" 2>&1 || fail "a signed release: $(cat "$T/out")"
 grep -q 'signed by a tw release key' "$T/out" || fail "signed release message: $(cat "$T/out")"
+rm -rf "$P"
+
+# No ssh-keygen (issue #885): a signed release is refused with the
+# --allow-unsigned hint, as get.sh does; --allow-unsigned installs it with a
+# warning; an unsigned local build still installs. $T/nobin is a PATH with
+# every tool of /bin and /usr/bin but ssh-keygen.
+mkdir -p "$T/nobin"
+for d in /bin /usr/bin; do
+	for f in "$d"/*; do ln -s "$f" "$T/nobin/$(basename "$f")" 2>/dev/null || true; done
+done
+rm -f "$T/nobin/ssh-keygen"
+if env PATH="$T/nobin" sh -c 'command -v ssh-keygen' >/dev/null 2>&1; then fail "ssh-keygen is still on the test PATH"; fi
+if env PATH="$T/nobin" sh "$T/good/install.sh" >"$T/out" 2>&1; then fail "install.sh installed a signed release without ssh-keygen"; fi
+grep -q 'needs ssh-keygen' "$T/out" || fail "no-ssh-keygen message: $(cat "$T/out")"
+grep -q -- '--allow-unsigned' "$T/out" || fail "the no-ssh-keygen message lacks the --allow-unsigned hint: $(cat "$T/out")"
+[ ! -e "$P/bin" ] || fail "install.sh without ssh-keygen left $P/bin"
+env PATH="$T/nobin" sh "$T/good/install.sh" --allow-unsigned >"$T/out" 2>&1 || fail "--allow-unsigned without ssh-keygen: $(cat "$T/out")"
+grep -q WARNING "$T/out" || fail "--allow-unsigned without ssh-keygen did not warn"
+[ "$(cat "$P/VERSION")" = 0.3.0 ] || fail "--allow-unsigned without ssh-keygen did not install"
+rm -rf "$P"
+env PATH="$T/nobin" sh "$T/local/install.sh" >"$T/out" 2>&1 || fail "a local build without ssh-keygen: $(cat "$T/out")"
+grep -q 'local build' "$T/out" || fail "a local build without ssh-keygen did not warn"
 rm -rf "$P"
 
 # get.sh: SHA256SUMS.sig is checked before the tarball is opened.

@@ -53,6 +53,18 @@ and `docs/*.md` must exist (`TestDocsNameRealCommands`), and
 Environment section comes from `cmd/tw/envvars.go`: a new `TW_*` variable
 goes there (`TestCLIReferenceEnvVars`).
 
+## Fuzzing
+
+The parsers that read bytes from a less-trusted party have Go fuzz
+harnesses (`fuzz_*_test.go`, `func Fuzz*`). Their seeds run in `make test`;
+`make fuzz` runs the engine on every target for `FUZZ_TIME` each (default
+15s) in strict mode (`TW_FUZZ_STRICT=1`, which turns the gaps a harness
+knows about and otherwise only logs into failures), and
+`make fuzz-cover FUZZ=<name>` shows what a target's corpus reaches. When you
+change a parser that has a harness, or add one, run
+`make fuzz FUZZ=<name> FUZZ_TIME=60s`. The conventions, the skip list and
+the nightly job: [docs/testing.md › Fuzzing tailworks itself](docs/testing.md#fuzzing-tailworks-itself).
+
 ## Release notes: `changes/<branch>.md`
 
 Release notes are built from one fragment per branch, not from a shared

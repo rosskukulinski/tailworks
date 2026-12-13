@@ -98,6 +98,51 @@ tailworks first (`tw down`) to install by hand, or pass `--force`
 (`TW_INSTALL_FORCE=1` for `get.sh`) to swap anyway. Re-running the same
 version (a repair) is always allowed.
 
+### What stops while mgmt restarts
+
+On a `tw up` machine, `tw upgrade` stops and starts the whole process:
+mgmt, the embedded host and every workload on it. Their pause is the
+restart itself (steps 4 and 5), whatever they hold.
+
+Hosts added with `tw host add` keep running through it, but they can't
+heartbeat while mgmt is down
+([ADR-028 §3](design/adr/028-database-lease-clock-hosts-fence-themselves.md)):
+
+- **Stateless workloads keep serving.** Their KV, D1 and R2 stores answer
+  reads from the host's copy and refuse writes
+  ([`store_unavailable`](errors.md#store_unavailable)) until mgmt is back.
+- **Workloads with Durable Objects (or Workflows) stop if the restart
+  takes longer than 30 s** (`hostd.DefaultFenceAfter`, `hostd/host.go`).
+  With no successful heartbeat for 30 s a host refuses their requests
+  ([`upstream_unavailable`](errors.md#upstream_unavailable)) and stops
+  them, so that it has stopped before their 45 s lease
+  (`mgmt.NamespaceLeaseTTL`, `mgmt/types.go`) could move to another host.
+  When mgmt answers again, each host redeploys them at its first
+  successful heartbeat (hosts heartbeat every second), about a minute
+  until their objects rejoin. Nothing is lost: their storage stays on the
+  host's disk. Classes marked `"fence": "never"` keep serving like
+  stateless workloads.
+
+`tw upgrade` counts those workloads before it stops anything (the
+deployments with `fence` set in `GET /v1/deployments` that are not
+stopped, superseded or failed) and, when there are any, prints one line on
+stderr right before the stop:
+`warning: 2 stateful workloads pause if mgmt is down longer than 30 s (fence); see docs/upgrading.md`.
+`tw upgrade --plan` lists the same line among the plan's warnings.
+
+A restart under 30 s costs stateful workloads nothing. Whether
+`tw upgrade` fits in it depends on the machine, on how the service
+manager restarts tailworks and on the store migrations the release runs
+(`tw upgrade --plan` names its contract migrations; `tw-mgmt migrate
+--check` shows what is pending), so plan for the pause if you can't
+afford to find out. Running mgmt as replicas
+([postgres.md](postgres.md#several-mgmt-replicas-ha)) and rolling them
+one at a time avoids it: hosts reach whichever replica is healthy through
+`svc:tw-mgmt`. The same 30 s applies to a database failover
+([postgres.md](postgres.md#what-the-fence-assumes-of-the-database)) and
+to any other reason mgmt stops answering
+([operations.md](operations.md#a-host-fenced-its-stateful-workloads-heartbeat-lost)).
+
 ### Roll back
 
 `tw upgrade rollback` puts the release before back: the one `install.sh`
@@ -212,7 +257,11 @@ tw upgrade fleet status | pause | resume | abort
      (point-in-time recovery, or a dump) together with custody before you
      start ([postgres.md](postgres.md#back-up-and-restore-with-postgres)).
   2. **mgmt:** roll every tw-mgmt replica to the target with your
-     deployment system. The run waits until every live replica reports it.
+     deployment system, one at a time, so a healthy replica always
+     answers: if every replica is down for more than 30 s, the hosts'
+     stateful workloads stop and redeploy
+     ([What stops while mgmt restarts](#what-stops-while-mgmt-restarts)).
+     The run waits until every live replica reports it.
   3. **contract:** contract migrations deferred while an older replica was
      live are applied now.
   4. **hosts, canary first:** the run moves through these phases for each

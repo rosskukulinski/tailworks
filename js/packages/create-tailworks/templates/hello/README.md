@@ -12,6 +12,9 @@ curl http://127.0.0.1:8787/            # {"hello":"<you>","caller":{…},"upstre
 tw deploy                             # then curl the URL it prints, from any device on your tailnet
 ```
 
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
+
 ## What to change
 
 - `src/index.ts`: your handler. `getCaller(req)` tells you who is calling

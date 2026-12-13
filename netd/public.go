@@ -34,6 +34,10 @@ package netd
 //     to the workload's default export);
 //     5. Config.Upstream.ServeHTTP.
 //   - Error bodies use WriteError (catalog shape, tw-error header).
+//   - A platform error from the upstream (a 5xx with a tw-error code)
+//     reaches the client as a fixed 503 upstream_unavailable body; its
+//     detail goes to the host log (public_upstream_err.go, #883). A
+//     tenant's own 5xx passes through.
 //   - After each request that matched a route (step 2) and was not refused
 //     by a limit, Config.OnPublicRequest (if set) is called with a
 //     PublicRequestRecord. Requests refused at step 1, and path refusals at
@@ -86,7 +90,7 @@ type PublicRequestRecord struct {
 	Path     string // canonical path, never the query string
 	Route    string // matched pattern
 	Status   int
-	Code     string // tw-error code when netd refused it
+	Code     string // tw-error code when netd refused it, or of the upstream's platform error it withheld (#883)
 	ClientIP netip.Addr
 	BytesIn  int64
 	BytesOut int64

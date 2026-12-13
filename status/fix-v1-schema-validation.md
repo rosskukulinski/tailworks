@@ -1,4 +1,4 @@
-Last update: 2026-12-13 09:17 PT. Merged origin/master (v0.9.0); the validator met #879's audit ts and three test shortcuts (fixed); lint, unit, test-pg, e2e-upgrade green, make test and e2e-multimgmt green after the fixes and one load-flake rerun; PR open.
+Last update: 2026-12-13 09:28 PT. Merged origin/master (v0.9.0); the validator met #879's audit ts and three test shortcuts (fixed); lint, unit, test-pg, e2e-upgrade and the FuzzV1Spec campaign green, make test and e2e-multimgmt green after the fixes and one load-flake rerun; PR #1083 open.
 
 # fix-v1-schema-validation: the spec is enforced, not described
 
@@ -205,6 +205,15 @@ $ TW_MM_PG_NAME=tw-mm-pg-970 TW_MM_PG_PORT=55470 make e2e-multimgmt MM_RUN='Test
 --- PASS: TestMM_H24_SecretWritesAcrossReplicas (13.70s)
 PASS
 ok  	github.com/rosskukulinski/tailworks/e2e/multimgmt	25.472s
+```
+
+```
+$ make fuzz FUZZ=FuzzV1Spec FUZZ_TIME=120s   # on ef454e9a (the code of 453366e8)
+fuzz: 1 of 69 targets (shard 0 of 1), FUZZ_TIME=120s, -parallel 4, strict (TW_FUZZ_STRICT=1)
+RUN   mgmt FuzzV1Spec
+PASS  mgmt FuzzV1Spec  (167s, 203222 execs)
+fuzz: 1 passed, 0 failed, 0 skipped (logs and inputs in fuzz-artifacts/)
+(exit 0; no new corpus input)
 ```
 
 ## What's built

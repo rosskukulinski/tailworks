@@ -59,9 +59,11 @@ func TestMM_H06_KillPushAcrossReplicas(t *testing.T) {
 	defer srv.Close()
 
 	s := c.setupTenant(0, 1000)
-	// h1 (re)registers through r0 with its push socket; it heartbeats only to r0.
+	// h1 (re)registers through r0 with its push socket, in the spec's
+	// HostRegistration.push as hostd sends it (mgmtapi.RegisterHost); it
+	// heartbeats only to r0.
 	c.must(0, "h1", "PUT", "/v1/hosts/h1", map[string]any{"capacityNodes": 10000, "tiers": []string{"process"},
-		"pushURL": "unix://" + sock}, nil)
+		"push": map[string]any{"url": "unix://" + sock}}, nil)
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {

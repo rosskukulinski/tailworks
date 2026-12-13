@@ -182,9 +182,11 @@ func TestV1TenantPatchAndETag(t *testing.T) {
 	if cleared.Pool != "" || cleared.RegistrationsPerMinute != 7 || cleared.MaxObjects != 10 {
 		t.Fatalf("null did not clear: %+v", cleared)
 	}
-	// Inputs the spec itself forbids (so the validator would flag the
-	// client) still get the server's typed refusal: checked directly.
-	if st, eb := direct(t, e, "", "PATCH", "/v1/tenants/"+tn, map[string]any{"tailnet": "other.ts.net"}); st != 400 || eb["code"] != "immutable_field" || eb["missing"].(map[string]any)["field"] != "tailnet" {
+	// Inputs the spec itself forbids are refused by the validator in the
+	// serving path, before the handler, as 400 bad_request naming the
+	// property (the handler's immutable_field for tailnet is the second
+	// layer).
+	if st, eb := direct(t, e, "", "PATCH", "/v1/tenants/"+tn, map[string]any{"tailnet": "other.ts.net"}); st != 400 || eb["code"] != "bad_request" || !strings.Contains(fmt.Sprint(eb["message"]), `"tailnet"`) {
 		t.Fatalf("immutable: %d %v", st, eb)
 	}
 	for _, bad := range []map[string]any{{"bogus": 1}, {"maxObjects": 0}, {"mintMode": "magic"}} {

@@ -642,14 +642,19 @@ type setup struct {
 }
 
 // setupTenant creates a tenant (OAuth mode against the fake TS API), host
-// h1, and a deployment of workload w, all through replica i.
+// h1, and a deployment of workload w, all through replica i. rpm 0 leaves
+// registrationsPerMinute out, so the tenant gets mgmt's default (the spec's
+// minimum is 1, and mgmt's request validator refuses 0).
 func (c *cluster) setupTenant(i int, rpm int) setup {
 	c.t.Helper()
 	keyFile := filepath.Join(c.r.dir, "oauth.env")
 	writeAPIKey(c.t, keyFile)
 	var tn struct{ TenantID string }
-	c.must(i, "", "POST", "/v1/tenants", map[string]any{"tailnet": "t.ts.net", "mintMode": "oauth", "oauthClientFile": keyFile,
-		"registrationsPerMinute": rpm}, &tn)
+	create := map[string]any{"tailnet": "t.ts.net", "mintMode": "oauth", "oauthClientFile": keyFile}
+	if rpm > 0 {
+		create["registrationsPerMinute"] = rpm
+	}
+	c.must(i, "", "POST", "/v1/tenants", create, &tn)
 	c.must(i, "h1", "PUT", "/v1/hosts/h1", map[string]any{"capacityNodes": 10000, "tiers": []string{"process"}}, nil)
 	var dep struct {
 		Epoch int64

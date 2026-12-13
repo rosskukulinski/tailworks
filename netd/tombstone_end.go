@@ -44,11 +44,16 @@ func (t *tombstoneEnd) arm(o *Object, keep bool, d time.Duration) {
 	t.mu.Unlock()
 }
 
-// now ends the tombstone at once if one is up; a no-op otherwise.
+// now ends the tombstone at once if one is up; a no-op otherwise. It
+// returns once the node is closed, also when another caller (or the timer)
+// is closing it already: end stays set and runs once, so a second caller
+// waits for the first. hostd ends a linger outside its lock, and Create's
+// end under it is the backstop (#1111): had that one returned at once, the
+// new node would start on the dir the old one still ran on.
 func (t *tombstoneEnd) now() {
 	t.mu.Lock()
 	end, timer := t.end, t.timer
-	t.end, t.timer = nil, nil
+	t.timer = nil
 	t.mu.Unlock()
 	if timer != nil {
 		timer.Stop()

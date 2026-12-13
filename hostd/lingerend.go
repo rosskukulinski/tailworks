@@ -21,6 +21,10 @@ package hostd
 // starts at all (retryNode): an end before that check could cut a fenced
 // node's linger short while its workload is away. onNodeRejected restarts
 // a node that netd has closed already, not one a kill keeps up.
+//
+// netd ends a node once, and a caller that comes while another one's end
+// is under way waits for it: so Create, under h.mu, never starts a node
+// while an end outside h.mu still closes the old one on the same dir.
 
 // endLinger closes node netdID of tenantID now if a kill's tombstone or
 // linger still keeps it up (netd EndLinger, a no-op otherwise), and

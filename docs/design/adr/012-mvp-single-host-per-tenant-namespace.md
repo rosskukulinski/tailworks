@@ -37,7 +37,9 @@ that machine's `hostd/` (the Durable Object storage and fs R2 bytes of the
 workloads placed there); on a host joined with `tw up --join`, that host's
 `hostd/` alone. An operator with several hosts runs `tw backup` on each of
 them and keeps the backups together; `backup.json` in each names the
-workloads it holds, and a joined host's backup is put back by hand, with
+workloads it holds, and a joined host's backup goes back with `tw restore`
+on that host (by hand until
+[#1063](https://github.com/rosskukulinski/tailworks/issues/1063)), with
 tailworks stopped there ([INSTALL.md](../../INSTALL.md#several-hosts)). A
 mgmt-driven fleet backup (one run that asks every host for its `hostd/`
 backup, with a fleet manifest) waits for a second multi-host operator. With

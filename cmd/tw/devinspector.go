@@ -27,8 +27,11 @@ import (
 func devInspector(port int, target func() string) (*http.Server, string, error) {
 	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
-		return nil, "", fail("bad_request", fmt.Sprintf("can't listen on 127.0.0.1:%d for the inspector", port), err.Error()).
-			withFix(fmt.Sprintf("tw dev --inspector-port %d", port+1))
+		e := fail("bad_request", fmt.Sprintf("can't listen on 127.0.0.1:%d for the inspector", port), err.Error())
+		if port > 0 { // the port is taken; with 0, port+1 is no fix
+			e.withFix(fmt.Sprintf("tw dev --inspector-port %d", port+1))
+		}
+		return nil, "", e
 	}
 	outer := ln.Addr().String()
 	srv := &http.Server{Handler: devInspectorHandler(outer, target), ReadHeaderTimeout: 10 * time.Second}

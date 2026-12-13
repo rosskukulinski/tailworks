@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"sort"
 	"strings"
@@ -341,6 +342,14 @@ func (s *SQLStore) SchemaStatus(ctx context.Context) (SchemaStatus, error) {
 // would do (`tw-mgmt migrate --check`). A store that has never been
 // opened by a migrations-aware tw-mgmt reports every migration pending.
 func CheckSchema(ctx context.Context, dsn string) (SchemaStatus, error) {
+	if !isPostgresDSN(dsn) {
+		// A missing SQLite store is reported, never created: tw backup asks
+		// about the copy in a backup, tw upgrade about the store before and
+		// after it installs (#1063). Opening it would leave an empty file.
+		if _, err := os.Stat(strings.TrimPrefix(dsn, "sqlite:")); err != nil {
+			return SchemaStatus{}, err
+		}
+	}
 	s, err := openSQL(ctx, dsn)
 	if err != nil {
 		return SchemaStatus{}, err

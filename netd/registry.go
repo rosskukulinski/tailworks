@@ -102,6 +102,10 @@ type Config struct {
 	AllowSiblings bool
 	// ExtraForbidden prefixes are always refused on egress (platform endpoints).
 	ExtraForbidden []netip.Prefix
+	// HostInterfaceAddrs supplies the host's own interface addresses, which
+	// egress always refuses (hostips.go). Nil: the OS, re-read on a timer
+	// and on each link change. Tests inject a source.
+	HostInterfaceAddrs func() []netip.Addr
 
 	// Internet is the internet egress path for destinations that are not
 	// on the tailnet (internet.go, ADR-049). Nil: there
@@ -225,24 +229,8 @@ func New(cfg Config) (*Registry, error) {
 		objects:  map[string]*Object{},
 		localIPs: map[netip.Addr]string{},
 	}
-	r.RefreshHostIPs()
+	r.startHostIPsRefresh() // hostips.go (#884)
 	return r, nil
-}
-
-// RefreshHostIPs re-reads the host's interface addresses, which egress always
-// refuses.
-func (r *Registry) RefreshHostIPs() {
-	m := map[netip.Addr]bool{}
-	if addrs, err := net.InterfaceAddrs(); err == nil {
-		for _, a := range addrs {
-			if p, err := netip.ParsePrefix(a.String()); err == nil {
-				m[p.Addr().Unmap()] = true
-			}
-		}
-	}
-	r.mu.Lock()
-	r.hostIPs = m
-	r.mu.Unlock()
 }
 
 // Object is one object's node.

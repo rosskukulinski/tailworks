@@ -199,10 +199,15 @@ func (inst *instance) giveUp(err error) {
 	inst.gaveUp.Store(true)
 }
 
-// startupError is the giveUp error, if any.
+// startupError ends waitHealthy early: the giveUp error, if any, or
+// errInstanceStopped once the instance is stopping (Close stopped it while
+// it started, liveinstances.go).
 func (inst *instance) startupError() error {
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
+	if inst.startErr == nil && inst.stopping.Load() {
+		return errInstanceStopped
+	}
 	return inst.startErr
 }
 

@@ -541,6 +541,10 @@ type instance struct {
 	reqs     atomic.Int64
 	stopping atomic.Bool
 
+	// stopMu serialises stop(): a second caller returns only once the
+	// instance is stopped (liveinstances.go, #1110).
+	stopMu sync.Mutex
+
 	// flows: open connect() sockets (connect.go).
 	flows tcpFlows
 
@@ -953,10 +957,10 @@ func (inst *instance) bootVM() error {
 	}
 	ex := make(chan struct{})
 	inst.mu.Lock()
-	if inst.stopping.Load() {
+	if err := inst.joinLocked(); err != nil { // liveinstances.go: stopped while booting, or the host is closing
 		inst.mu.Unlock()
 		vm.Stop()
-		return errors.New("instance stopped while booting")
+		return err
 	}
 	inst.vm, inst.exited, inst.started = vm, ex, time.Now()
 	inst.mu.Unlock()
@@ -1000,7 +1004,7 @@ func (inst *instance) spawn() error {
 	// Its own process group: a sandboxed workerd may signal only itself and
 	// its group (seccomp), never hostd's.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	err = cmd.Start()
+	ex, err := inst.startProc(cmd) // liveinstances.go (#1110): not once stop() or Close began
 	for _, f := range cmd.ExtraFiles {
 		f.Close() // the child has its copy
 	}
@@ -1009,10 +1013,6 @@ func (inst *instance) spawn() error {
 		return err
 	}
 	inst.h.children.add(cmd.Process.Pid, "workerd "+inst.w.name) // childreap.go
-	ex := make(chan struct{})
-	inst.mu.Lock()
-	inst.cmd, inst.exited, inst.started = cmd, ex, time.Now()
-	inst.mu.Unlock()
 	go func() {
 		defer inst.h.recoverPanic(roleSupervisor, inst.w.tenantID, inst.w.name) // panicguard.go (#896)
 		cmd.Wait()
@@ -1087,9 +1087,12 @@ func (inst *instance) drain(timeout time.Duration) {
 }
 
 func (inst *instance) stop() {
+	inst.stopMu.Lock() // liveinstances.go (#1110): every caller waits until it is stopped
+	defer inst.stopMu.Unlock()
 	if !inst.stopping.CompareAndSwap(false, true) {
 		return
 	}
+	defer inst.left() // liveinstances.go
 	if inst.node != nil {
 		inst.stopNode()
 		if os.Getenv("TW_KEEP_INSTANCES") == "" {

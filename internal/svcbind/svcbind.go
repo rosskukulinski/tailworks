@@ -51,8 +51,8 @@ func FromWrangler(std []byte) ([]Binding, error) {
 	out := make([]Binding, 0, len(w.Services))
 	for i, s := range w.Services {
 		where := fmt.Sprintf("services[%d]", i)
-		if !identRE.MatchString(s.Binding) || strings.HasPrefix(s.Binding, "__TW") {
-			return nil, fmt.Errorf("%s: binding %q must be a JS identifier (names starting with __TW are reserved)", where, s.Binding)
+		if !identRE.MatchString(s.Binding) || len(s.Binding) > 128 || strings.HasPrefix(s.Binding, "__TW") {
+			return nil, fmt.Errorf("%s: binding %q must be a JS identifier of at most 128 characters (names starting with __TW are reserved)", where, s.Binding)
 		}
 		if seen[s.Binding] {
 			return nil, fmt.Errorf("%s: binding %s is declared twice", where, s.Binding)

@@ -712,13 +712,13 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 			}
 			vm.Ingress().ServeHTTP(rw, r)
 		})
-		inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: netd.UpstreamIdleTimeout, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		inst.direct = directClient(func(ctx context.Context, _, _ string) (net.Conn, error) { // instadmin.go
 			vm := inst.currentVM()
 			if vm == nil {
 				return nil, errors.New("microVM is not running")
 			}
 			return vm.DialGuest(ctx)
-		}}}
+		})
 		hc, _ := json.Marshal(map[string]any{"tw": map[string]any{"kind": "admin", "op": "health"}})
 		inst.spec = sandbox.Spec{
 			ID:          fmt.Sprintf("i%d", n),
@@ -737,9 +737,9 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 		inst.spec.PySnapshotSHA256 = h.guestPySnapshotFor(pd, res, app, dir) // pysnapshot_dedicated.go
 	} else {
 		inst.ingress = netd.UnixUpstream(res.Sockets.Ingress)
-		inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: netd.UpstreamIdleTimeout, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		inst.direct = directClient(func(ctx context.Context, _, _ string) (net.Conn, error) { // instadmin.go
 			return (&net.Dialer{}).DialContext(ctx, "unix", res.Sockets.Ingress)
-		}}}
+		})
 		if loop != nil {
 			// workerd's ingress listener, created here and inherited.
 			ln, err := net.Listen("unix", res.Sockets.Ingress)
@@ -1069,7 +1069,7 @@ func (inst *instance) waitHealthy(d time.Duration) error {
 // redirects followed, bodies passed through unchanged.
 func (inst *instance) interceptClient() *http.Client {
 	inst.icOnce.Do(func() {
-		tr := &http.Transport{DisableCompression: true, ResponseHeaderTimeout: 5 * time.Minute}
+		tr := &http.Transport{DisableCompression: true, ResponseHeaderTimeout: 5 * time.Minute, MaxResponseHeaderBytes: runtimeHeaderMax} // instadmin.go (#1107)
 		if t, ok := inst.direct.Transport.(*http.Transport); ok {
 			tr.DialContext = t.DialContext
 			tr.IdleConnTimeout = t.IdleConnTimeout // below the server's idle close (#309)

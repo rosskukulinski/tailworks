@@ -166,7 +166,7 @@ func (h *Host) startNodeInstance(w *workload, depID string, app *bundle.App, n i
 	}
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) { return np.dial(ctx) }
 	tr := &http.Transport{DialContext: dial, MaxIdleConnsPerHost: 64, IdleConnTimeout: nodeUpstreamIdleTimeout}
-	inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: tr}
+	inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: boundHeaders(tr)} // instadmin.go (#1107)
 	inst.ingress = h.nodeIngress(inst, tr)
 	if np.proxy, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
 		return nil, err
@@ -356,7 +356,7 @@ func (inst *instance) waitNodeHealthy(d time.Duration) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		resp, err := inst.direct.Do(req.WithContext(ctx))
 		if err == nil {
-			io.Copy(io.Discard, resp.Body)
+			io.Copy(io.Discard, io.LimitReader(resp.Body, runtimeDrainMax)) // instadmin.go (#1107)
 			resp.Body.Close()
 			cancel()
 			inst.node.mu.Lock()

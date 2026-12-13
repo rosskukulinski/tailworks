@@ -94,12 +94,13 @@ func (h *Host) killInProcess(o *object, reason string) error {
 		if aerr == nil && code == 200 {
 			return nil
 		}
+		// Why, redacted, clipped and with what doesn't print replaced: the
+		// runtime writes its answer, and net/http's error can quote it
+		// (#1107).
 		if aerr != nil {
-			// No whole answer (instadmin.go): why, redacted and clipped,
-			// since net/http's error can quote the runtime (#1107).
-			err = fmt.Errorf("in-process kill of %s: %s", o.ID, printable(netd.Redact(aerr.Error()), 512))
+			err = fmt.Errorf("in-process kill of %s: %s", o.ID, printable(netd.Redact(aerr.Error()), 512)) // no whole answer (instadmin.go)
 		} else {
-			err = fmt.Errorf("in-process kill of %s: workerd answered %d %s", o.ID, code, trimReason(string(body)))
+			err = fmt.Errorf("in-process kill of %s: workerd answered %d %s", o.ID, code, printable(netd.Redact(string(body)), 256))
 		}
 		if i >= len(killInProcessBackoff) {
 			h.log.Error("object not stopped in workerd", "object", o.ID, "err", err)

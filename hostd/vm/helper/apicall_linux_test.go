@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/rosskukulinski/tailworks/internal/termsafe"
@@ -44,14 +43,28 @@ func (b countedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// countedConn counts the bytes read from a connection into n: headers
+// and body, as they come off the socket.
+type countedConn struct {
+	net.Conn
+	n *atomic.Int64
+}
+
+func (c countedConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.n.Add(int64(n))
+	return n, err
+}
+
 // TestCallAnswerBounded (#1107): session.call talks to the jailed
 // Firecracker's API socket, and a VMM compromised from the guest writes
-// the answer. The helper reads at most apiAnswerMax bytes of it, and its
-// error quotes at most apiExcerptMax bytes, escaped (termsafe): none of
-// the VMM's control characters, bidi controls or invalid UTF-8 reach
-// hostd's log or tw, and neither does an answer of megabytes. The fake API
-// socket is in a temp chroot, dialled the way the helper dials
-// Firecracker's (dialJailSock).
+// the answer. The helper reads at most apiAnswerMax bytes of its headers
+// and of its body, and its error quotes at most apiExcerptMax bytes of the
+// answer, or of net/http's error about a malformed one, escaped
+// (termsafe): none of the VMM's control characters, bidi controls or
+// invalid UTF-8 reach hostd's log or tw, and neither does an answer of
+// megabytes. The fake API socket is in a temp chroot, dialled by the
+// helper's own client (apiClient, dialJailSock).
 func TestCallAnswerBounded(t *testing.T) {
 	t.Parallel()
 	chroot := t.TempDir()
@@ -60,12 +73,15 @@ func TestCallAnswerBounded(t *testing.T) {
 	answers := map[string]struct {
 		status int
 		body   []byte
+		raw    string // the whole answer, as written: status line, headers and all
 	}{
-		"/fine":     {400, []byte(`{"fault_message":"Invalid drive id"}` + "\n")},
-		"/hostile":  {400, []byte(`{"fault_message":"` + hostile + `"}`)},
-		"/huge":     {400, append([]byte(hostile), huge...)},
-		"/huge-ok":  {200, huge},
-		"/no-entry": {204, nil},
+		"/fine":     {status: 400, body: []byte(`{"fault_message":"Invalid drive id"}` + "\n")},
+		"/hostile":  {status: 400, body: []byte(`{"fault_message":"` + hostile + `"}`)},
+		"/huge":     {status: 400, body: append([]byte(hostile), huge...)},
+		"/huge-ok":  {status: 200, body: huge},
+		"/no-entry": {status: 204},
+		"/big-head": {raw: "HTTP/1.1 204 No Content\r\nX-Pad: " + strings.Repeat("A", 1<<20) + "\r\n\r\n"},
+		"/bad-line": {raw: "HTTP/1.1 204 No Content\r\n" + strings.ReplaceAll(hostile, "\r\n", " ") + strings.Repeat("B", 32<<10) + "\r\n\r\n"},
 	}
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(chroot, "api.sock"), Net: "unix"})
 	if err != nil {
@@ -78,19 +94,44 @@ func TestCallAnswerBounded(t *testing.T) {
 			w.WriteHeader(404)
 			return
 		}
+		if a.raw != "" {
+			c, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Errorf("fake API: %v", err)
+				return
+			}
+			defer c.Close()
+			io.WriteString(c, a.raw) // fails once the helper hangs up
+			return
+		}
 		w.WriteHeader(a.status)
 		w.Write(a.body) // fails once the helper hangs up
 	})}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
 
-	var read atomic.Int64
+	var read atomic.Int64 // of an answer's body, as call reads it
 	sess := &session{chroot: chroot, jailID: os.Getuid()}
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return dialJailSock(ctx, sess.chroot, "api.sock", sess.jailID)
-	}}
-	t.Cleanup(tr.CloseIdleConnections)
-	sess.api = &http.Client{Timeout: 30 * time.Second, Transport: countingRT{tr, &read}}
+	// counted is the helper's own client (apiClient), counting into read
+	// and, if conn is not nil, every byte read off its connections.
+	counted := func(conn *atomic.Int64) *http.Client {
+		c := sess.apiClient()
+		tr := c.Transport.(*http.Transport)
+		t.Cleanup(tr.CloseIdleConnections)
+		if conn != nil {
+			dial := tr.DialContext
+			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				nc, err := dial(ctx, network, addr)
+				if err != nil {
+					return nil, err
+				}
+				return countedConn{nc, conn}, nil
+			}
+		}
+		c.Transport = countingRT{tr, &read}
+		return c
+	}
+	sess.api = counted(nil)
 
 	call := func(path string) error {
 		t.Helper()
@@ -134,4 +175,30 @@ func TestCallAnswerBounded(t *testing.T) {
 	} else if !printable(err.Error()) || len(err.Error()) > len(prefix)+4*apiExcerptMax+len("…") {
 		t.Errorf("an answer of 16 MiB: an error of %d bytes, %q", len(err.Error()), err)
 	}
+
+	// Headers: net/http reads up to 10 MiB of them by default. On a client
+	// of its own, so that what net/http discards of an earlier answer after
+	// call closes it (up to 256 KiB, to keep the connection) isn't counted.
+	var connRead atomic.Int64
+	sess.api = counted(&connRead)
+	err = call("/big-head")
+	if err == nil {
+		t.Error("headers of 1 MiB: no error")
+	} else if !printable(err.Error()) || len(err.Error()) > len("firecracker PUT /big-head: ")+4*apiExcerptMax+len("…") {
+		t.Errorf("headers of 1 MiB: an error of %d bytes, %q", len(err.Error()), err)
+	}
+	t.Logf("headers of 1 MiB: %v", err)
+	if n := connRead.Load(); n > apiAnswerMax+4<<10 {
+		t.Errorf("headers of 1 MiB: the helper read %d bytes of the connection, want at most about %d", n, apiAnswerMax)
+	}
+	// A malformed header line: net/http's error quotes it whole, escaped by
+	// %q but 32 KiB long; call's error quotes 256 bytes of that, escaped.
+	err = call("/bad-line")
+	prefix = "firecracker PUT /bad-line: "
+	if err == nil || !strings.Contains(err.Error(), "malformed") || !strings.HasSuffix(err.Error(), "…") {
+		t.Errorf("a malformed header line of 32 KiB: %q, want net/http's error, clipped", err)
+	} else if !printable(err.Error()) || len(err.Error()) > len(prefix)+4*apiExcerptMax+len("…") {
+		t.Errorf("a malformed header line of 32 KiB: an error of %d bytes, %q", len(err.Error()), err)
+	}
+	t.Logf("a malformed header line: %v", err)
 }

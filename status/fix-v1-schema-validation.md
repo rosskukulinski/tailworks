@@ -1,4 +1,4 @@
-Last update: 2026-12-12 PT. Request validation in mgmt's serving path (#970, #1045): built, verified, PR open.
+Last update: 2026-12-13 09:17 PT. Merged origin/master (v0.9.0); the validator met #879's audit ts and three test shortcuts (fixed); lint, unit, test-pg, e2e-upgrade green, make test and e2e-multimgmt green after the fixes and one load-flake rerun; PR open.
 
 # fix-v1-schema-validation: the spec is enforced, not described
 
@@ -8,6 +8,204 @@ FuzzV1Spec misses: 43 seeds, plus the spec drift of `Host.tiers: null` and
 the proxying operations' unlisted 502). Maintainer decision (2026-12-13):
 option 1 of #970, the kin-openapi validator in the serving path for every
 `/v1` and `/mcp` operation, answering the typed `400 bad_request`.
+
+## 2026-12-13: merge with master, verification
+
+- **Merge** of `origin/master` (57 commits, v0.9.0). The one conflict was
+  `scripts/fuzz.sh`'s SKIP list: master removed the #922 and #1005 lines
+  (fixed), this branch the `mgmt FuzzV1Spec #1045` line, so the list is now
+  empty. `api/openapi.yaml` merged cleanly; `make api` reproduced the
+  textual merge of the three generated files byte for byte.
+- **#879 meets #970.** Master's `TestAPIAuditIngestClampsTS` (#879) posted
+  a host record with `ts: "yesterday"` and expected it kept with
+  `tsClamp: invalid`. `AuditRecord.ts` is `format: date-time` in the spec,
+  so the validator now refuses that batch (`400 bad_request`, `request body
+  at "/records/0/ts": …`), before `IngestAudit`. The handler's `invalid`
+  clamp stays the second layer for a date-time Go does not read: kin's
+  format check (its RFC 3339 pattern and the date) admits a leap second
+  (`2016-12-31T23:59:60Z`) and a lowercase `t` or `z`, which `time.Parse`
+  refuses. The test's invalid case is now the leap second, kept and noted
+  end to end; a new check asserts that `"yesterday"` is refused, the
+  message names the field and not the value, and nothing of that batch is
+  stored. The `AppendAudit` and `AuditIngest.tsOriginal` descriptions and
+  the package comment of `mgmt/audit_ingest_checks.go` say which layer
+  answers which `ts`. The rest of #879 is unchanged (a stale `servedBy`
+  and an out-of-window `ts` are still kept with mgmt's note); an honest
+  hostd formats `ts` with `time.RFC3339Nano`, which always passes.
+- **`internal/inproc`** (found by `make test`):
+  `TestClientIsHostPrincipal` heartbeated as the embedded host without
+  `containers`, so the body had `"containers": null`, which the spec does
+  not allow (`400 bad_request: request body at "/containers": Value is not
+  nullable`). It was the test's shortcut: hostd always sends the list
+  (`host.go`, `containerLedger.running`, an empty list when none run; the
+  same in v0.7.0 and v0.8.0, so hosts of the previous releases are not
+  refused while mgmt is upgraded first). The test now sends what hostd
+  sends.
+- **`e2e/multimgmt`** (found by `make e2e-multimgmt`, 24 of 26 green):
+  the two failures were the harness's own requests, now refused before the
+  handler. H06 registered its fake host with a top-level `pushURL`, which
+  the spec's `HostRegistration` (`additionalProperties: false`) does not
+  have (`property "pushURL" is unsupported`); hostd sends `push: {url |
+  port}` (`mgmtapi.RegisterHost`, the same in v0.7.0 and v0.8.0) and the
+  handler maps both alike, so H06 now sends `push.url`. H24's
+  `setupTenant(0, 0)` sent `registrationsPerMinute: 0` to mean "the
+  default", below the spec's minimum of 1; `setupTenant` now leaves the
+  field out for 0, which gets mgmt's default as before. Both scenarios
+  pass on rerun. The raw `/v1` request bodies of the e2e suites not run
+  here (dataplane, docluster, locks, queues, observability, coldid,
+  real/mgmt: tenant, deployment, rollback, promotion, object create and
+  ready patch, telemetry, D1 query, store recover, secret, R2 references,
+  upgrade plan, heartbeat) went through `RequestValidator` in a throwaway
+  test with realistic values: all admitted.
+- **Release note**: the fragment no longer lists `store_limit` among the
+  codes the validator now answers first: the journal append's body is
+  exempt (`660da7af`), so its handler's `store_limit` for a long `ckey`
+  stands.
+
+Commands run in this worktree after the merge (Go 1.27.5, macOS arm64).
+The final code is `453366e8`; a block says when it ran on an earlier
+commit (`496544c4` is the #879 fix, `ba5dbdcf` the inproc fix; the
+commits after each touched only tests elsewhere).
+
+```
+$ make lint   # head and tail, on 453366e8 (and green on 496544c4 before it)
+go tool oapi-codegen -config api/oapi-codegen.server.yaml api/openapi.yaml
+go tool oapi-codegen -config api/oapi-codegen.client.yaml api/openapi.yaml
+go run ./api/render -in api/openapi.yaml -out docs/contracts/mgmt-api.md
+go test -count=1 ./mgmt/api/...
+ok  	github.com/rosskukulinski/tailworks/mgmt/api/v1	0.483s
+…
+check-changes: ok (needs: protocol; found in changes/fix-v1-schema-validation.md)
+…
+No vulnerabilities found.
+…
+check-secrets-test: ok (11 fixtures)
+check-secrets: ok
+(exit 0)
+```
+
+```
+$ TW_FUZZ_STRICT=1 go test -count=1 -run '^FuzzV1Spec$' -v ./mgmt/   # tail, on 496544c4
+    fuzz_v1spec_test.go:877: FuzzV1Spec: 113 operations, 345 requests
+        spec-invalid requests from an admitted caller, by answer (#970; 400 bad_request = refused before the handler):
+          …
+          UpdateWorkloadPublic body:type                           400 bad_request x1
+--- PASS: FuzzV1Spec (0.59s)
+PASS
+ok  	github.com/rosskukulinski/tailworks/mgmt	0.952s
+(346 seeds pass: the 303 generated ones and the 43 committed ones of #1045)
+```
+
+```
+$ go test -count=1 ./mgmt/... ./cmd/tw/ ./hostd/mgmtapi/...   # on 453366e8 (and green on 496544c4)
+ok  	github.com/rosskukulinski/tailworks/mgmt	23.772s
+ok  	github.com/rosskukulinski/tailworks/mgmt/api/v1	0.346s
+ok  	github.com/rosskukulinski/tailworks/mgmt/ui	0.402s
+ok  	github.com/rosskukulinski/tailworks/cmd/tw	104.359s
+ok  	github.com/rosskukulinski/tailworks/hostd/mgmtapi	0.151s
+?   	github.com/rosskukulinski/tailworks/hostd/mgmtapi/v1	[no test files]
+```
+
+Its first run, before the #879 fix, failed only
+`TestAPIAuditIngestClampsTS` (`POST /v1/audit: 400 … request body at
+"/records/5/ts": string doesn't match the format "date-time"`).
+
+```
+$ TW_TEST_PG_NAME=tw-test-pg-970 make test-pg   # tail, on 496544c4
+    --- PASS: FuzzV1Spec/ReportStoreStatus-accepted-body-required (0.00s)
+    --- PASS: FuzzV1Spec/UpdateTenant-accepted-body-required (0.00s)
+ok  	github.com/rosskukulinski/tailworks/mgmt	112.545s
+full log: /tmp/tw-test-pg-970.log
+(exit 0. The store run before it: ok mgmt 120.060s. 135 top-level tests
+passed over the two runs, none failed; TestAPIAuditIngestClampsTS passed
+in both, the second time with the API on the Postgres store)
+```
+
+```
+$ make e2e-upgrade   # tail, on ba5dbdcf (upgrade-relevant: the spec; a v0.8.0 host talks to this mgmt until it is upgraded too)
+upgrade-from: upgrading from v0.8.0, the newest published release
+TW_UPGRADE_FROM="v0.8.0" go test -tags e2eupgrade -count=1 -v -timeout 20m ./e2e/upgrade/...
+=== RUN   TestUpgradePreviousToCandidate
+    upgrade_test.go:82: previous release: v0.8.0 (0.8.0)
+2026/12/13 09:04:19 STUN server listening on 127.0.0.1:58564
+    upgrade_test.go:240: previous release 0.8.0 serving: count 2 on h1-counter.ttest.ts.net
+    upgrade_test.go:360: upgraded 0.8.0 → 0.9.0: DO storage, node identity and the store survived
+--- PASS: TestUpgradePreviousToCandidate (49.12s)
+PASS
+ok  	github.com/rosskukulinski/tailworks/e2e/upgrade	49.396s
+```
+
+`make test`, first run (after `npm ci && make deps`; this worktree had no
+`node_modules`): every package passed except `internal/inproc`, whose fix is
+above; make stopped there, before the `twtestpanic` run and `test-js`:
+
+```
+--- FAIL: TestClientIsHostPrincipal (1.43s)
+    inproc_test.go:90: heartbeat: mgmt: bad_request: request body at "/containers": Value is not nullable
+FAIL
+FAIL	github.com/rosskukulinski/tailworks/internal/inproc	3.679s
+…
+ok  	github.com/rosskukulinski/tailworks/hostd	321.959s
+…
+make: *** [test-go] Error 1
+```
+
+`make test`, second run (`ba5dbdcf`, the inproc fix; 1-minute load 15 at
+the start, 25 to 40 during it from the other worktrees' suites): every
+package passed, `internal/inproc` included, except one hostd test with a
+2-second wall-clock window that the load overran (no mgmt request in it:
+an ingress handler and a fake workerd); it passes alone, and hostd passed
+whole in the first run. make stopped there again, so its last two steps
+ran by hand:
+
+```
+--- FAIL: TestStallFenceOpenConnections (2.64s)
+    stallfenceconn_internal_test.go:59: before the stall: "", EOF
+FAIL	github.com/rosskukulinski/tailworks/hostd	271.036s
+…
+ok  	github.com/rosskukulinski/tailworks/internal/inproc	3.849s
+ok  	github.com/rosskukulinski/tailworks/cmd/tw	125.876s
+ok  	github.com/rosskukulinski/tailworks/mgmt	179.353s
+…
+make: *** [test-go] Error 1
+
+$ go test -race -count=3 -run '^TestStallFenceOpenConnections$' ./hostd/
+ok  	github.com/rosskukulinski/tailworks/hostd	8.105s
+$ go test -race -count=1 -timeout 10m -tags twtestpanic -run 'TestPanicIsolation' ./hostd/
+ok  	github.com/rosskukulinski/tailworks/hostd	4.296s
+$ make test-js   # tail
+ℹ tests 3
+ℹ pass 3
+ℹ fail 0
+(exit 0; its five node --test runs: 7, 11, 76, 16 and 3 passed, 0 failed)
+```
+
+```
+$ TW_MM_PG_NAME=tw-mm-pg-970 TW_MM_PG_PORT=55470 make e2e-multimgmt   # tail (on 496544c4)
+--- PASS: TestMM_S11_HostFailover (51.86s)
+=== RUN   TestMM_S12_SmartPlacement
+    s12_test.go:23: artifacts: …/e2e/multimgmt/results/20261213T171017Z-S12
+--- PASS: TestMM_S12_SmartPlacement (3.76s)
+FAIL
+FAIL	github.com/rosskukulinski/tailworks/e2e/multimgmt	1452.647s
+FAIL
+make: *** [e2e-multimgmt] Error 1
+(24 passed: S1–S6, S7a, S8–S12, Soak, H01–H04, H07, H08, H11, H13, H14,
+H16, I3Check; 2 failed, the harness's own requests:)
+    h06_test.go:63: r0 PUT /v1/hosts/h1: 400 <nil> {"code":"bad_request","message":"request body: property \"pushURL\" is unsupported",…}
+--- FAIL: TestMM_H06_KillPushAcrossReplicas (15.10s)
+    h24_test.go:50: r0 POST /v1/tenants: 400 <nil> {"code":"bad_request","message":"request body at \"/registrationsPerMinute\": number must be at least 1",…}
+--- FAIL: TestMM_H24_SecretWritesAcrossReplicas (4.55s)
+
+$ TW_MM_PG_NAME=tw-mm-pg-970 TW_MM_PG_PORT=55470 make e2e-multimgmt MM_RUN='TestMM_H06_KillPushAcrossReplicas|TestMM_H24_SecretWritesAcrossReplicas'   # on 453366e8, the fix
+    h06_test.go:111: kill via r0 (host registered with r0): host learned in 60ms via "push"; …
+    h06_test.go:111: kill via r1 (host registered with r0): host learned in 15ms via "push"; …
+--- PASS: TestMM_H06_KillPushAcrossReplicas (11.48s)
+    h24_test.go:85: 0 acknowledged secret writes lost across 4 rounds of 2 concurrent puts through 2 replicas
+--- PASS: TestMM_H24_SecretWritesAcrossReplicas (13.70s)
+PASS
+ok  	github.com/rosskukulinski/tailworks/e2e/multimgmt	25.472s
+```
 
 ## What's built
 
@@ -75,7 +273,7 @@ option 1 of #970, the kin-openapi validator in the serving path for every
   the console, the generated client); three tests that sent raw bodies
   without it, an empty `{}` heartbeat or a deploy without a `bundle` were
   the tests' shortcuts and now send what clients send.
-- **Hot operations (the lead's ~5% rule).** `BenchmarkSpecValidation`
+- **Hot operations (a budget of about 5% of the request).** `BenchmarkSpecValidation`
   serves the request through the whole stack (LocalHandler, role gate, mux,
   validator, handler, store) with and without the validator
   (`Server.specValidationOff`); `BenchmarkRequestValidatorOnly` is the
@@ -114,9 +312,10 @@ option 1 of #970, the kin-openapi validator in the serving path for every
   `golang.org/x/text` and `jsonschema/v6` become direct dependencies
   (`go mod tidy`: two `// indirect` comments dropped).
 
-## Verification
+## Verification before the merge (2026-12-12)
 
-Commands run in this worktree (Go 1.27.5, macOS arm64):
+Commands run in this worktree (Go 1.27.5, macOS arm64), before merging
+master; the runs after it are in the 2026-12-13 section above:
 
 ```
 $ TW_FUZZ_STRICT=1 go test -count=1 -run '^FuzzV1Spec$' -v ./mgmt/   # tail
@@ -178,11 +377,19 @@ ok  	github.com/rosskukulinski/tailworks/hostd/mgmtapi	0.158s
 ?   	github.com/rosskukulinski/tailworks/hostd/mgmtapi/v1	[no test files]
 ```
 
-PENDING-PG
+`make test-pg` and `make e2e-multimgmt` ran after the merge (2026-12-13
+section above).
 
 ## Skipped
 
-- `make e2e-compat`: needs a real tailnet and its credentials; not run here.
+- `make e2e-compat`: not run (the AGENTS.md table does not ask for it for
+  this change, and it is one of the suites a branch may skip).
+- The feature suites the AGENTS.md table does not ask for here
+  (`e2e-dataplane`, `e2e-docluster`, `e2e-locks`, `e2e-queues`,
+  `e2e-observability`, `e2e-placement`): not run. The raw `/v1` bodies they
+  send were checked with the validator instead (above); their other
+  traffic is `tw` and hostd, which `make test`, `e2e-multimgmt` and
+  `e2e-upgrade` exercise against the validating mgmt.
 
 ## Known gaps / next steps
 
@@ -192,3 +399,13 @@ PENDING-PG
 - `make fuzz` nightly now fails on any `accepted:*` miss: a new operation
   whose handler is reached by a spec-invalid request is a regression, as
   intended.
+- Not changed here (response side, #1045 class 8): `CreateRollback`
+  answers two codes the spec's `ErrorCode` enum lacks, `no_rollback_target`
+  (the `dryRun` gap FuzzV1Spec logs) and `bundle_pruned`; both are in
+  `docs/errors.md`. The suites do not catch them because the `specGaps`
+  entry `"delegation_exceeds_parent"` (`mgmt/api_test.go`) is stale: that
+  code is in the enum now, and kin's "value is not one of the allowed
+  values [...]" message lists the whole enum, so the entry matches, and
+  logs as known, every response whose code is outside it. The fix: add the
+  two codes, drop the entry, and see what else the response checks then
+  report.

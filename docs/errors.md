@@ -232,6 +232,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### killed
 410 · netd, mgmt, cli. **When:** the object was killed: in-flight flows were RST, the node closed, and its tombstone answers new requests for the tombstone window; `tw kill` of an object that is already killed. **Fix:** a killed name stays killed while its workload is deployed (redeploys and rollbacks keep the kill). To use the name again, `tw undeploy <workload>` and deploy it again: that releases every name the workload had (the release is audited as `purge`), and on the host that ran it the objects come back with their Durable Object storage. `tw down --purge` releases every killed name of the tenant on this machine.
 
+### lease_changed
+409 · mgmt. **When:** `tw deploy --replace` was moving the workload's lease to another host and the lease changed under it: another deploy, a `tw host drain` or a failover moved it first. This request moved nothing. **Fix:** `tw ls` to see where the workload runs now, then deploy again.
+
 ### lease_held
 409 · mgmt. **When:** another host holds the namespace lease a host tried to take. **Fix:** nothing; placement picks the lease holder. To move a workload off a live holder, redeploy with `--replace` (or `tw host drain <id>` to move everything off that host). If the holder is gone for good, `tw host rm <id> --force`.
 
@@ -267,6 +270,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### missing_tools
 1 · cli. **When:** `tw host setup --microvm` needs `ip`, `cryptsetup`, `losetup`, `mkfs.ext4` and one is missing. **Fix:** `apt-get install iproute2 cryptsetup-bin util-linux e2fsprogs` (Debian/Ubuntu) or `dnf install iproute cryptsetup util-linux e2fsprogs` (Fedora).
+
+### move_unconfirmed
+409 · mgmt, cli. **When:** `tw deploy --replace` would move a workload with Durable Objects (or Workflows) off a host that is live, and its DO storage isn't replicated to a bucket: that storage stays on the old host's disk, so on the new host its objects would start empty. The message names both hosts and why the workload counts as stateful. **Fix:** keep it where it is (`tw deploy --host <host>`), or confirm the move with `tw deploy --replace --force-takeover` (audited) and accept the empty start. Classes that tolerate an empty start or two instances can set `"fence": "never"` in `tailworks.jsonc`. With DO storage replicated to a bucket the move needs no confirmation ([do-replication.md](do-replication.md#moves-and-automatic-failover)).
 
 ### name_prefix_required
 409 · mgmt, cli. **When:** a tenant was created on a tailnet that already has a tenant, without a `namePrefix` that differs from every other tenant's there (and doesn't start with another's followed by a hyphen), or with a prefix an unprefixed tenant's existing workload names already use. **Fix:** `tw tenant add <tailnet> --owner-tag <tag> --name-prefix <p>` with an unused prefix ([teams.md](teams.md)).
@@ -515,6 +521,9 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 
 ### tailnet_required
 400 · cli. **When:** the tailnet could not be determined from the OAuth client (it can't list devices, and mgmt's node hasn't joined yet), or the Headscale profile was used without `--tailnet` (its `dns.base_domain`). Tailworks never bootstraps from the machine's own Tailscale login. **Fix:** `tw up --tailnet <name> …`.
+
+### takeover_unconfirmed
+409 · mgmt, cli. **When:** a deploy would move a workload with Durable Objects off a host that has stopped heartbeating but is still registered (`stale` in `tw host ls`): it may still be serving the objects from its own disk, so a second copy could run. mgmt refuses until you say the host is gone; a workload whose DO storage is replicated to a bucket moves by itself once the lease expires instead. **Fix:** if the host is gone for good, `tw host rm <id> --force` (its objects are killed and its leases released), or redeploy with `--force-takeover` (audited): the objects start empty on the new host. If it is coming back, wait: it fences its stateful workloads 30 s after its last successful heartbeat and redeploys them when it reconnects ([operations.md](operations.md#a-host-fenced-its-stateful-workloads-heartbeat-lost)).
 
 ### tenant_forbidden
 403 · mgmt, cli. **When:** a tenant admin (`github.com/rosskukulinski/tailworks/cap/tenant-admin`) asked for a tenant or action that no single grant value names, called an admin-only route (hosts, tenant settings, releases, upgrades, status), or holds the capability but every value is invalid (missing `tenants` or `actions`, a wildcard, an unknown action or field). **Fix:** add the printed grant (`snippet`) to the tailnet policy, or ask an admin; `tw whoami` lists what your values allow and why any grant nothing ([teams.md](teams.md)).

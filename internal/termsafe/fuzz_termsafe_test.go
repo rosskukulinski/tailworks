@@ -10,9 +10,7 @@ package termsafe_test
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"reflect"
-	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -36,27 +34,10 @@ func unsafeRune(r rune, allowTab, allowLF bool) bool {
 func checkClean(t *testing.T, what, in, out string, allowTab, allowLF bool) {
 	t.Helper()
 	if !utf8.ValidString(out) {
-		// Known today (ws-fuzzing FZ-11): Text passes invalid UTF-8 bytes
-		// through where String does not. Strict mode fails; the default logs.
-		if os.Getenv("TW_FUZZ_STRICT") != "" {
-			t.Fatalf("%s(%q) = %q is not valid UTF-8", what, in, out)
-		}
-		t.Logf("%s(%q) = %q is not valid UTF-8 (FZ-11)", what, in, out)
-		return
+		t.Fatalf("%s(%q) = %q is not valid UTF-8", what, in, out)
 	}
 	for _, r := range out {
 		if !unsafeRune(r, allowTab, allowLF) {
-			continue
-		}
-		if r == '\t' {
-			// Known today (ws-fuzzing FZ-12): clean's UTF-8 path treats TAB
-			// as clean whatever keepTab says, so String leaves a raw TAB
-			// when a non-ASCII rune precedes it. Strict mode fails; the
-			// default logs.
-			if os.Getenv("TW_FUZZ_STRICT") != "" {
-				t.Fatalf("%s(%q) = %q still contains a raw TAB", what, in, out)
-			}
-			t.Logf("%s(%q) = %q still contains a raw TAB (FZ-12)", what, in, out)
 			continue
 		}
 		t.Fatalf("%s(%q) = %q still contains U+%04X", what, in, out, r)
@@ -76,11 +57,7 @@ func FuzzString(f *testing.F) {
 		if err := termsafe.CheckName(s); err == nil && out != s {
 			t.Fatalf("CheckName accepts %q but String changes it to %q", s, out)
 		} else if err != nil && out == s && utf8.ValidString(s) {
-			if strings.ContainsRune(s, '\t') && os.Getenv("TW_FUZZ_STRICT") == "" {
-				t.Logf("CheckName refuses %q (%v) but String leaves it alone (FZ-12)", s, err)
-			} else {
-				t.Fatalf("CheckName refuses %q (%v) but String leaves it alone", s, err)
-			}
+			t.Fatalf("CheckName refuses %q (%v) but String leaves it alone", s, err)
 		}
 		checkClean(t, "Line", s, termsafe.Line(s), true, false)
 		checkClean(t, "Text", s, termsafe.Text(s), true, true)

@@ -501,7 +501,9 @@ func homelabUpgrade(f *flags, s *state, want, from, prefixFlag string, planOnly,
 		return err
 	}
 	instArgs := []string{filepath.Join(rel, "install.sh"), "--prefix", prefix, "--force"}
-	if allowUnsigned {
+	// install.sh checks the signature again when it can; without ssh-keygen
+	// it refuses a signed release (#885), and this tw verified it above.
+	if allowUnsigned || !releasesig.HaveSSHKeygen() {
 		instArgs = append(instArgs, "--allow-unsigned")
 	}
 	inst := exec.CommandContext(ctx, "sh", instArgs...)

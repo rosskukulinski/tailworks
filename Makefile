@@ -73,6 +73,7 @@ test-go:
 .PHONY: test-js
 test-js:
 	npm test --silent
+	node --test hostd/gen/js/test/*.test.mjs
 	node --test js/cli/tailworks/test/*.test.js
 
 ## test-sdk: M5 SDK conformance (hermetic): real Cloudflare Agents SDK and Vercel AI SDK
@@ -722,6 +723,12 @@ demo-test: deps build
 install-test:
 	sh scripts/install_test.sh
 
+## check-secrets-test: scripts/check-secrets.sh flags each credential shape in scripts/testdata/check-secrets/
+## and passes the documented placeholders (hermetic; issue #889). lint runs it before check-secrets.
+.PHONY: check-secrets-test
+check-secrets-test:
+	sh scripts/check-secrets-test.sh
+
 ## npm-cli-test: the tw CLI's npm packages: built from signed tarballs, npm install -g, the
 ## tailworks shim runs tw (hermetic, fake releases, offline npm; issue #240).
 .PHONY: npm-cli-test
@@ -777,6 +784,7 @@ lint: api-check compat-check changes-check
 	$(GO) vet -tags e2equeues ./e2e/queues/...
 	$(GO) vet -tags e2eobs ./e2e/observability/...
 	$(GO) vet -tags e2emultimgmt ./e2e/multimgmt/...
+	@sh scripts/check-secrets-test.sh
 	@sh scripts/check-secrets.sh
 
 # The lint tools come from tools/go.mod (a separate module, so their

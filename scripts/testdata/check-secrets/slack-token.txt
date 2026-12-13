@@ -1,0 +1,2 @@
+xoxb-fixture-not-a-token
+check-secrets fixture: not a real Slack token

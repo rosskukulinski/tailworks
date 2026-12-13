@@ -69,14 +69,11 @@ func checkObjects(t *testing.T, f *r2wire.Fold, objs []r2wire.Object) {
 // objects are ordered and inside the window and Referenced() is a subset
 // of Want.
 //
-// Finding (issue #1000): the two readers decode different structs, so a
-// syntactically valid entry with a field of the wrong type for one of
-// them ({"o":"put","k":"x","row":{"size":"5"}} or {"o":"part","n":"1"})
-// is an error for the object listing but not for the sweep, or the other
-// way round, and {"o":"compact","row":{"size":"x"}} is version skew for
-// one and a decode error for the other. The saved inputs under
-// testdata/fuzz/FuzzAdd and the seeds below reproduce it; the two
-// agreement checks log the miss until #1000 is fixed, then become fatal.
+// The two agreement checks are fatal: both readers decode one struct
+// (decodeEntry), so a wrong-typed field ({"o":"put","k":"x","row":{"size":"5"}}
+// or {"o":"part","n":"1"}) is an error for both, and
+// {"o":"compact","row":{"size":"x"}} is the same refusal for both (#1000).
+// The saved inputs under testdata/fuzz/FuzzAdd and the seeds below cover it.
 func FuzzAdd(f *testing.F) {
 	for _, s := range []string{
 		`{"v":1,"o":"put","k":"docs/hello.txt","row":{"version":"7f3a","size":5,"etag":"5d41402abc4b2a76b9719d911017c592","uploaded":1763208000000,"checksums":{"md5":"5d41402abc4b2a76b9719d911017c592"},"http":{"contentType":"text/plain"},"custom":{"a":"b"},"blobs":[{"id":"b1","size":5}]}}`,
@@ -106,10 +103,10 @@ func FuzzAdd(f *testing.F) {
 		for _, line := range bytes.Split(data, []byte("\n")) {
 			e1, e2 := fold.Add(line), refs.Add(line)
 			if (e1 == nil) != (e2 == nil) {
-				miss(t, "Fold.Add and Refs.Add disagree on %s: %v vs %v", line, e1, e2)
+				t.Fatalf("Fold.Add and Refs.Add disagree on %s: %v vs %v", line, e1, e2)
 			}
 			if errors.Is(e1, r2wire.ErrNewer) != errors.Is(e2, r2wire.ErrNewer) {
-				miss(t, "Fold.Add and Refs.Add disagree on ErrNewer for %s: %v vs %v", line, e1, e2)
+				t.Fatalf("Fold.Add and Refs.Add disagree on ErrNewer for %s: %v vs %v", line, e1, e2)
 			}
 			if (errors.Is(e1, r2wire.ErrNewer) || errors.Is(e2, r2wire.ErrNewer)) && !json.Valid(line) {
 				miss(t, "ErrNewer for a line that is not JSON: %s", line)

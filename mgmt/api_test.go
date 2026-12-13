@@ -428,9 +428,20 @@ var specGaps = []string{
 	`response 410: response header "Tw-Error"`,
 }
 
-func specReporter(t *testing.T) func(error) {
+func specReporter(t *testing.T) func(error) { return specReporterAllow(t, nil) }
+
+// specReporterAllow is specReporter with an opt-out: when allow holds a
+// function that accepts err, the violation is only logged. A security test
+// sends malformed requests on purpose (testEnv.expectSpecErr).
+func specReporterAllow(t *testing.T, allow *atomic.Pointer[func(error) bool]) func(error) {
 	return func(err error) {
 		t.Helper()
+		if allow != nil {
+			if f := allow.Load(); f != nil && (*f)(err) {
+				t.Logf("spec violation the test expects: %v", err)
+				return
+			}
+		}
 		msg := err.Error()
 		for _, g := range specGaps {
 			if strings.Contains(msg, g) {
@@ -454,7 +465,16 @@ type testEnv struct {
 
 	// stopHostsLive stops keepStoreHostsLive (hostlive_test.go).
 	stopHostsLive func()
+
+	// specAllow accepts the spec violations a test sends on purpose
+	// (expectSpecErr); nil accepts none.
+	specAllow *atomic.Pointer[func(error) bool]
 }
+
+// expectSpecErr tells the suite's spec check that requests allow accepts
+// break the spec on purpose (a security test's malformed input), so they
+// are logged, not failed. Responses are still checked.
+func (e *testEnv) expectSpecErr(allow func(error) bool) { e.specAllow.Store(&allow) }
 
 // newTestEnv is mgmt behind its /v1 API with a fake Tailscale API. keyFile
 // is an OAuth client file (client envOAuthClient, every scope) for
@@ -516,7 +536,8 @@ func newTestEnvWith(t *testing.T, mutate func(*Config)) *testEnv {
 		t.Fatal(err)
 	}
 	// Every request and response of the suite is checked against the spec.
-	h := val.Middleware(specReporter(t))((&Server{M: m}).Handler())
+	specAllow := new(atomic.Pointer[func(error) bool])
+	h := val.Middleware(specReporterAllow(t, specAllow))((&Server{M: m}).Handler())
 	srv := &http.Server{Handler: LocalHandler(h, hostToken)}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
@@ -527,7 +548,7 @@ func newTestEnvWith(t *testing.T, mutate func(*Config)) *testEnv {
 		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 	}}}
 	return &testEnv{m: m, ts: ts, c: &apiClient{t: t, hc: hc, token: hostToken}, keyFile: keyFile, logs: logs, store: st, token: hostToken, sock: sock,
-		stopHostsLive: stopHostsLive}
+		stopHostsLive: stopHostsLive, specAllow: specAllow}
 }
 
 // lockedBuffer is mgmt's log in tests: the logger writes it from mgmt's

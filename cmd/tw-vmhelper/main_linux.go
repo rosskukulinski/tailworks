@@ -69,7 +69,8 @@ func run() error {
 		return err
 	}
 	// Anyone may connect; the helper authorizes each connection by its
-	// peer uid (SO_PEERCRED) against allowedUIDs.
+	// peer uid (SO_PEERCRED) against allowedUIDs, and refuses a peer that
+	// carries a sandbox's marks whatever its uid (procsb.Confined).
 	os.Chmod(*sock, 0o666)
 	log.Info("tw-vmhelper running", "socket", *sock, "allowed_uids", cfg.AllowedUIDs, "jail", cfg.JailBase,
 		"firecracker", cfg.Firecracker, "jailer", cfg.Jailer)

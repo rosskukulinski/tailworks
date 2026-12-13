@@ -765,8 +765,11 @@ func (m *Mgmt) hostSettled(ctx context.Context, h Host) (bool, string) {
 
 // ---- artifacts ----
 
+// releaseDir is where release v's artifacts live, "" when this mgmt keeps
+// none or v is not a well-formed version (release_paths.go): a version
+// that is not one path segment never names a directory.
 func (m *Mgmt) releaseDir(v string) string {
-	if m.cfg.ReleaseDir == "" {
+	if m.cfg.ReleaseDir == "" || !releaseVersionRE.MatchString(v) {
 		return ""
 	}
 	return filepath.Join(m.cfg.ReleaseDir, v)
@@ -792,7 +795,11 @@ func (m *Mgmt) artifactNames(v string) []string {
 
 // artifactSum is name's SHA-256 from the release's SHA256SUMS ("" = none).
 func (m *Mgmt) artifactSum(v, name string) string {
-	b, err := os.ReadFile(filepath.Join(m.releaseDir(v), "SHA256SUMS"))
+	dir := m.releaseDir(v)
+	if dir == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
 	if err != nil {
 		return ""
 	}

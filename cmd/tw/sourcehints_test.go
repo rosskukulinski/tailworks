@@ -30,6 +30,12 @@ func TestSourceCheckoutHints(t *testing.T) {
 	if e := withBundleFix(fail("build_failed", "esbuild failed for /app", old), old); len(e.Fix) != 1 || !strings.Contains(e.Fix[0], "@tailworks/tailnet/mcp") {
 		t.Fatalf("unresolved @tailworks/mcp: fix %q", e.Fix)
 	}
+	// @tailworks/mcp is retired (issue #536): the bare import gets the
+	// rename, not the generic reinstall hint.
+	retired := `src/index.ts:1:40: ERROR: Could not resolve "@tailworks/mcp"`
+	if e := withBundleFix(fail("build_failed", "esbuild failed for /app", retired), retired); len(e.Fix) != 1 || !strings.Contains(e.Fix[0], `"@tailworks/tailnet/mcp"`) || !strings.Contains(e.Fix[0], "retired") || strings.Contains(e.Fix[0], "reinstall") {
+		t.Fatalf("retired @tailworks/mcp: fix %q", e.Fix)
+	}
 	other := `src/index.ts:3:1: ERROR: Expected ";" but found "}"`
 	if e := withBundleFix(fail("build_failed", "esbuild failed for /app", other), other); len(e.Fix) != 0 {
 		t.Fatalf("syntax error got a fix: %q", e.Fix)

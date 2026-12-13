@@ -64,10 +64,10 @@ func withBundleFix(e *cliErr, out string) *cliErr {
 	if !unresolvedTwImport(out) {
 		return e
 	}
-	// @tailworks/mcp is a deprecated re-export of @tailworks/tailnet/mcp
-	// (issue #536); once it is retired, the fix is the new import path.
+	// @tailworks/mcp was retired after v0.8 (issue #536): its API lives on
+	// as @tailworks/tailnet/mcp, so the fix is the new import path.
 	if strings.Contains(out, `Could not resolve "@tailworks/mcp`) {
-		return e.withFix(`@tailworks/mcp moved into @tailworks/tailnet: import from "@tailworks/tailnet/mcp" (and "@tailworks/tailnet/mcp/budget-do"), and drop @tailworks/mcp from package.json`)
+		return e.withFix(`@tailworks/mcp is retired; it moved into @tailworks/tailnet: import from "@tailworks/tailnet/mcp" (and "@tailworks/tailnet/mcp/budget-do"), and drop @tailworks/mcp from package.json`)
 	}
 	return e.withFix(reinstallFix("tailworks' JS packages (@tailworks/tailnet, …) are missing: reinstall tailworks (install.sh), then `tw doctor`"))
 }

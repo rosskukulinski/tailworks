@@ -1,5 +1,5 @@
 # npm publish: when a maintainer publishes a GitHub release (the draft that
-# release.yml built), publish @tailworks/tailnet, @tailworks/node, @tailworks/mcp,
+# release.yml built), publish @tailworks/tailnet, @tailworks/node,
 # create-tailworks and the tw CLI (@tailworks/cli-<os>-<arch>, the opt-in
 # microVM guest @tailworks/vm-<os>-<arch>, tailworks) at
 # the same version, from the same tag (ADR-041 §9: npm follows the GitHub

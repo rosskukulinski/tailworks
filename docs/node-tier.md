@@ -254,9 +254,9 @@ The `node-workflow` template is a plain `node:http` server with a durable
 | Thing | Version | Status on the Node runtime |
 |---|---|---|
 | Node.js | 25.1 (macOS), 24.x (Lima) | ✅ (needs ≥ 24 for `NODE_USE_ENV_PROXY`) |
-| `workflow` (Vercel Workflow SDK) | 5.6.1 | ✅ `"use workflow"`, steps, `sleep`, `createHook`/`resumeHook`, kill/resume |
-| `@workflow/world-local` | 5.4.1 | ✅ (single process per data dir) |
+| `workflow` (Vercel Workflow SDK) | 5.9.0 | ✅ `"use workflow"`, steps, `sleep`, `createHook`/`resumeHook`, kill/resume |
+| `@workflow/world-local` | 5.6.2 | ✅ (single process per data dir) |
 | `@workflow/world-postgres` | 5.1.1 | not tested (follow-up) |
-| `@ai-sdk/workflow` `WorkflowAgent` | 2.0.109 (`ai` 7.0.177) | ✅ `generate()` with tools as steps, mock `LanguageModelV4` |
+| `@ai-sdk/workflow` `WorkflowAgent` | 2.0.123 (`ai` 7.1.1) | ✅ `generate()` with tools as steps, mock `LanguageModelV4` |
 | `undici` | 8.12.4 | ✅ via `dispatcher(undici)` / `installGlobalDispatcher(undici)`; ⚠ importing it disables env proxies |
 | Node built-in `fetch` / `http` with env proxies | Node 25 | ✅ (CONNECT / absolute form) |

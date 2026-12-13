@@ -57,5 +57,6 @@ would forward).
   `defaults` (`model`, `maxTurns`). See Cloudflare's page for sessions,
   steering, signals and `beforeTool`.
 
-Pi needs `agents` 0.34.0 or later. Its packages are pinned to 1.6.0: an
-agent that has run on Pi 1.6 can't go back to 1.5.
+Pi needs `agents` 0.34.0 or later. Its packages are pinned to 1.8.0, the
+version `agents` 0.35 wants: an agent that has run on a Pi version can't go
+back to an older one.

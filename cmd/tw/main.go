@@ -300,23 +300,26 @@ func printErr(err error) {
 	}
 	// The message and lines can quote mgmt's or a host's error text, and
 	// through it a tenant's or an internet client's (a bundler error, a
-	// deploy error): escape them, keeping their line breaks.
-	fmt.Fprintf(os.Stderr, "error [%s]: %s\n", e.Code, netd.Redact(termsafe.Text(e.Message)))
+	// deploy error): escape them, keeping their line breaks. So are the
+	// code (an older mgmt passed a host's on, #1096) and the fix lines (a
+	// host's snippet).
+	code := termsafe.String(e.Code)
+	fmt.Fprintf(os.Stderr, "error [%s]: %s\n", code, netd.Redact(termsafe.Text(e.Message)))
 	for _, l := range e.Lines {
 		fmt.Fprintf(os.Stderr, "  %s\n", netd.Redact(termsafe.Text(l)))
 	}
 	for i, l := range e.Fix {
 		if i == 0 {
-			fmt.Fprintf(os.Stderr, "  fix: %s\n", l)
+			fmt.Fprintf(os.Stderr, "  fix: %s\n", termsafe.Text(l))
 		} else {
-			fmt.Fprintf(os.Stderr, "    %s\n", l)
+			fmt.Fprintf(os.Stderr, "    %s\n", termsafe.Text(l))
 		}
 	}
 	tr := ""
 	if e.TraceID != "" {
-		tr = "trace " + e.TraceID + " · "
+		tr = "trace " + termsafe.String(e.TraceID) + " · "
 	}
-	fmt.Fprintf(os.Stderr, "  %s%s%s\n", tr, netd.DocBase, e.Code)
+	fmt.Fprintf(os.Stderr, "  %s%s%s\n", tr, netd.DocBase, code)
 }
 
 // ---- flags ----

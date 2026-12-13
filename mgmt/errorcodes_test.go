@@ -9,39 +9,37 @@ import (
 	"strings"
 	"testing"
 
-	repodocs "github.com/rosskukulinski/tailworks/docs"
 	v1 "github.com/rosskukulinski/tailworks/mgmt/api/v1"
 )
 
 // errfLiteralCode is a literal code mgmt answers with:
-// errf(<status>, "<code>", …). A code passed on from a host's answer
-// (approvals.go's hostError, d1.go) is not a literal and is not matched.
+// errf(<status>, "<code>", …). approvals.go's hostError passes on only
+// literal codes; a code passed on in a variable (d1.go) is not matched.
 var errfLiteralCode = regexp.MustCompile(`\berrf\(\s*[^,"]+,\s*"([a-z0-9_]+)"`)
 
 // errorCodeTableRow is a row of the table in ErrorCode's description.
 var errorCodeTableRow = regexp.MustCompile("(?m)^\\| `([a-z0-9_]+)` \\|")
 
-// errorsCatalogEntry is a code's heading in docs/errors.md.
-var errorsCatalogEntry = regexp.MustCompile(`(?m)^### ([a-z0-9_]+)$`)
-
 // errorCodesOutsideV1 are the codes mgmt answers only outside the /v1
 // contract, so ErrorCode does not list them, by the one file that answers
-// each. They still need their docs/errors.md entry.
+// each. They still need their docs/errors.md entry
+// (docs.TestErrorCodesHaveCatalogEntries).
 var errorCodesOutsideV1 = map[string]string{
 	// The MCP server's undeploy tool: a JSON-RPC tool result, not a /v1
 	// Error body (/mcp is outside the generated contract: exclude-tags).
 	"already_stopped": "mcp.go",
 }
 
-// TestErrorCodesInSpecAndCatalog: every code mgmt answers (errf) is in the
-// spec's ErrorCode enum, so a client that switches on the code never meets
-// a value the spec rules out, and every code has its docs/errors.md entry,
-// where each error's doc_url points. The suites' response validation
+// TestErrorCodesInSpec: every code mgmt answers (errf) is in the spec's
+// ErrorCode enum, so a client that switches on the code never meets a
+// value the spec rules out. The suites' response validation
 // (specReporter) only sees the errors the tests provoke: CreateRollback
 // answered no_rollback_target and bundle_pruned, which ErrorCode lacked,
 // and a stale specGaps entry hid it (#1088). ErrorCode's description table
-// and its enum list the same codes.
-func TestErrorCodesInSpecAndCatalog(t *testing.T) {
+// and its enum list the same codes. That each code has its docs/errors.md
+// entry is docs.TestErrorCodesHaveCatalogEntries, which make test-docs
+// runs (#1095).
+func TestErrorCodesInSpec(t *testing.T) {
 	doc, err := v1.Spec()
 	if err != nil {
 		t.Fatal(err)
@@ -102,28 +100,5 @@ func TestErrorCodesInSpecAndCatalog(t *testing.T) {
 		if enum[c] || !slices.Contains(where[c], f) {
 			t.Errorf("errorCodesOutsideV1[%q] is stale: ErrorCode lists it, or %s no longer answers it", c, f)
 		}
-	}
-
-	md, ok := repodocs.Read("errors.md")
-	if !ok {
-		t.Fatal("docs/errors.md is not embedded")
-	}
-	documented := map[string]bool{}
-	for _, m := range errorsCatalogEntry.FindAllStringSubmatch(md, -1) {
-		documented[m[1]] = true
-	}
-	codes := maps.Clone(enum)
-	for c := range where {
-		codes[c] = true
-	}
-	for _, c := range slices.Sorted(maps.Keys(codes)) {
-		if documented[c] {
-			continue
-		}
-		why := "ErrorCode lists it"
-		if fs := where[c]; fs != nil {
-			why = strings.Join(fs, ", ") + " answers it"
-		}
-		t.Errorf("docs/errors.md has no `### %s` entry (When/Fix); %s", c, why)
 	}
 }

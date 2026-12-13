@@ -4,7 +4,7 @@ package main
 // coding agents with no network or no repo checkout.
 //
 //	tw docs search <words…> [--limit 10]
-//	tw docs show <doc>[#<anchor>]      e.g. errors.md#acl_denied, ../README.md
+//	tw docs show <doc>[#<anchor>]      e.g. errors.md#acl_denied, README, quick-start
 //	tw docs ls
 
 import (

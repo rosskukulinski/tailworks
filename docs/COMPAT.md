@@ -187,7 +187,7 @@ Pinned versions (root `package.json`, exact):
 
 | Package | Version | Note |
 |---|---|---|
-| workerd | 1.20261121.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
+| workerd | 1.20261208.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
 | `agents` (Cloudflare Agents SDK) | 0.35.0 | runs on the pinned workerd unmodified. `agents/harness/pi` needs 0.34.0 or later. From 0.35.0, `addMcpServer` refuses an IP literal in a private range, which includes every tailnet IP: name the server instead (see below) |
 | `@cloudflare/ai-chat` | 0.12.4 | `AIChatAgent` (`chat-agent` template) |
 | `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.8.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.35 wants `~1.8.0` |
@@ -196,9 +196,9 @@ Pinned versions (root `package.json`, exact):
 | `ai` (Vercel AI SDK) | 7.1.1 | `ToolLoopAgent`, `ai/test` `MockLanguageModelV4` |
 | `@ai-sdk/provider` / `provider-utils` | 4.0.40 / 5.0.88 | |
 | `@ai-sdk/mcp` | 2.0.110 | HTTP transport only |
-| `mcp-handler` (Vercel) | 2.4.0 | MCP SDK v2, 2026-07-28 spec |
+| `mcp-handler` (Vercel) | 2.5.0 | MCP SDK v2, 2026-07-28 spec |
 | `zod` | 4.6.7 | |
-| `@cloudflare/workers-oauth-provider` | 1.2.4 | `OAUTH_KV` on tailworks' KV binding (`TestOAuthProviderKV`) |
+| `@cloudflare/workers-oauth-provider` | 1.4.0 | `OAUTH_KV` on tailworks' KV binding (`TestOAuthProviderKV`) |
 
 Egress modes (ADR-019 #5, `docs/egress-modes.md`): **facet** (default; the
 object's `fetch()` leaves from its own node) and **plain-DO**

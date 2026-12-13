@@ -283,7 +283,7 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 search and read tailworks' docs offline
 
 ```text
-tw docs: tailworks' docs, offline: search them, print one doc or section (e.g. errors.md#acl_denied)
+tw docs: tailworks' docs, offline: search them, print one doc or section (e.g. quick-start, README, errors.md#acl_denied)
 
 subcommands:
   tw docs search <words…> [--limit 10]

@@ -20,7 +20,7 @@ import (
 
 func fuzzProxy(f *testing.F) *Proxy {
 	p, err := New(Config{Object: "t/w/Box/fuzz", Internet: true, Allow: []string{"example.com", "*.allowed.test", "203.0.113.0/24", "*:25"},
-		HostAddrs: []netip.Addr{netip.MustParseAddr("192.0.2.10")},
+		HostAddrs: fixedAddrs("192.0.2.10"),
 		Dial:      func(ctx context.Context, n, a string) (net.Conn, error) { return nil, net.ErrClosed },
 		Resolve:   func(ctx context.Context, host string) ([]netip.Addr, error) { return nil, net.ErrClosed },
 	})

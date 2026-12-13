@@ -34,10 +34,12 @@ reached through an LLM gateway on the tailnet, such as
 
 ```sh
 tw init my-desk --template triage-desk && cd my-desk
-npm install
 tw dev                                   # http://127.0.0.1:8787, scripted model, in-memory D1
-npm test                                 # tw dev --env test, as two people and a tagged node
+npm install && npm test                  # tw dev --env test, as two people and a tagged node
 ```
+
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
 
 `tw dev` applies `migrations/` at start: the schema and demo data (customers,
 orders, a help center and four tickets).

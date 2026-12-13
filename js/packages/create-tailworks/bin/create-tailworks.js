@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // create-tailworks: scaffold a tailworks app from a template, or bundle one.
-//   npm create tailworks@latest <dir> -- --template hello|agent|mcp|ai-agent [--name <workload>]
+//   npm create tailworks@latest <dir> -- --template <name> [--name <workload>]   (hello, agent, mcp, ai-agent, chat-agent, pi-agent, triage-desk, lock, static-site, refund-approval, node-workflow, python)
 //   create-tailworks build [dir]        (bundles wrangler.jsonc main → dist/index.js)
 //   create-tailworks build-node [dir] [outdir]  (runtime "node" apps: dist/server.mjs + Workflow bundles)
 import { cpSync, existsSync, readdirSync, renameSync } from "node:fs";

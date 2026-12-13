@@ -40,7 +40,7 @@ The safety argument is two timeouts, both measured on one clock each:
 
 hostd refuses to start with a fence above 40 s, which leaves a 5 s margin
 for heartbeat round trips and clock-rate drift
-(`hostd:TestFenceBelowLease`). Wall-clock skew between machines doesn't
+(`mgmt:TestTimingRelations`). Wall-clock skew between machines doesn't
 matter (ADR-028 §1). The chaos loop checks this by stepping a host's
 clock 1–6 minutes forward or back (hostd and its workerds) and then taking
 the workload over or moving it. No stale copy answered or acted

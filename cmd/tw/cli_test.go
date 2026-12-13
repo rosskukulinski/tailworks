@@ -554,7 +554,7 @@ func TestDoctor(t *testing.T) {
 		want["host_sockets"] = "ok"
 		if hs := procsb.ScanHostSockets(); len(hs.Hard) > 0 {
 			want["host_sockets"] = "warn"
-		} else if hs.Tailscaled != "" {
+		} else if hs.ViaUnix() != "" {
 			want["host_sockets"] = "info" // blocked for workloads by seccomp (tailworks is not up here)
 			if !sandboxAvailable() {
 				want["host_sockets"] = "warn"

@@ -1,0 +1,8 @@
+# The tailworks nodes Prometheus scrapes for GET /metrics (port 9464).
+# Edit this list; Prometheus rereads it within a minute, no restart needed.
+#
+# `tw up` serves mgmt's and the host's metrics on one node, tw-mgmt. With
+# separate hosts, add each host's node (its MagicDNS name, as `tw host ls`
+# shows it).
+- targets:
+    - tw-mgmt:9464

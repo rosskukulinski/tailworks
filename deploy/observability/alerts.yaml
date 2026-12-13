@@ -1,0 +1,66 @@
+# Alert rules for tailworks' platform metrics (docs/observability.md). They
+# show in Grafana under Alerting → Alert rules (data source Prometheus). To
+# be paged, point Prometheus at an Alertmanager or recreate them as
+# Grafana-managed rules with a contact point.
+groups:
+  - name: tailworks
+    rules:
+      - alert: TailworksTargetDown
+        expr: up{job="tailworks"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} doesn't answer /metrics"
+          description: "Prometheus can't scrape it: the node is down, or the tailnet policy no longer lets tag:otel reach tcp:9464."
+      - alert: TailworksHostStale
+        expr: sum(tw_platform_hosts{tw_host_status="stale"}) > 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $value }} host(s) stopped heartbeating"
+          description: "tw host ls shows them stale. Their stateful workloads fence after 30 s."
+      - alert: TailworksHostFenced
+        expr: tw_platform_host_fenced == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.instance }} fenced its stateful workloads"
+          description: "The host hasn't had a heartbeat answered for over 30 s (ADR-028 §3); its Durable Objects refuse requests until mgmt answers."
+      - alert: TailworksClockSkew
+        expr: tw_platform_clock_ok == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.instance }}'s clock is off the store clock"
+          description: "Offset over 2 s or no sample in 30 s (tw status's clock check). Leases and expiry depend on it."
+      - alert: TailworksReplicasDisagree
+        expr: tw_platform_replicas_ok == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "mgmt replicas disagree on custody or version"
+          description: "Usually an upgrade half done. tw status lists the replicas."
+      - alert: TailworksLeaseRenewFailures
+        expr: increase(tw_platform_lease_renew_failures_total[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "namespace leases failed to renew"
+          description: "Hosts were told to revoke the leases; the workloads stop on them."
+      - alert: TailworksAuditBacklog
+        expr: tw_platform_audit_outbox > 0 or tw_platform_host_audit_pending > 100
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "audit records aren't reaching the chain on {{ $labels.instance }}"
+      - alert: TailworksCrashLoop
+        expr: increase(tw_platform_host_restarts_total[10m]) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.tw_workload }}'s {{ $labels.tw_process }} restarted {{ $value | humanize }} times in 10 min"
+          description: "tw ls shows the deployment as crashloop; tw logs {{ $labels.tw_workload }} --console has the process's output."
+      - alert: TailworksTelemetryDropped
+        expr: sum by (tw_workload, tw_signal) (increase(tw_telemetry_export_dropped_total[10m])) > 0
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.tw_workload }} dropped {{ $labels.tw_signal }} it couldn't export"
+          description: "The collector refused or didn't answer, or the export queue was full. Check tw_telemetry_export_errors_total and the policy grant to the collector."

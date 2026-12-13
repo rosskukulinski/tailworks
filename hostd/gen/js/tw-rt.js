@@ -1530,7 +1530,7 @@ function wrapPlainClass(C, name, bindings, opts) {
         twOf.set(this, tw);
         const gated = killGate(this, name, entryInfo(this, name, true));
         if (tw && oname && opts.node && !killedMark(ctx)) {
-          const p = tw.call("ensure", { as: { class: name, name: oname } }).then((r) => {
+          const p = tw.call("ensure", { as: { class: name, name: oname }, wake: true }).then((r) => {
             if (r && !r.ok) {
               const err2 = TailnetError.from(r.error);
               if (err2.code === "create_not_admitted") this.__tw_denied = err2;

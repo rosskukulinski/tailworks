@@ -1,0 +1,50 @@
+# otel-lgtm-stack: an OpenTelemetry stack and dashboards for tailworks
+
+## What it is
+
+`deploy/observability/`: a Tailscale sidecar (`tag:otel`) and
+`grafana/otel-lgtm:0.43.0` sharing a network namespace, with tailworks'
+Prometheus config (OTLP resource attributes promoted, `/metrics` scrape
+via file_sd), two provisioned Grafana dashboards, alert rules, a demo
+workload (`demo/`) and `sandbox.sh` (Headscale in Docker → `tw up` →
+stack → demo → export → load → check).
+
+## Validated end to end (2026-12-12, Headscale sandbox on macOS/OrbStack)
+
+- Scrape: Prometheus in the stack resolves MagicDNS through the sidecar
+  and scrapes `tw-mgmt:9464` (`up` = 1).
+- OTLP export from the workload's own node to `otel.<tailnet>:4318`:
+  metrics land as `job="<tenant>/<workload>"` with `tw_tenant_id`,
+  `tw_workload` labels; logs land in Loki (`tw.request`, `tw.invocation`,
+  console lines, all with `trace_id`); traces land in Tempo.
+- Every panel of both dashboards checked in a browser against
+  `otel-demo` load (requests, 4xx/5xx, exceptions, DO fetch + RPC,
+  allowed and refused egress).
+- `sandbox.sh up` from nothing to all four signals checked: 81 s.
+
+## Findings
+
+- **Fixed here:** `tw_do_wakeups_total` never counted plain DO classes.
+  The runtime's constructor `ensure` (js/packages/tailnet/src/runtime.ts)
+  didn't send `wake: true`; only the facet Host path did, and the unit
+  test only asserted the facet class. Test now asserts `Plain` too (fails
+  without the fix).
+- **Filed, not fixed:** `tw_platform_api_errors_total{tw_error_code="not_found"}`
+  counts hostd's node-certificate lookups for callers that aren't objects
+  (a person's device): one 404 per caller per 2 s (`certNoCertTTL`). On a
+  healthy tailnet it's the dominant "API error". Issue #1039
+  (needs-decision); the dashboard panel's description names it.
+- Headscale refuses `--advertise-tags` from a node with a tagged pre-auth
+  key ("requested tags are invalid or not permitted"); documented in the
+  README and `.env.example`.
+- OTLP counters start at the export's start, so the two sources (OTLP vs
+  scrape) differ in absolute value; the dashboard uses rates and makes
+  the user pick one source to avoid double counting.
+
+## Not covered
+
+- Real Tailscale tailnet (only Headscale): the policy snippet and OAuth
+  key path for Tailscale are documented, not exercised.
+- Linux Docker host (only OrbStack on macOS).
+- Alert rules are validated by promtool and load in Prometheus; none was
+  driven to firing.

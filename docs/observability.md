@@ -13,6 +13,12 @@ Nothing needs configuring for the first two:
 Export to a collector is one command: `tw telemetry set`. The design is
 [ADR-045](design/adr/045-observability.md).
 
+No collector yet? [`deploy/observability/`](../deploy/observability/README.md)
+is one: a tailnet-only OpenTelemetry Collector, Prometheus, Loki, Tempo and
+Grafana in one `docker compose up`, with dashboards for workloads and for
+the platform, and alert rules. `deploy/observability/sandbox.sh up` tries it
+against a throwaway tailnet.
+
 ## Request logs: `tw logs`
 
 ```console

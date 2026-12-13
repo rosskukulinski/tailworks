@@ -337,6 +337,9 @@ func TestTelemetry(t *testing.T) {
 			`http_client_request_duration_seconds_bucket{http_request_method="GET",http_response_status_code="200",tw_tenant_id="` + e.TenantID + `",tw_workload="obsprobe"`,
 			`tw_do_objects{tw_tenant_id="` + e.TenantID + `",tw_workload="obsprobe",tw_object_class="Obj",tw_object_status="ready"} 1`,
 			`tw_do_wakeups_total{tw_tenant_id="` + e.TenantID + `",tw_workload="obsprobe",tw_object_class="Obj"}`,
+			// A plain DO (not a facet) counts its start too: the runtime's
+			// constructor ensure carries wake.
+			`tw_do_wakeups_total{tw_tenant_id="` + e.TenantID + `",tw_workload="obsprobe",tw_object_class="Plain"}`,
 			`tw_host_capacity{tw_resource="nodes"}`,
 			`tw_workloads{tw_tenant_id="` + e.TenantID + `",tw_workload_status="active"}`,
 			"# TYPE tw_logs_dropped_total counter",

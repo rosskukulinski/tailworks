@@ -1,0 +1,33 @@
+# Prometheus for the tailworks observability stack. It replaces the
+# grafana/otel-lgtm image's prometheus.yaml: the OTLP settings are the
+# image's, plus the tailworks attributes and the /metrics scrape.
+global:
+  scrape_interval: 30s
+  scrape_native_histograms: true
+
+otlp:
+  keep_identifying_resource_attributes: true
+  promote_resource_attributes:
+    - service.instance.id
+    - service.name
+    - service.namespace
+    - service.version
+    - host.name
+    # tailworks' resource attributes on a tenant's OTLP export
+    - tw.tenant.id
+    - tw.workload
+
+storage:
+  tsdb:
+    out_of_order_time_window: 10m
+
+rule_files:
+  - /otel-lgtm/tailworks/alerts.yaml
+
+scrape_configs:
+  # hostd's and mgmt's operator metrics (docs/observability.md). The
+  # tailnet policy must let tag:otel reach the nodes on tcp:9464.
+  - job_name: tailworks
+    file_sd_configs:
+      - files: [/otel-lgtm/tailworks/targets/*.yaml]
+        refresh_interval: 1m

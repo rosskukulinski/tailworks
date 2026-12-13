@@ -62,7 +62,7 @@ var doctorMetas = map[string]doctorMeta{
 	"do_bucket":                  {group: "Storage", label: "DO bucket"}, // doctor_storage.go
 	"firecracker":                {group: "Linux host", label: "Firecracker"},
 	"glibc":                      {group: "Install", label: "glibc"},
-	"host_sockets":               {group: "Isolation", label: "host sockets"},
+	"host_sockets":               {group: "Isolation", label: "host sockets", fact: hostSocketsFact},
 	"https_certs":                {group: "Tailnet", label: "HTTPS certs"},
 	"install":                    {group: "Install", label: "installed by", fact: installFact},
 	"kernel":                     {group: "Linux host", label: "kernel"},

@@ -166,8 +166,9 @@ pid, and the parent can't signal a child *by pid* (`child.kill()` fails
 with `EPERM`); signalling the group works. Child processes also get no
 `/proc/self` of their own. Apps in TCP listen mode (the default) can't open
 any AF_UNIX socket; `listen: "unix"` apps keep AF_UNIX, and a host with
-such an app and a reachable system tailscaled socket is not shareable (see
-INSTALL.md `host_sockets`).
+such an app and a reachable system tailscaled or root microVM helper
+socket is not shareable (`host_sockets` in
+[security-model.md](security-model.md#when-a-host-is-shared-between-tenants)).
 
 ## Listening
 

@@ -2,16 +2,16 @@
 
 [INSTALL.md](INSTALL.md) is the install guide. This page is the evidence
 behind it: which machines the install steps ran on, the harness that ran
-them, and the timings measured there. The full history is in
-[STATUS.md](../STATUS.md) (frozen at 2026-11-14) and [status/](../status/)
-(one file per workstream since).
+them, and the timings measured there. Older results are in
+[STATUS.md](../STATUS.md), frozen at 2026-11-14.
 
 ## macOS
 
 The [macOS steps](INSTALL.md#macos) were run as written, on a clean
 Apple-silicon Mac with nothing installed (`mbp`, M2 Pro, macOS 26.6), by
-`make e2e-mbp`. The measured numbers are in STATUS.md, "M6: release
-packaging + E2E-MAC on a different, clean Mac".
+`make e2e-mbp`. Measured there on 2026-11-08, three runs: `install.sh`
+5.1–5.2 s, `tw doctor` 0.56–0.62 s, `tw up` to ready 1.57–1.59 s, and
+`tw deploy` to ready 1.6–6.2 s.
 
 ## Linux requirements
 
@@ -74,8 +74,8 @@ running, the sandbox check (every process-tier workload under
 --service` and cleanup: zero leftover devices or keys, and the VM clean.
 **microVM tier: unavailable on every row** (no `/dev/kvm` in these VMs).
 Raw results: `e2e/real/results/linux-113-*/` (gitignored). The older
-2026-11-08 run (local build `0.1.0-bb3a3296`, API-key minting, no
-sandbox) is in STATUS.md, "L1" and "Final verification".
+2026-11-08 run used a local build (`0.1.0-bb3a3296`), API-key minting
+and no sandbox.
 
 | | Ubuntu 24.04 arm64 | Debian 12 arm64 | Ubuntu 22.04 arm64 | Fedora 45 arm64 | Ubuntu 24.04 **amd64** (qemu, emulated) |
 |---|---|---|---|---|---|
@@ -159,9 +159,7 @@ same node key but fresh WireGuard state, so a client that still holds a
 recent session to it keeps sending on that dead session, and WireGuard only
 re-handshakes after ~15 s of silence. A client whose session had already
 gone idle, or a client that has never talked to the node, reaches it within
-2–3 s of `tw up`. The node is reachable over DERP the moment it is up. The
-diagnosis is in STATUS.md, "Diagnosis: the 12–17 s "client re-finds the
-node after reboot" delay".
+2–3 s of `tw up`. The node is reachable over DERP the moment it is up.
 
 ## Fast identity
 
@@ -177,7 +175,8 @@ before each step, are in
 
 - **Tested end to end** on Ubuntu 24.04 arm64 (nested virtualization).
   `make e2e-linux-vm` and `make e2e-linux-reboot` ran from the shipped
-  tarball; the rows are in STATUS.md, "Final verification".
+  tarball, on 2026-11-08: `make e2e-linux-vm` passed, and in
+  `make e2e-linux-reboot` the microVM was ready 0.75–0.84 s after `tw up`.
 - **amd64:** verified on 2026-11-22 on a nested KVM test host (an Ubuntu
   24.04 guest, not bare metal), at commit 45cd920:
   - `make e2e-vm` passes: every `hostd/vm` test (pool; snapshot restore,
@@ -209,8 +208,7 @@ these rules, and new ones must too:
    Tailscale app: tailworks' own nodes are tsnet nodes.
 2. **Policy changes are additions only,** validated before they are
    applied, applied with `If-Match`, and only after a copy of the previous
-   policy has been saved next to the credentials. Record each change in
-   your `status/<branch>.md`.
+   policy has been saved next to the credentials.
 3. **Never print keys** (auth keys, OAuth secrets, node keys) in test
    output, logs or status files.
 4. **Clean up what you created:** delete your own devices and revoke your

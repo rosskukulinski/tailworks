@@ -71,9 +71,9 @@ app's `tailworks.jsonc` (`tailnet.tags` and
 **Most likely: no grant lets you reach the workload.** A tailnet policy
 that doesn't allow everything lets nothing reach a new tag until a grant
 does, and without a grant the node isn't even in your device's netmap.
-`tw deploy` doesn't check who may call your app, so the deploy succeeds
-anyway. (`tw deploy --apply-policy` writes this grant for a new app, but
-not for a tag your policy already had: [the caller grant](tailworks-jsonc.md#the-caller-grant).)
+A deploy succeeds without a caller grant. `tw deploy` offers one only for
+a new tag, never for a tag your policy already had
+([the caller grant](tailworks-jsonc.md#the-caller-grant)).
 Add a grant to the workload's tag on port 80 (workload nodes listen
 on port 80):
 
@@ -179,7 +179,7 @@ tags to it, printing any that are missing:
 call that works in `tw dev` can still need a grant once deployed.
 Destinations outside the tailnet and the host itself are refused with
 [`forbidden_destination`](errors.md#forbidden_destination) instead. An
-object on the same host is reached like one on another host (netd delivers
+object on the same host is reached like one on another host ([netd](concepts.md#netd) delivers
 the call in process), with the same grant.
 
 ### The deployment is `failed` in `tw ls`
@@ -229,7 +229,7 @@ only, and `tw secret put` is applied on the next deploy.
 
 Every `tw doctor` line has a `fix:` when it fails. The ones that need more:
 
-- `workerd does not run on this machine`: re-sign it (`codesign -f -s -
+- macOS: `workerd does not run on this machine`: re-sign it (`codesign -f -s -
   ~/.tailworks/bin/workerd`) and clear quarantine (`xattr -d com.apple.quarantine
   ~/.tailworks/bin/workerd`), then `tw doctor`.
 - `tw doctor` says `sandbox` failed: Seatbelt (`/usr/bin/sandbox-exec`)

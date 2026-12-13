@@ -47,9 +47,10 @@ type doStoragePurgeStore interface {
 	AckDOStoragePurge(ctx context.Context, hostID, tenantID, workload string) (bool, error)
 	// DeployedSince reports whether the workload has a deployment created after since (Unix ms).
 	DeployedSince(ctx context.Context, tenantID, workload string, since int64) (bool, error)
-	// DOStorageLeases reads the lease rows of names (LeaseName); a name
-	// without a row is left out.
-	DOStorageLeases(ctx context.Context, names []string) (map[string]doStorageLease, error)
+	// DOStorageLeases reads the lease rows of names (LeaseName) of
+	// workloads that had a deployment on hostID; any other name is left
+	// out, so a host learns nothing about workloads that never ran on it.
+	DOStorageLeases(ctx context.Context, hostID string, names []string) (map[string]doStorageLease, error)
 }
 
 func (s *SQLStore) PurgeWorkloadStorage(ctx context.Context, tenantID, workload string, now int64) ([]string, error) {
@@ -129,16 +130,18 @@ func (s *SQLStore) DeployedSince(ctx context.Context, tenantID, workload string,
 	return n > 0, err
 }
 
-func (s *SQLStore) DOStorageLeases(ctx context.Context, names []string) (map[string]doStorageLease, error) {
+func (s *SQLStore) DOStorageLeases(ctx context.Context, hostID string, names []string) (map[string]doStorageLease, error) {
 	out := map[string]doStorageLease{}
 	if len(names) == 0 {
 		return out, nil
 	}
-	args := make([]any, len(names))
-	for i, n := range names {
-		args[i] = n
+	args := make([]any, 0, len(names)+1)
+	for _, n := range names {
+		args = append(args, n)
 	}
-	rows, err := s.db.QueryContext(ctx, s.q("SELECT name, holder, last_holder, since_epoch FROM leases WHERE name IN (?"+strings.Repeat(",?", len(names)-1)+")"), args...)
+	args = append(args, hostID)
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT l.name, l.holder, l.last_holder, l.since_epoch FROM leases l WHERE l.name IN (?`+strings.Repeat(",?", len(names)-1)+`)
+		AND EXISTS (SELECT 1 FROM deployments d WHERE d.host_id=? AND d.tenant_id || '/' || d.workload = l.name)`), args...)
 	if err != nil {
 		return nil, err
 	}

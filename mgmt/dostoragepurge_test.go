@@ -142,6 +142,17 @@ func TestStaleDOStorageHeartbeat(t *testing.T) {
 		}
 		return l
 	}
+	for _, w := range []string{"moved", "kept", "elsewhere"} {
+		host := "h1"
+		if w == "elsewhere" {
+			host = "h2" // never ran on h1: h1 learns nothing about it
+		}
+		if err := e.store.CreateDeployment(ctx, Deployment{ID: "d-" + w, TenantID: "tn", Workload: w, HostID: host, CreatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	take("tn/elsewhere", "h3")
+	take("tn/elsewhere", "h2")
 	moved := take("tn/moved", "h1") // epoch 1 on h1 ...
 	take("tn/moved", "h2")          // ... then h2 from epoch 2
 	kept := take("tn/kept", "h1")   // undeployed on h1: its copy is the one a redeploy resumes
@@ -153,6 +164,7 @@ func TestStaleDOStorageHeartbeat(t *testing.T) {
 		{"tn", "kept", kept.Epoch},
 		{"tn", "moved", moved.Epoch},
 		{"tn", "never-leased", 3},
+		{"tn", "elsewhere", 1},
 	}}, &hb)
 	if fmt.Sprint(hb.StaleDOStorage) != fmt.Sprint([]doStorageCopy{{"tn", "moved", moved.Epoch}}) {
 		t.Fatalf("staleDOStorage: %v", hb.StaleDOStorage)
@@ -219,7 +231,13 @@ func TestDOStoragePurgeStore(t *testing.T) {
 		if err := st.ReleaseLease(ctx, "t1/a", "h1", l.Epoch); err != nil {
 			t.Fatal(err)
 		}
-		ls, err := st.DOStorageLeases(ctx, []string{"t1/a", "t1/none"})
+		if err := st.CreateDeployment(ctx, Deployment{ID: "d1", TenantID: "t1", Workload: "a", HostID: "h1", CreatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if ls, err := st.DOStorageLeases(ctx, "h2", []string{"t1/a"}); err != nil || len(ls) != 0 {
+			t.Fatalf("DOStorageLeases of a workload that never ran on the host: %+v %v", ls, err)
+		}
+		ls, err := st.DOStorageLeases(ctx, "h1", []string{"t1/a", "t1/none"})
 		if err != nil || len(ls) != 1 || ls["t1/a"] != (doStorageLease{LastHolder: "h1", Since: l.Since}) {
 			t.Fatalf("DOStorageLeases: %+v %v", ls, err)
 		}

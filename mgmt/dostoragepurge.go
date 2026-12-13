@@ -171,7 +171,7 @@ func (m *Mgmt) staleDOStorageFor(ctx context.Context, hostID string, copies []do
 	for _, c := range copies {
 		names = append(names, LeaseName(c.TenantID, c.Workload))
 	}
-	leases, err := ps.DOStorageLeases(ctx, names)
+	leases, err := ps.DOStorageLeases(ctx, hostID, names)
 	if err != nil {
 		m.log.Warn("stale DO storage", "host", hostID, "err", err)
 		return nil

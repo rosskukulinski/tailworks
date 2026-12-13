@@ -40,7 +40,7 @@ func TestSubcommandHelp(t *testing.T) {
 		"upgrade":   {"fleet|status|pause|resume|abort", "import", "releases", "rollback"},
 		"telemetry": {"set", "rm"},
 		"expose":    {"on|off", "names", "release"},
-		"custody":   {"migrate"},
+		"custody":   {"migrate", "rotate"},
 		"up":        nil,
 		"deploy":    nil,
 	} {

@@ -389,6 +389,13 @@ The operator checks, beyond the ones in
 - `workerd_age`: the pinned workerd is more than 30 days old; V8 fixes
   reach the host only through a new tailworks release:
   `tw version --check`.
+- `custody_key`: the file custody key is more than 365 days old (its age
+  is the time since `custody.key` was written: the install, or the last
+  rotation). Rotate it: `tw down`, `tw custody rotate`, `tw up`
+  ([secrets.md](secrets.md#rotating-the-custody-key)). The check fails
+  when a rotation was left unfinished (`custody.key.new` beside the key;
+  tw-mgmt refuses to start): the same command finishes it. On setec
+  custody it is an `info` row: setec manages its own key.
 
 ## The store was restored, or the database went back in time
 

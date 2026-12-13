@@ -107,6 +107,7 @@ var cliSurface = []struct {
 	{"backup", []string{"backup"}},
 	{"restore", []string{"restore", "/nonexistent/backup", "--yes"}},
 	{"custody migrate", []string{"custody", "migrate", "--setec-url", "https://secrets.example.ts.net"}},
+	{"custody rotate", []string{"custody", "rotate"}},
 	{"upgrade", []string{"upgrade", "--plan", "--from", "/nonexistent"}},
 	{"upgrade", []string{"upgrade", "fleet", "--plan"}},
 	{"upgrade", []string{"upgrade", "fleet", "status"}},

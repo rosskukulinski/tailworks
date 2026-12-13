@@ -122,7 +122,7 @@ Code references are to master at 22301b4.
   (`ReleaseLease`) and deleted only with their tenant, so a lease's epoch
   is monotonic for the life of the tenant.
 - **T.18 Hosts measure time with Go's monotonic clock.** The ADR-028 fence
-  is `time.Since(h.lastHB) > FenceAfter` (`hostd/host.go`). Go documents
+  is `time.Since(h.lastHB) > FenceAfter` (`hostd/heartbeat.go`). Go documents
   that "on some systems the monotonic clock will stop if the computer goes
   to sleep"; in practice it excludes suspend on Linux (`CLOCK_MONOTONIC`)
   and macOS. A host that sleeps (a laptop on the process tier, a paused VM)

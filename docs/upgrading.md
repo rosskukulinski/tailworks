@@ -168,6 +168,16 @@ tw upgrade rollback ~/.tailworks/backups/<time>-<from>   # the store from this b
   previous release the way it ran, and waits until it is healthy.
 - A Postgres store isn't restored by `tw`: it prints the `pg_restore` and
   `tw-mgmt restore-fence` commands to run before `tw up`, as `tw restore` does.
+- **On a host joined with `tw up --join`** there is no store, so only the
+  binaries go back by default. `--restore`, or a backup dir, also puts back
+  the backup's `tw.json` and, from a `tw backup` taken on that host, its
+  Durable Object storage and R2 bytes. Nothing else changes: no `mgmt/`, no
+  restore fence, no Postgres steps (`--json` says `"store": "none"`). It
+  keeps the `tw.json` and the `hostd/` data it replaces in
+  `backups/<time>-before-rollback`. A fleet upgrade run takes no backup on
+  the host, so to restore after one, name a backup `tw backup` took there.
+  A joined host's backup is refused on a machine that isn't a joined host,
+  and a control plane's backup on a joined host.
 - It refuses on a machine linked to a remote tw-mgmt (`remote_unsupported`)
   and on an npm install, which keeps no previous release
   ([Installed with npm](#installed-with-npm)).

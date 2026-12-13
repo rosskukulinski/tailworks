@@ -1,4 +1,4 @@
-Last update: 2026-12-12 21:05 PT. FMEA nemeses for the four failure modes
+Last update: 2026-12-12 21:20 PT. FMEA nemeses for the four failure modes
 without fault injection (issue #904): control-plane blackhole, ENOSPC on a
 host and on mgmt, a panic in one tenant's registry.
 
@@ -58,9 +58,27 @@ go test -tags e2edataplane -count=1 -v -timeout 20m -run 'TestDataplaneFMEATenan
   --- PASS (23.44s)
 ```
 
+After `git merge origin/master` (which brought `mgmt/timing.go` and
+`TestTimingRelations`, #900), the four again on the merged tree:
+
+```
+go test -tags e2edataplane -count=1 -v -timeout 20m -run 'TestDataplaneFMEA(ControlBlackhole|HostENOSPC|MgmtENOSPC|TenantPanic)$' ./e2e/dataplane/
+--- PASS: TestDataplaneFMEAControlBlackhole (94.60s)
+--- PASS: TestDataplaneFMEAHostENOSPC (71.62s)
+--- PASS: TestDataplaneFMEAMgmtENOSPC (72.18s)
+--- PASS: TestDataplaneFMEATenantPanic (27.82s)
+ok  	github.com/rosskukulinski/tailworks/e2e/dataplane	266.557s
+  R6-1 238/238 flows (gap 0.4 s), R6-3 stalled 46 s, R6-4 active 0.2 s after the heal
+  R8-2 29/29 reads, R8-3 0/58 writes (recorded), R8-4 serving 6.5 s after the heal, 19 → 38
+  R9-2 stale at t0+9.9 s, R9-3 fenced at t0+30.0 s, R9-4 live 1.0 s / serving 2.5 s after the heal, 125 → 139
+  R20-1 exit 2 at 0.0 s, R20-2 tenant A down 5.5 s, R20-3 serving 3.5 s after the restart, 18 → 30
+```
+
 `make lint`: exit 0 (api-check, compat-check, changes-check, gofmt, vet
 including `GOOS=linux` for the dataplane tags, staticcheck, govulncheck,
-check-secrets ok). The full dataplane suite (`make e2e-dataplane`) was
+check-secrets ok), run before the merge; after it, gofmt, `go vet` for the
+dataplane tags (darwin and `GOOS=linux`) and both `netd` tag states were
+re-run clean. The full dataplane suite (`make e2e-dataplane`) was
 not run here (shared machine); the nightly runs it.
 
 ## Findings
@@ -78,11 +96,14 @@ not run here (shared machine); the nightly runs it.
 
 ## Decisions and gaps
 
-- The brief named `mgmt/timing.go` and `TestTimingRelations`; neither
-  exists. The fence constants are `hostd.DefaultFenceAfter` (30 s),
+- The fence constants are `hostd.DefaultFenceAfter` (30 s),
   `hostd.MaxFenceAfter` (40 s), `mgmt.HostLeaseTTL` (10 s) and
   `mgmt.NamespaceLeaseTTL` (45 s) (`hostd/host.go`, `mgmt/types.go`); the
-  mgmt-ENOSPC nemesis asserts against those.
+  mgmt-ENOSPC nemesis asserts against those. `mgmt/timing.go` and
+  `TestTimingRelations` (#900) landed on master after this branch
+  started; after the merge the nemesis's upper fence bound is
+  `hostd.MaxFenceAfter + mgmt.FenceMargin`, the edge that test keeps under
+  the namespace lease.
 - The issue's "blackhole the control URL" is Tailscale control (FMEA row
   6), not mgmt; a mgmt partition is the existing `cut-*` faults. The
   nemesis blackholes control and asserts that mgmt-side liveness and the

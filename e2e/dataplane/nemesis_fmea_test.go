@@ -1271,10 +1271,13 @@ func TestDataplaneFMEAMgmtENOSPC(t *testing.T) {
 	r.res = append(r.res, res)
 
 	// R9-3: the stateful workload is fenced after FenceAfter (not before, not
-	// later than MaxFenceAfter), and only then do dp's flows fail.
+	// later than MaxFenceAfter), and only then do dp's flows fail. The lower
+	// bound allows one heartbeat period (the last success predates the
+	// fill); the upper one is the edge mgmt's TestTimingRelations keeps
+	// under the namespace lease (hostd.MaxFenceAfter + mgmt.FenceMargin).
 	w := fmeaSummarize(samples, t0, healed)
 	res = result{ID: "R9-3", Pass: true}
-	lo, hi := hostd.DefaultFenceAfter-3*time.Second, hostd.MaxFenceAfter+5*time.Second
+	lo, hi := hostd.DefaultFenceAfter-3*time.Second, hostd.MaxFenceAfter+mgmt.FenceMargin
 	switch {
 	case w.FailRun.IsZero():
 		res.fail("dp never stopped answering during a %v mgmt outage (fence expected after %v)", outage, hostd.DefaultFenceAfter)

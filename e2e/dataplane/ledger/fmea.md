@@ -11,10 +11,10 @@ behaviour. Findings are filed as GitHub issues labelled `dataplane-chaos`.
 
 | Nemesis | FMEA row | Runs | Result |
 |---|---|---|---|
-| `ControlBlackhole` | 6, host loses Tailscale control | 1 (macOS) | pass, R6-1…R6-4 |
-| `HostENOSPC` | 8, disk full on a host | 1 (macOS, HFS+ image) | pass, R8-1…R8-5; finding FM1 (#1029) |
-| `MgmtENOSPC` | 9, disk full on mgmt | 1 (macOS, HFS+ image) | pass, R9-1…R9-5 |
-| `TenantPanic` | 20, panic in the host agent | 1 (macOS) | pass, R20-1…R20-6 (today's fate, feeds #896) |
+| `ControlBlackhole` | 6, host loses Tailscale control | 2 (macOS) | pass, R6-1…R6-4 |
+| `HostENOSPC` | 8, disk full on a host | 2 (macOS, HFS+ image) | pass, R8-1…R8-5; finding FM1 (#1029) |
+| `MgmtENOSPC` | 9, disk full on mgmt | 2 (macOS, HFS+ image) | pass, R9-1…R9-5 |
+| `TenantPanic` | 20, panic in the host agent | 2 (macOS) | pass, R20-1…R20-6 (today's fate, feeds #896) |
 
 All 2026-12-12, macOS (shared machine), `go test -tags e2edataplane -run
 TestDataplaneFMEA<name>`. The ENOSPC nemeses need a small filesystem:
@@ -101,8 +101,9 @@ with margin, under the 45 s namespace lease.
   heartbeat; self-fencing stateful workloads` in `h1.log` at 30 s after
   the last successful heartbeat) and the client saw `connection was
   refused`, then timeouts (R9-3). The fence fired inside
-  [`FenceAfter` − 3 s, `MaxFenceAfter` + 5 s]; the 0.6 s early is the
-  heartbeat period (the last success was before the fill).
+  [`FenceAfter` − 3 s, `MaxFenceAfter` + `mgmt.FenceMargin` (5 s)], the
+  edge `TestTimingRelations` keeps under the namespace lease; the 0.6 s
+  early is the heartbeat period (the last success was before the fill).
 - Heal: hosts live 0.5 s after space returned, `dp` redeployed and serving
   3.8 s after, at the same epoch (the lease never expired), a new deploy
   succeeded, `PRAGMA quick_check` of the store `ok`, mgmt never exited
@@ -198,3 +199,7 @@ hook disarmed first.
 | 20261213T043551Z-fmea-host-enospc | `HostENOSPC`, 64 MiB HFS+ | pass. 57/57 writes failed (bare 500), 28/29 reads ok, crashloop ×7, serving 6.7 s after the heal; FM1 |
 | 20261213T043755Z-fmea-mgmt-enospc | `MgmtENOSPC`, 38 s | pass. write 500 `internal`, hosts stale at 9.6 s, fence at 29.4 s, live 0.5 s and serving 3.8 s after the heal, quick_check ok |
 | 20261213T045048Z-fmea-tenant-panic | `TenantPanic`, 2 s restart delay | pass. exit 2 at 0.0 s, tenant A down 5.5 s, serving 3.5 s after the restart at the same epoch, orphan workerd reaped, 19 → 32 monotonic, B active |
+| 20261213T045602Z-fmea-control-blackhole | `ControlBlackhole` (merged tree) | pass. 238/238 flows, create stalled 46 s, active 0.2 s after the heal |
+| 20261213T045738Z-fmea-host-enospc | `HostENOSPC` (merged tree) | pass. 58/58 writes failed (bare 500), 29/29 reads ok, crashloop, serving 6.5 s after the heal, 19 → 38 |
+| 20261213T045855Z-fmea-mgmt-enospc | `MgmtENOSPC` (merged tree) | pass. hosts stale at 9.9 s, fence at 30.0 s, live 1.0 s and serving 2.5 s after the heal, quick_check ok, 125 → 139 |
+| 20261213T050000Z-fmea-tenant-panic | `TenantPanic` (merged tree) | pass. exit 2 at 0.0 s, tenant A down 5.5 s, serving 3.5 s after the restart, orphan reaped, 18 → 30 |

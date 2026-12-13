@@ -812,9 +812,10 @@ lint: api-check compat-check changes-check
 lint-tools:
 	$(GO) build -C tools -o $(CURDIR)/bin/lint/ honnef.co/go/tools/cmd/staticcheck golang.org/x/vuln/cmd/govulncheck
 
-# staticcheck: linux and darwin, the same on a Mac as in CI (how: the
-# script's header). Silence a finding only with a
-# `//lint:ignore <check> <reason>` comment on the line above it.
+# staticcheck: linux and darwin, the same on a Mac as in CI, and again with
+# the build tags for the files behind one (how: the script's header).
+# Silence a finding only with a `//lint:ignore <check> <reason>` comment on
+# the line above it.
 .PHONY: staticcheck
 staticcheck: lint-tools
 	GO=$(GO) sh scripts/staticcheck.sh bin/lint/staticcheck

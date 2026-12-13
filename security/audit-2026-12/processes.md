@@ -25,9 +25,9 @@ headline control; Medium/Low as noted. Boundaries B1–B11 are THREAT-MODEL.md
 §2.
 
 **Disclosure gate.** One CONFIRMED finding (severity **High**, boundary
-**B1**) is withheld from this public file pending a private advisory; it is in
-the maintainer's advisory, not in this repo, because it meets the gate
-(High on B1). Everything else is below.
+**B1**) was withheld from this file until its fix merged: PR-01 below,
+ledger row `H-vmhelper-tenant-reach`, fixed in #958. Everything else was
+public from the start.
 
 ---
 
@@ -221,11 +221,20 @@ LEDGER.md, RED-TEAM.md (RT-03, RT3-11, RT3-16, RT-08), THREAT-MODEL §2-3,
 docs/security-model.md, docs/node-tier.md, docs/microvm.md, docs/containers.md,
 and closed issues #121/#149/#151/#175/#335/#336/#342.
 
-### PR-01 — WITHHELD (private advisory)
-Severity High · Verdict CONFIRMED · Boundary B1. Withheld from this repo
-under the disclosure gate (a CONFIRMED High on boundary B1). The full
-finding, evidence, severity rationale and fix options are in the maintainer's
-private advisory, with a proposed `needs-decision` issue and ledger row.
+### PR-01 — tenant code could reach the root vmhelper (fixed in #958)
+Severity High · Verdict CONFIRMED · Boundary B1. Withheld under the
+disclosure gate until the fix merged. The root helper authorized a connection
+by peer uid alone (`hostd/vm/helper/helper_linux.go`); process-tier workloads
+run as hostd's uid, a Node app in `listen: "unix"` mode keeps `AF_UNIX`
+(`hostd/seatbelt.go`), and Landlock below ABI 9 does not refuse the connect,
+so such a workload was authorized as if it were hostd. The helper's per-field
+validation (I8) bounded the damage to microVM-tier denial of service and the
+destruction of hostd's warm base snapshots, which is why it is High, not
+Critical. #958: `serveConn` refuses a peer that carries a sandbox's marks
+(`procsb.Confined`) before the first read; `helperapi.Do` reads the refusal
+instead of a reset. Ledger row `H-vmhelper-tenant-reach` (**fixed**);
+detection half in #960; the remaining design question (passing the Node
+unix listener as an fd so the app never holds `AF_UNIX`) is not filed yet.
 
 ### PR-02 — root vmhelper has no liveness or connection limits; authz runs after a 1 MiB read
 - Severity: Medium · Verdict: CONFIRMED · Boundary: local uid → root helper (availability)
@@ -339,6 +348,4 @@ Filed 2026-12-12 as #891–#895 (label `audit-2026-12`; tracking #855), in the o
 | H-vmhelper-path-follow | Low | Infra (post VMM escape) | vmhelper memdump opens a VMM-owned chroot path with symlink following as root | processes PR-06 | open | helper.TestMemdumpNoFollow (linux), helper.FuzzHelperPaths |
 ```
 
-(The withheld PR-01 carries its own proposed ledger row in the private
-advisory; it needs a design decision before a row lands, per LOOP.md step on
-a new High on B1.)
+(PR-01's row, `H-vmhelper-tenant-reach`, landed as **fixed** with #958.)

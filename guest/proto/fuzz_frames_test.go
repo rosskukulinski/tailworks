@@ -133,7 +133,7 @@ func FuzzMsg(f *testing.F) {
 		`{"op":"chunk","data":"AAEC","offset":0,"total":3}`,
 		`{"op":"load","load":{"size":3,"sha256":"ab","entropy":"AA==","bootId":"b","ctlToken":"t"}}`,
 		`{"type":"ident","ident":{"unixNano":1,"random":"AQ=="}}`,
-		`{"type":"log","text":"\u001b[2J‮ "}`,
+		`{"type":"log","text":"\u001b[2J\u202e\u2028"}`,
 		`{"type":"probe","targets":["a:1"],"results":[{"target":"a:1","result":"refused","ms":3}]}`,
 		`{"type":"resp","stats":{"memTotalKB":1},"bench":{"n":1},"state":{"/x":2},"found":[""]}`,
 		`{"type":1}`, `[]`, `null`, ``, `{"type":"x"`,

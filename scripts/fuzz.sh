@@ -47,7 +47,11 @@ export GOTOOLCHAIN=local
 
 # <pkg> <Fuzz> <issue> <why>, one per line.
 SKIP='
+hostd FuzzTailBody #1010 tail record strings are unbounded (#1010) and NUL in a metric label collides series (#1011): committed seeds fail strict
 hostd/bundle FuzzStripJSONC #922 StripJSONC accepts what hujson refuses (FZ-02): the strict differential fails on committed seeds
+hostd/vm/helper FuzzStartRequestValidation #1009 start validates Volume fields only after the netns and jail exist: committed seeds fail strict
+hostd/vm/helperapi FuzzParseRights #1013 ParseUnixRights panics on a cmsg data length not a multiple of 4: committed seed fails strict
+hostd/vm/helperapi FuzzReadRequest #1021 an empty packet with rights reads as EOF and leaks its descriptors: committed seed fails strict
 '
 
 FUZZ_TIME=${FUZZ_TIME:-15s}

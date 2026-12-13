@@ -191,7 +191,7 @@ func FuzzVolumeAttachValidation(f *testing.F) {
 	f.Add("x", int64(-1), uint8(31), false)
 	f.Add(strings.Repeat("n", 257), int64(1), uint8(32), false)
 	f.Add("\x00", int64(1), uint8(0), true)
-	f.Add("‮", int64(1), uint8(32), true)
+	f.Add("\u202e", int64(1), uint8(32), true)
 	f.Fuzz(func(t *testing.T, name string, epoch int64, keyLen uint8, format bool) {
 		v := newVolumes("/nonexistent/tw-fuzz/volumes.json")
 		req := &helperapi.Volume{Name: name, Epoch: epoch, Key: make([]byte, keyLen), Format: format}

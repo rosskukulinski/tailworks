@@ -11,6 +11,14 @@ is to find where that breaks, prove it with a reproducible test, and record it.
 
 State lives in `e2e/multimgmt/LEDGER.md`. Read it first, every iteration.
 
+The design this loop checks is
+[ADR-mgmt-replicas](../../docs/design/adr/mgmt-replicas.md): the store is
+the only coordination channel, its clock decides, races are conditional
+writes, follow-up intents commit with the change, and background work that
+must not run twice takes a store lease. Its invariants are I3–I9 below. A
+new finding that doesn't fit that model is a design question for the ADR,
+not only a ledger row.
+
 ## Hard rules (stop-the-line)
 
 1. **Hermetic only.** Fake Tailscale API (`mgmt/api_test.go` `newFakeTS`),
@@ -120,6 +128,10 @@ State lives in `e2e/multimgmt/LEDGER.md`. Read it first, every iteration.
   `report.json` with pass/fail and evidence for each invariant.
 
 ## Invariants
+
+I1 and I2 are ADR-028's; I3–I9 are the invariants of
+[ADR-mgmt-replicas](../../docs/design/adr/mgmt-replicas.md#invariants),
+which lists the tests for each.
 
 | ID | Invariant |
 |---|---|

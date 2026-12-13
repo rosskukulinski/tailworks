@@ -208,6 +208,7 @@ func UnixUpstream(path string) http.Handler {
 			KeepBodyEOF(pr) // proxybody.go (#138)
 			pr.Out.Host = pr.In.Host
 			KeepForwarded(pr)
+			KeepIdentity(pr) // ingress_identity.go (#1031)
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {

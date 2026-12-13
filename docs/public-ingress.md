@@ -226,6 +226,8 @@ unset, the burst is two seconds' worth of the rate, never below the
 default and never above the ceiling: `"rps": 200` gets a burst of 400.
 
 Upgrades on a route not listed in `upgrade` get `403 upgrade_not_allowed`.
+A request is an upgrade when it carries both `Connection: upgrade` and an
+`Upgrade` header (RFC 7230); either one alone is an ordinary request.
 
 Connections:
 

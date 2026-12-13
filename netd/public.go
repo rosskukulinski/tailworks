@@ -23,8 +23,10 @@ package netd
 //     Timeout (the request context; 504 on expiry if nothing was written);
 //     2. route: publicspec.CanonicalPath (400 bad_request on error), then
 //     publicspec.MatchAny(Routes) (404 not_public, never forwarded);
-//     upgrades (Connection: upgrade / Upgrade header) only on a route in
-//     Upgrade (403 upgrade_not_allowed);
+//     upgrades (a Connection header carrying the upgrade token together
+//     with a non-empty Upgrade header, RFC 7230 §6.7, the test the proxy
+//     and the upstream apply; either alone is a plain request) only on a
+//     route in Upgrade (403 upgrade_not_allowed);
 //     3. headers: stripIdentityHeaders (as the tailnet path), then set
 //     CF-Connecting-IP and X-Forwarded-For to the FunnelConn.Src address
 //     (single value) and X-Forwarded-Proto: https;
@@ -32,7 +34,11 @@ package netd
 //     "objectId": DeliverTo} — no "caller" key at all; HeaderObject =
 //     DeliverTo (the workload node's netd ID, so hostd routes the request
 //     to the workload's default export);
-//     5. Config.Upstream.ServeHTTP.
+//     5. Config.Upstream.ServeHTTP. UnixUpstream's proxy drops the
+//     hop-by-hop headers and every header the client's Connection header
+//     names (RFC 7230 §6.1), then KeepForwarded and KeepIdentity put
+//     netd's X-Forwarded-*, CF-Connecting-IP, HeaderCF and HeaderObject
+//     back, so the upstream always gets steps 3 and 4's values.
 //   - Error bodies use WriteError (catalog shape, tw-error header).
 //   - A platform error from the upstream (a 5xx with a tw-error code)
 //     reaches the client as a fixed 503 upstream_unavailable body; its

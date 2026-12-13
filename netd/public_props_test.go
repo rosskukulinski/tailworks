@@ -16,25 +16,23 @@ package netd_test
 //     httputil.ReverseProxy forwards on purpose (Go issue 21096).
 //  2. The upgrade decision is consistent. A request netd admits as plain
 //     never reaches the upstream as an upgrade (so the Upgrade route list
-//     and UpgradeLifetime cannot be bypassed), and a request netd treats
-//     as an upgrade is refused upgrade_not_allowed off an Upgrade route
-//     and never forwarded. Where isUpgrade and RFC 7230 token semantics
-//     (what the proxy and the upstream apply) disagree, the gap is logged
-//     and fails under TW_FUZZ_STRICT=1 (gap "upgrade-decision", FZ-14, #1032).
+//     and UpgradeLifetime cannot be bypassed), a request netd treats as
+//     an upgrade is refused upgrade_not_allowed off an Upgrade route and
+//     never forwarded, and isUpgrade agrees with RFC 7230 token semantics
+//     (what the proxy and the upstream apply) on every request (FZ-14,
+//     #1032, fixed).
 //  3. Identity headers arrive with the values the ingress set, never the
 //     client's: CF-Connecting-IP and X-Forwarded-For (the FunnelConn
 //     source), X-Forwarded-Proto: https, x-tw-object (DeliverTo) and the
-//     x-tw-cf blob (a requester, never a caller). Every other header
-//     isIdentityHeader strips is absent, in any spelling, duplicated or
-//     not, on the WebSocket path too, and the client's values appear in no
-//     trailer either. Known gap (strict): a Connection token naming one of
-//     netd's own stamped headers makes the proxy delete it
-//     (gap "connection-token-deletes-stamped", FZ-13, #1031).
+//     x-tw-cf blob (a requester, never a caller), whether or not a client
+//     Connection token names them (FZ-13, #1031, fixed). Every other
+//     header isIdentityHeader strips is absent, in any spelling,
+//     duplicated or not, on the WebSocket path too, and the client's
+//     values appear in no trailer either.
 //
 // The generator is seeded (TW_PROP_SEED overrides) and bounded, so the
 // test stays well under 5 s under -race. The regression table runs first;
-// it holds the inputs behind each known gap, so the gaps stay visible in
-// every run until they are fixed.
+// it holds the inputs behind FZ-13 and FZ-14, so the fixes stay pinned.
 
 import (
 	"bufio"
@@ -221,26 +219,12 @@ func (c *propCase) raw() []byte {
 	return []byte(b.String())
 }
 
-// propGaps counts the known gaps seen in a run (strict mode fails on
-// them) and the observations that are not findings.
+// propGaps counts the observations that are not findings. (The known
+// gaps it once gated, FZ-13 and FZ-14, are fixed; their oracles fail
+// outright.)
 type propGaps struct {
-	mu     sync.Mutex
-	strict bool
-	n      map[string]int
-	first  map[string]string
-	infos  map[string]int
-}
-
-func (g *propGaps) note(t *testing.T, kind, detail string) {
-	g.mu.Lock()
-	g.n[kind]++
-	if _, ok := g.first[kind]; !ok {
-		g.first[kind] = detail
-	}
-	g.mu.Unlock()
-	if g.strict {
-		t.Errorf("known gap %s: %s", kind, detail)
-	}
+	mu    sync.Mutex
+	infos map[string]int
 }
 
 func (g *propGaps) info(kind string) {
@@ -262,9 +246,6 @@ func sortedKeys(m map[string]int) []string {
 func (g *propGaps) report(t *testing.T) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, k := range sortedKeys(g.n) {
-		t.Logf("known gap %s: %d case(s), e.g. %s (TW_FUZZ_STRICT=1 fails on it)", k, g.n[k], g.first[k])
-	}
 	for _, k := range sortedKeys(g.infos) {
 		t.Logf("observed %s: %d case(s)", k, g.infos[k])
 	}
@@ -464,7 +445,7 @@ func randomCases(seed uint64, n int) []*propCase {
 }
 
 // regressionCases are the hand-written inputs behind each oracle and each
-// known gap. "FORGED" in a line is the case's marker.
+// finding the test found. "FORGED" in a line is the case's marker.
 func regressionCases() []*propCase {
 	var out []*propCase
 	mk := func(name, route, method string, lines ...string) *propCase {
@@ -476,17 +457,18 @@ func regressionCases() []*propCase {
 		out = append(out, c)
 		return c
 	}
-	// Gap connection-token-deletes-stamped (FZ-13, #1031): a Connection token naming one of
-	// netd's stamped headers makes the proxy delete it (RFC 7230 §6.1).
-	// X-Forwarded-* survive, as KeepForwarded copies them back.
+	// FZ-13 (#1031, fixed): a Connection token naming one of netd's
+	// stamped headers made the proxy delete it (RFC 7230 §6.1); KeepIdentity
+	// now puts them back, as KeepForwarded does for X-Forwarded-*.
 	mk("conn-names-cf", "plain", "GET", "Connection: x-tw-cf")
 	mk("conn-names-object", "plain", "GET", "Connection: close, X-Tw-Object")
 	mk("conn-names-client-ip", "plain", "POST", "Connection: CF-Connecting-IP, keep-alive")
 	mk("conn-names-forwarded", "plain", "GET", "Connection: X-Forwarded-For, X-Forwarded-Proto")
 	mk("ws-conn-names-cf", "ws", "GET", "Connection: Upgrade, x-tw-cf", "Upgrade: websocket")
-	// Gap upgrade-decision (FZ-14, #1032): isUpgrade takes either header alone, and trims
-	// Unicode whitespace; the proxy and the upstream apply RFC 7230 (the
-	// Connection token and the Upgrade header, ASCII whitespace).
+	// FZ-14 (#1032, fixed): isUpgrade took either header alone, and trimmed
+	// Unicode whitespace; it now applies RFC 7230 as the proxy and the
+	// upstream do (the Connection token and the Upgrade header, ASCII
+	// whitespace), so these are plain requests.
 	mk("upgrade-no-connection", "ws", "GET", "Upgrade: websocket")
 	mk("upgrade-no-connection-plain", "plain", "GET", "Upgrade: websocket")
 	mk("connection-upgrade-no-upgrade", "ws", "GET", "Connection: upgrade")
@@ -580,7 +562,7 @@ func (c *propCase) run(t *testing.T, e *pubEnv, up *propUpstream, gaps *propGaps
 			fail("a refused upgrade reached the upstream")
 		}
 		if !rfcUp {
-			gaps.note(t, "upgrade-decision", c.name+": refused upgrade_not_allowed, but by RFC 7230 the request is not an upgrade (the proxy would have forwarded it as plain)")
+			fail("refused upgrade_not_allowed, but by RFC 7230 the request is not an upgrade (the proxy would have forwarded it as plain)")
 		}
 		return
 	}
@@ -597,7 +579,7 @@ func (c *propCase) run(t *testing.T, e *pubEnv, up *propUpstream, gaps *propGaps
 		fail("the proxy upgraded a request netd admitted as plain (Upgrade route policy and UpgradeLifetime bypassed)")
 	}
 	if netdUp && !seen.upgraded {
-		gaps.note(t, "upgrade-decision", c.name+": netd treated the request as an upgrade (no request timeout, UpgradeLifetime bound) but the upstream saw a plain request")
+		fail("netd treated the request as an upgrade (no request timeout, UpgradeLifetime bound) but the upstream saw a plain request")
 	}
 	if seen.upgraded {
 		if resp.StatusCode != http.StatusSwitchingProtocols || body != "tunnel\n" {
@@ -641,11 +623,11 @@ func (c *propCase) run(t *testing.T, e *pubEnv, up *propUpstream, gaps *propGaps
 	for ck, want := range stamped {
 		got := seen.header.Values(ck)
 		if len(got) == 0 {
+			why := ""
 			if named[ck] {
-				gaps.note(t, "connection-token-deletes-stamped", c.name+": the client's Connection header named "+ck+" and the proxy deleted netd's value before the upstream")
-			} else {
-				fail("the ingress's %s is missing at the upstream", ck)
+				why = " (the client's Connection header named it and the proxy deleted netd's value; FZ-13)"
 			}
+			fail("the ingress's %s is missing at the upstream%s", ck, why)
 			continue
 		}
 		if want != nil && !slices.Equal(got, want) {
@@ -719,7 +701,7 @@ func TestPublicIngressProps(t *testing.T) {
 		}
 		seed = v
 	}
-	gaps := &propGaps{strict: os.Getenv("TW_FUZZ_STRICT") != "", n: map[string]int{}, first: map[string]string{}, infos: map[string]int{}}
+	gaps := &propGaps{infos: map[string]int{}}
 	t.Logf("seed %d, %d random cases after %d regression cases (TW_PROP_SEED overrides the seed)", seed, n, len(regressionCases()))
 
 	// The upstream: UnixUpstream's reverse proxy to a recorder on a unix

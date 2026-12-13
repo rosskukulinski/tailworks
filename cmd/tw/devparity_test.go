@@ -70,7 +70,8 @@ func TestWantSourceMap(t *testing.T) {
 			t.Errorf("mode %d upload %v: got %v %v, want %v %v", c.mode, c.upload, on, content, c.on, c.content)
 		}
 	}
-	if devSourceMapMode(0) != sourceMapDev || devSourceMapMode(9229) != sourceMapInline {
+	// -1: no --inspector-port; 0: --inspector-port 0, a free port.
+	if devSourceMapMode(-1) != sourceMapDev || devSourceMapMode(0) != sourceMapInline || devSourceMapMode(9229) != sourceMapInline {
 		t.Fatal("devSourceMapMode")
 	}
 }

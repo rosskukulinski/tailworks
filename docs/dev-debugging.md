@@ -87,7 +87,8 @@ This starts workerd with its V8 inspector and serves it on
 `127.0.0.1:9229`, loopback only. On every reload, tw dev forwards the fixed
 port to the new workerd, so you don't need to reconfigure the debugger. With
 the flag on, the bundle also carries its source map inline, with the
-sources, so the debugger shows `src/…` files.
+sources, so the debugger shows `src/…` files. `--inspector-port 0` picks a
+free port; tw dev prints it on its `inspector on …` line.
 
 The only target is **`workerd: worker tenant`**: that is your app.
 tailworks' own isolates (`platform`, `deny`, and the Workflows engine and

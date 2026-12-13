@@ -138,7 +138,8 @@ store statements, and the audit chain's backlog. It reads only the scrape.
 
 Both pick their data sources from variables, so they import into any
 Grafana with a Prometheus, a Loki and a Tempo (**Dashboards → New →
-Import**).
+Import**). [docs/observability.md#dashboards](../../docs/observability.md#dashboards)
+has screenshots and what your Prometheus, Loki and Tempo need for them.
 
 ## Alerts
 

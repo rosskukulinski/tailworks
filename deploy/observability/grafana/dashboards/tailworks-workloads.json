@@ -858,8 +858,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Durable Object wakeups / s",
-      "description": "Object instances started (constructed) in workerd.",
+      "title": "Durable Object wakeups",
+      "description": "Object instances started (constructed) in workerd, per 5 min: a first request, or a wake after eviction.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds_prom}"
@@ -871,14 +871,14 @@
             "uid": "${ds_prom}"
           },
           "refId": "A",
-          "expr": "sum by (tw_workload, tw_object_class) (rate(tw_do_wakeups_total{$source, tw_tenant_id=~\"$tenant\", tw_workload=~\"$workload\"}[$__rate_interval]))",
+          "expr": "sum by (tw_workload, tw_object_class) (increase(tw_do_wakeups_total{$source, tw_tenant_id=~\"$tenant\", tw_workload=~\"$workload\"}[5m]))",
           "legendFormat": "{{tw_workload}} {{tw_object_class}}",
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ops",
+          "unit": "short",
           "custom": {
             "lineWidth": 1,
             "fillOpacity": 8,
@@ -1004,7 +1004,8 @@
               "group": "A"
             }
           },
-          "min": 0
+          "min": 0,
+          "noValue": "none"
         },
         "overrides": []
       },
@@ -1133,7 +1134,8 @@
               "group": "A"
             }
           },
-          "min": 0
+          "min": 0,
+          "noValue": "none"
         },
         "overrides": []
       },
@@ -1249,7 +1251,8 @@
               "group": "A"
             }
           },
-          "min": 0
+          "min": 0,
+          "noValue": "none"
         },
         "overrides": []
       },

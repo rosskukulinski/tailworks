@@ -17,7 +17,8 @@ No collector yet? [`deploy/observability/`](../deploy/observability/README.md)
 is one: a tailnet-only OpenTelemetry Collector, Prometheus, Loki, Tempo and
 Grafana in one `docker compose up`, with dashboards for workloads and for
 the platform, and alert rules. `deploy/observability/sandbox.sh up` tries it
-against a throwaway tailnet.
+against a throwaway tailnet. [Dashboards](#dashboards) shows them and how to
+use them in a Grafana you already run.
 
 ## Request logs: `tw logs`
 
@@ -282,6 +283,108 @@ Not traced yet:
 - WebSocket events (`webSocketMessage`, `webSocketClose`), queue consumer
   batches, Workflow steps, and storage operations. Their records have no
   trace.
+
+## Dashboards
+
+Two example Grafana dashboards are in
+[`deploy/observability/grafana/dashboards/`](../deploy/observability/grafana/dashboards/):
+
+**tailworks · Workloads** (`tailworks-workloads.json`) is for the people who
+run apps: requests, errors and latency per workload, Durable Object
+invocations and wakeups, egress and its refusals, and the request records,
+`console.*` lines and traces of the selected workloads. A log line's trace
+ID opens the trace, and a trace links back to its logs.
+
+![tailworks · Workloads](assets/observability/workloads.png)
+
+![tailworks · Workloads: logs and traces](assets/observability/workloads-logs.png)
+
+**tailworks · Platform** (`tailworks-platform.json`) is for operators: is
+tailworks itself working? It shows scrape targets, live, stale and fenced
+hosts, the store clock, mgmt replica agreement, heartbeats, lease
+renewals, API errors, the reaper, mints by stage, store statements and the
+audit backlog.
+
+![tailworks · Platform](assets/observability/platform.png)
+
+[`deploy/observability/alerts.yaml`](../deploy/observability/alerts.yaml)
+has Prometheus alert rules for the platform conditions that need a person:
+a scrape target down, a stale or fenced host, clock skew, mgmt replicas
+that disagree, failed lease renewals, a stuck audit backlog, a crash loop,
+and dropped telemetry.
+
+### With the bundled stack
+
+[`deploy/observability/`](../deploy/observability/README.md) provisions
+both dashboards and the alert rules. To try it without a tailnet (from a
+checkout, with Docker):
+
+```sh
+make deps build
+deploy/observability/sandbox.sh up      # Headscale, tw up, the stack, a demo app, load
+open http://127.0.0.1:3000
+deploy/observability/sandbox.sh down
+```
+
+On your tailnet:
+
+1. Add the policy for the stack's node, `tag:otel`: it reaches
+   `tcp:9464` on `tag:tw-mgmt` and `tag:tw-host`, your workloads' and
+   objects' tags reach it on `tcp:4318`, and people reach Grafana on
+   `tcp:3000`. The [README](../deploy/observability/README.md#1-the-tailnet-policy)
+   has the snippet.
+2. `cp .env.example .env`, set `TS_AUTHKEY` (a key for `tag:otel`) and
+   `GF_ADMIN_PASSWORD`, then `docker compose up -d --wait` in
+   `deploy/observability/`.
+3. List the nodes to scrape in `targets/tailworks.yaml` (`tw-mgmt:9464`
+   for `tw up`; add each separate host).
+4. `tw telemetry set --otlp http://otel:4318` for each tenant.
+5. Open `http://otel:3000`.
+
+### In your own Grafana
+
+Import each JSON file (**Dashboards → New → Import**) and pick your
+Prometheus, Loki and Tempo in the variables at the top: the dashboards
+name no data source of their own. They expect the data to look the way
+the bundled stack stores it:
+
+- **Prometheus scrapes `/metrics` with `job_name: tailworks`.** The
+  Platform dashboard and the Workloads dashboard's *scrape* source select
+  `job="tailworks"`:
+
+  ```yaml
+  scrape_configs:
+    - job_name: tailworks
+      static_configs:
+        - targets: ["tw-mgmt.<tailnet>.ts.net:9464", "<host-id>.<tailnet>.ts.net:9464"]
+  ```
+
+- **OTLP metrics reach Prometheus with the standard name translation**
+  (`http_server_request_duration_seconds`, `tw_invocations_total`: what
+  Prometheus 3's OTLP receiver and the Collector's Prometheus exporters
+  produce by default), with the tenant and workload as labels. With
+  Prometheus's own OTLP receiver
+  (`--web.enable-otlp-receiver`):
+
+  ```yaml
+  otlp:
+    promote_resource_attributes: [service.name, service.namespace, tw.tenant.id, tw.workload]
+  ```
+
+  The Workloads dashboard's *OTLP export* source is every job other than
+  `tailworks`.
+- **Logs reach Loki over OTLP** (Loki 3's `/otlp` endpoint), so
+  `service_name` (the workload) and `service_namespace` (the tenant) are
+  stream labels and the record's attributes (`event_name`, `trace_id`,
+  `http_response_status_code`, …) are structured metadata. For the log →
+  trace link, give the Loki data source a derived field on the `trace_id`
+  label that opens Tempo.
+- **Traces reach Tempo** with TraceQL search on.
+
+For the alert rules, add `alerts.yaml` to Prometheus's `rule_files`. To
+provision the dashboards rather than import them, point a Grafana
+dashboard provider at the directory (the stack's is
+`deploy/observability/grafana/provisioning/tailworks.yaml`).
 
 ## Volume bounds
 

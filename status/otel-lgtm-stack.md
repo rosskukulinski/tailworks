@@ -60,3 +60,15 @@ stack → demo → export → load → check).
 - `promtool check rules alerts.yaml`: 9 rules, pass.
 - `deploy/observability/sandbox.sh up` + `check`: all four signals in 81 s;
   both dashboards inspected in a browser.
+
+## Docs and example dashboards (second pass)
+
+- `docs/observability.md` has a **Dashboards** section: screenshots
+  (`docs/assets/observability/`), the bundled-stack quick start, and what
+  your own Prometheus (job `tailworks`, OTLP name translation, promoted
+  `tw.tenant.id`/`tw.workload`), Loki (OTLP, `trace_id` derived field) and
+  Tempo need for the dashboards to work.
+- Dashboard fixes found while taking the screenshots: the "All" value is
+  `.+` (Loki rejects a selector whose matchers all match empty); log
+  panels `keep` only the useful fields; wakeups are per 5 min; counters
+  that start absent say "none" instead of "No data".

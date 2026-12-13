@@ -23,6 +23,9 @@ curl http://127.0.0.1:8787/agents/support-agent/alice/spawn   # a LookupAgent su
 tw deploy
 ```
 
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
+
 On a tailnet, `tw ls` lists every agent with its node, `tw audit <object>`
 shows who created and called it, and `tw kill <object>` stops it
 and its sub-agents.
@@ -33,8 +36,9 @@ and its sub-agents.
   (`durable_objects`, `migrations`) and to `tailworks.jsonc` `tailnet.objects`
   with its tags.
 - `tailworks.jsonc` `tailnet.objects.<Class>`: `"egress": "workload"` (plain-DO
-  mode) if the class needs native alarms and doesn't need its own egress
-  identity ([egress-modes.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/egress-modes.md));
+  mode) only if the class's egress may leave as the workload node;
+  `schedule()` and other alarms work in the default (facet) mode too
+  ([egress-modes.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/egress-modes.md));
   `"ttl"` to end sub-agents.
 - `tailworks.jsonc` `tailnet.spawn`: add `{ "maxLive": N, "maxDepth": N }` to
   lower the sub-agent budget below the defaults (64 live sub-agents under one

@@ -101,7 +101,7 @@ func TestDenyAllByDefault(t *testing.T) {
 	var dialed []string
 	for _, internet := range []bool{false, true} {
 		var audits []AuditEvent
-		p, err := New(Config{Object: "t/w/Box/a", Internet: internet, HostAddrs: []netip.Addr{netip.MustParseAddr("192.0.2.10")},
+		p, err := New(Config{Object: "t/w/Box/a", Internet: internet, HostAddrs: fixedAddrs("192.0.2.10"),
 			Dial: func(ctx context.Context, n, a string) (net.Conn, error) {
 				dialed = append(dialed, a)
 				return nil, fmt.Errorf("must not dial")
@@ -432,7 +432,7 @@ func TestInterceptLimit(t *testing.T) {
 }
 
 func TestBlockedRanges(t *testing.T) {
-	p, _ := New(Config{HostAddrs: []netip.Addr{netip.MustParseAddr("203.0.113.99")}})
+	p, _ := New(Config{HostAddrs: fixedAddrs("203.0.113.99")})
 	for _, a := range []string{"127.0.0.1", "0.0.0.0", "10.1.2.3", "172.31.0.1", "192.168.72.1", "169.254.169.254", "100.64.0.1",
 		"100.127.255.254", "100.100.100.100", "198.18.0.1", "224.0.0.1", "255.255.255.255", "203.0.113.99", "::1", "fe80::1",
 		"fd7a:115c:a1e0::1", "fc00::1", "64:ff9b::a00:1", "2002:a00:1::1", "::ffff:10.0.0.1", "240.0.0.1"} {

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strconv"
@@ -1123,7 +1124,10 @@ func (m *ctrManager) netConfig(c *ctr, k ctrKey, internet bool, allow []string) 
 			m.h.audit.add(r)
 		}}
 	if ci := m.h.cfg.ContainerInternet; ci != nil {
-		cfg.Dial, cfg.Resolve, cfg.HostAddrs = ci.Dial, ci.Resolve, ci.HostAddrs
+		cfg.Dial, cfg.Resolve = ci.Dial, ci.Resolve
+		if ci.HostAddrs != nil {
+			cfg.HostAddrs = func() []netip.Addr { return ci.HostAddrs }
+		}
 	} else if internet {
 		cfg.Internet = false // this host has no internet path for containers
 		m.h.log.Info("container asked for the internet; this host has no container internet path", "container", k.String())

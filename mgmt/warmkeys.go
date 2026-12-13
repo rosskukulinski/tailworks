@@ -38,7 +38,8 @@ const (
 	DefaultWarmKeyTTL = 30 * time.Minute
 	// WarmKeyTakeMargin: a key is handed out only with at least this much
 	// life left (the host fetches its credential within ~1 s; the release
-	// itself needs ≥15 s).
+	// itself needs credentialMinLife, so this must stay above it:
+	// TestTimingRelations).
 	WarmKeyTakeMargin = 60 * time.Second
 	// warmKeySafety is subtracted from the API expiry (clock offset between
 	// the store and the Tailscale API).
@@ -292,7 +293,7 @@ func (m *Mgmt) adoptWarmKey(ctx context.Context, t Tenant, o Object, sp *mintSpa
 		return true, err // retried by the mint worker (with a fresh take or mint)
 	}
 	sp.mark(&sp.custody)
-	exp := wk.ExpiresAt - (15 * time.Second).Milliseconds() // released only with ≥15 s of life left, as mintOne
+	exp := wk.ExpiresAt - credentialMinLife.Milliseconds() // released only with ≥ credentialMinLife of life left, as mintOne
 	killed := false
 	actx, ai := m.intend(ctx, AuditRecord{TenantID: t.ID, ObjectID: o.ID, Kind: "mint"}, map[string]any{"keyID": wk.KeyID, "tags": o.Tags,
 		"mode": t.MintMode, "ephemeral": o.Ephemeral, "pooled": true, "pool": pool})

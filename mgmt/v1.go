@@ -753,7 +753,9 @@ func (a *v1api) ReportHostStatus(w http.ResponseWriter, r *http.Request, id v1.H
 		writeErr(w, r, err)
 		return
 	}
+	start := time.Now()
 	resp, err := a.s.M.ReportHostStatus(r.Context(), id, req)
+	sli.observeHeartbeat(time.Since(start), resp, err) // metrics_sli.go
 	if err != nil {
 		writeErr(w, r, err)
 		return

@@ -318,6 +318,7 @@ func (inst *instance) onNodeExit() {
 	n := np.restarts
 	why := np.lastExit
 	np.mu.Unlock()
+	inst.h.tel.restarted(inst.w, "node") // metrics_sli.go
 	// limits.md#node-restart-backoff
 	d := 250 * time.Millisecond << min(n-1, 6)
 	if d > 10*time.Second {

@@ -7,6 +7,8 @@ spike in [#297](https://github.com/rosskukulinski/tailworks/issues/297) for
 [#38](https://github.com/rosskukulinski/tailworks/issues/38); the e2e suite
 (#680) measured it (§Measured). The hostd integration is its own change.
 
+**Context.** The question this spike answered, and why (#38, #297):
+
 **Question.** Can tailworks replicate Durable Object SQLite storage the way
 Cloudflare's Storage Relay Service does, using the open-source workerd it
 pins? That means shipping WAL frames off the host and holding a DO's output
@@ -292,6 +294,14 @@ at a bucket they run or rent (R2, S3, or a self-hosted server that passes
 workerd's conditional-write check). Without one, the install keeps local
 disk. RustFS is the fixture for the cluster-mode e2e suite (#680) and
 nothing more: it isn't a dependency of `tw` or part of a release.
+
+**Consequences.** Replication without a fork, at the price of workerd's
+cluster-mode semantics: an experimental mode whose failure modes are
+process-wide (a bucket stall exits the whole workerd, stateless Worker
+included, [#696](https://github.com/rosskukulinski/tailworks/issues/696); a crash waits out a 20 s node lease, [#697](https://github.com/rosskukulinski/tailworks/issues/697)),
+frames unencrypted by tailworks (the bucket's encryption at rest; Gap 4),
+and a per-commit `F_FULLFSYNC` on macOS ([#695](https://github.com/rosskukulinski/tailworks/issues/695)). The gaps are listed
+next; the measurements are under "Measured".
 
 ## Gaps between cluster mode and tailworks
 

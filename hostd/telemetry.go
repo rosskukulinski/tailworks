@@ -106,6 +106,9 @@ type telemetry struct {
 	expDropped  *obs.Counter
 	expErrors   *obs.Counter
 
+	// plat: the host's own health (metrics_sli.go).
+	plat platformMetrics
+
 	mu      sync.Mutex
 	pending map[string]*pendingHalf // span ID → the half waiting for the other
 	logs    map[string]*recordLog   // tenant/workload
@@ -157,6 +160,7 @@ func newTelemetry(h *Host) *telemetry {
 	r.GaugeFunc("tw.host.usage", "1", "This host's live usage against its capacity (same resources, plus containers).",
 		[]string{"tw.resource"}, t.usage)
 	r.GaugeFunc("tw.workloads", "{workload}", "Workloads on this host by status.", []string{attrTenant, "tw.workload.status"}, t.workloadCounts)
+	t.registerPlatform() // metrics_sli.go: tw.platform.host.*
 	return t
 }
 

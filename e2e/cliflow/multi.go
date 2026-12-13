@@ -143,6 +143,9 @@ func (m *MultiEnv) Run() {
 		if hs.Tailscaled != "" {
 			reach = append(reach, hs.Tailscaled)
 		}
+		if hs.VMHelper != "" {
+			reach = append(reach, hs.VMHelper)
+		}
 		t.Logf("this user can reach %s: tailworks would refuse the second tenant (sandbox_unavailable), so running tw up --insecure-shared-host; to exercise the refusal, run the tests as a user outside the docker/podman/lxd/incus groups without access to those sockets", strings.Join(reach, ", "))
 		upArgs = append(upArgs, "--insecure-shared-host")
 	}

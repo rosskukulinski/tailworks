@@ -1,7 +1,7 @@
 # ADR-028: The database is the lease clock, and hosts fence themselves for stateful namespaces
 
 **Date:** 2026-11-11
-**Status:** §1–2 Accepted and implemented (tailworks mm-loop F1/F2). **§3 re-decided by Ross (2026-11-11, second interview)** after a correction: hostd already self-fenced every workload after 9 s. Guarded moves (tailworks F4) are implemented.
+**Status:** Accepted and implemented: §1–2 (tailworks mm-loop F1/F2); **§3 re-decided by Ross (2026-11-11, second interview)** after a correction: hostd already self-fenced every workload after 9 s. Guarded moves (tailworks F4) are implemented.
 **Updated 2026-12-09 (issue #489):** the host heartbeat default is now 1 s
 (`hostd.DefaultHeartbeat`, the value `tw up` already used) for every host,
 not only `tw up`'s. The fence and the lease are unchanged, so the margin in
@@ -63,3 +63,26 @@ about the host side.
 - Self-fencing is required before an automatic failover loop is built.
 - Tests: `TestMM_H10_LeaseClockSkew` must pass at 0–20 s of skew, and
   scenarios S3/S4/S8 (stall, partition, skew) must pass.
+
+**Timing relations (added 2026-12-12, issue #900).** The constants below
+live next to the code that uses them; several are right only relative to
+another one. This table is the one list of those pairs, and
+`mgmt:TestTimingRelations` (`mgmt/timing_test.go`) asserts every row, so a
+constant changed alone fails CI with the name of its partner. Values are
+as of this date; a PR that moves one updates its row.
+
+| Constant (file) | Value | Must satisfy | Why |
+|---|---|---|---|
+| `hostd.DefaultFenceAfter`, `hostd.MaxFenceAfter` (`hostd/host.go`) | 30 s, 40 s | `DefaultFenceAfter ≤ MaxFenceAfter`; `MaxFenceAfter + mgmt.FenceMargin ≤ mgmt.NamespaceLeaseTTL` | §3–4: a host has stopped serving its stateful workloads before its lease can be taken. The stall gate (`hostd/stallfence.go`) refuses their ingress and egress at exactly `FenceAfter` after the last successful heartbeat *left*, so a hung heartbeat delays only the undeploy, not the stop. `hostd.New` refuses a larger `FenceAfter`. |
+| `mgmt.FenceMargin` (`mgmt/timing.go`) | 5 s | as above | §4: heartbeat round trip plus clock-rate drift. |
+| `mgmt.NamespaceLeaseTTL` (`mgmt/types.go`) | 45 s | `≥ hostd.MaxFenceAfter + FenceMargin`; `> HostLeaseTTL` | A host dead to placement still holds its lease, so a deploy to another host gets `lease_held` (409) with a Retry-After, never a second holder. |
+| `mgmt.HostLeaseTTL` (`mgmt/types.go`) | 10 s | `≥ 3 × hostd.DefaultHeartbeat`; `< NamespaceLeaseTTL` | One or two lost heartbeats must not make a host dead to placement. |
+| `hostd.DefaultHeartbeat` (`hostd/timing_defaults.go`) | 1 s | as above | |
+| `mgmt.DefaultReapInterval` (`mgmt/timing.go`) | 10 s | `2 × DefaultReapInterval < ReplicaLiveTTL` | The reaper tick refreshes this replica's registry row; a slow tick must not make a live replica look gone. |
+| `mgmt.ReplicaLiveTTL` (`mgmt/replicas.go`) | 30 s | as above | |
+| `mgmt.dbClockSyncEvery` (`mgmt/storeclock.go`) | 5 s | `< MaxClockSyncAge` | §2: a healthy replica's clock status must not go stale between two samples. |
+| `mgmt.MaxClockSyncAge`, `mgmt.MaxClockOffset` (`mgmt/storeclock.go`) | 30 s, 2 s | as above; `MaxClockOffset` has no partner | §2: status thresholds only; ownership decisions never use the local clock. |
+| `mgmt.credentialMinLife` (`mgmt/timing.go`) | 15 s | `< KeyExpiry`; `< WarmKeyTakeMargin` | A key's credential is released to its host only with this much life left (`mintOne`, `adoptWarmKey`). |
+| `mgmt.WarmKeyTakeMargin`, `mgmt.warmKeySafety`, `mgmt.DefaultWarmKeyTTL` (`mgmt/warmkeys.go`) | 60 s, 30 s, 30 min | `WarmKeyTakeMargin > credentialMinLife`; `DefaultWarmKeyTTL ≥ 2 × (WarmKeyTakeMargin + warmKeySafety)` | A warm key handed out is still releasable after the host fetches it; the default pool TTL passes `mgmt.New`'s own check. |
+| `mgmt.DefaultDeviceDeleteDelay` (`mgmt/devicedelete_default.go`), `hostd.DefaultKillTombstone` (`hostd/timing_defaults.go`) | 8 s, 12 s | `DefaultDeviceDeleteDelay < DefaultKillTombstone` | #489: the killed node's tombstone answers `object_killed` only while its device exists. |
+| `mgmt.DefaultDOFailoverInterval` (`mgmt/dofailover.go`) | 5 s | none | Bounds how soon after a lease expires a replicated workload is moved; the move itself waits for the lease. |

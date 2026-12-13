@@ -47,7 +47,7 @@ const (
 	// DefaultWarmKeys is the warm-key pool cap (tw-mgmt -warm-keys).
 	DefaultWarmKeys = 5
 	// DefaultReapInterval is the reaper interval (tw-mgmt -reap-interval).
-	DefaultReapInterval = 10 * time.Second
+	DefaultReapInterval = mgmt.DefaultReapInterval
 )
 
 // Options mirrors tw-mgmt's flags, one field per flag (see cmd/tw-mgmt).
@@ -414,7 +414,7 @@ func Start(ctx context.Context, o Options) (rt *Runtime, err error) {
 		rt.cleanups = append(rt.cleanups, func() { os.Remove(sock) })
 		log.Info("host token", "file", o.HostTokenFile, "rotated", o.RotateHostToken)
 		api.Listeners = append(api.Listeners, "unix:"+o.Socket)
-		serve("unix", ln, mgmt.LocalHandler(rt.handler, token))
+		serve("unix", ln, mgmt.LocalHandler(rt.withMetrics(rt.handler), token)) // metrics.go: GET /metrics too
 	}
 	if ts != nil {
 		lc, err := ts.LocalClient()

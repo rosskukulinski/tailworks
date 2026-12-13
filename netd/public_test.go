@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -52,6 +53,8 @@ type pubEnv struct {
 
 	// up, when set (in newPubEnv's mod), replaces upstream.
 	up http.Handler
+	// logger, when set (in mod), is the registry's host log.
+	logger *slog.Logger
 }
 
 const pubID = "pub1"
@@ -78,6 +81,7 @@ func newPubEnv(t *testing.T, opts netd.PublicOptions, mod func(*pubEnv)) *pubEnv
 		PublicListen:     e.listen,
 		OnPublicRequest:  func(r netd.PublicRequestRecord) { e.recs <- r },
 		OnPublicRejected: func(s netd.PublicRejectSummary) { e.rejs <- s },
+		Logger:           e.logger,
 	}
 	e.reg = e.newReg()
 	if opts.DeliverTo == "" {

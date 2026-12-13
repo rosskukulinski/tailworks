@@ -1348,7 +1348,7 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 put a tw backup back (tailworks stopped)
 
 ```text
-tw restore: restore a tw backup (or a tw upgrade backup) with tailworks stopped: the current state is kept in <state>/backups first, then the restore fence moves every lease epoch past any handed out since the backup
+tw restore: restore a tw backup (or a tw upgrade backup) with tailworks stopped: the current state is kept in <state>/backups first, then the restore fence moves every lease epoch past any handed out since the backup; on a joined host it puts the backup's Durable Object storage and R2 bytes back (no fence: mgmt's store is on the mgmt machine)
 
 usage: tw restore <backup-dir> [--yes]
 

@@ -59,7 +59,7 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 500 · cli. **When:** `tw backup` could not copy the store, custody, `tw.json`, a Durable Object database or an R2 blob (a full disk, an unreadable file); nothing is left in `--out`. **Fix:** free space or fix the permission it names, then `tw backup` again.
 
 ### bad_bundle
-400 · mgmt. **When:** a deploy bundle has no `tailworks.jsonc`, or neither `tailnet.tags` nor `tailnet.objects`. **Fix:** add `"tailnet": { "tags": ["tag:tw-wl-<name>"] }` to `tailworks.jsonc` (`tw init` templates show the shape).
+400 · mgmt. **When:** a deploy bundle is gzip-compressed (a bundle is a plain tar, which is what `tw deploy` uploads; hosts can't unpack a gzipped one), has no `tailworks.jsonc`, or neither `tailnet.tags` nor `tailnet.objects`. **Fix:** upload the tar uncompressed; add `"tailnet": { "tags": ["tag:tw-wl-<name>"] }` to `tailworks.jsonc` (`tw init` templates show the shape).
 
 ### bad_cursor
 400 · mgmt. **When:** a `cursor` query parameter does not decode. **Fix:** pass `nextCursor` from the previous page unchanged, with the same filters.

@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import net from "node:net";
 import util from "node:util";
-import { getCaller, requireCaller, CallerError, fetch as twFetch, dispatcher, installGlobalDispatcher, enforceEgress } from "@tailworks/node";
+import { getCaller, getCron, requireCaller, CallerError, fetch as twFetch, dispatcher, installGlobalDispatcher, enforceEgress } from "@tailworks/node";
 // The /net sandbox probe must use the UNPATCHED connect (enforceEgress
 // tunnels raw connects through the proxy; the probe measures the OS
 // sandbox). net.connect() itself goes through Socket.prototype.connect, so
@@ -41,6 +41,11 @@ async function egress(mode, url) {
   return { status: r.status, twError: r.headers.get("tw-error"), body: await r.text() };
 }
 
+// node.crons runs (getCron-verified) and the requests to a cron path
+// that weren't a cron run.
+const cronRuns = [];
+let cronRefused = 0;
+
 http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
   try {
@@ -51,6 +56,16 @@ http.createServer(async (req, res) => {
         return json(res, 200, { claims, greeting: process.env.PROBE_GREETING });
       }
       case "/maybe": return json(res, 200, { caller: getCaller(req) });
+      case "/cron/tick": {
+        const run = getCron(req);
+        if (!run) {
+          cronRefused++;
+          return json(res, 401, { error: "not a cron run" });
+        }
+        cronRuns.push({ ...run, method: req.method, userAgent: req.headers["user-agent"] });
+        return json(res, u.searchParams.get("fail") ? 500 : 200, { ok: true });
+      }
+      case "/cron/runs": return json(res, 200, { runs: cronRuns, refused: cronRefused });
       case "/egress": return json(res, 200, await egress(u.searchParams.get("mode") ?? "sdk", u.searchParams.get("url")));
       case "/proc": return json(res, 200, { pid: process.pid, rss: process.memoryUsage().rss, uptimeMs: Math.round(process.uptime() * 1000),
         env: Object.keys(process.env).filter((k) => k.startsWith("TW_") || k.endsWith("PROXY") || k.endsWith("proxy")).sort() });

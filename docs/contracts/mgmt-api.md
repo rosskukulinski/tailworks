@@ -1207,10 +1207,10 @@ Deploys of a workload bundle to a host.
 
 `CreateDeployment` · role **admin\|tenant:deploy** · audited: yes
 
-mgmt reads `tailworks.jsonc` from the bundle (a tar, optionally gzipped;
-the `tailworks.jsonc` at its root, the one hosts read; a tar hosts
-refuse to unpack, such as one with an escaping path or a symlink, is
-`400 bad_bundle`): `tailnet.tags` (the `_workload` entry
+mgmt reads `tailworks.jsonc` from the bundle (a plain tar, never
+gzipped; the `tailworks.jsonc` at its root, the one hosts read; a tar
+hosts refuse to unpack, such as a gzipped one or one with an escaping
+path or a symlink, is `400 bad_bundle`): `tailnet.tags` (the `_workload` entry
 node), `tailnet.objects.<Class>.{tags, ttl, node}`,
 `tailnet.spawn.{maxLive ≤ 64, maxDepth ≤ 3}`, `tailnet.connects`,
 `tier`, `runtime`, `placement.{mode, targets, aggregate}` (or
@@ -1334,7 +1334,7 @@ Hosts fetch the bundle named by `Assignment.bundleURL`. Only the lease holder (o
 
 | Status | Body | Description |
 |---|---|---|
-| 200 | string (binary) | The bundle bytes (tar, optionally gzipped) exactly as uploaded. |
+| 200 | string (binary) | The bundle bytes (a plain tar) exactly as uploaded. |
 | 403 | `Error` | The caller is authenticated but lacks the role, or a host acts outside its own records/namespaces. |
 | 404 | `Error` | No such resource (or none the caller may see). |
 | default | `Error` | Unexpected error. The body is always the typed catalog shape; `Tw-Error` carries the code. |
@@ -4067,7 +4067,7 @@ A host's copy of a workload's Durable Object storage, last written at lease epoc
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `bundle` | string | yes | tar (optionally gzipped) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`. |
+| `bundle` | string | yes | Plain tar (never gzipped: a gzipped upload is `400 bad_bundle`) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`. |
 | `containerImages` | `ContainerImages` | no | Images `tw deploy` built and pushed, by class: `{"<Class>": {"image": ref, "images": {name: ref}}}` with `tw.local/<tenantID>/<repo>@sha256:…` refs (an index when built for several arches). They replace the class's Dockerfile `image` / `images` entries; every ref is then pinned like any other. |
 | `forceTakeover` | boolean | no | Confirm that the workload's current host, which has stopped heartbeating, is gone for good, so a stateful workload may move off it (ADR-028 §3). Without it such a move is refused with `takeover_unconfirmed`. Audited (`takeoverFrom`, `forced`). With `replace`, it also confirms moving a stateful workload off a live host (its DO storage stays there). Not needed when the workload's DO storage is replicated to a bucket (`doReplication` `replicated`) and the new host uses the same bucket: such a move is audited with `doReplicated` (docs/do-replication.md). With it, placement may also pick a host without the bucket, where the objects start empty. |
 | `host` | string | no | Pin a host. |

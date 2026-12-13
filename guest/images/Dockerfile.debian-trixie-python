@@ -6,7 +6,7 @@
 # Both bases are pinned by digest (issue #890). Dependabot (.github/dependabot.yml,
 # docker) moves a digest when its tag moves; build-sandbox-images.sh reads the
 # shim donor's ref from this file for the arm64 alias, so a pin lives here only.
-FROM docker.io/cloudflare/sandbox:1.0.3@sha256:fc1740c3cba26461f0ab1771287c84018ab2cca43a70ebb823087c85d780aaec AS sandbox-tools
+FROM docker.io/cloudflare/sandbox:1.0.1@sha256:e796e813de8213fb062bba279ddeddbf61277389a2cc7b3e4620075a9188843b AS sandbox-tools
 
 FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates && rm -rf /var/lib/apt/lists/*

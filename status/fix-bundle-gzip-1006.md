@@ -58,4 +58,62 @@ format everywhere; mgmt refuses a gzipped upload at deploy.
 
 ## Tests
 
-(filled in below with the commands run and their result tails)
+Go 1.27.5, macOS arm64. The unit tests and the strict seed run were run on
+the working tree that became commit 05e8b222 (same content); `make lint`
+and `make test-pg` on that commit. Verbatim tails:
+
+`make lint` (api-check, compat-check, changes-check, gofmt, go vet,
+staticcheck, govulncheck, check-secrets):
+
+```
+check-secrets-test: ok (11 fixtures)
+check-secrets: ok
+### make lint exit=0
+```
+
+`go test -count=1 ./mgmt/ ./hostd/bundle/ ./cmd/tw/ ./hostd/mgmtapi/...`:
+
+```
+ok  	github.com/rosskukulinski/tailworks/mgmt	21.099s
+ok  	github.com/rosskukulinski/tailworks/hostd/bundle	0.321s
+ok  	github.com/rosskukulinski/tailworks/cmd/tw	19.743s
+ok  	github.com/rosskukulinski/tailworks/hostd/mgmtapi	0.146s
+?   	github.com/rosskukulinski/tailworks/hostd/mgmtapi/v1	[no test files]
+```
+
+`TW_FUZZ_STRICT=1 go test -count=1 -run '^FuzzBundleTar$' ./mgmt/`:
+
+```
+ok  	github.com/rosskukulinski/tailworks/mgmt	0.277s
+```
+
+Before the fix the same command failed on `seed#1` and the committed
+`gzipped-1006` seed (`hostd's Unpack refuses this tar (bundle: unexpected
+EOF) but mgmt reads a config out of it (#1006, gzip)`); the #1005 gates
+already passed, so nothing else kept the SKIP line in `scripts/fuzz.sh`.
+
+`TW_FUZZ_STRICT=1 go test -run '^$' -fuzz '^FuzzBundleTar$' -fuzztime=45s -parallel 2 ./mgmt/`
+(a short real campaign, since the nightly fuzz run now includes this
+target; the flat exec rate is CPU contention with lint and test-pg running
+alongside):
+
+```
+fuzz: elapsed: 46s, execs: 31946 (0/sec), new interesting: 1 (total: 15)
+PASS
+ok  	github.com/rosskukulinski/tailworks/mgmt	46.507s
+```
+
+No new corpus file.
+
+`TW_TEST_PG_NAME=tw-test-pg-1006 make test-pg`:
+
+```
+ok  	github.com/rosskukulinski/tailworks/mgmt	124.424s
+full log: /tmp/tw-test-pg-1006.log
+### make test-pg exit=0
+```
+
+Skipped: `make e2e-compat` (needs `$(TS_CREDS)/tailnet1_api.env`, a real
+tailnet; the bundle `tw deploy` uploads is unchanged, so nothing it covers
+moved). `make api-lint` (Redocly, not part of `make lint`) reports 5
+errors and 1 warning, the same 5 and 1 as on origin/master's spec.

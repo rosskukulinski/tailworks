@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/rosskukulinski/tailworks/master/schema/tailworks.schema.json",
   "tailnet": {
-    // the lock service's node: clients call http://locks/locks/<name>/acquire
+    // the lock service's node: clients call http://<lock workload>/locks/<name>/acquire
     "tags": ["tag:tw-wl-locks"],
     "objects": {
       // one object (and tailnet node) per lock name: `tw ls` lists them,

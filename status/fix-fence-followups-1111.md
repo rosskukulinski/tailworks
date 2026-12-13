@@ -1,4 +1,4 @@
-Last update: 2026-12-13 PT. #1111: a killed node's tombstone or linger ends before h.mu on the paths that know the node first; a second end waits for the close under way (netd); dropStaleObject's kill lingers.
+Last update: 2026-12-13 PT. #1111: a killed node's tombstone or linger ends before h.mu on the paths that know the node first; a second end waits for the close under way (netd); dropStaleObject's kill lingers and leaves a node ID a newer object owns.
 
 # fix-fence-followups-1111
 
@@ -47,9 +47,23 @@ fence's linger, #1101) closes that node first, synchronously: about
   practice after its ID secret changed). mgmt's object IDs end in an HMAC
   of the identity, and `netdIDFor` keeps that part, so another object ID
   is another node ID and state dir; a new object on a pool node has the
-  pool node's own ID. The one way the new object can share old's ID is
-  older than this change and not changed by it (Found, not fixed). Kills
-  that delete the device are unchanged.
+  pool node's own ID. The one way the new object can share old's ID now
+  has a guard (next item). Kills that delete the device are unchanged.
+
+- `dropStaleObject` no longer touches a node ID that a newer object owns.
+  This bug is older than this branch:
+  - Reconfirm runs only for a non-live object. But `retryNode`, which
+    doesn't check `h.creating`, can restart old's node during the
+    reconfirm.
+  - If old is then killed and mgmt makes the identity again under the same
+    ID, `create` replaces old with a newer object on the same node ID.
+  - `killLocal` leaves `o.live` set, so `dropStaleObject(old)` took its
+    live branch. It killed the newer object's node by that ID and removed
+    its state dir.
+
+  The fix: `dropStaleObject` reads `h.byNetd` under the same `h.mu` hold
+  as `live`. When another object owns the node ID, it calls netd for
+  neither the `Kill` nor `RemoveState`, and logs at Info.
 
 ## Tests
 
@@ -71,14 +85,21 @@ New tests:
     lost): ... i/o timeout".
   - With it, the caller is reset 0.62 to 0.68 s after the kill (12 or 13
     RSTs lost).
+- `TestDropStaleObjectLeavesNewerNodeOfSameID` (`hostd/lingerend_internal_test.go`):
+  `killLocal` leaves old live and killed. Creating the identity again
+  under the same ID replaces old with a newer object (`h.objects` and
+  `h.byNetd` point at it) on a live node. Then the test calls
+  `dropStaleObject(old)`. The newer object's node must still be ready,
+  with its state dir in place.
+  - Without the guard it fails: "dropStaleObject(old) reached the newer
+    object's node: killed".
 - `TestEndLingerWaitsForCloseUnderWay` (`netd/tombstone_end_wait_test.go`):
   holds a killed node's close open and ends the tombstone from `EndLinger`
   and `Create` at once. Neither may return before the close.
   - Without the netd change it fails: "Create returned while the other
     call still closed the old node".
 
-Commands, on the final tree (`bd834f65`, which includes `origin/master`
-at `8322c027`):
+Commands, on `bd834f65` (which includes `origin/master` at `8322c027`):
 
 - `go test -race -count=1 ./hostd/ ./netd/ -run 'Fence|Kill|Tombstone|Stale|Linger'`:
   ok (hostd 10.8 s, netd 19.7 s). 31 tests passed, none skipped (after
@@ -99,20 +120,18 @@ at `8322c027`):
 - `make changes-check`: "ok (no upgrade-relevant paths changed)", so the
   branch has no `changes/` fragment.
 
+After the guard commit (`cd936524`), `origin/master` had not moved, so
+there was nothing to merge:
+
+- `go test -race -count=1 ./hostd/ ./netd/ -run 'Fence|Kill|Tombstone|Stale|Linger'`:
+  ok (hostd 12.9 s, netd 19.9 s). 32 tests passed, none skipped.
+- `go test -race -count=3 -run TestDropStaleObjectLeavesNewerNodeOfSameID ./hostd/`:
+  3/3.
+- `go test -race -count=1 ./hostd/ -run 'Reconfirm|Rejoin|Purge|Public|Pool|Rejected|Retry'`:
+  ok. This includes every reconfirm test that reaches `dropStaleObject`
+  (`TestReconfirmPurgedObject`, `TestRejoinReconfirmPurged`, ...).
+- `make lint`: exit 0.
+- `go test -race -count=1 ./hostd/` (the whole package): ok, 226 s.
+
 Skipped: none of AGENTS.md's other suites apply. mgmt is unchanged, and
 nothing is upgrade-relevant.
-
-## Found, not fixed
-
-- `dropStaleObject`'s live branch is narrow. Reconfirm runs only for a
-  non-live object, so old is live when it gets dropped only if
-  `retryNode`, which doesn't check `h.creating`, restarted it during the
-  reconfirm. Then, if old is also killed in that window and mgmt makes
-  the identity again under the same ID, `create` replaces old. Because
-  `killLocal` leaves `o.live` set, `dropStaleObject` takes the kill branch,
-  and its kill hits the new node by its ID.
-  - This is older than this change. The linger doesn't change the outcome,
-    and without a live old the branch is `RemoveState`, which netd refuses
-    for a live node.
-  - A guard would close it: skip the netd calls when `h.byNetd[old.NetdID]`
-    is another object.

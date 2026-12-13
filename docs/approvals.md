@@ -80,6 +80,9 @@ move](locks.md). So when the workload moves (`tw deploy --replace
   instances, and their pending approvals, carry on
   ([#577](https://github.com/rosskukulinski/tailworks/issues/577)). While
   the workload is undeployed its pending approvals aren't listed.
+  `tw undeploy --purge-storage` deletes the storage, and the pending
+  approvals go with it
+  ([#834](https://github.com/rosskukulinski/tailworks/issues/834)).
 - Not supported: `script_name` (another Worker's Workflow; call that
   workload over the tailnet) and `schedules` (use `triggers.crons` and
   create the instance in `scheduled()`). Both are refused at deploy.

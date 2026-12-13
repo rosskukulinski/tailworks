@@ -497,6 +497,50 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         default: { $ref: "#/components/responses/Error" }
 
+  /v1/tenants/{id}/workloads/{workload}/storage:
+    parameters:
+      - $ref: "#/components/parameters/tenantID"
+      - $ref: "#/components/parameters/workloadName"
+    delete:
+      tags: [tenants, deployments]
+      operationId: PurgeWorkloadStorage
+      summary: Delete a stopped workload's Durable Object storage (`tw undeploy --purge-storage`)
+      description: |
+        Issue #834. An undeploy keeps a workload's Durable Object storage on
+        its host, so a deploy again there resumes it (#577). This deletes
+        it, and nothing else: every host a deployment of the workload ran
+        on is asked, at its next heartbeat (`purgeDOStorage`), to delete
+        its `do/`, `do.img` and `do.epoch` and, with DO replication, the
+        workload's data in the bucket. A host that is offline gets it when
+        it comes back, unless the workload has been deployed again by then
+        (its old copy is then stale for the new run, and deleted as such).
+        Deployment history, stores, queues and secrets stay; `DELETE
+        /v1/tenants/{id}/workloads/{workload}` (forget) removes those too.
+        Can't be undone.
+
+        `409 workload_running` while the workload's latest deployment is
+        running, a deploy holds its lease, or a live object of it remains
+        (undeploy it first); `404 unknown_workload` when the tenant has no
+        deployment of it. A deploy of the workload waits until the live
+        hosts have deleted the storage (`409 storage_purging` if they
+        don't within 20 s). Audited (`kind: workload_storage_purge`).
+      x-tw-role: admin|tenant:deploy
+      x-tw-audit: true
+      parameters:
+        - name: reason
+          in: query
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Queued; the hosts delete the storage at their next heartbeat.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkloadStoragePurged" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        default: { $ref: "#/components/responses/Error" }
+
   /v1/tenants/{id}/workloads/{workload}/logs:
     parameters:
       - $ref: "#/components/parameters/tenantID"
@@ -4883,8 +4927,9 @@ components:
         | `identity_conflict` | 409 | object ID collision across identities |
         | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
         | `superseded` | 409 | undeploy of a non-latest deployment |
-        | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+        | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
         | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
+        | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
         | `tenant_has_live_objects` | 409 | tenant delete without `force` |
         | `host_holds_leases` | 409 | host delete without `drain` |
         | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -5008,6 +5053,7 @@ components:
         - public_name_owned
         - public_name_in_use
         - unknown_workload
+        - storage_purging
         - workload_purging
         - workload_running
         - audit_key_required
@@ -5405,6 +5451,24 @@ components:
           type: array
           description: The hosts asked to delete the workload's local state (every host a deployment ran on).
           items: { type: string }
+    WorkloadStoragePurged:
+      type: object
+      description: What `DELETE /v1/tenants/{id}/workloads/{workload}/storage` queued.
+      required: [workload, hosts]
+      properties:
+        workload: { type: string }
+        hosts:
+          type: array
+          description: The hosts asked to delete the workload's DO storage (every host a deployment ran on).
+          items: { type: string }
+    DOStorageCopy:
+      type: object
+      description: A host's copy of a workload's Durable Object storage, last written at lease epoch `epoch` (its `do.epoch`).
+      required: [tenantID, workload, epoch]
+      properties:
+        tenantID: { type: string }
+        workload: { type: string }
+        epoch: { type: integer, format: int64 }
     WorkloadPurge:
       type: object
       description: A forgotten workload whose local state a host must remove.
@@ -5967,6 +6031,17 @@ components:
           type: array
           description: Forgotten workloads (from `purgeWorkloads`) whose local state this host has removed.
           items: { $ref: "#/components/schemas/WorkloadPurge" }
+        purgedDOStorage:
+          type: array
+          description: Workloads (from `purgeDOStorage`) whose Durable Object storage this host has deleted.
+          items: { $ref: "#/components/schemas/WorkloadPurge" }
+        doStorage:
+          type: array
+          description: |
+            Issue #834: this host's copies of the Durable Object storage of
+            workloads not assigned to it (sent every few minutes, not every
+            heartbeat). mgmt answers with the stale ones (`staleDOStorage`).
+          items: { $ref: "#/components/schemas/DOStorageCopy" }
       additionalProperties: false
     HostStatusResponse:
       type: object
@@ -5990,6 +6065,22 @@ components:
             and the workload's DO replication data in the bucket; repeated
             until the host reports them in `purgedWorkloads`.
           items: { $ref: "#/components/schemas/WorkloadPurge" }
+        purgeDOStorage:
+          type: array
+          description: |
+            Workloads (`tw undeploy --purge-storage`) whose Durable Object
+            storage this host must delete (`do/`, `do.img`, `do.epoch`, and
+            the workload's DO replication data in the bucket); repeated
+            until the host reports them in `purgedDOStorage`.
+          items: { $ref: "#/components/schemas/WorkloadPurge" }
+        staleDOStorage:
+          type: array
+          description: |
+            Of the copies the host reported in `doStorage`, the ones that can
+            never be served again: the workload's lease went to another host
+            after the copy's epoch (#565). The host deletes each one that is
+            still not assigned to it and still at that epoch.
+          items: { $ref: "#/components/schemas/DOStorageCopy" }
     HostDeleteResult:
       type: object
       required: [hostID, killed, leasesReleased]
@@ -6626,6 +6717,7 @@ components:
         `deploy`,
         `undeploy`,
         `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
+        `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`),
         `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
         `create`,
         `mint`,
@@ -6719,6 +6811,7 @@ components:
         - deploy
         - undeploy
         - workload_forget
+        - workload_storage_purge
         - rollback
         - create
         - mint

@@ -489,6 +489,13 @@ open:
   `409 host_workloads_unmoved`.
 - **Pre-replication local DO data stays local** (Gap 5).
 
+**Amendment (#834, local copies).** A replicated workload's local copy on
+a host its lease has left is a cache: the host deletes it (stale-copy
+cleanup, `mgmt/dostoragepurge.go`) and leaves the bucket alone, since the
+objects restore from the bucket wherever they run next. `tw undeploy
+--purge-storage` deletes the local copies and the workload's prefix in
+the bucket.
+
 ## Recommendation for #38
 
 **Build on this, not on snapshot compaction of the D1 journal.** Use

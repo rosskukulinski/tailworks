@@ -2,8 +2,10 @@
 
 Every tailworks doc, by who you are and by what you need. The guides in this
 directory ship in the CLI: `tw docs ls`, `tw docs search <words>`,
-`tw docs show <doc>[#<anchor>]`. The API contract (`contracts/`) and the
-design records (`design/`) don't; read them here on GitHub.
+`tw docs show <doc>[#<anchor>]`; `tw docs show quick-start` prints the quick
+start and `tw docs show README` the repository README. The API contract
+(`contracts/`) and the design records (`design/`) don't; read them here on
+GitHub.
 
 ## Start here by role
 

@@ -78,7 +78,7 @@ by its Date line: number it when it merges, or close it.
 | [044](044-platform-stores.md) | Platform-owned SQLite Durable Objects with a fenced journal in mgmt back storage bindings | 2026-11-15 | Accepted |
 | [045](045-observability.md) | Structured request logs, Prometheus metrics and OTLP traces, built from workerd tail events and tailworks' own hops | 2026-11-15 | Accepted (phase 1; phases 2 and 3 not built) |
 | [046](046-deploy-rollback.md) | Deployment history and rollback as a new deploy of a stored bundle; data moves forward only, secrets are not versioned | 2026-11-15 | Accepted |
-| [047](047-approval-notifications.md) | Tenant notification webhooks, starting with `approval_requested` | 2026-11-15 | Accepted |
+| [047](047-approval-notifications.md) | Tenant notification webhooks, starting with `approval_requested` | 2026-11-15 | Amended (2026-12-13, #878): a webhook reaches public and tailnet addresses only, unless the operator allows a network (`-webhook-allow`) |
 | [048](048-deploy-preview.md) | A preview is a workload of its own next to the workload; promote deploys its bundle to the workload | 2026-11-15 | Accepted |
 | [049](049-worker-internet-egress.md) | Workers have internet egress by default, from the host's network through netd's SSRF guard; `tailnet.egress.internet` turns it off or limits it, for Workers and containers alike | 2026-11-21 | Accepted |
 | [050](050-static-assets.md) | wrangler `assets` are served by a generated router Worker in front of the app, from files in the bundle, with `_redirects`, `_headers` and assets-only projects | 2026-11-23 | Accepted |

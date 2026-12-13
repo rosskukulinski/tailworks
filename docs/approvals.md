@@ -265,9 +265,21 @@ within seconds of the wait starting:
 - **Your own notifier** (email, paging, routing per app): point the
   webhook at it and read the JSON. A tailnet name (`http://notifier/hook`),
   a `*.ts.net` name or a `100.x` address is dialed over mgmt's tailnet
-  node; anything else over the tailworks host's network. Loopback and link-local
-  addresses are refused. Add a credential with
+  node, and must resolve to a tailnet node other than mgmt's own; anything
+  else over the tailworks host's network, where by default only public
+  addresses are reached: loopback, private (RFC 1918, ULA), link-local,
+  CGNAT and the mgmt machine's own addresses are refused before any
+  connection, so a tenant can't use mgmt to probe the operator's network
+  (`tw notify test` then says `refused by policy`). A notifier on the
+  operator's LAN needs the operator's say-so: `tw up --webhook-allow
+  192.168.1.0/24` (tw-mgmt `-webhook-allow`; CIDRs or addresses,
+  comma-separated, saved in tw.json), and the webhook names it by IP or by
+  a dotted name (`http://notifier.lan/hook`; a one-label name is looked up
+  as a tailnet name). Redirects are never followed. Add a credential with
   `--header authorization` (read from stdin, never shown again).
+- `tw notify test` reports one of three outcomes: delivered (with the HTTP
+  status), `refused by policy`, or `unreachable` (any DNS, connection, TLS
+  or timeout failure); the detail is in mgmt's log, for the operator.
 - Each request has the header `Tw-Event: approval_requested`. Delivery is
   tried 3 times; a final failure is in the audit log
   (`notification_failed`), and the approval stays listed.

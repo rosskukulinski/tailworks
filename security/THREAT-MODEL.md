@@ -9,6 +9,8 @@ Revised: 2026-11-17 (follow-up to #121): the macOS process tier matches the
 strict Seatbelt profile at master adae38b (#171).
 Revised: 2026-11-24 (#333): §3.1 on side channels inside a workload's
 process; the §5 MAC-key claim holds against JavaScript only.
+Revised: 2026-12-13 (#878): B10 covers mgmt's webhook egress, its guard
+and what `notifications/test` tells a tenant.
 
 Companions: [`docs/security-model.md`](../docs/security-model.md) (the
 user-facing model; where this file and that one disagree, fix both),
@@ -138,10 +140,38 @@ code wins.
   matches what mgmt holds: a compromised mgmt can order an upgrade but
   can't sign a release. `tw upgrade --allow-unsigned` is the operator's
   explicit override for a build they made ([upgrading.md](../docs/upgrading.md)).
-- **B10 mgmt → host (push API).** mgmt pushes kills, assignments, path
-  probes and upgrade orders to `POST /v1/push/*` on the host. On the
-  tailnet the push API admits only mgmt's node (`tag:tw-mgmt`, pinned at
-  start; `hostd/pushauth.go`).
+- **B10 mgmt → host (push API) and mgmt → network (webhooks).** mgmt
+  pushes kills, assignments, path probes and upgrade orders to `POST
+  /v1/push/*` on the host. On the tailnet the push API admits only mgmt's
+  node (`tag:tw-mgmt`, pinned at start; `hostd/pushauth.go`). mgmt's
+  other outbound connection is a tenant's notification webhook
+  (ADR-047): a tenant admin with `deploy` picks the URL, mgmt POSTs a
+  fixed JSON event to it with headers of the tenant's choice (minus
+  `Tw-Event` and `User-Agent`), and `POST …/notifications/test` reports
+  the outcome at once. Unguarded, that is a proxy and a port scanner into
+  the mgmt machine (loopback, its interface addresses), its LAN (RFC
+  1918, ULA), cloud metadata (link-local) and mgmt's own API on its
+  tailnet node, whose caller would be mgmt itself (#878). Held by
+  `mgmt/webhook_dial.go`: a webhook reaches a public address over the
+  host's network, or a tailnet address that is not mgmt's own node over
+  mgmt's node; everything else is refused before any connection, on the
+  address actually dialled (the name is resolved first, every answer
+  checked, a name with one refused answer refused whole, the checked
+  addresses dialled, and the dialer's `Control` checks again; the host
+  side uses netd's `publicip` classifier, B11's, plus the machine's own
+  addresses). A tailnet name is resolved by mgmt's node's own resolver,
+  because tsnet's dial would otherwise fall back to host DNS and the host
+  network for a name MagicDNS doesn't know. Redirects are never followed.
+  The operator's `-webhook-allow` CIDRs re-enable networks on the host
+  side (a notifier on the LAN); mgmt's own tailnet addresses never. The
+  test's answer and the audit record say only `refused by policy`,
+  `unreachable` or the webhook's HTTP status; the transport error goes to
+  mgmt's log. **Residual:** a tailnet peer of mgmt's node is dialled as
+  `tag:tw-mgmt`, so a tenant admin can send that fixed POST to any
+  tailnet node mgmt's grants reach and learn, from the status or from how
+  long the test takes, whether something answers there; the public
+  internet can be probed the same way, as from anywhere. The timing of
+  `unreachable` (connection refused vs. timeout) is not equalised.
 - **B11 Workload → internet (egress).** On by default
   (ADR-049); `tailnet.egress.internet` turns it off or
   limits it, and `tw-hostd -worker-internet=off` turns it off per host.

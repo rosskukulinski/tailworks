@@ -46,10 +46,11 @@ func (s *webhookSink) count() int {
 	return len(s.got)
 }
 
-func allowLoopbackNotify(t *testing.T) {
-	oldL, oldB := notifyAllowLoopback, notifyBackoff
-	notifyAllowLoopback, notifyBackoff = true, []time.Duration{time.Millisecond}
-	t.Cleanup(func() { notifyAllowLoopback, notifyBackoff = oldL, oldB })
+// shortNotifyBackoff makes retries immediate (not for parallel tests).
+func shortNotifyBackoff(t *testing.T) {
+	old := notifyBackoff
+	notifyBackoff = []time.Duration{time.Millisecond}
+	t.Cleanup(func() { notifyBackoff = old })
 }
 
 // TestNotificationsConfig (ADR-047): PUT/GET/DELETE of
@@ -107,8 +108,8 @@ func TestNotificationsConfig(t *testing.T) {
 // record POSTs one event with the deep link and the tailworks approve command;
 // a failing webhook is retried and then audited, without the secret path.
 func TestApprovalRequestedNotification(t *testing.T) {
-	allowLoopbackNotify(t)
-	e := newTestEnv(t)
+	shortNotifyBackoff(t)
+	e := newTestEnvWith(t, allowLoopbackWebhooks) // the sink is on 127.0.0.1
 	tn := v1Tenant(t, e, "t.ts.net", nil)
 	e.m.SetConsoleURL(SelfInfo{DNSName: "tw-mgmt.t.ts.net.", HTTPS: true}.ConsoleURL())
 	sink, srv := newSink(t)
@@ -166,14 +167,15 @@ func TestApprovalRequestedNotification(t *testing.T) {
 	assertNoValue(t, e, "s3cret")
 }
 
-// TestNotifyDialPolicy: loopback and link-local targets are refused on the
-// host's network; tailnet names go over the tailnet dialer.
+// TestNotifyDialPolicy: loopback, link-local and private targets are
+// refused on the host's network with one coarse message (the full policy:
+// webhook_dial_test.go, #878); tailnet names go over the tailnet dialer.
 func TestNotifyDialPolicy(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t)
-	for _, u := range []string{"http://127.0.0.1:9/x", "http://169.254.169.254/latest", "http://[::1]:9/"} {
+	for _, u := range []string{"http://127.0.0.1:9/x", "http://169.254.169.254/latest", "http://[::1]:9/", "http://10.1.2.3/x", "http://[fd00::1]/x"} {
 		res := e.m.deliver(context.Background(), Webhook{URL: u}, NotificationEvent{Event: "test"})
-		if res.Delivered || !strings.Contains(res.Error, "not allowed") {
+		if res.Delivered || res.Error != webhookRefused || !strings.Contains(res.detail, "refused by policy") {
 			t.Fatalf("%s: %+v", u, res)
 		}
 	}

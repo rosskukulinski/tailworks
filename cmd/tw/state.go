@@ -118,6 +118,12 @@ type Config struct {
 	// (tw-hostd -worker-internet); empty = direct.
 	WorkerInternet string `json:"workerInternet,omitempty"`
 
+	// WebhookAllow (up_webhookallow.go): the networks tenants' notification
+	// webhooks may reach although mgmt refuses them by default, as
+	// tw-mgmt -webhook-allow takes them ("192.168.1.0/24,10.0.0.7/32");
+	// empty = none.
+	WebhookAllow string `json:"webhookAllow,omitempty"`
+
 	// Replicated DO storage (up_dobucket.go; empty = local disk): the
 	// bucket, its endpoint and region, and the path of its credentials file.
 	DOBucket            string `json:"doBucket,omitempty"`

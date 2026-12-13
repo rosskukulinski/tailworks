@@ -1,9 +1,10 @@
 # ADR-047: tenant notification webhooks, starting with `approval_requested`
 
 **Date:** 2026-11-15
-**Status:** Accepted (2026-11-16, built on master after v0.2.0: `tw notify`;
-results in `status/approver-ux-issue-50.md`). Drafted as
-`ADR-approval-notifications`.
+**Status:** Amended (2026-12-13, issue #878: the egress policy in §5 and
+the coarse outcome in §6). Accepted 2026-11-16, built on master after
+v0.2.0: `tw notify`; results in `status/approver-ux-issue-50.md`. Drafted
+as `ADR-approval-notifications`.
 **Updated 2026-12-09 (issue #533):** the CLI lists waiting approvals with
 `tw approve` (no instance); the old list command is a hidden alias.
 Builds on ADR-040 (Workflows and approvals) and ADR-045 (the
@@ -67,14 +68,30 @@ tenant's OTLP export, whose custody pattern it reuses).
    grants. Header `Tw-Event` names the event.
 5. **Egress from mgmt.** mgmt dials the URL itself: a one-label name, a
    `*.ts.net` name or a Tailscale address over its tailnet node; anything
-   else over the host's network. Loopback, link-local and unspecified
-   addresses are refused (no reaching the host's own services or a cloud
-   metadata endpoint), redirects are not followed, and each attempt has a
-   10 s timeout.
+   else over the host's network. Amended 2026-12-13 (#878): the tenant
+   admin picks the URL and the test reports the outcome, so mgmt must not
+   be a proxy or a port scanner into the operator's network. On the host's
+   network only public addresses are reached by default: loopback,
+   private (RFC 1918, ULA), link-local (cloud metadata), CGNAT and
+   reserved ranges (netd's `publicip` classifier, the same as B11's) and
+   the mgmt machine's own addresses are refused before any connection, on
+   the address actually dialled (the name is resolved, every answer
+   checked, a name with one refused answer refused whole, and the checked
+   addresses dialled). A tailnet name is resolved by mgmt's own node
+   (tsnet's dial would otherwise fall back to host DNS and the host's
+   network for a name MagicDNS doesn't know) and must resolve to a tailnet
+   address other than mgmt's own node, whose API would otherwise see mgmt
+   itself as the caller. The operator re-enables networks on the host
+   side with `tw-mgmt -webhook-allow` (`tw up --webhook-allow`); mgmt's
+   own node never. Redirects are not followed, and each attempt has a
+   10 s timeout. `mgmt/webhook_dial.go`.
 6. **Delivery.** 3 attempts (2 s and 8 s apart). A final failure is
    audited (`notification_failed`, with the origin and the error, never
    the URL). Sets, deletes and tests are audited (`notification_put`,
-   `notification_delete`, `notification_test`).
+   `notification_delete`, `notification_test`). The error a tenant sees,
+   in the test's answer and in the audit record, is coarse (#878):
+   `refused by policy`, `unreachable`, or the webhook's HTTP status; the
+   transport's error (an address, a DNS or TLS error) goes to mgmt's log.
 
 **Consequences.**
 
@@ -89,3 +106,7 @@ tenant's OTLP export, whose custody pattern it reuses).
   recipe), or in the receiving chat tool.
 - Email is not sent directly: point the webhook at a mail-sending service's
   HTTP endpoint, or send from the Workflow.
+- Since #878, a notifier on the operator's LAN or on the mgmt machine
+  needs the operator's allowlist (`tw up --webhook-allow <cidr>`); a
+  tenant can't make mgmt probe the operator's network, and `tw notify
+  test` tells a tenant only refused by policy, unreachable or the status.

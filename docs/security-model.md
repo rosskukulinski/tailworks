@@ -409,6 +409,15 @@ is `429 rate_limited` ([limits.md](limits.md#management-api)).
   the OS sandbox confines TCP (see the table above). Containers' internet
   egress uses the same guard and the same setting
   ([containers.md](containers.md)).
+- **mgmt's own egress: notification webhooks.** A tenant admin picks the
+  webhook URL ([approvals.md](approvals.md#notifications-a-webhook-per-tenant)),
+  so mgmt holds itself to the same guard: on the mgmt machine's network a
+  webhook reaches public addresses only (loopback, private, link-local,
+  CGNAT and the machine's own addresses are refused before any connection,
+  on the address actually dialled), and a tailnet name must resolve to a
+  tailnet node other than mgmt's own. `tw notify test` says only `refused
+  by policy`, `unreachable` or the HTTP status. The operator allows a LAN
+  notifier with `tw up --webhook-allow <cidr>`.
 
 ## Trust boundaries
 

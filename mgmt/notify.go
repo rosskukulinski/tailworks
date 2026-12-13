@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -27,7 +26,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -54,10 +52,6 @@ const (
 
 // notifyBackoff is the wait before each retry (tests shorten it).
 var notifyBackoff = []time.Duration{2 * time.Second, 8 * time.Second}
-
-// notifyAllowLoopback lets tests deliver to an httptest server on
-// 127.0.0.1. In production loopback and link-local targets are refused.
-var notifyAllowLoopback = false
 
 // notifyReservedHeaders are set by mgmt itself.
 var notifyReservedHeaders = map[string]bool{
@@ -384,7 +378,7 @@ func (m *Mgmt) sendAsync(tenantID string, ev NotificationEvent) {
 		if err != nil || e.Webhook == nil || !slices.Contains(e.Webhook.Events, ev.Event) {
 			return
 		}
-		var last string
+		var last NotifyResult
 		for attempt := 0; attempt < notifyMaxRetries; attempt++ {
 			if attempt > 0 {
 				wait := notifyBackoff[min(attempt-1, len(notifyBackoff)-1)]
@@ -399,19 +393,24 @@ func (m *Mgmt) sendAsync(tenantID string, ev NotificationEvent) {
 			if res.Delivered {
 				return
 			}
-			last = res.Error
+			last = res
 		}
-		m.log.Warn("notification not delivered", "tenant", tenantID, "event", ev.Event, "webhook", urlOrigin(e.Webhook.URL), "err", last)
+		m.log.Warn("notification not delivered", "tenant", tenantID, "event", ev.Event, "webhook", urlOrigin(e.Webhook.URL), "err", last.Error, "detail", last.detail)
 		m.audit(ctx, AuditRecord{TenantID: tenantID, Kind: "notification_failed"},
-			map[string]any{"event": ev.Event, "origin": urlOrigin(e.Webhook.URL), "workload": ev.Workload, "instance": ev.Instance, "error": last})
+			map[string]any{"event": ev.Event, "origin": urlOrigin(e.Webhook.URL), "workload": ev.Workload, "instance": ev.Instance, "error": last.Error})
 	}()
 }
 
-// NotifyResult is one delivery attempt.
+// NotifyResult is one delivery attempt. Error is one of three things:
+// webhookRefused, webhookUnreachable or the webhook's HTTP status
+// (webhook_dial.go), so a tenant's test is not a port scanner.
 type NotifyResult struct {
 	Delivered bool   `json:"delivered"`
 	Status    int    `json:"status,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// detail is the transport's error (an address, a DNS or TLS error) for
+	// mgmt's log; never returned or audited.
+	detail string
 }
 
 // TestNotifications sends one test event now.
@@ -429,12 +428,18 @@ func (m *Mgmt) TestNotifications(ctx context.Context, tenantID, by string) (Noti
 	ev := NotificationEvent{Event: EventTest, TenantID: tenantID, SentAt: m.now().UTC(), Link: ApprovalLink(m.consoleURL(), tenantID, "")}
 	ev.Text = "tw test notification for tenant " + tenantID + ". Approvals: " + ev.Link
 	res := m.deliver(ctx, *e.Webhook, ev)
+	if !res.Delivered {
+		// The operator's view; the tenant gets res.Error only.
+		m.log.Info("test notification not delivered", "tenant", tenantID, "webhook", urlOrigin(e.Webhook.URL), "err", res.Error, "detail", res.detail)
+	}
 	m.audit(ctx, AuditRecord{TenantID: tenantID, Kind: "notification_test", ActingFor: by},
 		map[string]any{"origin": urlOrigin(e.Webhook.URL), "delivered": res.Delivered, "status": res.Status, "error": res.Error, "by": by})
 	return res, nil
 }
 
-// deliver POSTs ev once. Errors never carry the URL (its path is secret).
+// deliver POSTs ev once, under the egress policy (webhook_dial.go).
+// Errors never carry the URL (its path is secret); the result's Error is
+// coarse and the transport's error goes to detail, for the log.
 func (m *Mgmt) deliver(ctx context.Context, h Webhook, ev NotificationEvent) NotifyResult {
 	body, _ := json.Marshal(ev)
 	ctx, cancel := context.WithTimeout(ctx, notifyTimeout)
@@ -449,18 +454,23 @@ func (m *Mgmt) deliver(ctx context.Context, h Webhook, ev NotificationEvent) Not
 	for k, v := range h.Headers {
 		req.Header.Set(k, v)
 	}
-	res, err := m.notifyClient(req.URL).Do(req)
+	res, err := m.webhooks.client().Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
 			err = ue.Err // without the URL
 		}
-		return NotifyResult{Error: err.Error()}
+		out := NotifyResult{Error: webhookUnreachable, detail: err.Error()}
+		if errors.Is(err, errWebhookRefused) {
+			out.Error = webhookRefused
+		}
+		return out
 	}
 	io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 	res.Body.Close()
 	if res.StatusCode/100 != 2 {
-		return NotifyResult{Status: res.StatusCode, Error: "webhook answered " + res.Status}
+		// The code only: the reason phrase is the webhook server's text.
+		return NotifyResult{Status: res.StatusCode, Error: fmt.Sprintf("webhook answered HTTP %d", res.StatusCode)}
 	}
 	return NotifyResult{Delivered: true, Status: res.StatusCode}
 }
@@ -485,34 +495,6 @@ func onTailnet(host string) bool {
 	}
 	h := strings.TrimSuffix(strings.ToLower(host), ".")
 	return !strings.Contains(h, ".") || strings.HasSuffix(h, ".ts.net")
-}
-
-// notifyClient dials target's host over the tailnet (Config.TailnetDial)
-// or the host's network, never following redirects, and refusing loopback,
-// link-local and unspecified addresses on the host's network.
-func (m *Mgmt) notifyClient(target *url.URL) *http.Client {
-	var dial func(ctx context.Context, network, addr string) (net.Conn, error)
-	if onTailnet(target.Hostname()) && m.cfg.TailnetDial != nil {
-		dial = m.cfg.TailnetDial
-	} else {
-		d := &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
-			ap, err := netip.ParseAddrPort(address)
-			if err != nil {
-				return err
-			}
-			ip := ap.Addr().Unmap()
-			if ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || (ip.IsLoopback() && !notifyAllowLoopback) {
-				return fmt.Errorf("webhook address %s is not allowed (loopback or link-local)", ip)
-			}
-			return nil
-		}}
-		dial = d.DialContext
-	}
-	return &http.Client{
-		Transport:     &http.Transport{DialContext: dial, Proxy: nil, DisableKeepAlives: true, TLSHandshakeTimeout: notifyTimeout},
-		Timeout:       notifyTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
 }
 
 // ---- /v1 handlers ----

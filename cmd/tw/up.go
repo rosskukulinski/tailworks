@@ -124,6 +124,7 @@ func cmdUp(args []string) error {
 	addRemovedUpFlags(f)
 	retention := addRetentionFlags(f) // up_retention.go
 	workerInet := addWorkerInternetFlag(f)
+	webhookAllow := addWebhookAllowFlag(f) // up_webhookallow.go
 	siblings := f.Bool("allow-sibling-egress", false, "dial other objects on this host over WireGuard (a hairpin) instead of netd's in-process hop (tests)")
 	warmKeys := f.Int("warm-keys", mgmtd.DefaultWarmKeys, "pre-minted single-use keys kept per (tenant, tag set), so a new object skips the key-API call; sized from the recent create rate, capped here (0 = off)")
 	poolNodes := f.Int("pool-nodes", hostdrun.DefaultPoolNodes, "pre-joined nodes kept per hot class (a create here in the last hour), so a new object is renamed onto one (~0.2 s) instead of joining a new node; each is a device (0 = off)")
@@ -487,6 +488,9 @@ func cmdUp(args []string) error {
 		return err
 	}
 	if err := saveWorkerInternet(&s.Cfg, *workerInet); err != nil {
+		return err
+	}
+	if err := saveWebhookAllow(&s.Cfg, *webhookAllow); err != nil { // up_webhookallow.go
 		return err
 	}
 	if err := doBucketF.save(&s.Cfg); err != nil {
@@ -963,8 +967,9 @@ func cmdSupervise(args []string) error {
 	margs := []string{mgmtBin, "-state-dir", filepath.Join(s.Dir, "mgmt"), "-device-delete-delay", s.Cfg.DeviceDeleteDelay}
 	margs = append(margs, s.Cfg.identityMgmtArgs()...)
 	margs = append(margs, s.Cfg.storeMgmtArgs()...)
-	margs = append(margs, s.Cfg.retentionMgmtArgs()...) // up_retention.go
-	margs = append(margs, "-revoke-warm-keys-on-exit")  // tw down leaves no preauthorized key in custody (#158)
+	margs = append(margs, s.Cfg.retentionMgmtArgs()...)    // up_retention.go
+	margs = append(margs, s.Cfg.webhookAllowMgmtArgs()...) // up_webhookallow.go
+	margs = append(margs, "-revoke-warm-keys-on-exit")     // tw down leaves no preauthorized key in custody (#158)
 	if s.Cfg.LocalDev {
 		// RT-03: a fresh per-host token on every mgmt start (tw up, a
 		// supervisor/systemd restart). hostd re-reads the file when it
@@ -1165,6 +1170,7 @@ func superviseSingle(s *state, logf func(string, ...any)) error {
 	}
 	s.Cfg.storeOptions(&mo)         // up_store.go
 	s.Cfg.retentionSingle(&mo, nil) // up_retention.go
+	s.Cfg.webhookAllowSingle(&mo)   // up_webhookallow.go
 	s.Cfg.identitySingle(&mo, nil)  // up_identity.go
 	if !s.Cfg.PortMapping {
 		netd.DisablePortMapping() // process-wide: before mgmt's node exists

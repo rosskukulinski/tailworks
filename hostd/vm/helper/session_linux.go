@@ -47,9 +47,12 @@ type session struct {
 
 	stopOnce sync.Once
 	cleaned  sync.Once
-	volOnce  sync.Once
 	stopped  bool
 	quota    int // the cpu.max quota (per 100 ms) the VM runs under
+
+	// volMu guards vol and volReleased (volpublish_linux.go).
+	volMu       sync.Mutex
+	volReleased bool
 
 	// forBase: started with StartRequest.Base (baseguard_linux.go).
 	forBase bool
@@ -153,7 +156,7 @@ func (s *Server) start(c *net.UnixConn, uid int, req *helperapi.StartRequest, fd
 	if err := os.MkdirAll(sess.chroot, 0o700); err != nil {
 		return nil, resp, nil, err
 	}
-	if err := os.Chown(sess.chroot, sess.jailID, sess.jailID); err != nil {
+	if err := os.Lchown(sess.chroot, sess.jailID, sess.jailID); err != nil {
 		return nil, resp, nil, err
 	}
 	for i, p := range []struct {
@@ -196,7 +199,7 @@ func (s *Server) start(c *net.UnixConn, uid int, req *helperapi.StartRequest, fd
 		return nil, resp, nil, err
 	}
 	out = append(out, vsFD)
-	os.Chown(vsPath, sess.jailID, sess.jailID)
+	os.Lchown(vsPath, sess.jailID, sess.jailID)
 	os.Chmod(vsPath, 0o600)
 	// Container guests: the image (read-only, bind-mounted when the jail
 	// uid may read it) and a scratch disk made here, owned by the jail uid
@@ -224,17 +227,18 @@ func (s *Server) start(c *net.UnixConn, uid int, req *helperapi.StartRequest, fd
 		if err != nil {
 			return nil, resp, nil, err
 		}
-		sess.vol = a
+		sess.publishVol(a) // nothing has run as the jail uid yet: always published
 		resp.VolumeNew = a.formatted
 		var st unix.Stat_t
 		if err := unix.Stat(a.mapper, &st); err != nil {
 			return nil, resp, nil, err
 		}
-		node := filepath.Join(sess.chroot, "vol")
-		if err := unix.Mknod(node, unix.S_IFBLK|0o600, int(st.Rdev)); err != nil {
+		if err := unix.Mknod(filepath.Join(sess.chroot, "vol"), unix.S_IFBLK|0o600, int(st.Rdev)); err != nil {
 			return nil, resp, nil, fmt.Errorf("mknod volume: %w", err)
 		}
-		os.Chown(node, sess.jailID, sess.jailID)
+		if err := chownJailNode(sess.chroot, "vol", sess.jailID, sess.jailID, uint64(st.Rdev)); err != nil {
+			return nil, resp, nil, err
+		}
 		tm["volume"] = ms(time.Since(vt))
 		tm["volume_done"] = ms(time.Since(t0))
 		log.Info("volume attached", "volume", req.Volume.Name, "epoch", req.Volume.Epoch, "formatted", a.formatted, "ms", tm["volume"])
@@ -267,11 +271,13 @@ func (s *Server) start(c *net.UnixConn, uid int, req *helperapi.StartRequest, fd
 			return nil, resp, nil, err
 		}
 		err = f.Truncate(1 << 20)
+		if err == nil {
+			err = f.Chown(sess.jailID, sess.jailID) // the open file, never the path
+		}
 		f.Close()
 		if err != nil {
 			return nil, resp, nil, err
 		}
-		os.Chown(p, sess.jailID, sess.jailID)
 		sess.slot2 = true
 	}
 
@@ -317,11 +323,12 @@ func (s *Server) start(c *net.UnixConn, uid int, req *helperapi.StartRequest, fd
 		sess.cmd.Wait()
 		close(exited)
 	}()
-	apiSock := filepath.Join(sess.chroot, "api.sock")
+	// Firecracker's API socket is the VMM's, in its chroot: dialled through
+	// the checked inode, never the path (jailpath_linux.go).
 	sess.api = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", apiSock)
+		return dialJailSock(ctx, sess.chroot, "api.sock", sess.jailID)
 	}}}
-	if err := waitSock(apiSock, exited, 10*time.Second); err != nil {
+	if err := sess.waitSock(exited, 10*time.Second); err != nil {
 		sess.kill()
 		<-exited
 		return nil, resp, nil, err
@@ -451,10 +458,11 @@ func (sess *session) place(f *os.File, name string, forceCopy bool) error {
 	return nil
 }
 
-func waitSock(p string, exited <-chan struct{}, d time.Duration) error {
+// waitSock waits for Firecracker to bind and accept on its API socket.
+func (sess *session) waitSock(exited <-chan struct{}, d time.Duration) error {
 	deadline := time.Now().Add(d)
 	for {
-		if c, err := net.Dial("unix", p); err == nil {
+		if c, err := dialJailSock(context.Background(), sess.chroot, "api.sock", sess.jailID); err == nil {
 			c.Close()
 			return nil
 		}
@@ -532,13 +540,11 @@ func (sess *session) wait(exited <-chan struct{}) {
 // releaseVolume closes the dm-crypt mapping and loop device and drops the
 // image's lock (idempotent).
 func (sess *session) releaseVolume() {
-	sess.volOnce.Do(func() {
-		if sess.vol != nil {
-			if err := sess.s.vols.release(sess.vol); err != nil {
-				sess.s.log.Warn("volume release", "vm", sess.id, "err", err)
-			}
+	if a := sess.takeVol(); a != nil {
+		if err := sess.s.vols.release(a); err != nil {
+			sess.s.log.Warn("volume release", "vm", sess.id, "err", err)
 		}
-	})
+	}
 }
 
 // cleanup releases the volume, mounts, netns, jail and cgroup (idempotent).
@@ -581,16 +587,22 @@ func (sess *session) attach(f *os.File, req *helperapi.Volume) (resp helperapi.R
 	if err != nil {
 		return resp, err
 	}
-	sess.vol = a // released in cleanup() from here on
+	if !sess.publishVol(a) { // released in cleanup() from here on
+		// The VMM exited while the volume was being opened: the exit path
+		// has run and would never see it.
+		sess.s.vols.release(a)
+		return resp, errors.New("the VM exited while its volume was being attached")
+	}
 	var st unix.Stat_t
 	if err := unix.Stat(a.mapper, &st); err != nil {
 		return resp, err
 	}
-	node := filepath.Join(sess.chroot, "vol")
-	if err := unix.Mknod(node, unix.S_IFBLK|0o600, int(st.Rdev)); err != nil {
+	if err := unix.Mknod(filepath.Join(sess.chroot, "vol"), unix.S_IFBLK|0o600, int(st.Rdev)); err != nil {
 		return resp, fmt.Errorf("mknod volume: %w", err)
 	}
-	os.Chown(node, sess.jailID, sess.jailID)
+	if err := chownJailNode(sess.chroot, "vol", sess.jailID, sess.jailID, uint64(st.Rdev)); err != nil {
+		return resp, err
+	}
 	open := ms(time.Since(t0))
 	if err := sess.call("PATCH", "/drives/do", map[string]any{"drive_id": "do", "path_on_host": "/vol"}); err != nil {
 		return resp, err
@@ -642,24 +654,34 @@ func (sess *session) snapshotBase(dir string) (*base, map[string]float64, error)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, nil, err
 	}
+	ok := false
+	defer func() {
+		if !ok {
+			os.RemoveAll(dir)
+		}
+	}()
 	b := &base{dir: dir, state: filepath.Join(dir, "state"), mem: filepath.Join(dir, "mem"), config: filepath.Join(dir, "config.tar"), hugePages: sess.hp}
+	// The VMM wrote the snapshot in its chroot, where it can put anything
+	// at a name. Each file is moved out of its reach first (a rename
+	// follows nothing), then opened as what it must be, a regular file of
+	// the jail uid with one link, and made root's (jailpath_linux.go).
 	for src, dst := range map[string]string{"base.snap": b.state, "base.mem": b.mem} {
 		if err := os.Rename(filepath.Join(sess.chroot, src), dst); err != nil {
 			return nil, nil, err
 		}
+		if err := claimJailFile(dir, filepath.Base(dst), sess.jailID); err != nil {
+			return nil, nil, err
+		}
 	}
-	cf, err := os.Open(filepath.Join(sess.chroot, "config.tar"))
+	cfd, err := openJailFile(sess.chroot, "config.tar", sess.jailID)
 	if err != nil {
 		return nil, nil, err
 	}
+	cf := os.NewFile(uintptr(cfd), "config.tar")
 	err = copyFile(cf, b.config, 0, 0)
 	cf.Close()
 	if err != nil {
 		return nil, nil, err
-	}
-	for _, p := range []string{b.state, b.mem, b.config} {
-		os.Chown(p, 0, 0)
-		os.Chmod(p, 0o600)
 	}
 	tm["files"] = ms(time.Since(t0))
 	if b.nonzero, err = nonzeroPages(b.mem); err != nil {
@@ -671,6 +693,7 @@ func (sess *session) snapshotBase(dir string) (*base, map[string]float64, error)
 	}
 	tm["nonzero_4k_pages"] = float64(nz)
 	tm["total"] = ms(time.Since(t0))
+	ok = true
 	return b, tm, nil
 }
 
@@ -689,7 +712,7 @@ func (sess *session) memdump() (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	return unix.Open(filepath.Join(sess.chroot, "mem"), unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	return openJailFile(sess.chroot, "mem", sess.jailID)
 }
 
 // lowerCPU lowers the VM's cpu.max quota (never raises it: a client can

@@ -525,6 +525,7 @@ operator console) and the local socket are not limited.
 | Request rate per tailnet caller (WhoIs node; not hosts), then `rate_limited` | 100 requests/s, bursts of 200 | `tw-mgmt -api-rps` (-1: off) | `mgmt/ratelimit.go:DefaultAPIRPS` |
 | Request rate per host | 1000 requests/s, bursts of 2000 | `tw-mgmt -api-host-rps` (-1: off) | `mgmt/ratelimit.go:DefaultAPIHostRPS` |
 | Concurrent requests from non-host tailnet callers, all together (hosts are not counted) | 256, then `rate_limited` | `tw-mgmt -api-inflight` (-1: off) | `mgmt/ratelimit.go:DefaultAPIInFlight` |
+| Concurrent requests from one non-host tailnet caller (WhoIs node): its share of the pool above | the pool divided by 4 (64 of the default 256), then `rate_limited` | `tw-mgmt -api-inflight-per-caller` (0: the pool divided by 4; -1: off) | `mgmt/inflight_fair.go:DefaultAPIInFlightShare` |
 | List page | default 50, at most 500 | `limit` query parameter | `mgmt/page.go:PageDefaultLimit`, `mgmt/page.go:PageMaxLimit` |
 | D1 SQL body | 8 MiB | no | `mgmt/d1.go:D1BodyLimit` |
 | Upgrade artifact upload | 2 GiB | no | `mgmt/v1_upgrades.go:maxArtifactBytes` |

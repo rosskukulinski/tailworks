@@ -984,8 +984,6 @@ func (a *v1api) CreateObject(w http.ResponseWriter, r *http.Request) {
 	if req.TraceID == "" {
 		req.TraceID = r.Header.Get("Tw-Trace-ID")
 	}
-	if p := principalOf(r.Context()); p.Kind == "host" {
-	}
 	// A killed identity answers 410 with its tombstone.
 	if req.Namespace != "" && req.ObjectName != "" {
 		wl := req.Workload
@@ -1555,9 +1553,9 @@ func (s *Server) roleGate(roles map[string]string, mux *http.ServeMux) http.Hand
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		if p.Kind == "host" && p.HostID != "" && strings.HasPrefix(pattern[strings.Index(pattern, " ")+1:], "/v1/hosts/{id}") {
-			// /v1/hosts/{id}[/...]: the id is the third path element.
-			if parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/"), "/", 4); len(parts) >= 3 && parts[2] != p.HostID {
-				writeErr(w, r, errf(403, "forbidden", "host %s may not act as host %s", p.HostID, parts[2]))
+			// /v1/hosts/{id}[/...]: the id the mux will bind (pathparams.go).
+			if id, ok := pathParam(r, pattern, "id"); !ok || id != p.HostID {
+				writeErr(w, r, errf(403, "forbidden", "host %s may not act as host %s", p.HostID, clipParam(id)))
 				return
 			}
 		}

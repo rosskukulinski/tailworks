@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 )
@@ -243,12 +242,8 @@ func (s *Server) tenantGate(w http.ResponseWriter, r *http.Request, p Principal,
 	switch {
 	case path == tenantPathPrefix || strings.HasPrefix(path, tenantPathPrefix+"/"):
 		// mux.Handler resolved the pattern without binding it, so read the
-		// segment the mux will bind: split the escaped path (an encoded
-		// "/" stays inside its segment), then unescape.
-		tenant := ""
-		if parts := strings.SplitN(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/", 4); len(parts) >= 3 {
-			tenant, _ = url.PathUnescape(parts[2])
-		}
+		// segment the mux will bind (pathparams.go).
+		tenant, _ := pathParam(r, pattern, "id")
 		if !p.tenantAllows(tenant, action) {
 			writeErr(w, r, tenantForbidden(p, tenant, action))
 			return r, false

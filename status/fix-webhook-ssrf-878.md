@@ -1,4 +1,4 @@
-Last update: 2026-12-13 09:38 PT. Webhook egress policy (issue #878): private, link-local and host-own destinations refused by default; operator allowlist; tailnet targets through mgmt's node only; coarse `notifications/test`.
+Last update: 2026-12-13 10:20 PT. Revised on review: option (b) only (master's error detail for allowed destinations, one message for a refusal; the coarse outcome is gone), and tailnet names under the node's MagicDNS suffix.
 
 # fix-webhook-ssrf-878: webhook delivery is no longer a proxy into the operator's network
 
@@ -7,13 +7,15 @@ Issue [#878](https://github.com/rosskukulinski/tailworks/issues/878)
 Decision (maintainer, 2026-12-13): option (b): refuse RFC 1918, ULA,
 loopback, link-local and the host's own addresses by default, with an
 operator allowlist (a tw-mgmt flag and a `tw up` setting), and document
-the probe surface in THREAT-MODEL under B10. The branch also coarsens
-the `notifications/test` outcome (option (c)'s extra), done by the first
-agent at the lead's request.
+the probe surface in THREAT-MODEL under B10. The first version also
+coarsened the `notifications/test` outcome (option (c)'s extra); the
+review dropped it (2026-12-13): a tenant keeps master's detail for a
+destination the policy allows, and only a refusal is one message.
 
 Two agents: the first wrote the change (commit `6c706b36`) and was cut
 off before verifying it; the second reviewed it, closed the tailnet-path
-gaps below and ran the suites.
+gaps below, ran the suites, and then made the review's two changes (no
+coarse outcome; names under the node's MagicDNS suffix).
 
 ## What's built
 
@@ -34,10 +36,12 @@ gaps below and ran the suites.
     is never dialled here (a name outside the tailnet that resolves to
     one), allowlist or not: the machine's own Tailscale client would
     carry it, as the machine.
-  - Tailnet (one-label name, `*.ts.net`, a tailnet address): resolved by
-    mgmt's node's own resolver, every answer must be a tailnet address,
-    and the connection goes through the node's netstack only. Refused:
-    mgmt's own node and this machine's own addresses.
+  - Tailnet (one-label name, `*.ts.net`, a name under the node's MagicDNS
+    suffix, `Config.TailnetDNSSuffix`, e.g. a Headscale `base_domain`, or
+    a tailnet address): resolved by mgmt's node's own resolver, every
+    answer must be a tailnet address, and the connection goes through the
+    node's netstack only. Refused: mgmt's own node and this machine's own
+    addresses.
   - mgmt's own node (`Config.TailnetSelf`, read at each delivery to a
     tailnet address): its addresses, AllowedIPs and the VIPs of the
     Tailscale Services it hosts (the `service-host` capability), which is
@@ -51,18 +55,21 @@ gaps below and ran the suites.
   node's side. `tailnetResolver` (LocalAPI `dns-query`, A and AAAA; a
   one-label name gets the MagicDNS suffix), `tailnetSelf` (node status),
   `tailnetOnlyDial` (`NetstackDialTCP` from the node's `tsdial.Dialer`).
-  mgmtd wires them with one call next to `TailnetDial`.
+  mgmtd wires them with one call next to `TailnetDial`, which also sets
+  `Config.TailnetDNSSuffix` (the node's MagicDNS suffix).
 - Operator opt-in: `tw-mgmt -webhook-allow <cidr,...>` (`mgmt.Config.
   WebhookAllow`, `mgmtd.Options.WebhookAllow`) and `tw up
   --webhook-allow` (`cmd/tw/up_webhookallow.go`: saved in tw.json as
   `webhookAllow`, kept by a later `tw up`, passed to mgmt in both
   layouts, refused by `tw up --join`; group "Isolation and egress").
-- `notifications/test` (and the `notification_test` /
-  `notification_failed` audit records) say one of three things: `refused
-  by policy: …`, `unreachable`, or `webhook answered HTTP <status>` (with
-  `status`). The transport's error goes to mgmt's log only
-  (`NotifyResult.detail`, unexported).
-- Docs: ADR-047 amended (§5, §6, a consequence; index row), THREAT-MODEL
+- A refusal answers one message, `refused by policy: …`
+  (`webhookRefused`), in `notifications/test` and in the
+  `notification_test` / `notification_failed` audit records, whatever the
+  name resolved to; the address and the reason go to mgmt's log only
+  (`NotifyResult.detail`, unexported). Any other failure is reported as
+  on master: the transport's error without the URL, or `webhook answered
+  <status line>` (with `status`).
+- Docs: ADR-047 amended (§5, a consequence; index row), THREAT-MODEL
   B10 (now "mgmt → host (push API) and mgmt → network (webhooks)", with
   the residual), `docs/security-model.md` Egress bullet,
   `docs/approvals.md`, the API description of PUT and POST …/test (`make
@@ -113,13 +120,23 @@ else on the host's network. So:
   allowlist: one label means a tailnet name, which must resolve to a
   tailnet node. LAN notifiers are named by IP or by a dotted name.
 - A webhook to a tailnet address that no peer answers for now times out
-  (netstack) instead of failing fast on the host's network: `unreachable`
-  after the 10 s attempt timeout.
-- Residual (documented, B10): a tailnet peer of mgmt's node is dialled as
-  `tag:tw-mgmt` with a fixed JSON POST and tenant-chosen headers; the
-  status, and how long the test takes, still say whether something
-  answers there. That includes hosts' push port (the event body is no
-  push order). Not in the decision's scope.
+  (netstack) instead of failing fast on the host's network: the tenant
+  sees the timeout after the 10 s attempt timeout.
+- Option (b) only (review, 2026-12-13): the coarse outcome (option (c)'s
+  extra, in the first version) is dropped, so a tenant sees how an
+  allowed destination failed, as on master. A refusal stays one message:
+  the refusal is new in (b), and it must not say what the name resolved
+  to.
+- Names under the node's MagicDNS suffix are tailnet names (review,
+  2026-12-13): on Headscale, `notifier.<base_domain>` went to the host's
+  resolver and a 100.x answer was refused as a tailnet address on the
+  host's network. The bare suffix itself is not a tailnet name.
+- Residual (documented in B10, accepted by the decision): for an allowed
+  destination (the public internet, or a tailnet peer of mgmt's node,
+  dialled as `tag:tw-mgmt` with a fixed JSON POST and tenant-chosen
+  headers), `notifications/test` reports the status, the transport's
+  error and the timing. That includes hosts' push port (the event body
+  is no push order).
 
 ## Tests
 
@@ -208,6 +225,4 @@ new webhook tests that dial a loopback sink. The runs above had none.
 
 ## Gaps and next steps
 
-- Equalising the timing of `unreachable` (connection refused vs. timeout)
-  would need a fixed-delay answer; not done.
 - `tw status` / `tw doctor` don't show the allowlist yet (tw.json has it).

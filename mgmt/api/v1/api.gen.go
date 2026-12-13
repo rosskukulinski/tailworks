@@ -3374,7 +3374,7 @@ type NotificationEventKind string
 type NotificationTestResult struct {
 	Delivered bool `json:"delivered"`
 
-	// Error Coarse: `refused by policy…`, `unreachable` or `webhook answered HTTP <status>`.
+	// Error `refused by policy…` for a destination the egress policy refuses (one message); otherwise the transport's error or `webhook answered <HTTP status>`.
 	Error *string `json:"error,omitempty"`
 
 	// Status The webhook's HTTP status, when it answered.

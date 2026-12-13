@@ -434,9 +434,11 @@ is `429 rate_limited` ([limits.md](limits.md#management-api)).
   CGNAT and the machine's own addresses are refused before any connection,
   on the address actually dialled), and a tailnet name must resolve to a
   tailnet node other than mgmt's own, reached through mgmt's node only
-  (never the host's network). `tw notify test` says only `refused by
-  policy`, `unreachable` or the HTTP status. The operator allows a LAN
-  notifier with `tw up --webhook-allow <cidr>`.
+  (never the host's network). A refusal is one message, `refused by
+  policy`, which never says what the name resolved to; for a destination
+  the policy allows, `tw notify test` reports the HTTP status or how the
+  connection failed, as any client would see it. The operator allows a
+  LAN notifier with `tw up --webhook-allow <cidr>`.
 
 ## Trust boundaries
 

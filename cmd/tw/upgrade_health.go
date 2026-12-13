@@ -58,8 +58,13 @@ func listDeployments(s *state) ([]upgradeDeployment, error) {
 }
 
 // snapshotDeployments records the deployments before the upgrade (nil if
-// mgmt doesn't answer: the gate then checks every deployment).
+// mgmt doesn't answer: the gate then checks every deployment). A joined
+// host has no mgmt to ask, and its gate is the host agent's
+// (waitJoinedHealthy).
 func snapshotDeployments(s *state) deploymentsSnapshot {
+	if s.Cfg.joined() {
+		return nil
+	}
 	ds, err := listDeployments(s)
 	if err != nil {
 		return nil

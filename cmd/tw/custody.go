@@ -80,6 +80,9 @@ func cmdCustody(args []string) error {
 		}
 		return fail("not_up", "tw is not set up in "+s.Dir).withFix("tw up")
 	}
+	if s.Cfg.joined() {
+		return errJoinedCustody(s, "tw custody migrate --setec-url "+*setecURL) // custody_joined.go
+	}
 	if s.Cfg.Custody == "setec" {
 		return fail("state_conflict", "this install already keeps its secrets in setec custody ("+s.Cfg.SetecURL+")")
 	}

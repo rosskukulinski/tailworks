@@ -15,8 +15,8 @@ import (
 // upgradeRollbackJoinedFixture is upgradeRollbackFixture's prefix (tw
 // 0.5.0 installed over 0.4.0) with the state dir of a host joined with tw
 // up --join: tw.json in mode joined and no mgmt/. It holds the backup tw
-// upgrade took there before it installed 0.5.0 (backupMgmt: tw.json and
-// an empty mgmt/), and tw.json changed after it.
+// upgrade took there before it installed 0.5.0 (backupMgmt: tw.json alone;
+// before #1098 an empty mgmt/ too), and tw.json changed after it.
 func upgradeRollbackJoinedFixture(t *testing.T) (prefix string, s *state, backup string) {
 	t.Helper()
 	prefix, dir := upgradeRollbackFixture(t)
@@ -273,7 +273,7 @@ func TestUpgradeRollbackJoinedHost(t *testing.T) {
 		}
 
 		// The joined host's backup on the control plane, whether tw
-		// upgrade took it (tw.json and an empty mgmt/) or tw backup did.
+		// upgrade took it (tw.json) or tw backup did.
 		jBackup := filepath.Join(t.TempDir(), "20260101T000000Z-0.4.0")
 		if _, err := backupMgmtTo(ctx, s, jBackup); err != nil {
 			t.Fatal(err)

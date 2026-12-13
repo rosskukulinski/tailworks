@@ -32,7 +32,9 @@ import (
 // Either way the state it replaces is kept first, in
 // <state>/backups/<time>-before-rollback.
 
-const upgradeRollbackHealthTimeout = 3 * time.Minute
+// upgradeRollbackHealthTimeout bounds the previous release's health check
+// (a var: tests shorten it).
+var upgradeRollbackHealthTimeout = 3 * time.Minute
 
 // upgradeRollbackResult is `tw upgrade rollback --json`.
 type upgradeRollbackResult struct {
@@ -183,7 +185,7 @@ func cmdUpgradeRollback(args []string) error {
 		store, gen, err := upgradeRollbackRestore(ctx, s, backup, res.SafetyBackup)
 		if err != nil {
 			return fail("upgrade_failed", "restore "+backup+": "+err.Error()).
-				withFix("tw restore " + res.SafetyBackup + " --yes   (puts the state from before back), then tw up")
+				withFix(upgradeRollbackUndo(s, res.SafetyBackup, "puts the state from before back", "puts the tw.json from before back")...) // upgrade_joined.go
 		}
 		res.Store, res.RestoreGeneration = store, gen
 		say("✓ restore  %s", backup)
@@ -191,7 +193,7 @@ func cmdUpgradeRollback(args []string) error {
 	// 3. The previous release.
 	if out, err := exec.CommandContext(ctx, "sh", filepath.Join(prefix, "install.sh"), "--prefix", prefix, "--rollback", "--force").CombinedOutput(); err != nil {
 		return fail("upgrade_failed", "install.sh --rollback: "+err.Error(), lastLinesOf(string(out), 5)...).
-			withFix("tw restore "+res.SafetyBackup+" --yes   (if the store went back), then tw up", "tw doctor")
+			withFix(append(upgradeRollbackUndo(s, res.SafetyBackup, "if the store went back", "if tw.json went back"), "tw doctor")...)
 	}
 	say("✓ installed tw %s (tw %s kept as %s)", prev, cur, filepath.Join(prefix, "bin.prev"))
 	if res.Store == "postgres" {
@@ -212,11 +214,11 @@ func cmdUpgradeRollback(args []string) error {
 	if wasService || wasRunning {
 		if err := startTw(s, prefix, wasService, wasRunning); err != nil {
 			return fail("upgrade_failed", "rolled back to tw "+prev+", but it didn't start: "+err.Error()).
-				withFix("tw logs --component mgmt   and   tw doctor", "the state before the rollback: "+res.SafetyBackup)
+				withFix(upgradeLogsHint(s)+"   and   tw doctor", "the state before the rollback: "+res.SafetyBackup) // upgrade_joined.go
 		}
 		if err := waitHealthy(s, prev, upgradeRollbackHealthTimeout, prior); err != nil {
 			return fail("upgrade_failed", fmt.Sprintf("rolled back to tw %s, but it did not become healthy (%v)", prev, err)).
-				withFix("tw logs --component mgmt   and   tw doctor", "the state before the rollback: "+res.SafetyBackup)
+				withFix(upgradeLogsHint(s)+"   and   tw doctor", "the state before the rollback: "+res.SafetyBackup)
 		}
 		res.Health = "ok"
 	}

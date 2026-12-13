@@ -947,7 +947,7 @@ func cmdSupervise(args []string) error {
 		return err
 	}
 	defer os.Remove(s.pidFile())
-	for _, d := range []string{s.runDir(), s.hostdRunDir(), filepath.Join(s.Dir, "mgmt"), filepath.Join(s.Dir, "hostd"), s.logDir()} {
+	for _, d := range superviseDirs(s) { // up_join.go: no <state>/mgmt on a joined host
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}

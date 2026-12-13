@@ -44,6 +44,12 @@ import (
 // go back, and nothing of a control plane (no store, no restore fence, no
 // Postgres steps); B re-registers at VERSION.
 //
+// Last, `tw upgrade` on B to a T that doesn't start (#1098), with the
+// empty <state>/mgmt/mgmt.db an older tw restore left on a joined host
+// (#1063): the backup is tw.json alone, the automatic rollback puts it
+// back with no restore fence and leaves that file alone, and B runs
+// VERSION again. B never gets a <state>/mgmt of its own.
+//
 // The host agent trusts only the release keys built into it, so every
 // binary here is built with the run's key in place of the pinned ones
 // (go build -overlay on internal/releasesig/allowed_signers).
@@ -68,7 +74,8 @@ func TestJoinedHostFleetUpgrade(t *testing.T) {
 	}
 	relH := release{Version: hostV, Bins: joinBuildPinnedBins(t, root, hostV, signers), Key: key}.build(t, root, filepath.Join(work, "releases", "h"))
 	catT := []byte(fmt.Sprintf(`[{"version": %q, "date": "2099-01-01", "notes": []}]`, targetV))
-	relT := release{Version: targetV, Bins: joinBuildPinnedBins(t, root, targetV, signers), Key: key, Catalog: catT}.build(t, root, filepath.Join(work, "releases", "t"))
+	binsT := joinBuildPinnedBins(t, root, targetV, signers)
+	relT := release{Version: targetV, Bins: binsT, Key: key, Catalog: catT}.build(t, root, filepath.Join(work, "releases", "t"))
 
 	ctl, err := nettest.StartControl()
 	if err != nil {
@@ -133,6 +140,9 @@ func TestJoinedHostFleetUpgrade(t *testing.T) {
 	}
 	if out := b.must("status"); !strings.Contains(out, "fleet upgrade runs install releases here") {
 		t.Fatalf("tw status on the joined host doesn't say it self-upgrades:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(b.prefix, "mgmt")); err == nil {
+		t.Fatalf("tw up --join created %s: a joined host runs no mgmt (#1098)", filepath.Join(b.prefix, "mgmt"))
 	}
 	joinWaitHost(t, a, "h2")
 	pid := b.supervisorPID()
@@ -224,7 +234,7 @@ func TestJoinedHostFleetUpgrade(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(rb.SafetyBackup, "tw.json")); err != nil {
 		t.Fatalf("the rollback didn't keep tw.json first: %v", err)
 	}
-	for _, p := range []string{filepath.Join(rb.SafetyBackup, "mgmt"), filepath.Join(b.prefix, "mgmt", "mgmt.db")} {
+	for _, p := range []string{filepath.Join(rb.SafetyBackup, "mgmt"), filepath.Join(b.prefix, "mgmt")} {
 		if _, err := os.Stat(p); err == nil {
 			t.Fatalf("the rollback on the joined host wrote %s", p)
 		}
@@ -252,6 +262,61 @@ func TestJoinedHostFleetUpgrade(t *testing.T) {
 		t.Fatalf("tw status on the joined host after tw upgrade rollback: %+v", st)
 	}
 	t.Logf("✓ tw upgrade rollback %s → %s on the joined host, store %s, in %v", targetV, hostV, rb.Store, time.Since(t0).Round(time.Second))
+
+	// tw upgrade on B to a T that doesn't start (#1098), with the empty
+	// mgmt.db an older tw restore left on a joined host (#1063). Before,
+	// the backup copied it and the rollback restored and fenced it, which
+	// failed ("no such table: leases") with B left stopped.
+	relBroken := release{Version: targetV, Bins: binsT, Key: key, BrokenUp: true}.build(t, root, filepath.Join(work, "releases", "t-broken"))
+	leftover := filepath.Join(b.prefix, "mgmt", "mgmt.db")
+	if err := os.MkdirAll(filepath.Dir(leftover), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(leftover, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pid = b.supervisorPID()
+	t0 = time.Now()
+	so, se, err := b.tw("", "upgrade", "--from", relBroken, "--yes", "--json", "--health-timeout", "10s")
+	var ur struct {
+		Upgraded, RolledBack bool
+		Backup               string
+	}
+	json.Unmarshal([]byte(so), &ur)
+	if err == nil || !strings.Contains(se, "upgrade_failed") || !strings.Contains(se, "tw.json restored from") || strings.Contains(se, "rollback failed") ||
+		!strings.Contains(se, "tw logs --component hostd") || !ur.RolledBack || ur.Upgraded {
+		t.Fatalf("tw upgrade on the joined host to a release that doesn't start: %v\nstdout: %s\nstderr: %s", err, so, netd.Redact(se))
+	}
+	if es, _ := os.ReadDir(ur.Backup); len(es) != 1 || es[0].Name() != "tw.json" {
+		t.Fatalf("tw upgrade's backup %s on the joined host holds %v, want tw.json alone", ur.Backup, es)
+	}
+	if es, _ := os.ReadDir(filepath.Dir(leftover)); len(es) != 1 {
+		t.Fatalf("%s after the rollback: %v, want the leftover mgmt.db alone", filepath.Dir(leftover), es)
+	}
+	if fi, err := os.Stat(leftover); err != nil || fi.Size() != 0 {
+		t.Fatalf("the leftover %s after the rollback: %v %v (want it untouched: no restore, no fence)", leftover, fi, err)
+	}
+	if v, pv := b.read("VERSION"), b.read("VERSION.prev"); v != hostV || pv != targetV {
+		t.Fatalf("B after the automatic rollback: VERSION %s, VERSION.prev %s", v, pv)
+	}
+	if v := b.installedVersion(); v != hostV {
+		t.Fatalf("B's tw is %s after the automatic rollback", v)
+	}
+	for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+		st.Healthy, st.Mode = false, ""
+		b.mustJSON(&st, "status")
+		if st.Healthy && st.Mode == "joined" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tw status on the joined host after the automatic rollback: %+v", st)
+		}
+	}
+	if p := b.supervisorPID(); p == 0 || p == pid {
+		t.Fatalf("B's supervisor is pid %d after the automatic rollback (was %d): tw was not restarted", p, pid)
+	}
+	joinWaitHost(t, a, "h2")
+	t.Logf("✓ tw upgrade to a %s that doesn't start rolled back to %s on the joined host (tw.json, no store), in %v", targetV, hostV, time.Since(t0).Round(time.Second))
 }
 
 // joinNextPatch is v with its patch number one higher.

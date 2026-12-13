@@ -54,7 +54,7 @@ func cmdCustodyRotate(f *flags, dryRun bool, setecURL, to string) error {
 		return fail("not_up", "tw is not set up in "+s.Dir).withFix("tw up")
 	}
 	if s.Cfg.joined() {
-		return errJoinedHost(s) // up_join.go
+		return errJoinedCustody(s, "tw custody rotate") // custody_joined.go
 	}
 	if s.Cfg.Custody == "setec" {
 		res := custodyRotateResult{

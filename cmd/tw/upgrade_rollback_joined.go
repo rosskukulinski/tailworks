@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,17 +17,23 @@ import (
 // its tw.json (with the join settings) and, when tw backup took it, hostd/
 // (Durable Object storage and R2 bytes), and nothing else: no
 // <state>/mgmt, no restore fence, no Postgres steps, and "store": "none"
-// in --json. A joined host's backup goes back on a joined host only, and a
-// control plane's never does. Either way tw.json is kept first, in
+// in --json. A joined host's backup goes back on that same host only (its
+// tw.json names the host ID; #1098), and a control plane's never does.
+// Either way tw.json is kept first, in
 // <state>/backups/<time>-before-rollback; the hostd/ data a restore
 // replaces moves there too (restoreHostd).
 
 // upgradeRollbackFitsJoined is upgradeRollbackFits when this machine is a
-// joined host or the backup in dir is one's: each goes only with the other.
+// joined host or the backup in dir is one's: each goes only with the other,
+// and a joined host takes its own backup only, not another host's.
 func upgradeRollbackFitsJoined(s *state, dir string, m backupManifest) error {
 	joined := joinedBackup(dir, m) // backup_joined.go
 	mine := "tw upgrade rollback <backup-dir>   (one of this machine's, in " + filepath.Join(s.Dir, "backups") + ")"
+	host := backupHostID(dir)
 	switch {
+	case joined && s.Cfg.joined() && host != "" && host != s.Cfg.HostID:
+		return fail("bad_request", dir+" is host "+host+"'s backup, and this machine is joined host "+s.Cfg.HostID+": its tw.json would make this machine "+host+" (its host ID and join settings)").
+			withFix("restore it on host "+host+", the machine it was taken on: tw upgrade rollback "+dir+" --yes", "here: "+mine)
 	case joined && s.Cfg.joined():
 		return nil
 	case joined:
@@ -37,6 +44,20 @@ func upgradeRollbackFitsJoined(s *state, dir string, m backupManifest) error {
 	}
 	return fail("bad_request", dir+" is a control-plane backup (store "+m.Store+"), and this machine is a joined host (tw up --join) with no mgmt to restore it into").
 		withFix("a control-plane backup goes back on its mgmt machine (tw upgrade rollback or tw restore there)", "here: "+mine)
+}
+
+// backupHostID is the host ID in the tw.json of the backup in dir: ""
+// when it has none, or one this tw can't read.
+func backupHostID(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "tw.json"))
+	if err != nil {
+		return ""
+	}
+	var c Config
+	if json.Unmarshal(b, &c) != nil {
+		return ""
+	}
+	return c.HostID
 }
 
 // upgradeRollbackNoJoinedBackup is --restore's refusal on a joined host

@@ -58,6 +58,18 @@ var upJoinControlFlags = []string{
 // joined reports whether this machine is a host joined to a remote mgmt.
 func (c Config) joined() bool { return c.Mode == ModeJoined }
 
+// superviseDirs are the dirs the supervisor creates (0700) before it
+// starts anything. A joined host runs no mgmt, so it gets no <state>/mgmt
+// (#1098): nothing there uses one, and an empty one looked like a store to
+// tw upgrade's backup and rollback.
+func superviseDirs(s *state) []string {
+	ds := []string{s.runDir(), s.hostdRunDir()}
+	if !s.Cfg.joined() {
+		ds = append(ds, filepath.Join(s.Dir, "mgmt"))
+	}
+	return append(ds, filepath.Join(s.Dir, "hostd"), s.logDir())
+}
+
 // upJoinFile is what tw up --join reads from a join file.
 type upJoinFile struct {
 	hostID, mgmtURL, controlURL string

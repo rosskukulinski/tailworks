@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/tailscale/hujson"
 )
 
 // ---- smart placement: the mgmt side (ADR-033) ----
@@ -329,7 +327,7 @@ func bundlePlacement(bundle []byte, cfg *TwConfig) {
 		if !ok {
 			continue
 		}
-		std, err := hujson.Standardize(b)
+		std, err := standardJSON(b)
 		if err != nil {
 			continue
 		}

@@ -19,3 +19,15 @@ func bundleFiles(b []byte, names ...string) (map[string][]byte, error) {
 	}
 	return bundle.UnpackSelect(b, func(p string) bool { return want[p] })
 }
+
+// standardJSON is how mgmt parses a bundle's tailworks.jsonc and
+// wrangler.jsonc/.json: hostd's reader, bundle.StandardJSON, so mgmt refuses
+// what hostd refuses. That includes a file over bundle.MaxJSONC or with too
+// many '[' and '{' for a config, refused before hujson parses it. hujson
+// recurses once per nesting level, and a million '[' overflowed the stack:
+// a fatal error that took the whole mgmt process down (#1062). Never hand a
+// bundle file to hujson directly. (A function of its own because the
+// readers' bundle parameter hides the package.)
+func standardJSON(b []byte) ([]byte, error) {
+	return bundle.StandardJSON(b)
+}

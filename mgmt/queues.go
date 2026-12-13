@@ -32,7 +32,6 @@ import (
 
 	"github.com/rosskukulinski/tailworks/internal/queuecfg"
 	v1 "github.com/rosskukulinski/tailworks/mgmt/api/v1"
-	"github.com/tailscale/hujson"
 )
 
 // Queue limits beyond queuecfg's (Cloudflare's per-message and per-batch
@@ -164,7 +163,7 @@ func BundleQueues(bundle []byte) (*queuecfg.Config, error) {
 		if !ok {
 			continue
 		}
-		std, err := hujson.Standardize(b)
+		std, err := standardJSON(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}

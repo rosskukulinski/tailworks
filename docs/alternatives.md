@@ -9,9 +9,10 @@ over this page. "Not stated" means the linked source doesn't say, not that
 the answer is no. If a row is wrong or out of date, please
 [open an issue](https://github.com/rosskukulinski/tailworks/issues).
 
-tailworks is a community project, not affiliated with or endorsed by
-Tailscale Inc. or Cloudflare. The descriptions of their products below come
-from their public pages only.
+tailworks is a personal project by Ross Kukulinski, who leads product at
+Tailscale. It is not a Tailscale product and is not endorsed by Tailscale
+Inc. or Cloudflare. The descriptions of their products below come from
+their public pages only.
 
 ## What tailworks adds to stock workerd
 

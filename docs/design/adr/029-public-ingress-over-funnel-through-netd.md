@@ -199,6 +199,16 @@ the decision above:
     that holds the lease, persisted in `public-creates.json`.
   - **`"node": false` classes:** they are reachable from public requests
     only when they opt into `public.create`.
+- **Deploy preflight (D6), step 3:** not built. No deploy checks the
+  public node's netmap HTTPS and Funnel flags, and there is no
+  `https_required` code. Step 2 still refuses with `funnel_required` when
+  the tenant policy is readable and lacks the `funnel` attribute for
+  `tag:tw-public`. A tailnet without HTTPS certificates, or a public node
+  whose netmap has no `funnel` attribute, deploys: hostd's Funnel listener
+  fails to open, and hostd retries it on every sync while the workload is
+  exposed (`hostd/public.go`). `tw doctor` reports it in the
+  `https_certs`, `funnel_attr` and `public_probe` rows, and
+  `tw deploy --wait-public` times out pointing at those rows.
 - **Scope:** `"runtime": "node"` with `"public"` is refused in v1.
 - **mgmt is never Funnel-capable (Ross, 2026-11-13).** mgmt's node used to
   serve the WIF issuer over Funnel. The issuer now has its own node,

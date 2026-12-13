@@ -25,17 +25,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// miss records an oracle miss: logged by default so the seed run stays
-// green, fatal under TW_FUZZ_STRICT=1 (the audit's convention; the seed
-// under testdata/fuzz documents the open finding).
-func miss(t *testing.T, format string, args ...any) {
-	t.Helper()
-	if os.Getenv("TW_FUZZ_STRICT") != "" {
-		t.Fatalf(format, args...)
-	}
-	t.Logf(format, args...)
-}
-
 // wantStart says whether the helper must accept a start request that
 // arrives with n descriptors, from the constraints in helperapi's
 // documentation and the helper's own: the reason names the first one
@@ -68,6 +57,8 @@ func wantStart(req *helperapi.StartRequest, n int) (ok bool, reason string) {
 		return false, "pids"
 	case req.VolumeSlot && req.Volume != nil:
 		return false, "a volume and a volume slot"
+	case req.Volume != nil && volumeProblem(req.Volume) != "":
+		return false, "a volume with " + volumeProblem(req.Volume)
 	case req.Base && (!req.VolumeSlot || req.Image || req.Restore != ""):
 		return false, "a base that is not a fresh pool VM"
 	case req.Restore != "":
@@ -84,7 +75,8 @@ func wantStart(req *helperapi.StartRequest, n int) (ok bool, reason string) {
 }
 
 // volumeProblem names what is wrong with a volume's fields (what
-// volumes.attach refuses with bad_request), or "".
+// checkVolume refuses with bad_request, in start and in volumes.attach),
+// or "".
 func volumeProblem(v *helperapi.Volume) string {
 	switch {
 	case len(v.Key) != 32:
@@ -114,9 +106,10 @@ func devNullFDs(t *testing.T, n int) []int {
 // up-front checks accept exactly what wantStart accepts; a refusal is
 // bad_request, an acceptance stops at capacity on a server with no slots
 // (no netns, jail or VMM is touched); the descriptors are closed either
-// way. A request whose volume fields are bad passes the up-front checks
-// today (volumes.attach refuses them, after the netns and jail exist):
-// gated, issue #1009.
+// way. The volume's fields are part of the up-front checks since #1016
+// (issue #1009: before it, volumes.attach refused them after the netns and
+// jail existed); the seeds volume-short-key and volume-empty-name keep
+// that covered.
 func FuzzStartRequestValidation(f *testing.F) {
 	const mac = "06:00:ac:10:00:02"
 	// name, mem, vcpus, hugePages, bootArgs, mtu, mac, cid, port, volume, keyLen, volName, epoch, image, scratch, quota, pids, slot, base, restore, nfds
@@ -165,11 +158,6 @@ func FuzzStartRequestValidation(f *testing.F) {
 			t.Fatalf("the helper accepted a request with %s: %+v (%d fds)", reason, req, n)
 		case !accepted && want:
 			t.Fatalf("the helper refused a request within the constraints: %v: %+v (%d fds)", err, req, n)
-		}
-		if accepted && req.Volume != nil {
-			if p := volumeProblem(req.Volume); p != "" {
-				miss(t, "start accepted a volume with %s; volumes.attach refuses it only after the netns and jail are built (issue #1009): %v", p, req.Volume)
-			}
 		}
 	})
 }

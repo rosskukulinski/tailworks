@@ -30,9 +30,10 @@ const (
 )
 
 // devSourceMapMode is tw dev's: always a map; inlined with the sources
-// when a debugger may attach (--inspector-port).
+// when a debugger may attach (--inspector-port; 0 is a free port, and a
+// negative inspectorPort means no inspector).
 func devSourceMapMode(inspectorPort int) sourceMapMode {
-	if inspectorPort > 0 {
+	if inspectorPort >= 0 {
 		return sourceMapInline
 	}
 	return sourceMapDev

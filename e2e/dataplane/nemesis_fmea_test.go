@@ -1342,9 +1342,11 @@ func TestDataplaneFMEAMgmtENOSPC(t *testing.T) {
 
 // TestDataplaneFMEATenantPanic: FMEA §3 row 20, a panic in the host agent.
 // Two tenants share h1; a twtestpanic build hook panics in tenant B's
-// registry join goroutine when B's first object is created there. What
-// happens today (#896 is the decision about changing it): hostd has no
-// recover() boundary, so the process exits (Go's panic exit, status 2) and
+// registry join goroutine when B's first object is created there. #896
+// recovers panics only at goroutine roots that serve one tenant and hold no
+// shared state (hostd/panicguard.go); a registry's join goroutine updates
+// the tenant registry's objects and node state, so by design it has no
+// recover() boundary: the process exits (Go's panic exit, status 2) and
 // tenant A's workload on h1 goes down with it; the service manager restarts
 // hostd (systemd Restart=on-failure, launchd KeepAlive; the harness plays
 // it here), the new hostd reaps the old workerds (#432, D7) and tenant A's
@@ -1419,14 +1421,14 @@ func TestDataplaneFMEATenantPanic(t *testing.T) {
 	res := result{ID: "R20-1", Pass: true}
 	switch {
 	case !exited:
-		res.fail("hostd h1 (pid %d) did not exit within 30 s of the panic: a recover() boundary now exists? update this nemesis and #896", oldPID)
+		res.fail("hostd h1 (pid %d) did not exit within 30 s of the panic: a recover() boundary now covers the registry join goroutine? update this nemesis and hostd/panicguard.go", oldPID)
 	case code != 2:
 		res.fail("hostd h1 exited with status %d (a Go panic exits 2)", code)
 	}
 	if len(panicLines) == 0 {
 		res.fail("h1.log has no \"panic: twtestpanic\" line")
 	}
-	res.Summary = fmt.Sprintf("hostd h1 exited with status %d %.1fs after tenant B's create (no recover boundary: #896)", code, exitAt.Sub(t0).Seconds())
+	res.Summary = fmt.Sprintf("hostd h1 exited with status %d %.1fs after tenant B's create (no recover boundary on a registry join, by design: #896)", code, exitAt.Sub(t0).Seconds())
 	res.Evidence = append(res.Evidence, panicLines...)
 	r.res = append(r.res, res)
 

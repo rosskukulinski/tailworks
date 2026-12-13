@@ -180,11 +180,11 @@ func (inst *instance) onExit() {
 		inst.mu.Lock()
 		inst.started = time.Now()
 		inst.mu.Unlock()
-		go inst.onExit()
+		go inst.h.guard(roleSupervisor, inst.w.tenantID, inst.w.name, inst.onExit) // panicguard.go (#896)
 		return
 	}
 	if ready {
-		go inst.watchRecovery()
+		go inst.h.guard(roleSupervisor, inst.w.tenantID, inst.w.name, inst.watchRecovery) // panicguard.go (#896)
 	}
 }
 

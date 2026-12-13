@@ -220,6 +220,7 @@ func (h *Host) queueLoop() {
 			runs[k] = r
 			go func(k queueRunKey, c queuecfg.Consumer) {
 				defer close(r.done)
+				defer h.recoverPanic(roleQueue, k.tenant, k.workload) // panicguard.go (#896)
 				h.consumeQueue(ctx, k, c)
 			}(k, want[k])
 		}
@@ -404,6 +405,7 @@ func (h *Host) runBatch(ctx context.Context, w *workload, k queueRunKey, batch [
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		defer h.recoverPanic(roleQueue, k.tenant, k.workload) // panicguard.go (#896)
 		t := time.NewTicker(vis / 3)
 		defer t.Stop()
 		for {

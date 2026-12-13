@@ -8,7 +8,8 @@ in two places:
   workload node is re-minted, redeployed or moved to another host;
 - **mgmt replicas:** several `tw-mgmt` replicas on one Postgres can host one
   Service (e.g. `svc:tw-mgmt`), so hosts reach whichever replica is healthy
-  (H12 in `e2e/multimgmt/LEDGER.md`).
+  (measured with two replicas: when the serving one fails or stops, the
+  other answers within about 8 s; see [Measured](#measured-tailnet-1-production-control-2026-11-13)).
 
 Durable Object instances never host Services. A DO is single-instance, and
 its node *is* its identity: per-object egress attribution, `tw kill`, and

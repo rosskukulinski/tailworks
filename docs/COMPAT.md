@@ -439,7 +439,7 @@ separate processes).
 | Typed egress refusals through the MCP client | ✅ | `EgressRefusalIsTyped` | `mcpFetch` throws `TailnetError`; the template renders it (`403 peer_not_visible`) instead of a 500 |
 | `traceparent` propagation | ✅ | `TraceparentPropagated`, `TestTelemetry/TraceparentAcrossDOAndEgress` | `mcpFetch` sends `00-<caller traceId>-<span>-01`, and tailworks itself propagates the W3C trace across ingress, DO calls and egress (ADR-045). The **audit** trace ID (`getCaller().traceId`) is still each hop's own: the header is never trusted for audit or identity |
 | On-behalf-of (`actingFor`) assertions on MCP calls | ❌ | — | RFC §4.6 not implemented: the server sees the agent's node, not the human it acts for |
-| `WorkflowAgent` / Workflow SDK | ❌ | — | `node:vm` (ADR-022: Node runtime, branch m9) |
+| `WorkflowAgent` / Workflow SDK | ❌ | — | `node:vm` ([ADR-022](design/adr/022-agent-sdk-support-plan.md)) |
 | `HarnessAgent`, Vercel Sandbox, hosted Vercel services | ❌ | — | client-only or process tier (Cloudflare's Sandbox SDK: see below) |
 
 ### Upstream examples: Vercel AI SDK
@@ -556,8 +556,8 @@ Not run:
 
 Measured by `make e2e-container` (Firecracker, Lima `tw-dev`, arm64),
 `make e2e-vz-container` (vz, this Mac) and `make e2e-container-registry`
-(the examples built from their own Dockerfiles through tailworks' registry), on
-branch `design/containers-sandboxes-microvm-tier` (2026-11-14). Each
+(the examples built from their own Dockerfiles through tailworks' registry), for
+[ADR-032](design/adr/032-containers-code-sandboxes.md) (2026-11-14). Each
 container is its own microVM attached to one Durable Object; see
 [containers.md](containers.md).
 

@@ -3274,7 +3274,9 @@ paths:
           `missing: {src, dst, cap, field}`), every child tag owned by the
           parent's (`tagOwners`), and the spawn budget (`maxLive`,
           `maxDepth`; `429 spawn_budget_exceeded`). A spawn with a `ttl` gets
-          an ephemeral key.
+          an ephemeral key. An unknown parent is `404 delegation_invalid`,
+          one that is no longer live `410 delegation_invalid` (no
+          `tombstone`).
         - The mint is queued behind the tenant throttle
           (`registrationsPerMinute`) and quota (`maxObjects`;
           `429 object_quota_exceeded`).
@@ -3333,7 +3335,7 @@ paths:
                 doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#delegation_invalid
                 trace_id: 7f3a…
         "404":
-          description: Unknown tenant or namespace.
+          description: Unknown tenant, namespace or spawn parent (`delegation_invalid`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -3352,7 +3354,46 @@ paths:
                 message: "class Agent is declared by workloads agent and agent2; pass workload"
                 doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#namespace_ambiguous
                 trace_id: 7f3a…
-        "410": { $ref: "#/components/responses/Gone" }
+        "410":
+          description: |
+            `killed`: the identity was killed; the body carries its kill record (`tombstone`).
+            `delegation_invalid`: a spawn whose parent is no longer live (killed, failed or
+            transferred); there is no `tombstone` (the parent's record is at `GET /v1/objects/{parent}`).
+          headers:
+            Tw-Error:
+              schema:
+                type: string
+                enum:
+                  - killed
+                  - delegation_invalid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TombstoneError" }
+              examples:
+                killed:
+                  value:
+                    code: killed
+                    message: "agent-k3j5m7p9qa was killed (cascade from agent-root1234ab)"
+                    doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#killed
+                    trace_id: 7f3a…
+                    tombstone:
+                      objectID: agent-k3j5m7p9qa
+                      tenantID: tn_tail7906d5
+                      workload: agent
+                      namespace: SubAgent
+                      objectName: researcher-1
+                      killedAt: 1762633200000
+                      reason: operator kill
+                      by: ross@example.com
+                      cascade: true
+                      root: agent-root1234ab
+                      deviceDeleted: true
+                parentDead:
+                  value:
+                    code: delegation_invalid
+                    message: "parent agent-root1234ab is killed"
+                    doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#delegation_invalid
+                    trace_id: 7f3a…
         "429":
           description: Spawn budget or tenant quota.
           content:
@@ -4969,11 +5010,15 @@ components:
         | `experimental_flag` | 403 | the bundle's `compatibility_flags` list flags workerd marks experimental (`unsafe_module`, `rtti_api`, `precise_timers`, …) and no host allows them (`tw-hostd -allow-experimental-flags`); the deploy and its dry run |
         | `host_not_registered` | 403 | `tag:tw-host` node that never did `PUT /v1/hosts/{id}`, or a `PUT` for a host ID the admin never created |
         | `host_identity_mismatch` | 403 | host ID bound to another node; `registrationSecret` missing or wrong; `auditPubKey` differs from the pinned one |
+        | `audit_key_required` | 403 | a host appends audit records but registered without an `auditPubKey`, or with one that is not an Ed25519 public key |
+        | `audit_object_foreign` | 403 | a host's audit record names an object of a workload that host has never been assigned |
+        | `bad_host_sig` | 400 | a host's audit record's `hostSig` does not verify under the host's registered `auditPubKey` |
         | `delegation_invalid` | 403 | child tag not owned by the parent's, parent unknown (404) or dead (410) |
         | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
         | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
         | `not_found` | 404 | — |
         | `unknown_tenant` | 404 | — |
+        | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
         | `unknown_namespace` | 404 | `(workload, class)` not declared |
         | `no_logs` | 404 | the workload's host has no log file for it yet |
         | `unknown_secret` | 404 | the workload has no secret of that name |
@@ -5001,6 +5046,7 @@ components:
         | `service_conflict` | 409 | `tailnet.service` names a Service that exists and isn't managed by tailworks for this tenant and workload |
         | `service_api_failed` | 502 | mgmt can't read or create the Service definition (an OAuth client needs Services › Write) |
         | `profile_unsupported` | 400 | the tenant's control-plane profile can't serve the request: on the Headscale profile (ADR-015), `tailnet.service` (no Tailscale Services), public routes or `publicIngress: allow` (no Funnel) |
+        | `public_ingress_not_allowed` | 403 | a deploy declares public routes, or a host asks for a workload's public node, and the tenant does not allow public ingress (`publicIngress`) |
         | `public_name_owned` | 409 | a deploy declares public routes under a workload name another tenant on the same tailnet owns as its public name (red-team H10) |
         | `public_name_in_use` | 409 | release of a public name the workload still serves: its latest deployment declares public routes, or its public node is live |
         | `move_unconfirmed` | 409 | `replace` would move a stateful workload off its live host, leaving its DO storage behind; confirm with `forceTakeover` |
@@ -5010,6 +5056,8 @@ components:
         | `identity_conflict` | 409 | object ID collision across identities |
         | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
         | `superseded` | 409 | undeploy of a non-latest deployment |
+        | `no_rollback_target` | 409 | a rollback finds no earlier deployment that ran with a bundle different from the current one's, or names the current deployment or one deployed without a bundle |
+        | `bundle_pruned` | 409 | a rollback's target bundle was pruned (mgmt keeps the bundles of each workload's newest deployments, `tw-mgmt -bundle-retention`) |
         | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
         | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
         | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
@@ -5105,6 +5153,8 @@ components:
         - identity_conflict
         - namespace_ambiguous
         - superseded
+        - no_rollback_target
+        - bundle_pruned
         - tenant_has_live_objects
         - host_holds_leases
         - host_workloads_unmoved

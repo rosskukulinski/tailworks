@@ -52,6 +52,12 @@ printed anywhere.
 ### approval_requires_identity
 Thrown in the Worker · platform. **When:** app code sent an event of type `approval` or `approval-*` to a Workflow instance (for example the Agents SDK's `approveWorkflow()`). On tailworks an approval is a decision by a tailnet identity, so only tailworks delivers it. **Fix:** approve with `tw approve <workload> <instance>`, the admin UI, or a same-origin `POST /_tw/approvals/<workflow>/<instance>` from the app's page on the workload's node ([approvals](approvals.md)).
 
+### audit_key_required
+403 · mgmt. **When:** a host sent audit records (`POST /v1/audit`), but it registered without an `auditPubKey`, or with one that isn't a base64 Ed25519 public key. mgmt takes no record from such a host: only the host's signature shows a record is its own. The host keeps its records queued and retries (`audit flush failed` in its log). **Fix:** tw-hostd registers its key when it starts, so restart it. A key that doesn't decode stays pinned to the host ID: replace the host with `tw host rm <host> --force` (or `tw host drain` first to move its workloads), then `tw host add <host>` and join the machine again.
+
+### audit_object_foreign
+403 · mgmt. **When:** a host's audit records (`POST /v1/audit`) name an object of a workload that host has never been assigned. A host may write records only about the workloads it runs or ran: one about another workload's object would forge who did what. mgmt refuses the batch from that record on, and the host keeps it queued. **Fix:** tw-hostd only records its own workloads' objects, so the host is misbehaving or compromised: read its log (`tw logs --component hostd --host <host>`), and if nothing explains it, remove it (`tw host rm <host> --force`) and reinstall the machine ([security-model.md](security-model.md#host-records-mgmt-annotates)).
+
 ### audit_unverified
 500 · cli. **When:** `tw audit` found an audit chain whose hashes or host signatures do not verify (tampering, or a store problem). **Fix:** treat the trail as suspect; `tw logs --component mgmt` and report it.
 
@@ -63,6 +69,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### bad_cursor
 400 · mgmt. **When:** a `cursor` query parameter does not decode. **Fix:** pass `nextCursor` from the previous page unchanged, with the same filters.
+
+### bad_host_sig
+400 · mgmt. **When:** a host's audit record (`POST /v1/audit`) has a `hostSig` that doesn't verify under the `auditPubKey` the host registered (pinned at its first registration). mgmt refuses the batch from that record on, and the host keeps it queued. **Fix:** tw-hostd signs with the key it registered, so either the host's audit key changed or the records are not its own. If the machine's state was replaced (a new key), re-add the host: `tw host rm <host> --force`, then `tw host add <host>`. If nothing explains it, treat the host as compromised.
 
 ### bad_object_name
 400 · hostd, mgmt. **When:** code created (`get`, `idFromName`, `spawn`, a public create) an object whose name contains a control character: a C0 control (NUL, TAB, CR, LF, ESC, …), DEL, a C1 control or a bidi control (U+202A–U+202E, U+2066–U+2069, LRM/RLM). Objects created with such a name before this check are not renamed or deleted. **Fix:** name objects with printable text; if the name comes from user input, strip or encode those characters first (for example `encodeURIComponent`).
@@ -96,6 +105,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### confirmation_required
 1 · cli. **When:** a command that asks first had no terminal to ask on (a coding agent, a script, or `--json`), so it did nothing. These commands ask first: `tw agent setup` and `tw agent remove` (they would write or delete files), `tw upgrade`, `tw upgrade fleet` and `tw upgrade rollback`, `--apply-policy` on `tw up`, `tw tenant add` and `tw deploy`, `tw policy --apply`, and every command that deletes data or a tenant's resources: `tw d1 rm`, `tw kv namespace rm`, `tw queues rm`, `tw queues purge`, `tw r2 bucket rm`, `tw tenant rm`, `tw host rm`, `tw restore`, `tw upgrade rollback` when it restores the store, and `tw uninstall`. **Fix:** run it in a terminal and answer the prompt (a delete asks you to type the name), or add `--yes`. An agent should tell the user what will be lost (and show `--dry-run` where there is one) and add `--yes` only after the user agreed to that action. A bare `--yes` never writes the tailnet policy: that takes `--apply-policy --yes`.
+
+### container_quota_exceeded
+429 · mgmt, hostd. **When:** starting a container (`ctx.container.start()`) would take the tenant past `maxContainers`, `maxContainerMemMiB` or `maxContainerVCPU` (10, 16384 and 8 by default), or its class past the `max_instances` of the app's `containers` config (`missing: {quota, limit, used, requested}`). Containers don't count against `maxObjects`. **Fix:** stop containers the tenant no longer needs, or raise the quota: `tw tenant set <tenant> --max-containers N` (`--max-container-mem-mib`, `--max-container-vcpu`), or the class's `max_instances` and redeploy ([containers.md](containers.md)).
 
 ### credential_file_insecure
 403 · cli. **When:** a credential file (`tw tenant add --oauth-client-file`, `--api-key-file`, `--db-file`) is readable by other users, or is owned by another user. (`tw up` tightens its own OAuth client file to 0600 instead.) **Fix:** `chmod 600 <file>` then run the command again.
@@ -396,6 +408,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### profile_unsupported
 400 · mgmt, cli. **When:** the tenant's control-plane profile can't serve what was asked. On the Headscale profile (ADR-015): `tailnet.service` (Headscale has no Tailscale Services), public routes or `publicIngress: allow` (no Funnel), or an OAuth client (`--oauth-client-file`: Headscale mints with its API key). **Fix:** remove `tailnet.service` and reach the workload at its own workload node's MagicDNS name; serve public traffic some other way. See [docs/headscale.md](headscale.md).
 
+### public_ingress_not_allowed
+403 · mgmt, cli. **When:** a deploy (or `--dry-run`) declares `"public"` routes in `tailworks.jsonc`, and the tenant's public ingress gate is not `allow` (`missing: {publicIngress: allow}`); or, after the gate was switched to `deny`, the workload's host asks for its public node. **Fix:** an operator allows it with `tw tenant set <tenant> --public-ingress allow`; or remove `"public"` from `tailworks.jsonc` ([public-ingress](public-ingress.md#the-tenant-gate)).
+
 ### public_name_in_use
 409 · mgmt. **When:** `tw expose release <name>` (`DELETE /v1/tenants/{id}/public-names/{name}`) while the workload still serves it: its latest deployment declares `"public"` routes, or its public node is live. **Fix:** `tw undeploy <workload>`, or remove `"public"` from its `tailworks.jsonc` and redeploy, then `tw expose release <name>` ([public-ingress](public-ingress.md#name-ownership)).
 
@@ -422,6 +437,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### rate_limited
 429 · mgmt. **When:** a tailnet caller of the mgmt API is over its request rate (each WhoIs node has its own token bucket; hosts get a larger one), or mgmt is already serving its maximum of concurrent requests from non-host callers, or the caller already has its share of them in flight. `Retry-After` says when to retry. mgmt's own node and the local socket are never limited. **Fix:** retry after `Retry-After` and slow the client down; the operator raises or turns off the limits with `tw-mgmt -api-rps`, `-api-host-rps`, `-api-inflight`, `-api-inflight-per-caller` ([limits.md](limits.md#management-api)).
+
+### registry_unavailable
+409 · mgmt. **When:** this tw-mgmt serves no OCI registry (it was started with `-registry-dir off`): `tw image public add` is refused, and every request to the registry at `/v2/` (`tw deploy` pushing an app's container images, a host pulling them) gets `404 registry_unavailable`. **Fix:** restart tw-mgmt without `-registry-dir off`; by default the registry lives in `<state-dir>/registry`, and replicas serving it must share the directory ([containers.md](containers.md#images-build-registry-pinning-host-pull-adr-032-d3)).
 
 ### release_bad_signature
 1 · cli. **When:** `tw upgrade` on a `tw up` machine, or `tw upgrade import <version>`, refused a release because its `SHA256SUMS.sig` doesn't verify: it is signed by a key that isn't pinned in this `tw` (or in `TW_RELEASE_SIGNERS`), a file changed after signing, a file isn't in the signed `SHA256SUMS`, or this `tw` build pins no release key. Nothing in the release ran. **Fix:** download the release again from GitHub (`tw upgrade [<version>]`); check it by hand as in [INSTALL.md](INSTALL.md), "Verify a release". For a build you made yourself, add `--allow-unsigned` (`tw upgrade import` has none: import a build of your own by its tarballs, `tw upgrade import <tarball>…`).
@@ -456,8 +474,11 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 ### sandbox_unavailable
 409 · hostd, cli. **When:** a second tenant's process-tier workload on a host that must not be shared: no process sandbox (Linux without Landlock, or `-sandbox none`), or the tailworks user can reach a container engine socket, is in the docker/podman/lxd/incus group, or can reach the system tailscaled while a workload could use it. **Fix:** run tailworks as a dedicated user without those sockets and groups, enable Landlock, use TCP listen mode for Node apps, deploy with `"tier": "microvm"`; or (tenants NOT isolated) `tw up --insecure-shared-host`.
 
+### service_api_failed
+502 · mgmt, cli. **When:** a deploy needs a Tailscale Service (`tailnet.service`, or replicas, which get one by default) and mgmt can't read or create its definition: the tenant has no Tailscale API credential mgmt can use, the API refused it (an OAuth client without the Services write scope), or the call failed. Nothing is deployed. **Fix:** give the tenant's OAuth client **Services › Write** ([INSTALL.md](INSTALL.md)), or create the Service in the admin console; replicas deploy without one with `"tailnet": { "service": false }` ([services.md](services.md)).
+
 ### service_conflict
-409 · cli. **When:** the systemd unit / LaunchAgent already runs tailworks for another state dir. **Fix:** `tw down --service --state-dir <that dir>`, then `tw up --service` again.
+409 · mgmt, cli. **When:** a deploy's Tailscale Service (`tailnet.service`) exists and isn't managed by tailworks for this tenant and workload (its comment names another owner), or its name would share its MagicDNS name with a device. From `tw up --service`: the systemd unit / LaunchAgent already runs tailworks for another state dir. **Fix:** pick another name in `tailnet.service`, delete the Service, or hand it to the workload by setting its comment to the one the error names ([services.md](services.md)). For `tw up`: `tw down --service --state-dir <that dir>`, then `tw up --service` again.
 
 ### service_failed
 500 · cli. **When:** `systemctl --user` or `launchctl` failed while installing, starting or removing the service. **Fix:** the detail has the command and its output; `systemctl --user status tw` / `launchctl print gui/$(id -u)`.
@@ -546,6 +567,12 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 ### tenant_has_live_objects
 409 · mgmt, cli. **When:** `tw tenant rm` of a tenant with live objects. **Fix:** `tw tenant rm <tenant> --force` (kills and purges first).
 
+### tier_unavailable
+409 · mgmt, hostd, cli. **When:** the host a deploy pins (`--host`) doesn't offer the deployment's tier (the microVM tier) or, for an app with containers, containers for the image's arch; or the workload's current host doesn't offer what a redeploy now asks for (a redeploy keeps the workload on its host). From hostd: the host has no microVM backend for a `"tier": "microvm"` workload or a container (`ctx.container.start()`); tailworks never runs either in the process tier instead. **Fix:** deploy without `--host`, or to a host set up with `sudo tw host setup --microvm` (`tw doctor` on the host says what is missing); for a workload on the wrong host, redeploy with `--replace` to move it; or set `"tier": "process"` in `tailworks.jsonc`.
+
+### too_many_secrets
+400 · mgmt, cli. **When:** `tw secret put` (or `tw secret bulk`) would give the workload more than 128 secrets. **Fix:** `tw secret ls`, then `tw secret rm` the ones it no longer uses, or keep related values together in one secret (JSON).
+
 ### types_stale
 1 · cli. **When:** `tw types --check` found the app's `worker-configuration.d.ts` (or `--out`) missing, or different from what `tw types` writes for the current wrangler config, tailworks.jsonc and secret names. **Fix:** run `tw types` and commit the file.
 
@@ -563,6 +590,9 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 
 ### unknown_object
 404 · netd, hostd, cli. **When:** no such object for this ID or name (or not in the tenant you named). **Fix:** `tw ls --all --tenant <tailnet>`.
+
+### unknown_secret
+404 · mgmt, cli. **When:** `tw secret rm` named a secret the workload doesn't have. **Fix:** `tw secret ls` lists the workload's secrets; check `--workload` (default: the app in the current directory).
 
 ### unknown_store
 404 · mgmt. **When:** the workload has no platform store of that kind and name (`tw kv namespace`, `GET …/stores/{kind}/{name}`). A store exists from its first write. **Fix:** check the name, or create it.

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -1041,8 +1040,8 @@ func (inst *instance) logTail(n int) string {
 func (inst *instance) waitHealthy(d time.Duration) error {
 	deadline := time.Now().Add(d)
 	for {
-		code, _ := inst.admin(map[string]any{"kind": "admin", "op": "health"})
-		if code == 200 {
+		code, _, err := inst.admin(map[string]any{"kind": "admin", "op": "health"}) // instadmin.go
+		if err == nil && code == 200 {
 			return nil
 		}
 		inst.mu.Lock()
@@ -1063,20 +1062,6 @@ func (inst *instance) waitHealthy(d time.Duration) error {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-}
-
-// admin sends a platform admin request (cf.tw.kind = admin).
-func (inst *instance) admin(tw map[string]any) (int, []byte) {
-	blob, _ := json.Marshal(map[string]any{"tw": tw})
-	req, _ := http.NewRequest("POST", "http://platform/_tw/admin", nil)
-	req.Header.Set(netd.HeaderCF, string(blob))
-	resp, err := inst.direct.Do(req)
-	if err != nil {
-		return 0, nil
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, b
 }
 
 // interceptClient sends intercepted container requests to the platform

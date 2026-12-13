@@ -22,6 +22,7 @@ import (
 	"unsafe"
 
 	"github.com/rosskukulinski/tailworks/hostd/vm/helperapi"
+	"github.com/rosskukulinski/tailworks/internal/termsafe"
 	"golang.org/x/sys/unix"
 )
 
@@ -483,6 +484,15 @@ func (sess *session) waitSock(exited <-chan struct{}, d time.Duration) error {
 	}
 }
 
+// apiAnswerMax bounds what the helper reads of a Firecracker API answer,
+// and apiExcerptMax how much of it an error quotes. A VMM compromised from
+// the guest writes that answer, and the error reaches hostd's log and tw
+// (#1107).
+const (
+	apiAnswerMax  = 64 << 10
+	apiExcerptMax = 256
+)
+
 func (sess *session) call(method, path string, body any) error {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(method, "http://fc"+path, bytes.NewReader(b))
@@ -492,9 +502,15 @@ func (sess *session) call(method, path string, body any) error {
 		return fmt.Errorf("firecracker %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
-	rb, _ := io.ReadAll(resp.Body)
+	rb, _ := io.ReadAll(io.LimitReader(resp.Body, apiAnswerMax))
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("firecracker %s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(rb)))
+		// At most apiExcerptMax bytes of the answer, escaped by termsafe
+		// (at most 4 bytes per byte): one line that can't drive a terminal.
+		msg, more := bytes.TrimSpace(rb), ""
+		if len(msg) > apiExcerptMax {
+			msg, more = msg[:apiExcerptMax], "…"
+		}
+		return fmt.Errorf("firecracker %s %s: %d %s%s", method, path, resp.StatusCode, termsafe.String(string(msg)), more)
 	}
 	return nil
 }

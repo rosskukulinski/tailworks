@@ -67,8 +67,26 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | **process** (default) | macOS, Linux | V8 isolates (workerd) or a Node.js process, running as tailworks' own user inside a per-workload OS sandbox (`tw-hostd -sandbox auto`): Seatbelt on macOS, Landlock + seccomp on Linux. What each sandbox confines is below; it differs a lot by platform. |
 | **microVM** (`"tier": "microvm"`) | Linux with KVM (Firecracker), macOS on Apple silicon (Virtualization.framework) | A VM per workload. On Linux, Firecracker runs under its jailer (own chroot, uid, network namespace, cgroup) and Durable Object storage sits on a per-workload encrypted volume whose key mgmt releases only to the host that holds the workload's lease. Node keys stay on the host and never enter the guest; inside the guest, workerd runs as an unprivileged user and tw-guestd (PID 1) is root ([containers.md](containers.md), [INSTALL.md](microvm.md#linux-firecracker-kvm)). |
 
-The process tier is not a VM boundary. Don't run code you don't trust on
-it.
+The process tier is the default on every host, and it is not a VM
+boundary. It is a sandbox against bugs in code you trust: your own apps,
+the templates, the dependencies you chose, an agent whose code you wrote
+even when its inputs are hostile. A mistake or a compromised dependency in
+such code cannot read other tenants' files, keys or sockets, reach
+tailworks' own sockets or open a port on the LAN (the table below says what
+each sandbox confines). It is not a boundary against code written to
+escape: a V8 memory-safety bug or a speculative-execution attack gives such
+code the workload's whole process, its secrets and the platform wrapper's
+keys included ([Side channels inside a workload](#side-channels-inside-a-workload)),
+and a sandbox escape gives it tailworks' user on the host. Don't run code
+you don't trust on it. If you don't trust the code (code you did not write
+or review, a shared agent, a workload whose code others can change), run it
+on the microVM tier: `"tier": "microvm"` in the app's `tailworks.jsonc`, or
+`tw tenant set <tenant> --tier microvm` for every app of a tenant that does
+not say otherwise ([microvm.md](microvm.md)). The choice is never downgraded
+silently: a host that cannot run that tier refuses the deployment
+(`tier_unavailable`), and mgmt places it only on a host that offers it
+(`no_host` when none does). Why the process tier is the default, and what
+was weighed: [ADR-default-tier](design/adr/default-tier.md).
 
 The process sandbox is on by default. On Linux it needs no root and no
 user namespaces, only a kernel with Landlock (5.13+ with Landlock enabled,

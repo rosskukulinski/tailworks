@@ -660,6 +660,21 @@ e2e-linux: $(if $(LINUX_RELEASE),,release)
 cli-docs:
 	TW_UPDATE_CLI_DOCS=1 $(GO) test ./cmd/tw -run '^TestCLIReferenceUpToDate$$' -count=1
 
+## site: build the docs site (VitePress over docs/, README.md and the other
+## top-level docs; site/.vitepress/config.mts) into site/.vitepress/dist, and
+## fail on a dead link or anchor. Needs the npm registry the first time
+## (npm ci in site/), so it isn't part of lint-docs; CI's site job runs it.
+## The URL base is in site/base.mjs. `make site-dev` serves it with live reload.
+.PHONY: site
+site:
+	@[ -d site/node_modules ] || npm ci --prefix site --no-audit --no-fund
+	npm run --prefix site build
+
+.PHONY: site-dev
+site-dev:
+	@[ -d site/node_modules ] || npm ci --prefix site --no-audit --no-fund
+	npm run --prefix site dev
+
 ## api: regenerate everything derived from api/openapi.yaml (the /v1 source of truth):
 ## Go server interfaces + types + embedded spec (mgmt/api/v1), the Go client
 ## (hostd/mgmtapi/v1) and docs/contracts/mgmt-api.md. oapi-codegen is pinned as a

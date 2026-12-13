@@ -13,3 +13,5 @@ fuzz-artifacts/
 /tw-hostd
 /tw-netd
 e2e/*/results/
+site/.vitepress/dist/
+site/.vitepress/cache/

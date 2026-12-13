@@ -1,0 +1,15 @@
+{
+  "name": "tailworks-docs-site",
+  "private": true,
+  "type": "module",
+  "description": "The tailworks docs site: VitePress over the repo's own Markdown (see .vitepress/config.mts).",
+  "scripts": {
+    "build": "vitepress build . && node check-links.mjs",
+    "dev": "vitepress dev .",
+    "preview": "vitepress preview ."
+  },
+  "devDependencies": {
+    "github-slugger": "2.0.0",
+    "vitepress": "1.6.4"
+  }
+}

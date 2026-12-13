@@ -72,3 +72,7 @@ stack → demo → export → load → check).
   `.+` (Loki rejects a selector whose matchers all match empty); log
   panels `keep` only the useful fields; wakeups are per 5 min; counters
   that start absent say "none" instead of "No data".
+- `make test` rerun after the master merge: one failure,
+  `TestCronTriggers/EgressFromWorkloadNode` (2 s cron timeout under load;
+  passes 3/3 alone; unrelated). Filed #1054 (agent-ready). Everything else
+  passed, including `deploy/observability`.

@@ -185,7 +185,7 @@ func cmdUpgradeRollback(args []string) error {
 		store, gen, err := upgradeRollbackRestore(ctx, s, backup, res.SafetyBackup)
 		if err != nil {
 			return fail("upgrade_failed", "restore "+backup+": "+err.Error()).
-				withFix("tw restore " + res.SafetyBackup + " --yes   (puts the state from before back), then tw up")
+				withFix(upgradeRollbackUndo(s, res.SafetyBackup, "puts the state from before back", "puts the tw.json from before back")...) // upgrade_joined.go
 		}
 		res.Store, res.RestoreGeneration = store, gen
 		say("✓ restore  %s", backup)
@@ -193,7 +193,7 @@ func cmdUpgradeRollback(args []string) error {
 	// 3. The previous release.
 	if out, err := exec.CommandContext(ctx, "sh", filepath.Join(prefix, "install.sh"), "--prefix", prefix, "--rollback", "--force").CombinedOutput(); err != nil {
 		return fail("upgrade_failed", "install.sh --rollback: "+err.Error(), lastLinesOf(string(out), 5)...).
-			withFix("tw restore "+res.SafetyBackup+" --yes   (if the store went back), then tw up", "tw doctor")
+			withFix(append(upgradeRollbackUndo(s, res.SafetyBackup, "if the store went back", "if tw.json went back"), "tw doctor")...)
 	}
 	say("✓ installed tw %s (tw %s kept as %s)", prev, cur, filepath.Join(prefix, "bin.prev"))
 	if res.Store == "postgres" {

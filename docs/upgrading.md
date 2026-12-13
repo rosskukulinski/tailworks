@@ -182,8 +182,12 @@ tw upgrade rollback ~/.tailworks/backups/<time>-<from>   # the store from this b
   Durable Object storage and R2 bytes. Nothing else changes: no `mgmt/`, no
   restore fence, no Postgres steps (`--json` says `"store": "none"`). It
   keeps the `tw.json` and the `hostd/` data it replaces in
-  `backups/<time>-before-rollback`. A fleet upgrade run takes no backup on
-  the host, so to restore after one, name a backup `tw backup` took there.
+  `backups/<time>-before-rollback`. To undo it there, copy that `tw.json`
+  back, after `tw restore` of the dir when it holds `hostd/` data
+  (`tw restore` leaves `tw.json` alone on a joined host); a failed
+  rollback's message names both commands. A fleet upgrade run takes no
+  backup on the host, so to restore after one, name a backup `tw backup`
+  took there.
   A joined host's backup is refused on a machine that isn't a joined host,
   and on another joined host, since its `tw.json` would make this machine
   that host: restore it on the host that took it. A control plane's backup

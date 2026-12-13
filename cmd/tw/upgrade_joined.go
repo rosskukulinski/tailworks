@@ -22,8 +22,11 @@ import (
 //     fence (rollback, upgrade.go);
 //   - the hints name the host agent's log, which is the one there.
 //
-// tw upgrade rollback does the same (upgrade_rollback_joined.go), and the
-// supervisor creates no <state>/mgmt on a joined host (superviseDirs).
+// tw upgrade rollback does the same (upgrade_rollback_joined.go), and when
+// it fails, its fix copies tw.json back from the state it kept first
+// (upgradeRollbackUndo). The supervisor creates no <state>/mgmt on a
+// joined host (superviseDirs), snapshotDeployments asks no mgmt there, and
+// tw custody refuses there (custody_joined.go).
 
 // upgradePlanJoined is localPlanFor's plan on a joined host: its steps back
 // up tw.json and wait for the host agent, and it has no contract
@@ -99,4 +102,23 @@ func upgradeHalfRolledBack(s *state, cur, backup string) string {
 		return "if it says " + cur + " (the release and tw.json went back; a joined host has no store): tw up   (" + upgradeLogsHint(s) + " if it doesn't start)"
 	}
 	return "if it says " + cur + " (the release went back, the store didn't): tw down; tw restore " + backup + " --yes; tw up"
+}
+
+// upgradeRollbackUndo is the fix for a tw upgrade rollback that failed
+// after it kept the state it replaces in safety: what puts that state
+// back, with why (a control plane) or whyJoined (a joined host) saying
+// when. On a control plane that is tw restore of safety. On a joined host
+// tw restore leaves tw.json alone and refuses a safety backup that holds
+// only tw.json, so tw.json is copied back by hand, after tw restore of the
+// Durable Object storage and R2 bytes a restore moved into safety (when it
+// did, restoreHostd gave safety its backup.json).
+func upgradeRollbackUndo(s *state, safety, why, whyJoined string) []string {
+	if !s.Cfg.joined() {
+		return []string{"tw restore " + safety + " --yes   (" + why + "), then tw up"}
+	}
+	var fix []string
+	if fileExists(filepath.Join(safety, backupManifestName)) {
+		fix = append(fix, "tw restore "+safety+" --yes   (puts this host's Durable Object storage and R2 bytes from before back)")
+	}
+	return append(fix, "cp "+filepath.Join(safety, "tw.json")+" "+s.configPath()+"   ("+whyJoined+"), then tw up")
 }

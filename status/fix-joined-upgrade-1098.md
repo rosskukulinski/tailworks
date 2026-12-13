@@ -1,6 +1,40 @@
-Last update: 2026-12-13 11:10 PT. tw upgrade on a joined host touches no store (issue #1098).
+Last update: 2026-12-13 11:21 PT. Review follow-ups: joined-host fixes for a failed tw upgrade rollback, tw custody refuses on a joined host.
 
 # fix-joined-upgrade-1098
+
+## Review follow-ups (PR #1102)
+
+- **A failed `tw upgrade rollback` on a joined host** (restore failed, or
+  `install.sh --rollback` failed): the fix said `tw restore <safety> --yes`,
+  which leaves tw.json alone there and refuses a tw.json-only safety backup.
+  Now (`upgradeRollbackUndo`, upgrade_joined.go):
+  `cp <safety>/tw.json <state>/tw.json`, then `tw up`, after
+  `tw restore <safety> --yes` when the safety backup holds the host's
+  Durable Object storage (restoreHostd gave it a backup.json). Control-plane fix lines are unchanged.
+  `TestUpgradeRollbackRestoreFailedFix` and `TestUpgradeRollbackInstallFailedFix`
+  (`cmd/tw/upgrade_rollback_undo_test.go`) check the exact lines on both kinds
+  of machine, and run the joined fix to check that it puts the state back.
+- **`tw custody migrate` on a joined host** opened (so created) a store and a
+  custody key in `<state>/mgmt`, even with `--dry-run`, when that dir existed
+  (the supervisor created it before #1098); without it, it failed with
+  `mgmt's store: unable to open database file`. It now refuses with
+  `joined_host` before it opens anything, naming the command to run on the mgmt
+  machine (`errJoinedCustody`, custody_joined.go). `tw custody rotate` already
+  refused with the generic `errJoinedHost`, whose fix (`tw link`) doesn't work
+  for custody; it now uses the same refusal. `TestCustodyJoinedHost`.
+- **`snapshotDeployments`** returns nil on a joined host without asking mgmt
+  (a guard; it already got nil from a client that fails fast).
+- Docs: errors.md (`joined_host`, `upgrade_failed`), upgrading.md (undoing a
+  joined host's rollback).
+
+Commands (after `git fetch && git merge origin/master`), all passing:
+
+- `make lint`: exit 0 (`check-changes: ok (no upgrade-relevant paths
+  changed)`, `check-secrets: ok`).
+- `go test -count=1 ./cmd/tw/`: `ok … cmd/tw 81.715s`.
+- `make test-docs`: all ok (`cmd/tw 0.493s` for the doc tests).
+- Not rerun: `make test`, `make e2e-tw-upgrade` (fix lines, a refusal and a
+  guard; the upgrade flow is unchanged since the runs below).
 
 Issue #1098: on a host joined with `tw up --join` (no control plane),
 `tw upgrade`'s plan, backup, automatic rollback and hints still assumed a

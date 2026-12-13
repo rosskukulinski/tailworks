@@ -600,8 +600,8 @@ func (m *Mgmt) PreflightBundle(ctx context.Context, r DeployRequest) (PreflightR
 			return res, errf(400, "bad_bundle", "%v", err)
 		}
 		cfg, err := BundleConfig(r.Bundle)
-		if err != nil && len(classes) == 0 {
-			return res, errf(400, "bad_bundle", "%v", err)
+		if e := configRefusal(err, classes); e != nil { // bundle.go (#1089)
+			return res, e
 		}
 		if err == nil {
 			// Public routes: the tenant gate is checked first (ADR-029 D6).

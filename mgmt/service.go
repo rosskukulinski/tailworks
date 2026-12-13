@@ -906,8 +906,8 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		cfg, err := BundleConfig(r.Bundle)
 		r.preview.strip(cfg) // a preview takes no Service or public routes
 		svcCfg = cfg
-		if err != nil && len(classes) == 0 {
-			return resp, errf(400, "bad_bundle", "%v", err)
+		if e := configRefusal(err, classes); e != nil { // bundle.go (#1089)
+			return resp, e
 		}
 		if err == nil {
 			if pub, err = bundlePublic(cfg); err != nil {

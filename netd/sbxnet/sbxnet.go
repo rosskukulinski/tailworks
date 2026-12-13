@@ -799,6 +799,13 @@ func sniff(c net.Conn) (string, []byte, error) {
 	if !got {
 		return "", nil, errors.New("no TLS ClientHello")
 	}
+	// serveTLS mints a leaf certificate for the name and matches intercepts
+	// against it, so it must be a DNS host name (RFC 6066 §3): one Lookup
+	// would resolve (validHostName), at most 253 bytes, not a wildcard
+	// pattern. Anything else is treated as no SNI (#945, FuzzSniffHello).
+	if len(sni) > 253 || strings.HasPrefix(sni, "*.") || !validHostName(strings.ToLower(sni)) {
+		sni = ""
+	}
 	return sni, rec.buf.Bytes(), nil
 }
 

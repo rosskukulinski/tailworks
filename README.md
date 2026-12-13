@@ -291,6 +291,8 @@ No telemetry. The CLI checks GitHub for a new release at most once a day
 
 ## Docs
 
+The docs are also published as a searchable site: <https://rosskukulinski.github.io/tailworks/>.
+
 - [All docs, by role and task](docs/README.md) ·
   [FAQ](docs/faq.md) · [CLI reference](docs/cli.md) · [Concepts](docs/concepts.md) ·
   [Alternatives](docs/alternatives.md) ·

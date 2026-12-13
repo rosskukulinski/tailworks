@@ -132,17 +132,8 @@ func (h *Host) producePySnapshot(root, dir, cfg, pyDir string) error {
 	cmd.Env = WorkerdEnv()
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
-	if err := cmd.Start(); err != nil {
+	if err := h.runOneOff(cmd, pySnapshotTimeout); err != nil { // liveinstances.go: Close kills it (#1110)
 		return err
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case <-done:
-	case <-time.After(pySnapshotTimeout):
-		cmd.Process.Kill()
-		<-done
-		return fmt.Errorf("producing the snapshot took over %v", pySnapshotTimeout)
 	}
 	snap := filepath.Join(out, pySnapshotFile)
 	digest, err := checkPySnapshot(snap)

@@ -16,36 +16,67 @@ import (
 
 // The test binary doubles as the two processes the tests need:
 //
-//	DEVREAP_TEST_CHILD=1   a stand-in for workerd: sleeps until killed.
-//	DEVREAP_TEST_OWNER=dir a stand-in for tw dev: Guards dir, starts a
-//	                       child in its own process group (as hostd starts
-//	                       workerd) whose command line names dir, prints
-//	                       "ready <pid>" and waits to be killed.
+//	DEVREAP_TEST_CHILD=1    a stand-in for workerd: sleeps until killed.
+//	DEVREAP_TEST_OWNER=dirs a stand-in for tw dev: Guards each dir (a
+//	                        list, os.PathListSeparator), starts a child per
+//	                        dir in its own process group (as hostd starts
+//	                        workerd) whose command line names the dir,
+//	                        prints "ready <pid> ..." and waits to be killed.
 func TestMain(m *testing.M) {
 	if os.Getenv("DEVREAP_TEST_CHILD") != "" {
 		time.Sleep(time.Hour)
 		os.Exit(0)
 	}
-	if dir := os.Getenv("DEVREAP_TEST_OWNER"); dir != "" {
-		os.Exit(ownerMain(dir))
+	if dirs := os.Getenv("DEVREAP_TEST_OWNER"); dirs != "" {
+		os.Exit(ownerMain(filepath.SplitList(dirs)))
 	}
 	os.Exit(m.Run())
 }
 
-func ownerMain(dir string) int {
+func ownerMain(dirs []string) int {
 	exe, _ := os.Executable()
-	if err := Guard(dir, Options{Programs: []string{exe}}); err != nil {
-		fmt.Println("guard:", err)
-		return 1
+	line := "ready"
+	for _, dir := range dirs {
+		if err := Guard(dir, Options{Programs: []string{exe}}); err != nil {
+			fmt.Println("guard:", err)
+			return 1
+		}
+		c := startChild(exe, dir)
+		if err := c.Start(); err != nil {
+			fmt.Println("child:", err)
+			return 1
+		}
+		line += " " + strconv.Itoa(c.Process.Pid)
 	}
-	c := startChild(exe, dir)
-	if err := c.Start(); err != nil {
-		fmt.Println("child:", err)
-		return 1
-	}
-	fmt.Println("ready", c.Process.Pid)
+	fmt.Println(line)
 	time.Sleep(time.Hour)
 	return 0
+}
+
+// startOwner runs the owner stand-in for dirs and returns it with its
+// children's pids, one per dir.
+func startOwner(t *testing.T, dirs ...string) (*exec.Cmd, []int) {
+	t.Helper()
+	exe, _ := os.Executable()
+	own := exec.Command(exe)
+	own.Env = append(os.Environ(), "DEVREAP_TEST_OWNER="+strings.Join(dirs, string(os.PathListSeparator)))
+	out, _ := own.StdoutPipe()
+	if err := own.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { own.Process.Kill(); own.Wait() })
+	line, err := bufio.NewReader(out).ReadString('\n')
+	f := strings.Fields(line)
+	if err != nil || len(f) != len(dirs)+1 || f[0] != "ready" {
+		t.Fatalf("owner: %q %v", line, err)
+	}
+	var kids []int
+	for _, s := range f[1:] {
+		pid, _ := strconv.Atoi(s)
+		kids = append(kids, pid)
+		t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	}
+	return own, kids
 }
 
 func startChild(exe, dir string) *exec.Cmd {
@@ -80,27 +111,43 @@ func waitGone(t *testing.T, what string, cond func() bool) {
 func TestGuardSIGKILL(t *testing.T) {
 	dir := shortDir(t)
 	exe, _ := os.Executable()
-	owner := exec.Command(exe)
-	owner.Env = append(os.Environ(), "DEVREAP_TEST_OWNER="+dir)
-	out, _ := owner.StdoutPipe()
-	if err := owner.Start(); err != nil {
-		t.Fatal(err)
-	}
-	line, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil || !strings.HasPrefix(line, "ready ") {
-		owner.Process.Kill()
-		t.Fatalf("owner: %q %v", line, err)
-	}
-	child, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "ready ")))
-	t.Cleanup(func() { syscall.Kill(child, syscall.SIGKILL) })
+	own, kids := startOwner(t, dir)
+	child := kids[0]
 	if got := Processes(dir, exe); len(got) != 1 || got[0] != child {
 		t.Fatalf("Processes = %v, want [%d]", got, child)
 	}
 
-	owner.Process.Signal(syscall.SIGKILL)
-	owner.Wait()
+	own.Process.Signal(syscall.SIGKILL)
+	own.Wait()
 	waitGone(t, "child", func() bool { return !alive(child) })
 	waitGone(t, "dir", func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) })
+}
+
+// #1110: a test's cleanup removed its dir while a child its hostd had
+// missed still ran, and at exit the watchdog found no owner file there and
+// killed nothing. It reaps with the options Guard sent it now: the
+// removed dir's child is killed (by command line, with its program from
+// Options.Programs). A dir whose owner file names another process by then
+// isn't the owner's any more and is left alone.
+func TestGuardRemovedDir(t *testing.T) {
+	removed, taken, plain := shortDir(t), shortDir(t), shortDir(t)
+	own, kids := startOwner(t, removed, taken, plain)
+	if err := os.RemoveAll(removed); err != nil {
+		t.Fatal(err)
+	}
+	writeOwner(t, taken, owner{PID: os.Getppid()}) // go test: alive
+
+	own.Process.Signal(syscall.SIGKILL) // closes its end of the watchdog's pipe
+	own.Wait()
+	waitGone(t, "the removed dir's child", func() bool { return !alive(kids[0]) })
+	// The watchdog removes the dirs after its kills.
+	waitGone(t, "the plain dir", func() bool { _, err := os.Stat(plain); return os.IsNotExist(err) })
+	if !alive(kids[1]) {
+		t.Error("the watchdog killed the child of a dir another process owns")
+	}
+	if _, err := os.Stat(taken); err != nil {
+		t.Errorf("the watchdog removed a dir another process owns: %v", err)
+	}
 }
 
 // Guard records this process as the owner, with the options.

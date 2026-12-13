@@ -260,7 +260,8 @@ func (inst *instance) spawnNode() error {
 	if np.listen == "unix" {
 		os.Remove(np.addr)
 	}
-	err = cmd.Start()
+	// liveinstances.go (#1110): not once stop() or Close began.
+	ex, err := inst.startProc(cmd)
 	for _, f := range cmd.ExtraFiles { // the child has its copy (nodelisten.go)
 		f.Close()
 	}
@@ -268,14 +269,10 @@ func (inst *instance) spawnNode() error {
 		logf.Close()
 		return err
 	}
-	ex := make(chan struct{})
 	np.mu.Lock()
 	np.key, np.token, np.pid, np.started = key, token, cmd.Process.Pid, time.Now()
 	np.starts++
 	np.mu.Unlock()
-	inst.mu.Lock()
-	inst.cmd, inst.exited, inst.started = cmd, ex, time.Now()
-	inst.mu.Unlock()
 	inst.h.log.Info("node process started", "workload", inst.w.name, "pid", cmd.Process.Pid)
 	inst.h.children.add(cmd.Process.Pid, "node "+inst.w.name) // childreap.go
 	go func() {
@@ -290,9 +287,14 @@ func (inst *instance) spawnNode() error {
 			np.lastExit = "exit 0"
 		}
 		np.mu.Unlock()
-		// Reap anything the app left in its process group.
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		inst.h.children.remove(cmd.Process.Pid)
+		// Reap anything the app left in its process group, and wait until
+		// it is gone (restart.go), as for workerd: stop() and Close return
+		// after it (#1110).
+		if err := reapGroup(cmd.Process.Pid); err != nil {
+			inst.h.log.Warn("node app's process group", "workload", inst.w.name, "err", err)
+		} else {
+			inst.h.children.remove(cmd.Process.Pid)
+		}
 		close(ex)
 		inst.onNodeExit()
 	}()
@@ -365,6 +367,9 @@ func (inst *instance) waitNodeHealthy(d time.Duration) error {
 			return nil
 		}
 		cancel()
+		if inst.stopping.Load() { // liveinstances.go: Close stopped it while it started (#1110)
+			return errInstanceStopped
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("node app did not answer %s: %s", inst.app.Node.Health, inst.nodeLogTail(4096))
 		}

@@ -358,6 +358,10 @@ type Host struct {
 	// next run can reap any a crash left behind (childreap.go, #432).
 	children *childLedger
 
+	// insts: every instance that may have a process, so Close also stops
+	// those no workload has switched to yet (liveinstances.go, #1110).
+	insts liveInstances
+
 	// cronLasts: each workload's last cron minute, kept across restarts (cronlast.go, #594).
 	cronLasts *cronLastStore
 
@@ -681,6 +685,7 @@ func (h *Host) Close() error {
 	for _, w := range wls {
 		w.stopAll()
 	}
+	h.stopLiveInstances() // liveinstances.go (#1110): those still starting or stopping
 	cl.lap("workloads")
 	var wg sync.WaitGroup
 	for _, t := range ts {

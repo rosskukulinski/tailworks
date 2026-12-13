@@ -821,6 +821,7 @@ func TestCLISingleProcess(t *testing.T) {
 		for _, n := range nodes {
 			n.Close()
 		}
+		hostdtest.ReapLeftovers(t, state) // #1110: tw down stopped every workerd
 		os.RemoveAll(state)
 	})
 	e.Run() // (a)–(f): deploy → ready, requests reach the objects, kill --cascade (in-process push), audit

@@ -5,10 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"time"
@@ -199,7 +197,7 @@ func (h *Host) pyDedicated(w *workload, depID string, app *bundle.App, pyDir str
 	cmd.Env = WorkerdEnv()
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
-	if err := runWithTimeout(cmd, pySnapshotTimeout); err != nil {
+	if err := h.runOneOff(cmd, pySnapshotTimeout); err != nil { // liveinstances.go: Close kills it (#1110)
 		return nil, false, err
 	}
 	snap := filepath.Join(out, pySnapshotFile)
@@ -300,22 +298,4 @@ func moveDir(src, dst string) error {
 		}
 	}
 	return nil
-}
-
-// runWithTimeout runs cmd, killing it after d. Its exit status isn't an
-// error: `workerd test` reports "no tests" (the output is what's checked).
-func runWithTimeout(cmd *exec.Cmd, d time.Duration) error {
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case <-done:
-		return nil
-	case <-time.After(d):
-		cmd.Process.Kill()
-		<-done
-		return errors.New("producing the snapshot took over " + d.String())
-	}
 }

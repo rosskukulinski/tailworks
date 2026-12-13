@@ -11,16 +11,9 @@ package mgmt_test
 //     queues, classes and config fields (a disagreement here means mgmt
 //     places, fences or exposes a workload for a config hostd won't run);
 //   - a bundle that BundleCrons, BundleContainers or BundleQueues refuses,
-//     hostd refuses too: they share hostd's validators, so mgmt is never
-//     the stricter one, except where its JSONC parser is (#922, FZ-02);
+//     hostd refuses too: they share hostd's validators and, since #922, its
+//     JSONC parser (hujson), so mgmt is never the stricter one;
 //   - mgmt reads the same files out of the tar as hostd does (FuzzBundleTar).
-//
-// Known today:
-//
-//   - #922 (FZ-02): mgmt parses JSONC with hujson, hostd with StripJSONC,
-//     and StripJSONC accepts a few documents hujson refuses, so mgmt
-//     refuses deploys hostd would run. Logged here; the finding is gated
-//     (TW_FUZZ_STRICT=1) by hostd/bundle FuzzStripJSONC, which owns it.
 //
 // Known today and gated here (logged by default, fatal with TW_FUZZ_STRICT=1):
 //
@@ -49,7 +42,6 @@ import (
 	"github.com/rosskukulinski/tailworks/internal/container"
 	"github.com/rosskukulinski/tailworks/internal/queuecfg"
 	"github.com/rosskukulinski/tailworks/mgmt"
-	"github.com/tailscale/hujson"
 )
 
 // strictf reports an oracle miss that is a known, filed finding: a log
@@ -62,13 +54,6 @@ func strictf(t *testing.T, format string, args ...any) {
 		t.Fatalf(format, args...)
 	}
 	t.Logf(format, args...)
-}
-
-// hujsonRefuses reports whether hujson (mgmt's JSONC parser) refuses a
-// document; on a bundle hostd accepted, that is the #922 divergence.
-func hujsonRefuses(b []byte) bool {
-	_, err := hujson.Standardize(append([]byte(nil), b...))
-	return err != nil
 }
 
 // FuzzBundleReaders: every mgmt reader on a bundle built from a fuzzed
@@ -86,7 +71,8 @@ func FuzzBundleReaders(f *testing.F) {
 	f.Add(`{"name":"w","main":"index.js"}`, `{"runtime":"node","main":"server.js","tailnet":{"tags":["tag:app"]},"node":{"listen":"unix"}}`)
 	// JSONC both parsers read: comments and a trailing comma.
 	f.Add("{\n  // the worker\n  \"name\": \"w\", \"main\": \"index.js\", /* crons */ \"triggers\": {\"crons\": [\"0 * * * *\",]},\n}", `{"tier":"process",}`)
-	// #922: a line comment at EOF without a newline. StripJSONC accepts, hujson refuses.
+	// A line comment at EOF without a newline: hujson refuses it, and since
+	// #922 so does hostd (the FZ-02 divergence).
 	f.Add(`{"name":"w","main":"index.js"}`, `{"tier":"microvm"}//`)
 	// tailworks.jsonc names a class without a binding: hostd refuses, mgmt calls it stateful.
 	f.Add(`{"name":"w","main":"index.js"}`, `{"tailnet":{"objects":{"Ghost":{"tags":["tag:g"]}}}}`)
@@ -131,15 +117,11 @@ func FuzzBundleReaders(f *testing.F) {
 			// doesn't check main modules, binding names, …)
 			return
 		}
-		// hostd accepts. mgmt's readers may refuse only where hujson does (#922).
-		gap := hujsonRefuses([]byte(wrangler)) || (tw != "" && hujsonRefuses([]byte(tw)))
+		// hostd accepts (and it parses JSONC with hujson, as mgmt does, so
+		// mgmt's readers can't refuse the syntax).
 		refuses := func(what string, err error) bool {
 			if err == nil {
 				return false
-			}
-			if gap {
-				t.Logf("%s refuses a bundle hostd accepts, because hujson refuses its JSONC (#922): %v", what, err)
-				return true
 			}
 			t.Fatalf("%s refuses a bundle hostd accepts: %v\nwrangler.jsonc: %q\ntailworks.jsonc: %q", what, err, wrangler, tw)
 			return true
@@ -148,8 +130,6 @@ func FuzzBundleReaders(f *testing.F) {
 		if cfgErr != nil && tw != "" {
 			var typeErr *json.UnmarshalTypeError
 			switch {
-			case gap:
-				t.Logf("BundleConfig refuses a tailworks.jsonc hostd accepts, because hujson refuses it (#922): %v", cfgErr)
 			case errors.As(cfgErr, &typeErr):
 				// A field only mgmt reads (replicas, placement, fence, …) is
 				// mistyped: mgmt refuses the deploy early, which is fine.
@@ -206,10 +186,7 @@ func FuzzBundleReaders(f *testing.F) {
 			}
 			switch {
 			case strings.HasSuffix(why, "unreadable"):
-				if !gap {
-					t.Fatalf("BundleStateful calls a bundle hostd accepts %q", why)
-				}
-				t.Logf("BundleStateful can't read a bundle hostd accepts (#922): %q", why)
+				t.Fatalf("BundleStateful calls a bundle hostd accepts %q", why)
 			case want && !stateful:
 				t.Fatalf("BundleStateful = false for a workload with Durable Object state (classes %v, %d workflows): mgmt would move it without fencing", app.ClassNames(), len(app.Workflows))
 			case stateful && !want && app.Runtime == bundle.RuntimeNode:

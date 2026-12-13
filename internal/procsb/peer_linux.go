@@ -76,6 +76,25 @@ func Sandboxed(pid int) bool {
 	return nnp && n > selfFilters()
 }
 
+// Confined reports whether pid carries a procsb sandbox's marks on its
+// own: no_new_privs and at least one seccomp filter. Sandboxed compares
+// the peer's filters with this process's, which is right when this
+// process is the peer's ancestor (hostd launched the workloads that reach
+// its sockets, so they carry its filters plus the launcher's). A server
+// that is no ancestor of its peers, such as the root microVM helper, has
+// no such baseline: its own filters come from its service unit, not from
+// hostd, so a workload with exactly one filter more than hostd could pass
+// a comparison with them. It judges the peer alone. tw-hostd under the
+// unit `tw up --service` installs carries neither mark. Unknown pids
+// count as confined (fail closed).
+func Confined(pid int) bool {
+	nnp, n, err := seccompState(strconv.Itoa(pid))
+	if err != nil {
+		return true
+	}
+	return nnp && n >= 1
+}
+
 // Descends reports whether pid is root or one of its descendants.
 func Descends(pid, root int) bool {
 	for i := 0; i < 128 && pid > 1; i++ {

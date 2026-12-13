@@ -267,6 +267,7 @@ func LoadOrCreateSecret(path string) ([]byte, error) {
 
 // Start re-queues pending objects and runs the reaper until Close.
 func (m *Mgmt) Start() error {
+	m.logStoreCapabilities() // store_caps.go (#906)
 	if err := m.sweepPending(m.ctx); err != nil {
 		return err
 	}

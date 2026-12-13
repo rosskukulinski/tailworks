@@ -27,8 +27,6 @@ type upgradeStore interface {
 	RestoreFence(ctx context.Context) (int64, error)
 }
 
-var _ upgradeStore = (*SQLStore)(nil)
-
 func (s *SQLStore) PutRelease(ctx context.Context, version, entryJSON, by string, at int64) error {
 	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO releases (version, entry, imported_at, imported_by) VALUES (?, ?, ?, ?)
 		ON CONFLICT (version) DO UPDATE SET entry=excluded.entry, imported_at=excluded.imported_at, imported_by=excluded.imported_by`),

@@ -16,15 +16,19 @@ import (
 // (`tw deploy --replace`): the cordoned host is ineligible, so placement
 // moves the workload and its lease at the next epoch.
 
+// hostCordonStore is the optional store capability CordonHost needs
+// (store_caps.go).
+type hostCordonStore interface {
+	SetHostCordon(ctx context.Context, id string, at int64, by string) error
+}
+
 // CordonHost cordons (on) or uncordons a host. by is the actor.
 func (m *Mgmt) CordonHost(ctx context.Context, id string, on bool, by string) (Host, error) {
 	h, err := m.store.GetHost(ctx, id)
 	if err != nil {
 		return Host{}, lookupErr(err, errf(404, "not_found", "host %q not found", id))
 	}
-	cs, ok := m.store.(interface {
-		SetHostCordon(ctx context.Context, id string, at int64, by string) error
-	})
+	cs, ok := m.store.(hostCordonStore)
 	if !ok {
 		return Host{}, errf(501, "internal", "this store can't cordon hosts")
 	}

@@ -1,0 +1,2 @@
+npm_fixture00000000000000000000000000000
+check-secrets fixture: not a real npm token

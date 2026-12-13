@@ -710,6 +710,9 @@ type StatusCounts struct {
 	Replicas         ReplicaStatus
 
 	Versions VersionStatus
+
+	// Reaper (reaper.go): the reap lease and the halted reasons.
+	Reaper ReaperStatus
 }
 
 // Status gathers counters.
@@ -738,6 +741,7 @@ func (m *Mgmt) Status(ctx context.Context) (StatusCounts, error) {
 	st.Clock = m.clockStatus()
 	st.Replicas = m.replicaStatus()
 	st.Versions = m.versionStatus(ctx, hosts)
+	st.Reaper = m.reaperStatus(ctx) // reaper.go
 	return st, nil
 }
 

@@ -127,8 +127,8 @@ func TestKVAdmin(t *testing.T) {
 	for i, e := range p.Entries {
 		data[i] = e.Data
 	}
-	items, err := kvwire.Fold(data, time.Now().Unix())
-	if err != nil || len(items) != 7 || string(items["z"].Value) != "last" {
+	items, unreadable, err := kvwire.Fold(data, time.Now().Unix())
+	if err != nil || unreadable != 0 || len(items) != 7 || string(items["z"].Value) != "last" {
 		t.Fatalf("journal fold: %v %v", items, err)
 	}
 }

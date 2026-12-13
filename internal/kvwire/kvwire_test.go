@@ -40,9 +40,9 @@ func TestFoldAndPage(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		put(fmt.Sprintf("p/%d", i), "", 0)
 	}
-	items, err := Fold(j, 200)
-	if err != nil {
-		t.Fatal(err)
+	items, unreadable, err := Fold(j, 200)
+	if err != nil || unreadable != 0 {
+		t.Fatal(unreadable, err)
 	}
 	if len(items) != 7 || string(items["a"].Value) != "1b" || items["new"].Expiration != 300 {
 		t.Fatalf("fold: %+v", items)

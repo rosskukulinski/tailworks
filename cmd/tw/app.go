@@ -553,6 +553,7 @@ func cmdDeploy(args []string) error {
 	if !*f.json && dr.Placement != nil {
 		fmt.Printf("✓ placed     %s\n", dr.Placement.Summary)
 	}
+	noteD1Replay(ctx, mc, a, dr.Host, *f.json, &res) // deploy_d1replay.go (#915)
 	res.Timings["deploy_api"] = ms(time.Since(ds))
 	if *noWait {
 		res.Status = "assigned"

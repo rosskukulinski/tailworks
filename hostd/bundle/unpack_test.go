@@ -3,6 +3,7 @@ package bundle_test
 import (
 	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"strings"
 	"testing"
 
@@ -63,6 +64,29 @@ func TestUnpackRefusesHostileTars(t *testing.T) {
 	half := int64(bundle.MaxBundle/2 + 1)
 	if _, err := bundle.Unpack(mk(&tar.Header{Name: "a.bin", Size: half}, &tar.Header{Name: "b.bin", Size: half})); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Errorf("oversize bundle: %v", err)
+	}
+}
+
+// TestUnpackRefusesGzip (#1006): a bundle is a plain tar. A gzipped one is
+// refused by name, not with the tar reader's "unexpected EOF", so mgmt's
+// bad_bundle at deploy says what to change. mgmt used to gunzip what hosts
+// can't unpack, and the deploy failed on every host.
+func TestUnpackRefusesGzip(t *testing.T) {
+	plain, err := bundle.Pack(map[string][]byte{"tailworks.jsonc": []byte(`{"tailnet":{"tags":["tag:w"]}}`), "index.js": []byte("export default {}")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bundle.Unpack(plain); err != nil {
+		t.Fatalf("the plain tar: %v", err)
+	}
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	zw.Write(plain)
+	zw.Close()
+	for name, b := range map[string][]byte{"gzipped tar": gz.Bytes(), "gzip magic alone": {0x1f, 0x8b}} {
+		if files, err := bundle.Unpack(b); err == nil || !strings.Contains(err.Error(), "gzip") {
+			t.Errorf("%s: files %v, err %v; want a refusal that names gzip", name, keys(files), err)
+		}
 	}
 }
 

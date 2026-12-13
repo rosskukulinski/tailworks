@@ -40,8 +40,9 @@ func openFDs(t *testing.T) []int {
 // is not a Request is refused and every descriptor that travelled with it
 // is closed (counted on /proc/self/fd: a refused request leaks nothing
 // into the root helper); a packet that decodes hands back exactly the
-// descriptors sent, all close-on-exec. Gated: an empty packet with rights
-// reads as EOF and its descriptors stay open (issue #1021).
+// descriptors sent, all close-on-exec. The seed empty-packet-with-rights
+// read as EOF with its descriptor left open (issue #1021); a leak fails
+// the run.
 func FuzzReadRequest(f *testing.F) {
 	f.Add([]byte(`{"op":"start","start":{"name":"vm","memMiB":256}}`), uint8(5))
 	f.Add([]byte(`{"op":"ping"}`), uint8(0))
@@ -97,7 +98,7 @@ func FuzzReadRequest(f *testing.F) {
 				for _, fd := range leaked {
 					unix.Close(fd)
 				}
-				miss(t, "a refused %d-byte packet with %d fds left %d descriptors open in the helper: %v (issue #1021)", len(pkt), n, len(leaked), leaked)
+				t.Fatalf("a refused %d-byte packet with %d fds left %d descriptors open in the helper: %v (issue #1021)", len(pkt), n, len(leaked), leaked)
 			}
 			return
 		}

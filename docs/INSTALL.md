@@ -541,9 +541,13 @@ mgmt or `tw doctor` warns: [troubleshooting.md](troubleshooting.md)
 The default **process tier** is **dev-grade isolation**: every app runs in
 a workerd (or Node) process on your machine, under a per-workload process
 sandbox (Seatbelt on macOS, Landlock + seccomp on Linux), with no VM
-between tenants and your user account. Don't run code you don't trust on
-the process tier; use the [microVM tier](microvm.md#linux-firecracker-kvm).
-What each sandbox confines, and when a host may be shared between tenants:
+between tenants and your user account. It is a sandbox against bugs in code
+you trust, not a boundary against code written to escape. Don't run code
+you don't trust on the process tier; run it on the
+[microVM tier](microvm.md#linux-firecracker-kvm): `"tier": "microvm"` in the
+app's `tailworks.jsonc`, or `tw tenant set <tenant> --tier microvm` for a
+tenant. What each sandbox confines, when a host may be shared between
+tenants, and why the process tier is the default:
 [security-model.md](security-model.md#isolation-tiers).
 
 ## Upgrade
@@ -670,7 +674,8 @@ It doesn't hold:
 - **The rest of `hostd/`:** node state, logs, `objects.json`. `tw restore`
   leaves this machine's copy in place.
 - **Other hosts.** `tw backup` copies this machine's `hostd/` only. Workloads
-  on a host added with `tw host add` keep their DO storage on that host.
+  on a host added with `tw host add` keep their DO storage on that host:
+  run `tw backup` there too ([Several hosts](#several-hosts)).
 - **R2 bytes in an `s3` backend.** Back up the S3 bucket.
 - **`mgmt/registry/`:** container image blobs. If you deploy container
   images, copy it separately; it is content-addressed, so a copy taken
@@ -726,6 +731,37 @@ left in the admin console. Delete them there.
 
 Restore on the same machine, or on a new one that takes its place. Never
 run two copies of the same state at once: they share node identities.
+
+### Several hosts
+
+`tw backup` covers the machine it runs on. There is no fleet backup: a
+mgmt-driven run that collects every host's backup waits for a second
+multi-host operator. With hosts added by `tw host add`:
+
+- **On the mgmt machine**, `tw backup` holds the control plane for every
+  host (leases, the KV, D1 and R2 journals, secrets, the audit trail) and
+  the Durable Object storage of the workloads placed on that machine.
+  `tw restore` puts it back as above; the restore fence moves every
+  host's lease epochs.
+- **On each joined host** (`tw up --join`), `tw backup` holds that host's
+  `hostd/`: the Durable Object storage and fs R2 bytes of the workloads
+  placed there, listed in its `backup.json`, and nothing of mgmt. Take it
+  on the same schedule as the mgmt machine's and keep the backups
+  together. `tw restore` doesn't take a joined host's backup yet (its
+  restore fence needs mgmt's store), so that backup goes back by hand,
+  with tailworks stopped on that host: `tw down`, move each
+  `~/.tailworks/hostd/tenants/<tenant>/workloads/<workload>/do` aside and
+  copy the backup's `hostd/tenants/<tenant>/workloads/<workload>/do` in its
+  place (and `hostd/r2` for fs R2 bytes), then `tw up`. The host's copies
+  of KV and D1 stores catch up from mgmt's journal on their next sync, so
+  only the tenant's own Durable Objects go back to the backup's state.
+- **With a DO bucket**, the Durable Objects of process-tier workloads, and
+  their KV, D1 and R2 indexes, are in the bucket on every host; a host's
+  local copy is a cache that may be behind it. Back up the bucket
+  ([do-replication.md](do-replication.md)).
+- A microVM workload's volume and a Node.js app's data directory are
+  outside `tw backup` on every host: copy them with tailworks stopped
+  there, as above.
 
 ### When to switch to Postgres
 

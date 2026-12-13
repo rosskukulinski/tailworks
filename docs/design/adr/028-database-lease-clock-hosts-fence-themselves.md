@@ -95,6 +95,7 @@ as of this date; a PR that moves one updates its row.
 | `hostd.DefaultHeartbeat` (`hostd/timing_defaults.go`) | 1 s | as above | |
 | `mgmt.DefaultReapInterval` (`mgmt/timing.go`) | 10 s | `2 × DefaultReapInterval < ReplicaLiveTTL` | The reaper tick refreshes this replica's registry row; a slow tick must not make a live replica look gone. |
 | `mgmt.ReplicaLiveTTL` (`mgmt/replicas.go`) | 30 s | as above | |
+| `mgmt.reapLeaseTicks` (`mgmt/reaper.go`) | 3 (× `ReapInterval`: 30 s by default) | `≥ 2`; `reapLeaseTicks × DefaultReapInterval ≤ ReplicaLiveTTL` | One replica reaps under the store lease `reaper`, renewed every tick: the lease must outlive a late tick, and a dead holder is replaced no later than its replica row goes stale. |
 | `mgmt.dbClockSyncEvery` (`mgmt/storeclock.go`) | 5 s | `< MaxClockSyncAge` | §2: a healthy replica's clock status must not go stale between two samples. |
 | `mgmt.MaxClockSyncAge`, `mgmt.MaxClockOffset` (`mgmt/storeclock.go`) | 30 s, 2 s | as above; `MaxClockOffset` has no partner | §2: status thresholds only; ownership decisions never use the local clock. |
 | `mgmt.credentialMinLife` (`mgmt/timing.go`) | 15 s | `< KeyExpiry`; `< WarmKeyTakeMargin` | A key's credential is released to its host only with this much life left (`mintOne`, `adoptWarmKey`). |

@@ -2991,10 +2991,10 @@ paths:
       operationId: CreateDeployment
       summary: Deploy a workload (async), or preflight it with dryRun
       description: |
-        mgmt reads `tailworks.jsonc` from the bundle (a tar, optionally gzipped;
-        the `tailworks.jsonc` at its root, the one hosts read; a tar hosts
-        refuse to unpack, such as one with an escaping path or a symlink, is
-        `400 bad_bundle`): `tailnet.tags` (the `_workload` entry
+        mgmt reads `tailworks.jsonc` from the bundle (a plain tar, never
+        gzipped; the `tailworks.jsonc` at its root, the one hosts read; a tar
+        hosts refuse to unpack, such as a gzipped one or one with an escaping
+        path or a symlink, is `400 bad_bundle`): `tailnet.tags` (the `_workload` entry
         node), `tailnet.objects.<Class>.{tags, ttl, node}`,
         `tailnet.spawn.{maxLive ≤ 64, maxDepth ≤ 3}`, `tailnet.connects`,
         `tier`, `runtime`, `placement.{mode, targets, aggregate}` (or
@@ -3207,13 +3207,11 @@ paths:
       x-tw-role: admin|host|tenant:read
       responses:
         "200":
-          description: The bundle bytes (tar, optionally gzipped) exactly as uploaded.
+          description: The bundle bytes (a plain tar) exactly as uploaded.
           headers:
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/x-tar:
-              schema: { type: string, format: binary }
-            application/gzip:
               schema: { type: string, format: binary }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -6258,7 +6256,7 @@ components:
       properties:
         tenantID: { type: string }
         workload: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
-        bundle: { type: string, contentEncoding: base64, description: tar (optionally gzipped) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`. }
+        bundle: { type: string, contentEncoding: base64, description: "Plain tar (never gzipped: a gzipped upload is `400 bad_bundle`) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`." }
         host: { type: string, description: Pin a host. }
         forceTakeover:
           type: boolean
@@ -6798,6 +6796,7 @@ components:
         `notification_failed` (a notification was not delivered; the webhook's host and the error),
         `notification_test` (`tw notify test`; the origin and the outcome),
         `reap`,
+        `reap_halted` (the reaper refused a reap reason that applies to more live objects than `tw-mgmt -reap-max-kills` lets one pass kill: the reason, the count, the cap and the oldest ten objects; nothing is killed for it until an operator acts),
         `preflight` (optional; dryRun deploys),
         `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
         `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
@@ -6892,6 +6891,7 @@ components:
         - notification_failed
         - notification_test
         - reap
+        - reap_halted
         - preflight
         - policy_apply
         - policy_remove
@@ -7318,6 +7318,7 @@ components:
         keys: { type: array, items: { $ref: "#/components/schemas/KVKey" } }
         listComplete: { type: boolean }
         cursor: { type: string, description: "Pass as `cursor` for the next page (absent when `listComplete`)." }
+        unreadable: { type: integer, description: "Journal entries of the namespace that are not KV entries a reader can name (a key or metadata KV's rules refuse) and are left out of every page; absent when there are none." }
     KVValue:
       type: object
       required: [name, value]
@@ -7694,6 +7695,7 @@ components:
         version: { type: string }
         clock: { $ref: "#/components/schemas/StatusClock" }
         replicas: { $ref: "#/components/schemas/StatusReplicas" }
+        reaper: { $ref: "#/components/schemas/StatusReaper" }
         versions: { $ref: "#/components/schemas/StatusVersions" }
     StatusVersions:
       type: object
@@ -7732,6 +7734,30 @@ components:
         live: { type: integer, description: "Replicas seen within the last 30 s, this one included." }
         ok: { type: boolean }
         message: { type: string }
+    StatusReaper:
+      type: object
+      description: >-
+        The reaper (TTL expiry, dead parents, unjoined pool nodes). One replica at a time runs it, under the
+        store lease `reaper`; `holder` says whether this one does. A reap reason that applies to more live
+        objects than `maxKills` (tw-mgmt -reap-max-kills) is halted: nothing is killed for it, a `reap_halted`
+        audit record is written, and `ok` is false (and the top-level `ok` with it) until an operator kills
+        those objects or raises the cap. `halted` is computed from the store on each call, so every replica
+        reports the same reasons.
+      required: [ok, holder, maxKills]
+      properties:
+        ok: { type: boolean }
+        holder: { type: boolean, description: This replica holds the reaper lease and runs the passes. }
+        maxKills: { type: integer, description: "The most objects one pass kills for one reason (-1: no cap)." }
+        halted: { type: array, items: { $ref: "#/components/schemas/ReapHalt" } }
+        message: { type: string }
+    ReapHalt:
+      type: object
+      description: A reap reason the reaper refused this pass.
+      required: [reason, candidates, objects]
+      properties:
+        reason: { type: string, enum: [ttl_expired, parent_dead, pool_unjoined] }
+        candidates: { type: integer, description: Live objects the reason applies to. }
+        objects: { type: array, items: { type: string }, description: The oldest ten of them. }
     StatusClock:
       type: object
       description: >-

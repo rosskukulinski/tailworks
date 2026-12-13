@@ -1,4 +1,4 @@
-Last update: 2026-12-13 10:00 PT. `tw upgrade rollback --restore` on a joined host (issue #1086): puts back `tw.json` (and a `tw backup`'s `hostd/`), no `mgmt/`, no fence, no Postgres steps, `"store": "none"`. Tests: in progress.
+Last update: 2026-12-13 10:22 PT. `tw upgrade rollback --restore` on a joined host (issue #1086): puts back `tw.json` (and a `tw backup`'s `hostd/`), no `mgmt/`, no fence, no Postgres steps, `"store": "none"`; origin/master merged; lint, test, test-docs, e2e-tw-upgrade and e2e-upgrade green.
 
 # tw upgrade rollback on a joined host (issue #1086)
 
@@ -18,8 +18,9 @@ host (no `mgmt/`) was refused as "not a tw backup".
   `backup_joined.go`:
   - `upgradeRollbackFitsJoined`: a joined host takes a joined host's backup
     only (its `tw.json` says mode joined, or `backup.json` says store none);
-    a joined host's backup is refused on any other state dir, a control
-    plane's on a joined host (`bad_request`, before anything changes).
+    a joined host's backup is refused on a state dir that isn't a joined
+    host, a control plane's on a joined host (`bad_request`, before
+    anything changes).
   - `upgradeRollbackKeepJoined`: the state kept first is `tw.json` in
     `<state>/backups/<time>-before-rollback` (no `mgmt/`); the `hostd/`
     data a restore replaces moves there too (`restoreHostd`, whose
@@ -74,7 +75,20 @@ host (no `mgmt/`) was refused as "not a tw backup".
   safety backup and no `mgmt/mgmt.db` in B's state; VERSION back, mgmt
   sees h2 re-register at VERSION, `tw status` healthy.
 
-Results: pending.
+Results (this branch with origin/master 795c4fa4 merged, macOS arm64,
+load under 16 for each suite):
+
+- `make lint`: ok (check-changes: needs cli-json, found in
+  `changes/fix-rollback-joined-1086.md`; staticcheck; govulncheck: no
+  vulnerabilities; every e2e tag vets; check-secrets ok).
+- `make test`: exit 0 (76 Go packages ok, `cmd/tw` 205 s under -race;
+  npm and node tests pass).
+- `make test-docs`: ok.
+- `make e2e-tw-upgrade`: ok, 113 s. `TestJoinedHostFleetUpgrade` 35 s
+  ("✓ tw upgrade rollback 0.9.1 → 0.9.0 on the joined host, store none,
+  in 2s"), `TestTwUpgradeSingleMachine` 74 s, `TestUpDownBudget` 3 s.
+- `make e2e-upgrade` (changes-check calls `cli-json` upgrade-relevant):
+  ok, from v0.8.0, `TestUpgradePreviousToCandidate` 36 s.
 
 ## Not done / found
 

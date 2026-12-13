@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/rosskukulinski/tailworks/internal/catalog"
 	v1 "github.com/rosskukulinski/tailworks/mgmt/api/v1"
@@ -82,6 +81,9 @@ const maxArtifactBytes = 2 << 30
 
 func (a *v1api) PutReleaseArtifact(w http.ResponseWriter, r *http.Request, ver string, name string) {
 	m := a.s.M
+	if !a.releaseArtifactOK(w, r, ver, name) {
+		return
+	}
 	dir := m.releaseDir(ver)
 	if dir == "" {
 		writeErr(w, r, errf(409, "bad_request", "this tw-mgmt keeps no release artifacts (no release directory)"))
@@ -91,6 +93,14 @@ func (a *v1api) PutReleaseArtifact(w http.ResponseWriter, r *http.Request, ver s
 		writeErr(w, r, err)
 		return
 	}
+	// Every file operation goes through the release's directory as a
+	// root: ver and name are validated, and this keeps it so.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	defer root.Close()
 	want := ""
 	if name != "SHA256SUMS" {
 		if want = m.artifactSum(ver, name); want == "" {
@@ -98,12 +108,12 @@ func (a *v1api) PutReleaseArtifact(w http.ResponseWriter, r *http.Request, ver s
 			return
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".upload-*")
+	tmp, tmpName, err := createTempIn(root)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	defer os.Remove(tmp.Name())
+	defer root.Remove(tmpName)
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(tmp, h), http.MaxBytesReader(w, r.Body, maxArtifactBytes))
 	if cerr := tmp.Close(); err == nil {
@@ -118,7 +128,7 @@ func (a *v1api) PutReleaseArtifact(w http.ResponseWriter, r *http.Request, ver s
 		writeErr(w, r, errf(400, "bad_request", "%s: SHA-256 %s does not match SHA256SUMS (%s)", name, sum, want))
 		return
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {
+	if err := root.Rename(tmpName, name); err != nil {
 		writeErr(w, r, err)
 		return
 	}
@@ -128,12 +138,21 @@ func (a *v1api) PutReleaseArtifact(w http.ResponseWriter, r *http.Request, ver s
 }
 
 func (a *v1api) GetReleaseArtifact(w http.ResponseWriter, r *http.Request, ver string, name string) {
+	if !a.releaseArtifactOK(w, r, ver, name) {
+		return
+	}
 	dir := a.s.M.releaseDir(ver)
 	if dir == "" {
 		writeErr(w, r, errf(404, "not_found", "this tw-mgmt keeps no release artifacts"))
 		return
 	}
-	f, err := os.Open(filepath.Join(dir, name))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		writeErr(w, r, errf(404, "not_found", "release %s has no %s on this tw-mgmt replica (tw upgrade import it)", ver, name))
+		return
+	}
+	defer root.Close()
+	f, err := root.Open(name)
 	if err != nil {
 		writeErr(w, r, errf(404, "not_found", "release %s has no %s on this tw-mgmt replica (tw upgrade import it)", ver, name))
 		return

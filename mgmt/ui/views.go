@@ -258,6 +258,9 @@ type auditRecord struct {
 	Detail    json.RawMessage `json:"detail"`
 	Hash      string          `json:"hash"`
 	Raw       json.RawMessage `json:"raw"`
+
+	// Ingest is mgmt's note on a host record (audit_ingest.go).
+	Ingest *auditIngest `json:"ingest"`
 }
 
 type chainStatus struct {
@@ -461,9 +464,9 @@ func subtree(objs []object, id string) []object {
 	return buildTree(out)
 }
 
-// describe renders an audit record's detail the way `tw audit` does
+// describeText renders an audit record's detail the way `tw audit` does
 // (cmd/tw/ops.go describe). names maps object IDs to node names.
-func describe(r auditRecord, names map[string]string) string {
+func describeText(r auditRecord, names map[string]string) string {
 	if r.Kind == "tenant_note" || r.Source == "tenant" {
 		return tenantNoteText(r)
 	}

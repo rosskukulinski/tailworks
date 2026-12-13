@@ -75,4 +75,16 @@ func TestTimingRelations(t *testing.T) {
 		"mgmt.reapLeaseTicks %d must be ≥ 2 (the lease must outlive a late tick)", reapLeaseTicks)
 	must(reapLeaseTicks*DefaultReapInterval <= ReplicaLiveTTL,
 		"mgmt.reapLeaseTicks %d × mgmt.DefaultReapInterval %v must be ≤ mgmt.ReplicaLiveTTL %v", reapLeaseTicks, DefaultReapInterval, ReplicaLiveTTL)
+
+	// Audit ingest (issue #879): a host's record is indexed at its own ts
+	// only within [now − AuditTSPast, now + AuditTSFuture] of the store
+	// clock, and a host that lost an assignment writes about it at face
+	// value for AuditTSPast. A host that kept its lease through a blip
+	// delivers records NamespaceLeaseTTL old legitimately, plus the
+	// host-to-mgmt clock allowance; a host's clock may run ahead by that
+	// allowance.
+	must(AuditTSPast >= NamespaceLeaseTTL+FenceMargin,
+		"mgmt.AuditTSPast %v must be ≥ mgmt.NamespaceLeaseTTL %v + mgmt.FenceMargin %v", AuditTSPast, NamespaceLeaseTTL, FenceMargin)
+	must(AuditTSFuture >= FenceMargin,
+		"mgmt.AuditTSFuture %v must be ≥ mgmt.FenceMargin %v", AuditTSFuture, FenceMargin)
 }

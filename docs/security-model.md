@@ -468,6 +468,34 @@ link or the event filter does. The hidden kinds, in
 - `upgrade_step`
 - `volume_key`
 
+## Host records mgmt annotates
+
+A host may write audit records only about workloads it has been assigned;
+a record naming another workload's object is refused
+(`audit_object_foreign`). A host that *was* assigned a workload may still
+write about its objects (its last records are in flight when a workload
+moves), and every host dates its own records. mgmt keeps each such record,
+chain and signature intact, and puts its own note beside it: `ingest` in
+`GET /v1/audit` and `tw audit --json`, a `⚠` in `tw audit`'s text view and
+on the console (issue #879):
+
+- `servedByStale: true`: the host had not been assigned the object's
+  workload for 60 s or more when the record arrived (the deploy that moved
+  the workload, or the undeploy that stopped it, is older than that);
+  `assignedTo` is the host that is assigned it now, absent when none.
+- `tsOriginal`, `tsClamp`: the record's own time was more than 60 s behind
+  or 5 s ahead of mgmt's clock, or not a time at all, so mgmt indexed the
+  record at the edge of that window instead (the `ts` that the API's
+  `since`/`until` and cross-chain ordering use). `tsOriginal` is what the
+  host wrote; so is `raw.ts`.
+
+The note is mgmt's, like `seq` and `chain`: outside the hashed body, so the
+chain verifies with or without it. The window (`mgmt.AuditTSPast`,
+`mgmt.AuditTSFuture`) follows from the lease timing in
+[ADR-028](design/adr/028-database-lease-clock-hosts-fence-themselves.md)
+"Timing relations". Neither makes mgmt refuse a record; that decision
+waits for the retention design (#879).
+
 ## Who you trust
 
 | Who | What they can see and do |

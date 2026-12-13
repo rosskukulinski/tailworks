@@ -44,7 +44,10 @@ here, so it takes a heavier stall than these runs saw.
   (listeners closed, serving nothing) for that long, then closes it in the
   background on the tombstone's timer. Create of the same ID and
   `Registry.Close` end it at once, as for a tombstone. A node with no flows
-  closes at once, as before. `Registry.EndLinger(id)` ends one now.
+  closes at once, as before. `Registry.EndLinger(id)` ends one now. The
+  linger doesn't keep attracting Service traffic: `Kill` still withdraws
+  the node's Service advertisements and closes its listeners at the abort
+  (step 1 in `netd/kill.go`). Only the node's teardown waits.
 - `hostd`: `closeNodes` kills with `Linger: fenceLinger` (5 s). While the
   node is up, netstack answers the caller's next segment (a write or a
   retransmission) with another RST. `rejoinObjects` calls `endLingers`
@@ -66,14 +69,49 @@ so the ledger is unchanged. `make changes-check`: ok, no fragment needed.
 
 ## Tests
 
-- `TestFenceResetsCallerAfterLostRST` with the fix: 5/5 pass (reset ~750 ms
-  after the move, 12 RSTs lost). With `Linger` taken out of `closeNodes`:
-  3/3 fail ("not reset within 30 s of the move (3–4 RSTs from it lost)").
-- `TestKillLinger`: 3/3 pass; fails with the `Linger` branch taken out of
-  `Kill` ("lingering node: a new connection timed out, want refused").
-- `go test -race -run 'TestFenceClosesOpenWebSockets$' -count=50`, two
-  copies at once alongside `go test -race -count=3 ./netd/`: 100/100 pass.
-- Related hostd tests (`TestWorkersKVMove`, which moves away and back
-  within the linger, `TestContainerFence*`, `TestStallFence*`,
-  `TestR2IndexSurvivesMove`, `TestKill*`, `TestRejoin*`): pass.
-- `make lint`: pass.
+All local (macOS arm64) with `-race`; "load" is the 1-minute load average.
+
+- `TestFenceResetsCallerAfterLostRST` (`go test -c -race` binary,
+  `-test.count=5`): 5/5 pass (reset ~750 ms after the move, 12 RSTs lost).
+  With `Linger` taken out of `closeNodes`: 3/3 fail ("not reset within
+  30 s of the move (3–4 RSTs from it lost)").
+- `go test -race -count=3 -run '^TestKillLinger$' -v ./netd/`: 3/3 pass.
+  With the `Linger` branch taken out of `Kill` (`-count=1`): fails
+  ("lingering node: a new connection timed out, want refused").
+- Related hostd tests, one run each (`-test.run 'TestWorkersKVMove|
+  TestContainerFence|TestStallFence|TestStatusLeavesOut|TestFence|TestMM_F9|
+  TestDOStorage|TestRejoin|TestKill|TestUndeploy|Move'`): pass.
+  `TestWorkersKVMove` moves away and back within the linger, so
+  `endLingers` runs.
+- Stress on the merged head `ed8c8eac`, alongside
+  `go test -race -count=3 ./netd/` (load 5–11; the netd run passed too):
+  - `go test -race -count=50 -v -run '^TestFenceClosesOpenWebSockets$'
+    ./hostd/`, two copies at once: 100/100 pass (`ok` 77.774 s and
+    77.688 s). Close relative to the test's revoke timestamp: median
+    −0.68 ms, p90 0.43 ms, max 8.98 ms. It can be negative because that
+    timestamp is when the poll saw the workload stopped.
+  - `go test -race -count=10 -v -run '^TestFenceResetsCallerAfterLostRST$'
+    ./hostd/`: 10/10 pass (reset 650–785 ms after the move, 12–13 RSTs
+    lost).
+  - `go test -race -count=5 -v -run '^TestKillLinger$' ./netd/`: 5/5 pass.
+  - Before the final master merge, the same two `-count=50` copies
+    alongside the same netd run: 100/100 pass.
+- `make lint`: pass on the merged tree (`ed8c8eac`). check-changes: "ok
+  (no upgrade-relevant paths changed)". check-secrets: ok.
+- `make test`: pass (exit 0) on the merged tree (`ed8c8eac`), started at
+  load 15.4 (netd 100.6 s, hostd 336.3 s, mgmt 228.7 s; 76 Go packages ok;
+  JS suites 0 failures). It also passed on `2e7f1127`, before that merge,
+  started at load 15.1.
+- `make e2e-placement`: pass, 4/4 (`TestD1SurvivesRestartAndMove`,
+  `TestUpJoinHermetic`, `TestSmartPlacementHermetic`,
+  `TestR2MoveBetweenHosts`), 63.6 s, on `2e7f1127`. The master merge after
+  it brought no netd or hostd changes.
+- Skipped: the AGENTS.md table's other suites. This change touches no
+  mgmt, store, workerd pin, Queues, locks or upgrade-relevant paths.
+
+## Not covered
+
+A caller that never sends again after its RST is lost (an idle reader
+with no keepalive) still learns of the reset only from its own keepalive
+or timeout. Nothing on the server side can reach it: gVisor sends the RST
+once.

@@ -2,9 +2,13 @@
 # SDK 1.0): Cloudflare's examples use cloudflare/debian-trixie, which is not
 # public; this is the stand-in: Debian trixie + python3, plus the 1.0.1
 # sandbox-shim for the Files helper.
-FROM docker.io/cloudflare/sandbox:1.0.1 AS sandbox-tools
+#
+# Both bases are pinned by digest (issue #890). Dependabot (.github/dependabot.yml,
+# docker) moves a digest when its tag moves; build-sandbox-images.sh reads the
+# shim donor's ref from this file for the arm64 alias, so a pin lives here only.
+FROM docker.io/cloudflare/sandbox:1.0.1@sha256:e796e813de8213fb062bba279ddeddbf61277389a2cc7b3e4620075a9188843b AS sandbox-tools
 
-FROM docker.io/library/debian:trixie
+FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=sandbox-tools /usr/local/bin/sandbox-shim /usr/local/bin/sandbox-shim
 RUN mkdir -p /workspace

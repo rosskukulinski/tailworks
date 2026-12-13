@@ -16,7 +16,7 @@ skips those targets in the nightly strict run, one line per finding).
 | `guest/proto` | `FuzzReadFrame` | returns exactly the frame the header declares and consumes nothing past it; refuses `len > MaxFrame` on the header alone (no payload read, no allocation) |
 | `guest/proto` | `FuzzFrameRoundTrip` | `ReadFrame(WriteFrame(k, p))` is `(k, p)`; two frames back to back are read apart intact; a payload over `MaxFrame` is refused by the reader |
 | `guest/proto` | `FuzzMsg` | any line decodes without panic; a `Msg` re-encodes to one line (the channel is newline-delimited) and that line is a fixed point; `HelloProto() >= 1` |
-| `hostd/vm` | `FuzzRoute` | a connection becomes the control channel, records events or reaches an exec only with the token that names it; with the token, the events held are exactly the decodable non-resp, non-log lines in order (at most 256), a resp answers its pending op once, the exec gets exactly the bytes after the first line |
+| `hostd/vm` | `FuzzRoute` | a connection becomes the control channel, records events or reaches an exec only with the token that names it; with the token, the events held are exactly the decodable non-resp, non-log lines in order (at most 256), a resp answers its pending op once, the exec gets exactly the bytes after the first line, and the guest's stage times are kept within #990's bounds |
 | `hostd/vm` | `FuzzExecDemux` | stdout/stderr bytes reach their pipe in order; an unknown frame kind is skipped by its declared length; the first exit frame ends the exec with its int32 code; a malformed frame ends it with an error and `-1` |
 | `hostd/vm/helperapi` | `FuzzRequestDecode` | any packet decodes without panic; encode∘decode is a fixed point; `Volume.String` does not depend on the key |
 | `hostd/vm/helperapi` | `FuzzCompatible` | `Check` and `Compatible` agree; a peer speaking our `Version` is accepted, a well-formed range outside `[MinVersion, Version]` is not |
@@ -75,7 +75,7 @@ minimizing its 50 new inputs):
 | `FuzzReadFrame` | 8,058,387 | 0 (10) | clean |
 | `FuzzFrameRoundTrip` | 1,643,813 | 3 (7) | clean |
 | `FuzzMsg` | 8,406,489 | 474 (496) | clean |
-| `FuzzRoute` | 99,572 (60 s minimization budget); rerun with 10 s: 865,989 | 50 (67); 251 (394) | clean |
+| `FuzzRoute` | 99,572 (60 s minimization budget); rerun with 10 s: 865,989; on the merged tree with #990's bounds in the oracle: 275,886 | 50 (67); 251 (394); 38 (432) | clean |
 | `FuzzExecDemux` | 1,145,646 | 18 (26) | clean |
 | `FuzzRequestDecode` | 9,504,631 | 469 (484) | clean |
 | `FuzzCompatible` | 9,938,187 | 3 (11) | clean |
@@ -118,9 +118,12 @@ runs in CI only (other branches were building on this machine).
   harness. (#1009, #1010 and #1011 went that way already: their fixes
   landed while this branch was open, so the gates became plain assertions
   and the skip lines were dropped.)
-- `FuzzRoute`'s stage-time oracle already allows the bounds PR #990 adds
-  (`maxGuestStages`, `maxGuestStageKey`, issue #894): a guest within them
-  has every stage kept; once #990 lands the harness can use its constants.
+- `FuzzRoute`'s stage-time oracle uses the bounds #990 added
+  (`maxGuestStages`, `maxGuestStageKey` in `hostd/vm/agentbounds.go`,
+  issue #894): no key over `maxGuestStageKey` is kept, and of the keys
+  within that bound every one up to `maxGuestStages` is. #990 landed while
+  this branch was open; its `maxGuestHandshakes` cap does not affect the
+  harness (one connection per iteration on a fresh agent).
 - `FuzzTailBody` inspects the records the join tables hold (a traceparent
   or an entry key keeps a record pending); records that `emit` writes at
   once are covered by `FuzzRecordRender` for the rendering half.

@@ -212,31 +212,30 @@ func FuzzRoute(f *testing.F) {
 	})
 }
 
-// The bounds a guest's stage reports are held to once issue #894 lands
-// (hostd/vm/agentbounds.go): this many stages, keys this long. A guest
-// within them has every stage kept.
-const (
-	fuzzMaxGuestStages   = 64
-	fuzzMaxGuestStageKey = 64
-)
-
 // checkGuestStages: every stage time Info reports is one the guest sent
 // (its last value), and a guest within the bounds has all of them kept.
+// checkGuestStages: the stages the agent kept are reported ones with their
+// last value, within the bounds of agentbounds.go (issue #894): no key
+// longer than maxGuestStageKey, and of the keys within that bound, every
+// one up to maxGuestStages (a fresh agent fills up, then only updates).
 func checkGuestStages(t *testing.T, got, want map[string]float64) {
 	t.Helper()
 	for k, v := range got {
 		if w, ok := want[k]; !ok || w != v {
 			t.Fatalf("guest stage %q = %v was never reported (or not last as %v)", k, v, w)
 		}
-	}
-	within := len(want) <= fuzzMaxGuestStages
-	for k := range want {
-		if len(k) > fuzzMaxGuestStageKey {
-			within = false
+		if len(k) > maxGuestStageKey {
+			t.Fatalf("kept a %d-byte guest stage key, bound %d", len(k), maxGuestStageKey)
 		}
 	}
-	if within && len(got) != len(want) {
-		t.Fatalf("%d guest stages kept of %d reported within the bounds", len(got), len(want))
+	valid := 0
+	for k := range want {
+		if len(k) <= maxGuestStageKey {
+			valid++
+		}
+	}
+	if n := min(valid, maxGuestStages); len(got) != n {
+		t.Fatalf("%d guest stages kept, want %d (%d reported within the key bound, cap %d)", len(got), n, valid, maxGuestStages)
 	}
 }
 

@@ -38,6 +38,24 @@ func TestParseRef(t *testing.T) {
 		{"", oci.Ref{}},
 		{"/", oci.Ref{}},
 		{"docker.io/", oci.Ref{}},
+		{"127.0.0.1:5000/x:y", oci.Ref{Registry: "127.0.0.1:5000", Repository: "x", Tag: "y"}},
+		{"[::1]/x", oci.Ref{Registry: "[::1]", Repository: "x", Tag: "latest"}},
+		{"GHCR.io/a/b", oci.Ref{Registry: "GHCR.io", Repository: "a/b", Tag: "latest"}},
+		{"my-registry.example.com:443/a", oci.Ref{Registry: "my-registry.example.com:443", Repository: "a", Tag: "latest"}},
+		// A registry that is not a host[:port] (issue #999).
+		{"a b.c/x", oci.Ref{}},
+		{".com/x", oci.Ref{}},
+		{"a_b-c.d/x", oci.Ref{}},
+		{"ghcr.io#evil/x", oci.Ref{}},
+		{"-a.com/x", oci.Ref{}},
+		{"a-.com/x", oci.Ref{}},
+		{"a..com/x", oci.Ref{}},
+		{"ghcr.io:/x", oci.Ref{}},
+		{"ghcr.io:port/x", oci.Ref{}},
+		{"ghcr.io:123456/x", oci.Ref{}},
+		{"ghcr.io?x=1:5000/x", oci.Ref{}},
+		{"user@ghcr.io/x", oci.Ref{}},
+		{"[::1/x", oci.Ref{}},
 	} {
 		got, err := oci.ParseRef(tc.in)
 		if tc.want == (oci.Ref{}) {

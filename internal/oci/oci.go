@@ -270,6 +270,9 @@ func ParseRef(ref string) (Ref, error) {
 	} else {
 		r.Registry, r.Repository = "docker.io", s
 	}
+	if !ValidRegistry(r.Registry) {
+		return r, fmt.Errorf("image reference %q: bad registry host %q", ref, r.Registry)
+	}
 	if r.Registry == "index.docker.io" || r.Registry == "registry-1.docker.io" {
 		r.Registry = "docker.io"
 	}

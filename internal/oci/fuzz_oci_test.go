@@ -163,11 +163,10 @@ var fuzzHostRE = regexp.MustCompile(`^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-
 // pinned. Round trip: ParseRef(r.String()) == r, Normalize(s) ==
 // r.String() and Normalize is idempotent (also on what does not parse).
 //
-// Finding (issue #999): the registry host is taken as written. "a b.c/x",
-// ".com/x", "a_b-c.d/x" and "ghcr.io#evil/x" parse, and the host becomes
-// the origin of every registry URL. The saved inputs under
-// testdata/fuzz/FuzzParseRef reproduce it; the host-grammar check below
-// logs the miss until #999 is fixed, then becomes fatal.
+// The host-grammar check is fatal in every mode: issue #999 ("a b.c/x",
+// ".com/x", "a_b-c.d/x" and "ghcr.io#evil/x" parsed, and the host became
+// the origin of every registry URL) is fixed, and its saved inputs under
+// testdata/fuzz/FuzzParseRef are the regression corpus.
 func FuzzParseRef(f *testing.F) {
 	for _, s := range []string{
 		"debian", "debian:12", "library/debian", "docker.io/library/debian:12", "index.docker.io/library/debian", "registry-1.docker.io/x/y:1",
@@ -193,7 +192,7 @@ func FuzzParseRef(f *testing.F) {
 			miss(t, "ParseRef(%q): registry %q", s, r.Registry)
 		}
 		if !fuzzHostRE.MatchString(r.Registry) {
-			miss(t, "ParseRef(%q): registry %q is not a host[:port] of the distribution grammar", s, r.Registry)
+			t.Fatalf("ParseRef(%q): registry %q is not a host[:port] of the distribution grammar", s, r.Registry)
 		}
 		if !oci.ValidName(r.Repository) {
 			miss(t, "ParseRef(%q): repository %q fails ValidName", s, r.Repository)

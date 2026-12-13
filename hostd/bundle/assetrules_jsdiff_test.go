@@ -99,6 +99,10 @@ var oddSegments = []string{".", "..", "%2F", "%2f", ":", ":9", "::id", "a:b", ":
 
 var placeholderNames = []string{"id", "slug", "user_1", "Name", "x", "a1"}
 
+// jsDiffPlaceholderRE is a whole segment that compilePattern reads as a
+// placeholder.
+var jsDiffPlaceholderRE = regexp.MustCompile(`^:[A-Za-z][A-Za-z0-9_]*$`)
+
 type jsDiffGen struct{ r *rand.Rand }
 
 func (g *jsDiffGen) intn(n int) int { return g.r.IntN(n) }
@@ -164,7 +168,7 @@ func (g *jsDiffGen) fill(pattern string) (string, map[string]string) {
 		if i > 0 {
 			b.WriteString("/")
 		}
-		if ok, _ := regexp.MatchString(`^:[A-Za-z][A-Za-z0-9_]*$`, seg); ok {
+		if jsDiffPlaceholderRE.MatchString(seg) {
 			v := g.chars(pathChars, 1+g.intn(6))
 			groups[seg[1:]] = v
 			b.WriteString(v)

@@ -101,7 +101,10 @@ redirect-chain property follows up to four hops.
 - `TW_FUZZ_STRICT=1 node --test hostd/gen/js/test/assets-router.test.mjs`:
   exactly the gated tests fail (the two properties and three committed
   examples for #1007 and #1008).
-- `go test -count=1 ./hostd/bundle/... ./hostd/gen/...`: see the PR.
-- `make lint`: see the PR.
+- `go test -count=1 ./hostd/bundle/... ./hostd/gen/...` (after `make js-build`;
+  a fresh worktree has no `@tailworks/tailnet` dist and `hostd/gen` fails
+  to bundle without it): `ok hostd/bundle 0.321s`, `ok hostd/gen 29.388s`,
+  on the tree merged with `origin/master` (2b3eecc7).
+- `make lint`: passes on the merged tree (gofmt, vet, staticcheck, govulncheck "No vulnerabilities found", api/compat/changes checks, check-secrets ok); a first run flagged SA6000 (a `regexp.MatchString` in the generator loop), fixed by hoisting the regexp, which leaves the fixture unchanged.
 - Not run: the full `make test` (CI), `make e2e-compat` (needs the
   network for the Cloudflare projects).

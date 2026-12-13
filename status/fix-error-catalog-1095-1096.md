@@ -101,6 +101,10 @@ All on macOS arm64, on the branch merged with origin/master at 19328c53
   `--- PASS: TestUpgradePreviousToCandidate (29.39s)`.
 - `go test -run '^(TestDecideApprovalHostCodes|TestErrorCodesInSpec)$' ./mgmt/`
   and `go test -run '^TestRT_I5_ApproveErrorTerminalInjection$' ./cmd/tw/`: pass.
+- After merging origin/master again at 342438f5 (#1099, e2e/multimgmt and
+  a status file only): `make api` no diff, `make lint` ok,
+  `make test-docs` ok. `make test` and `make e2e-upgrade` were not rerun
+  for that merge (it touches none of this branch's code).
 
 Checked to fail without the fix:
 

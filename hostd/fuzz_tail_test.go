@@ -7,9 +7,15 @@ package hostd
 // tail and runtimeSpans calls, on a Host whose telemetry pipeline is never
 // started. Oracles: no body makes the pipeline panic or grow its join
 // tables past maxPending; every record it holds for joining is, after
-// Bound, within the record limits and renders through Record.Text to a
-// string a terminal would not interpret; the metrics the events feed are
-// valid Prometheus text, one series per distinct label set.
+// Bound, within the record limits (the short tenant strings cut to
+// obs.MaxFieldBytes, #1010) and renders through Record.Text to a string a
+// terminal would not interpret; the metrics the events feed are valid
+// Prometheus text, one series per distinct label set (the series key is
+// injective, #1011). The seeds unbounded-outcome and nul-label-collision
+// are the inputs that found #1010 and #1011, fixed by #1015 and #1018.
+// Gated (issue #1036, seed time-year-out-of-range): a tenant timestamp
+// past the year 9999 makes the record refuse to marshal, and emit drops
+// it silently.
 
 import (
 	"bytes"
@@ -65,12 +71,6 @@ func fuzzTelHost(dir string) (*Host, *workload, *instance) {
 // and a value.
 var promLineRE = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*(\{[a-zA-Z_][a-zA-Z0-9_]*="(?:[^"\\\n]|\\["\\n])*"(?:,[a-zA-Z_][a-zA-Z0-9_]*="(?:[^"\\\n]|\\["\\n])*")*\})? (?:-?[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?|[+-]Inf|NaN)$`)
 
-// maxTailField bounds a record's tenant-controlled strings that Bound does
-// not cut (the runtime's span attributes are cut at 256). Gated: issue
-// #1010 (Bound leaves event, entrypoint, outcome, method, class, name,
-// durableObjectId and log levels at the 4 MiB body bound).
-const maxTailField = 256
-
 func FuzzTailBody(f *testing.F) {
 	dir := f.TempDir()
 	const tp = `"traceparent":"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"`
@@ -116,7 +116,9 @@ func FuzzTailBody(f *testing.F) {
 			case ev.Model == "durableObject":
 				class = ev.Entrypoint
 			}
-			wantSeries[[3]string{class, ev.Event, ev.Outcome}] = true
+			labels := obs.Record{Class: class, Event: ev.Event, Outcome: ev.Outcome}
+			labels.Bound() // tail bounds the record before it labels the series
+			wantSeries[[3]string{labels.Class, labels.Event, labels.Outcome}] = true
 			tel.tail(inst, b.As, ev)
 		}
 		tel.runtimeSpans(inst, b.As, b.Spans)
@@ -168,7 +170,7 @@ func FuzzTailBody(f *testing.F) {
 				continue
 			}
 			if len(wantSeries) <= obs.DefaultSeriesLimit && len(md.Points) != len(wantSeries) {
-				miss(t, "%d invocation series for %d distinct (class, event, outcome) label sets: label values with NUL collide in the series key (issue #1011)", len(md.Points), len(wantSeries))
+				t.Fatalf("%d invocation series for %d distinct (class, event, outcome) label sets", len(md.Points), len(wantSeries))
 			}
 		}
 	})
@@ -192,8 +194,8 @@ func checkTailRecord(t *testing.T, w *workload, rec *obs.Record) {
 			t.Fatalf("a %d-byte log line after Bound", len(l.Message))
 		}
 		total += len(l.Message)
-		if len(l.Level) > maxTailField {
-			miss(t, "a %d-byte log level after Bound (issue #1010)", len(l.Level))
+		if len(l.Level) > obs.MaxLevelBytes {
+			t.Fatalf("a %d-byte log level after Bound, max %d", len(l.Level), obs.MaxLevelBytes)
 		}
 	}
 	if total > obs.MaxLogBytes {
@@ -206,15 +208,19 @@ func checkTailRecord(t *testing.T, w *workload, rec *obs.Record) {
 	}
 	for name, v := range map[string]string{"event": rec.Event, "entrypoint": rec.Entrypoint, "outcome": rec.Outcome, "method": rec.Method,
 		"class": rec.Class, "name": rec.Name, "durableObjectId": rec.DurableObjectID} {
-		if len(v) > maxTailField {
-			miss(t, "record %s is %d bytes after Bound; only the 4 MiB body bounds it (issue #1010)", name, len(v))
+		if len(v) > obs.MaxFieldBytes {
+			t.Fatalf("record %s is %d bytes after Bound, max %d", name, len(v), obs.MaxFieldBytes)
 		}
 	}
 	out := rec.Text()
 	if safe := termsafe.Text(out); safe != out {
 		t.Fatalf("Text renders something a terminal would interpret:\n%q\n%q", out, safe)
 	}
-	if b, err := json.Marshal(rec); err != nil || bytes.IndexByte(b, '\n') >= 0 {
+	b, err := json.Marshal(rec)
+	switch {
+	case err != nil && strings.Contains(err.Error(), "year outside of range"):
+		miss(t, "the record does not marshal, so emit drops it without a trace: %v (issue #1036)", err)
+	case err != nil || bytes.IndexByte(b, '\n') >= 0:
 		t.Fatalf("record is not one JSON line: %v %q", err, b)
 	}
 }

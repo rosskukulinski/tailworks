@@ -1,4 +1,4 @@
-Last update: 2026-12-12 20:46 PT. Second-wave fuzz harnesses for the guest ⇄ host channels, tw-vmhelper's request validation and telemetry ingestion (issues #937, #940, #944); five findings filed (#1009, #1010, #1011, #1013, #1021). #1009 was fixed by #1016 while this branch was open, so its harness now asserts the fix; the other four are gated behind `TW_FUZZ_STRICT=1` with a committed seed.
+Last update: 2026-12-12 20:56 PT. Second-wave fuzz harnesses for the guest ⇄ host channels, tw-vmhelper's request validation and telemetry ingestion (issues #937, #940, #944); six findings filed (#1009, #1010, #1011, #1013, #1021, #1036). Three were fixed on master while this branch was open (#1009 by #1016, #1010 by #1015, #1011 by #1018), so their harnesses now assert the fixes; #1013, #1021 and #1036 stay gated behind `TW_FUZZ_STRICT=1` with a committed seed.
 
 # Fuzz harnesses: host channels (branch `fuzz-host-channels`)
 
@@ -27,7 +27,7 @@ skips those targets in the nightly strict run, one line per finding).
 | `internal/obs` | `FuzzParseTraceparent` | accepts exactly the W3C grammar (differential against a regexp model: version `ff` and all-zero IDs refused, version `00` exactly 55 bytes); round-trips through `String` |
 | `internal/obs` | `FuzzParseFilter` | refuses exactly a bad status or a value over 256 bytes; what it accepts round-trips through `Values`; `Match` never panics |
 | `internal/obs` | `FuzzRecordRender` | after `Bound` the record is within the documented limits; `Text` is a fixed point of `termsafe.Text`; the JSON line is one line |
-| `hostd` | `FuzzTailBody` | the `/v1/tail` body decoded as `hostAPI` decodes it, through `tail` and `runtimeSpans`: no panic, join tables within `maxPending`, every held record bounded and terminal-safe after `Bound`, metrics exposition valid and one series per label set (gated, #1010, #1011) |
+| `hostd` | `FuzzTailBody` | the `/v1/tail` body decoded as `hostAPI` decodes it, through `tail` and `runtimeSpans`: no panic, join tables within `maxPending`, every held record bounded (short tenant strings to `obs.MaxFieldBytes` since #1015) and terminal-safe after `Bound`, metrics exposition valid and one series per distinct (bounded) label set (injective key since #1018); gated: a timestamp past the year 9999 makes the record unmarshalable (#1036) |
 
 Not filed: a `FrameExit` whose payload is not 4 bytes ends the exec with
 code 0 (`fcExec.demux`); the guest controls its own exec's exit code either
@@ -41,10 +41,11 @@ refuses any first line that is not a `hello` or `stream`, and
 | Issue | Severity | What | Seed |
 | --- | --- | --- | --- |
 | #1009 | Low | tw-vmhelper validated `Volume.Key`/`Name` only in `volumes.attach`, after the netns, chroot and vsock listener existed. Fixed by #1016 (`checkVolume` runs in `start`); the harness asserts it, no gate | `hostd/vm/helper/testdata/fuzz/FuzzStartRequestValidation/volume-short-key`, `volume-empty-name` |
-| #1010 | Medium | a tail record's event, entrypoint, outcome, method, class, name, DO id and log levels are bounded only by the 4 MiB body; they become metrics label values (up to 2000 series × 4 MiB) | `hostd/testdata/fuzz/FuzzTailBody/unbounded-outcome` |
-| #1011 | Low | `obs` keys a series by `strings.Join(labels, "\x00")`: label values with NUL collide (within the tenant's own series) | `hostd/testdata/fuzz/FuzzTailBody/nul-label-collision` |
+| #1010 | Medium | a tail record's event, entrypoint, outcome, method, class, name, DO id and log levels were bounded only by the 4 MiB body; they become metrics label values (up to 2000 series × 4 MiB). Fixed by #1015 (`Bound` cuts them to `obs.MaxFieldBytes`, before the labels); the harness asserts it, no gate | `hostd/testdata/fuzz/FuzzTailBody/unbounded-outcome` |
+| #1011 | Low | `obs` keyed a series by `strings.Join(labels, "\x00")`: label values with NUL collided (within the tenant's own series). Fixed by #1018 (length-prefixed `seriesKey`); the harness asserts it, no gate | `hostd/testdata/fuzz/FuzzTailBody/nul-label-collision` |
 | #1013 | Info | `helperapi.ParseRights` panics via `syscall.ParseUnixRights` on a cmsg data length not a multiple of 4; the kernel never writes one, so not reachable from the socket | `hostd/vm/helperapi/testdata/fuzz/FuzzParseRights/5aaa0f902bfb89f9` (fuzzer-found) |
 | #1021 | Low | `helperapi.ReadRequest` returns on EOF/error before `ParseRights`, so an empty packet with rights (sendable with raw `sendmsg(2)`, not with Go's writers) leaks its descriptors into the root helper | `hostd/vm/helperapi/testdata/fuzz/FuzzReadRequest/empty-packet-with-rights` |
+| #1036 | Low | a tail event's `time` (or a log line's or exception's `t`) past the year 9999 gives a record whose `time.Time` refuses to marshal; `emit` drops it silently (no `logsDropped`, no log) while the metrics count it | `hostd/testdata/fuzz/FuzzTailBody/time-year-out-of-range` (fuzzer-found, 10 s into the campaign on the merged tree) |
 
 ## Commands and results
 
@@ -60,7 +61,7 @@ Strict run: passes except on the committed seeds of the open findings:
 ```
 TW_FUZZ_STRICT=1 go test -count=1 ./guest/proto/... ./hostd/vm/... ./hostd/ ./internal/obs/ -run '^Fuzz'
 FAIL hostd/vm/helperapi  FuzzParseRights/5aaa0f902bfb89f9 (#1013)
-FAIL hostd               FuzzTailBody/nul-label-collision (#1011), FuzzTailBody/unbounded-outcome (#1010)
+FAIL hostd               FuzzTailBody/time-year-out-of-range (#1036; the #1010 and #1011 seeds pass since #1015 and #1018)
 ok   guest/proto, hostd/vm, hostd/vm/helper, internal/obs
 ```
 
@@ -82,7 +83,7 @@ minimizing its 50 new inputs):
 | `FuzzParseTraceparent` | 1,310,444 | 101 (119) | clean |
 | `FuzzParseFilter` | 1,855,235 | 131 (140) | clean |
 | `FuzzRecordRender` | 209,455 | 204 (209) | clean |
-| `FuzzTailBody` | 317,546 | 153 (170) | clean (gated misses logged) |
+| `FuzzTailBody` | 317,546 (before #1015/#1018, gated misses logged); on the merged tree: crashed after 10 s with #1036, then gated and rerun: 90,538 (lint ran alongside) | 153 (170); 38 (220) | finding, then clean (gated miss logged) |
 
 Linux-only harnesses, in the Lima VM `twd-dev` (Linux arm64, Go 1.27.5,
 `GOTOOLCHAIN=local`), same tree synced with `tar | limactl shell`:
@@ -114,9 +115,9 @@ runs in CI only (other branches were building on this machine).
 - `scripts/fuzz.sh` skips `FuzzTailBody`, `FuzzParseRights` and
   `FuzzReadRequest` in the nightly strict run; each skip line names its
   issue and goes with the fix, together with the `miss(...)` gate in the
-  harness. (#1009 went that way already: #1016 landed while this branch
-  was open, so the gate became a `wantStart` constraint and the skip line
-  was dropped.)
+  harness. (#1009, #1010 and #1011 went that way already: their fixes
+  landed while this branch was open, so the gates became plain assertions
+  and the skip lines were dropped.)
 - `FuzzRoute`'s stage-time oracle already allows the bounds PR #990 adds
   (`maxGuestStages`, `maxGuestStageKey`, issue #894): a guest within them
   has every stage kept; once #990 lands the harness can use its constants.

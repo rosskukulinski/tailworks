@@ -47,7 +47,7 @@ export GOTOOLCHAIN=local
 
 # <pkg> <Fuzz> <issue> <why>, one per line.
 SKIP='
-hostd FuzzTailBody #1010 tail record strings are unbounded (#1010) and NUL in a metric label collides series (#1011): committed seeds fail strict
+hostd FuzzTailBody #1036 a tenant timestamp past the year 9999 makes the record unmarshalable and emit drops it: committed seed fails strict
 hostd/bundle FuzzStripJSONC #922 StripJSONC accepts what hujson refuses (FZ-02): the strict differential fails on committed seeds
 hostd/vm/helperapi FuzzParseRights #1013 ParseUnixRights panics on a cmsg data length not a multiple of 4: committed seed fails strict
 hostd/vm/helperapi FuzzReadRequest #1021 an empty packet with rights reads as EOF and leaks its descriptors: committed seed fails strict

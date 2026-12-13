@@ -11,7 +11,6 @@ package netd
 import (
 	"net/http"
 	"net/textproto"
-	"os"
 	"strings"
 	"testing"
 )
@@ -37,24 +36,9 @@ func TestIdentityHeadersSetByTailworksAreStripped(t *testing.T) {
 			}
 		}
 		// The underscore spelling (what a CGI-style backend folds a header
-		// name to) is stripped for the x-tw-/tw- family only; the
-		// Tailscale-*, Tailnet-Assertion, X-Real-IP, True-Client-IP and
-		// Proxy-Authorization names have no underscore rule (ws-fuzzing
-		// FZ-07). Asserted for the family that promises it; for the rest,
-		// logged by default and asserted in strict mode.
-		u := strings.ReplaceAll(k, "-", "_")
-		lk := strings.ToLower(k)
-		switch {
-		case strings.HasPrefix(lk, "x-tw-") || strings.HasPrefix(lk, "tw-"):
-			if !isIdentityHeader(u) {
-				t.Errorf("%q (underscore spelling of %q) is not stripped", u, k)
-			}
-		case !isIdentityHeader(u):
-			if os.Getenv("TW_FUZZ_STRICT") != "" {
-				t.Errorf("%q (underscore spelling of %q) is not stripped (FZ-07)", u, k)
-			} else {
-				t.Logf("underscore spelling %q of %q is not stripped (FZ-07)", u, k)
-			}
+		// name to) is stripped for every name (FZ-07).
+		if u := strings.ReplaceAll(k, "-", "_"); !isIdentityHeader(u) {
+			t.Errorf("%q (underscore spelling of %q) is not stripped", u, k)
 		}
 	}
 }

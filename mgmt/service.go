@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -131,6 +132,26 @@ type Config struct {
 	// checkpoint so the rest still verify. 0 = keep (the default).
 	AuditMaxAge     time.Duration
 	AuditMaxRecords int64
+
+	// Webhook egress (webhook_dial.go, ADR-047 §5): WebhookAllow lists the
+	// networks a tenant's webhook may be delivered to although the default
+	// policy refuses them (tw-mgmt -webhook-allow). A webhook to a tailnet
+	// name or address is resolved by TailnetResolve and dialled by
+	// TailnetOnlyDial, through mgmt's node only: not TailnetDial, which
+	// dials an address that is no peer on the host's network. Without
+	// TailnetOnlyDial it is resolved and checked like any other name, on
+	// the host's network. TailnetSelf lists mgmt's own node's addresses
+	// (its tailnet IPs, AllowedIPs and hosted Services' VIPs), never a
+	// webhook target.
+	WebhookAllow    []netip.Prefix
+	TailnetResolve  func(ctx context.Context, host string) ([]netip.Addr, error)
+	TailnetOnlyDial func(ctx context.Context, network, addr string) (net.Conn, error)
+	TailnetSelf     func(ctx context.Context) ([]netip.Prefix, error)
+
+	// TailnetDNSSuffix is mgmt's node's MagicDNS suffix ("tail1234.ts.net",
+	// or a Headscale base_domain): a webhook to a name under it is a
+	// tailnet name (webhook_dial.go), like a one-label or *.ts.net name.
+	TailnetDNSSuffix string
 }
 
 // Mgmt is tw-mgmt's core: tenants, deployments, objects, the mint broker
@@ -187,6 +208,9 @@ type Mgmt struct {
 
 	// notify.go: the tenants' notification webhooks.
 	notifs notifyState
+
+	// webhook_dial.go: the egress policy webhooks are delivered under.
+	webhooks *webhookDialer
 }
 
 // New returns a Mgmt; call Start to run the mint workers and reaper.
@@ -218,6 +242,7 @@ func New(cfg Config) (*Mgmt, error) {
 		upgradeKick: make(chan struct{}, 1),
 		pending:     map[string]*pendingDelete{}, noDeviceScope: map[string]bool{}, deviceKept: map[string]bool{},
 		poolKick: make(chan struct{}, 1), poolPause: map[string]time.Time{}}
+	m.webhooks = newWebhookDialer(cfg)
 	m.custody = indexCustody(m.custody, m.store, func() int64 { return m.now().UnixMilli() }) // tenantpurge.go
 	if m.cfg.WarmKeyTTL == 0 {
 		m.cfg.WarmKeyTTL = DefaultWarmKeyTTL

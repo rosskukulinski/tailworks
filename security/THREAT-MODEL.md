@@ -11,6 +11,8 @@ Revised: 2026-11-24 (#333): §3.1 on side channels inside a workload's
 process; the §5 MAC-key claim holds against JavaScript only.
 Revised: 2026-12-13 (#913): §3 records the default tier and the trust
 statement (ADR-069).
+Revised: 2026-12-13 (#878): B10 covers mgmt's webhook egress, its guard
+and what `notifications/test` tells a tenant.
 Revised: 2026-12-13 (#914): B11 records raw TCP to the internet as opt-in
 per workload (`tailnet.egress.tcp`) and the per-workload cap on new
 internet flows.
@@ -143,10 +145,63 @@ code wins.
   matches what mgmt holds: a compromised mgmt can order an upgrade but
   can't sign a release. `tw upgrade --allow-unsigned` is the operator's
   explicit override for a build they made ([upgrading.md](../docs/upgrading.md)).
-- **B10 mgmt → host (push API).** mgmt pushes kills, assignments, path
-  probes and upgrade orders to `POST /v1/push/*` on the host. On the
-  tailnet the push API admits only mgmt's node (`tag:tw-mgmt`, pinned at
-  start; `hostd/pushauth.go`).
+- **B10 mgmt → host (push API) and mgmt → network (webhooks).** mgmt
+  pushes kills, assignments, path probes and upgrade orders to `POST
+  /v1/push/*` on the host. On the tailnet the push API admits only
+  mgmt's node (`tag:tw-mgmt`, pinned at start; `hostd/pushauth.go`).
+  mgmt's other outbound connection is a tenant's notification webhook
+  (ADR-047): a tenant admin with `deploy` picks the URL, mgmt POSTs a
+  fixed JSON event to it with headers of the tenant's choice (minus
+  `Tw-Event` and `User-Agent`), and `POST …/notifications/test` reports
+  the outcome at once. Unguarded, that is a proxy and a port scanner
+  into the mgmt machine (loopback, its interface addresses), its LAN
+  (RFC 1918, ULA), cloud metadata (link-local) and mgmt's own API on its
+  tailnet node, whose caller would be mgmt itself (#878). Held by
+  `mgmt/webhook_dial.go`: a webhook reaches a public address over the
+  host's network, or a tailnet address that is not mgmt's own node over
+  mgmt's node; everything else is refused before any connection, on the
+  address actually dialled (the name is resolved first, every answer
+  checked, a name with one refused answer refused whole, the checked
+  addresses dialled, and the dialer's `Control` checks again; the host
+  side uses netd's `publicip` classifier, B11's, plus the machine's own
+  addresses). A tailnet name (one label, `*.ts.net`, or under the node's
+  MagicDNS suffix, e.g. a Headscale `base_domain`) is resolved by mgmt's
+  node's own resolver and must resolve to tailnet addresses, and the
+  connection goes through the node's netstack only
+  (`internal/mgmtd/webhooktailnet.go`): `tsnet.Server.Dial` falls back
+  to host DNS for a name MagicDNS doesn't know and to the host's network
+  for an address that is no peer, where a `100.x` address is the CGNAT
+  network or the machine's own Tailscale client, which would carry the
+  request as the machine's identity, not `tag:tw-mgmt`. On that path
+  mgmt's own node is refused (its addresses and the VIPs of the Services
+  it hosts, e.g. a replica's `svc:` VIP: its netstack delivers those to
+  mgmt's own listeners, where the caller is mgmt itself, a local admin),
+  and so are `100.100.100.100` and the machine's own addresses; a
+  tailnet address is never dialled on the host's network (a name outside
+  the tailnet that resolves to one). Redirects are never followed. The
+  operator's `-webhook-allow` CIDRs re-enable a refused network (a
+  notifier on the LAN or on the mgmt machine); never mgmt's own node,
+  `100.100.100.100` or a tailnet address on the host's network. A
+  refusal answers one message (`refused by policy…`) in the test's
+  answer and the audit record, whatever the name resolved to and
+  whichever rule refused it (it still shows that the name resolved, to
+  an address the policy refuses); the address and the reason go to
+  mgmt's log. **Residual, the probe surface the #878 decision accepts:**
+  for a destination the policy allows (a public internet address, or a
+  tailnet peer of mgmt's node, dialled as `tag:tw-mgmt`), a tenant
+  admin's `notifications/test` reports the webhook's HTTP status, the
+  transport's error (connection refused, a timeout, a DNS or TLS error,
+  with the address dialled) and, by how long it takes, the timing. So a
+  tenant admin can send that fixed POST to any tailnet node mgmt's
+  grants reach and learn whether, and what, answers there; the public
+  internet can be probed the same way, as from anywhere. That includes
+  hosts' push port, whose API admits mgmt's node: the event's fixed body
+  is no push order (`/v1/push/kill` needs an `objectID`,
+  `/v1/push/upgrade` a release's name, version and digest;
+  `/v1/push/assignments` only starts a sync, and `/v1/push/probe`
+  measures nothing without targets). Other mgmt replicas see a
+  `tag:tw-mgmt` caller, an admin only if the policy grants `tag:tw-mgmt`
+  the admin capability (tailworks' grants don't).
 - **B11 Workload → internet (egress).** On by default for `fetch()`
   (ADR-049); `tailnet.egress.internet` turns it off or
   limits it, and `tw-hostd -worker-internet=off` turns it off per host.

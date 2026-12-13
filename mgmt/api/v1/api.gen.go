@@ -3372,8 +3372,10 @@ type NotificationEventKind string
 
 // NotificationTestResult defines model for NotificationTestResult.
 type NotificationTestResult struct {
-	Delivered bool    `json:"delivered"`
-	Error     *string `json:"error,omitempty"`
+	Delivered bool `json:"delivered"`
+
+	// Error `refused by policy…` for a destination the egress policy refuses (one message); otherwise the transport's error or `webhook answered <HTTP status>`.
+	Error *string `json:"error,omitempty"`
 
 	// Status The webhook's HTTP status, when it answered.
 	Status *int `json:"status,omitempty"`

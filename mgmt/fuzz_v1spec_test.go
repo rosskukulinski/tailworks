@@ -207,9 +207,10 @@ func newFuzzSpecEnv(f *testing.F) *fuzzSpecEnv {
 	env.e = newTestEnvWith(f, func(c *Config) {
 		// Nothing the fuzzer makes mgmt dial may leave the process: pushes to
 		// hosts and tailnet webhooks fail at once, no image is mirrored.
-		c.TailnetDial = func(context.Context, string, string) (net.Conn, error) {
+		noTailnet := func(context.Context, string, string) (net.Conn, error) {
 			return nil, errors.New("fuzz: no tailnet")
 		}
+		c.TailnetDial, c.TailnetOnlyDial = noTailnet, noTailnet
 		c.RegistryUpstream = func(string) *oci.Client {
 			return &oci.Client{Base: "http://127.0.0.1:1", HTTP: &http.Client{Transport: fuzzNoNetwork{}}}
 		}
@@ -450,7 +451,8 @@ func (env *fuzzSpecEnv) call(p int, method, target string, body any) (int, []byt
 }
 
 // safeWebhook is the only webhook the harness lets a tenant keep: a tailnet
-// name, so delivery goes through Config.TailnetDial, which fails at once.
+// name, so delivery takes the tailnet path (Config.TailnetOnlyDial), which
+// fails at once: there is no tailnet resolver (webhook_dial.go).
 var safeWebhook = map[string]any{"webhook": map[string]any{"url": "http://hooks.t.ts.net/fuzz"}}
 
 // ensureFixtures makes the fixtures exist (again): the fuzzer can delete any

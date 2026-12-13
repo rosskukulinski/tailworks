@@ -46,10 +46,11 @@ func (s *webhookSink) count() int {
 	return len(s.got)
 }
 
-func allowLoopbackNotify(t *testing.T) {
-	oldL, oldB := notifyAllowLoopback, notifyBackoff
-	notifyAllowLoopback, notifyBackoff = true, []time.Duration{time.Millisecond}
-	t.Cleanup(func() { notifyAllowLoopback, notifyBackoff = oldL, oldB })
+// shortNotifyBackoff makes retries immediate (not for parallel tests).
+func shortNotifyBackoff(t *testing.T) {
+	old := notifyBackoff
+	notifyBackoff = []time.Duration{time.Millisecond}
+	t.Cleanup(func() { notifyBackoff = old })
 }
 
 // TestNotificationsConfig (ADR-047): PUT/GET/DELETE of
@@ -107,8 +108,8 @@ func TestNotificationsConfig(t *testing.T) {
 // record POSTs one event with the deep link and the tailworks approve command;
 // a failing webhook is retried and then audited, without the secret path.
 func TestApprovalRequestedNotification(t *testing.T) {
-	allowLoopbackNotify(t)
-	e := newTestEnv(t)
+	shortNotifyBackoff(t)
+	e := newTestEnvWith(t, allowLoopbackWebhooks) // the sink is on 127.0.0.1
 	tn := v1Tenant(t, e, "t.ts.net", nil)
 	e.m.SetConsoleURL(SelfInfo{DNSName: "tw-mgmt.t.ts.net.", HTTPS: true}.ConsoleURL())
 	sink, srv := newSink(t)
@@ -166,21 +167,31 @@ func TestApprovalRequestedNotification(t *testing.T) {
 	assertNoValue(t, e, "s3cret")
 }
 
-// TestNotifyDialPolicy: loopback and link-local targets are refused on the
-// host's network; tailnet names go over the tailnet dialer.
+// TestNotifyDialPolicy: loopback, link-local and private targets are
+// refused on the host's network with one message (the full policy:
+// webhook_dial_test.go, #878); tailnet names (one label, *.ts.net, under
+// the node's MagicDNS suffix) go over the tailnet dialer.
 func TestNotifyDialPolicy(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t)
-	for _, u := range []string{"http://127.0.0.1:9/x", "http://169.254.169.254/latest", "http://[::1]:9/"} {
+	for _, u := range []string{"http://127.0.0.1:9/x", "http://169.254.169.254/latest", "http://[::1]:9/", "http://10.1.2.3/x", "http://[fd00::1]/x"} {
 		res := e.m.deliver(context.Background(), Webhook{URL: u}, NotificationEvent{Event: "test"})
-		if res.Delivered || !strings.Contains(res.Error, "not allowed") {
+		if res.Delivered || res.Error != webhookRefused || !strings.Contains(res.detail, "refused by policy") {
 			t.Fatalf("%s: %+v", u, res)
 		}
 	}
 	for host, want := range map[string]bool{"chat-bot": true, "bot.tail123.ts.net": true, "100.101.102.103": true, "fd7a:115c:a1e0::1": true,
-		"hooks.slack.com": false, "8.8.8.8": false, "127.0.0.1": false} {
-		if onTailnet(host) != want {
+		"hooks.slack.com": false, "8.8.8.8": false, "127.0.0.1": false, "bot.hs.example": false} {
+		if onTailnet(host, "") != want {
 			t.Errorf("onTailnet(%s) = %v", host, !want)
+		}
+	}
+	// On another control server (a Headscale base_domain): names under the
+	// node's MagicDNS suffix too, and still one label and *.ts.net.
+	for host, want := range map[string]bool{"bot.hs.example": true, "BOT.Hs.Example.": true, "a.b.hs.example": true, "chat-bot": true,
+		"bot.tail123.ts.net": true, "hs.example": false, "boths.example": false, "bot.hs.example.com": false, "hooks.slack.com": false} {
+		if onTailnet(host, "hs.example") != want {
+			t.Errorf("onTailnet(%s, hs.example) = %v", host, !want)
 		}
 	}
 	if l := ApprovalLink("", "tn_x", ""); l != "/ui/approvals?tenant=tn_x" {

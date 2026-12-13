@@ -38,11 +38,12 @@ type tenantWorld struct {
 }
 
 func newTenantWorld(t *testing.T) *tenantWorld {
-	allowLoopbackNotify(t)
+	shortNotifyBackoff(t)
 	w := &tenantWorld{}
 	w.e = newTestEnvWith(t, func(c *Config) {
 		w.cust = &failingCustody{Custody: c.Custody}
 		c.Custody = w.cust
+		allowLoopbackWebhooks(c) // the sink is on 127.0.0.1
 	})
 	w.e.asHost("h1").ok("PUT", "/v1/hosts/h1", map[string]any{"capacityNodes": 100, "tiers": []string{"process"}}, nil)
 	w.files = w.custodyFiles(t)

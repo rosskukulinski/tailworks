@@ -444,9 +444,16 @@ tenant, mgmt POSTs a JSON `NotificationEvent` to `url` (header
 `Tw-Event`), with a deep link to the admin UI. `approval_requested`
 fires when a Workflow starts waiting for an approval (when mgmt
 receives the host's audit record, usually within seconds). mgmt
-dials the URL itself: a tailnet name, a `100.x` address or a
-`*.ts.net` name over mgmt's tailnet node, anything else over the
-host's network; loopback and link-local addresses are refused.
+dials the URL itself: a tailnet name (one label, `*.ts.net` or
+under the tailnet's MagicDNS suffix) or a `100.x` address through
+mgmt's tailnet node only (it must resolve to a tailnet node other
+than mgmt's own), anything else over the host's network, where only
+public addresses are reached by default: loopback, private (RFC
+1918, ULA), link-local, CGNAT and the mgmt machine's own addresses
+are refused before any connection, on the address actually
+dialled, unless the operator allowed the network (tw-mgmt
+`-webhook-allow`, `tw up --webhook-allow`). Redirects are not
+followed.
 Delivery is tried 3 times; a final failure is audited
 (`notification_failed`). The config is stored encrypted in mgmt
 custody (custody name `tw/<tenant>/notifications`); the URL's path
@@ -491,6 +498,11 @@ Idempotent. Audited (`kind: notification_delete`).
 
 POSTs a `NotificationEvent` with `event: test` to the configured
 webhook once, synchronously, and reports the outcome. Not retried.
+A destination the egress policy of PUT refuses is `error: refused
+by policy…`, one message whatever the name resolved to (the address
+and the reason are in mgmt's log). Otherwise `error` is the
+transport's error, or `webhook answered <HTTP status>` with
+`status`.
 Audited (`kind: notification_test`, the origin and the outcome).
 `404 not_found` when no webhook is set.
 
@@ -4726,7 +4738,7 @@ Enum: `approval_requested`, `test`
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `delivered` | boolean | yes |  |
-| `error` | string | no |  |
+| `error` | string | no | `refused by policy…` for a destination the egress policy refuses (one message); otherwise the transport's error or `webhook answered <HTTP status>`. |
 | `status` | integer | no | The webhook's HTTP status, when it answered. |
 
 #### `NotificationsPut`

@@ -52,6 +52,7 @@ var upJoinControlFlags = []string{
 	"tailnet",
 	"tsapi-url",
 	"warm-keys",
+	"webhook-allow",
 }
 
 // joined reports whether this machine is a host joined to a remote mgmt.

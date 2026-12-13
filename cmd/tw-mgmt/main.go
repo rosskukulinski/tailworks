@@ -79,6 +79,7 @@ func run() error {
 	)
 	sec.Section("Security and API limits")
 	admins := flag.String("admins", "", "comma-separated tailnet logins admitted as admins even without the "+mgmt.AdminCap+" capability (override; the normal path is the cap, granted to "+mgmt.MgmtTag+")")
+	webhookAllow := flag.String("webhook-allow", "", "comma-separated networks (CIDRs or addresses) that tenants' notification webhooks may be delivered to although the default policy refuses them: loopback, private (RFC 1918, ULA), link-local, CGNAT and reserved ranges, and this machine's own addresses (e.g. 192.168.1.0/24 for a notifier on the LAN); mgmt's own tailnet node is never a target (docs/approvals.md)")
 	// Management API limits for tailnet callers (mgmt/ratelimit.go).
 	apiRPS := flag.Float64("api-rps", mgmt.DefaultAPIRPS, "per tailnet caller (WhoIs node; not hosts): sustained mgmt API requests per second, burst twice that; over it is 429 rate_limited (-1 = off)")
 	apiHostRPS := flag.Float64("api-host-rps", mgmt.DefaultAPIHostRPS, "per host: sustained mgmt API requests per second, burst twice that (-1 = off)")
@@ -165,6 +166,11 @@ func run() error {
 	if *regInsecure != "" {
 		o.RegistryInsecure = strings.Split(*regInsecure, ",")
 	}
+	allow, err := mgmt.ParseWebhookAllow(*webhookAllow) // mgmt/webhook_dial.go
+	if err != nil {
+		return fmt.Errorf("-webhook-allow: %w", err)
+	}
+	o.WebhookAllow = allow
 	rt, err := mgmtd.Start(ctx, o)
 	if err != nil {
 		return err

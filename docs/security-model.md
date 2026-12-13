@@ -360,7 +360,7 @@ is `429 rate_limited` ([limits.md](limits.md#management-api)).
   `getCaller` sees which object called. Tailnet names resolve from the
   node's netmap only, never from host DNS; a tailnet name that isn't in the
   netmap is refused (`peer_not_visible`).
-- **Internet egress is on by default** (ADR-049). A
+- **Internet egress is on by default for `fetch()`** (ADR-049). A
   `fetch()` to a public host leaves from the **host's own network**, never
   from a tailnet node: the destination sees the host's source address
   (different on each host) and no tailnet identity, and tailworks strips
@@ -369,24 +369,47 @@ is `429 rate_limited` ([limits.md](limits.md#management-api)).
   `tw up --worker-internet=off` (`tw-hostd -worker-internet=off` on a host
   added with `tw host add`) turns it off for a whole host. A refused
   destination is `internet_egress_unavailable`.
-- **What a workload can do with the host's address.** Since ADR-052,
-  `connect()` (and `node:net`, and the Node runtime's CONNECT) reaches any
-  public address on any TCP port, from the host's own address, and the
-  destination can't tell tenants on one host apart: whatever a workload
-  sends, the operator's address takes the blame for. The controls are
-  `tailnet.egress.internet: false` or a list, per workload, and
-  `-worker-internet=off` per host. Two things are bounded by default:
-  **TCP port 25 is refused** (`internet_port_refused`, audited as `deny`),
-  so a prompt-injected agent can't relay mail as the operator unless the
-  workload lists the relay with the port (`["smtp.example.com:25"]`;
-  submission ports 465 and 587 stay open); and an object has at most 256
-  open sockets. **Not bounded:** how many flows or `fetch()` calls a
-  workload starts per unit of time
-  ([limits.md](limits.md#limits-that-dont-exist)). A workload that is
-  allowed internet egress can scan, stuff credentials or flood from the
-  host's address until it is killed; the audit trail (every TCP flow,
-  the first `fetch()` per destination, every refusal) records it
-  afterwards.
+- **Raw TCP to the internet is opt-in** (amendment of ADR-049 and
+  ADR-052, 2026-12-13,
+  [#914](https://github.com/rosskukulinski/tailworks/issues/914)). A
+  socket to a public address (`connect()`, `ctx.tailnet.connect()`,
+  `node:net`, a Node app's CONNECT to a port other than 80 and 443) is
+  refused with `tcp_egress_unavailable` unless the workload sets
+  `tailnet.egress.tcp` (`true`, or a list of destinations), and it must
+  pass `tailnet.egress.internet` too
+  ([tailworks-jsonc.md](tailworks-jsonc.md#tailnetegresstcp)). Sockets to
+  tailnet peers need no setting: your tailnet policy decides them. The
+  defaults side by side:
+
+  | | Workers, Durable Objects, Node apps | containers (`enableInternet: true`) |
+  |---|---|---|
+  | HTTP(S) to the internet | on; `tailnet.egress.internet` turns it off or limits it | only the hosts `tailnet.egress.internet` allows (absent: none) |
+  | raw TCP to the internet | off unless `tailnet.egress.tcp` (and `tailnet.egress.internet`) allows it | as HTTP(S): any protocol to what `tailnet.egress.internet` allows |
+  | TCP port 25 | refused unless a `tailnet.egress.internet` entry names it | the same |
+  | new internet flows | capped per workload (below) | not capped: each container is its own microVM, behind its own `enableInternet` switch |
+  | the tailnet | as the workload's or object's node, under your tailnet policy | none by default (ADR-032) |
+- **What a workload can do with the host's address.** Internet flows
+  leave from the host's own address, and the destination can't tell
+  tenants on one host apart: whatever a workload sends, the operator's
+  address takes the blame for. What bounds it by default: raw TCP is
+  opt-in (above); **TCP port 25 is refused** (`internet_port_refused`,
+  audited as `deny`), so a prompt-injected agent can't relay mail as the
+  operator unless the workload lists the relay with the port
+  (`["smtp.example.com:25"]`; submission ports 465 and 587 stay open); an
+  object has at most 256 open sockets; and **new internet flows are
+  capped per workload**, all of its objects together (200 a second, in
+  bursts of up to 1000, unless the operator changes it with `tw-hostd
+  -internet-flow-rate`): a flow over the cap is refused with
+  `internet_flow_limit` before DNS and before any dial, and a refused
+  flood is one `deny` record per episode, so the cap can't be used to
+  grow the audit log ([limits.md](limits.md#requests)). The controls are
+  `tailnet.egress.internet` and `tailnet.egress.tcp` per workload, and
+  `-worker-internet=off` per host. **Residual:** under the cap, a
+  workload that is allowed internet egress can still send from the
+  host's address (any number of requests on a kept-alive connection),
+  and once it opts in to raw TCP, to any port but 25 of the destinations
+  it allows; the audit trail (every TCP flow, the first `fetch()` per
+  destination, every refusal) records it afterwards.
 - **The SSRF guard always applies.** netd refuses loopback, private
   (RFC 1918, ULA), link-local (including `169.254.169.254` and other cloud
   metadata), Azure's wire server `168.63.129.16`, CGNAT `100.64.0.0/10`

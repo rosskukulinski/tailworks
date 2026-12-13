@@ -1,10 +1,6 @@
 package bundle
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/rosskukulinski/tailworks/netd/publicip"
@@ -36,36 +32,14 @@ type InternetEgress struct {
 	Hosts []string
 }
 
-// UnmarshalJSON accepts true, false, null (absent) or an array of strings.
+// UnmarshalJSON accepts true, false, null (absent) or an array of strings
+// (parseEgressSetting, tcpegress.go).
 func (e *InternetEgress) UnmarshalJSON(b []byte) error {
-	b = bytes.TrimSpace(b)
-	switch string(b) {
-	case "null":
-		*e = InternetEgress{}
-		return nil
-	case "true":
-		*e = InternetEgress{Set: true, All: true}
-		return nil
-	case "false":
-		*e = InternetEgress{Set: true}
-		return nil
+	set, all, hosts, err := parseEgressSetting("tailnet.egress.internet", b)
+	if err != nil {
+		return err
 	}
-	var hosts []string
-	if err := json.Unmarshal(b, &hosts); err != nil {
-		return errors.New("tailnet.egress.internet: want true, false or a list of hosts")
-	}
-	if hosts == nil {
-		hosts = []string{}
-	}
-	for _, h := range hosts {
-		if strings.Contains(h, "%") {
-			return fmt.Errorf("tailnet.egress.internet: %q: an IPv6 address may not carry a zone (%%)", h)
-		}
-		if !publicip.EntryPortOK(h) {
-			return fmt.Errorf("tailnet.egress.internet: %q: a host may be followed by \":<port>\" (1-65535), as in \"smtp.example.com:25\"", h)
-		}
-	}
-	*e = InternetEgress{Set: true, Hosts: hosts}
+	*e = InternetEgress{Set: set, All: all, Hosts: hosts}
 	return nil
 }
 

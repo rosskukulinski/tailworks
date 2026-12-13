@@ -1,7 +1,11 @@
 # ADR-049: Workers have internet egress by default, from the host's network through netd's SSRF guard; `tailnet.egress.internet` turns it off or limits it
 
 **Date:** 2026-11-21
-**Status:** Accepted (2026-11-21, decided by the maintainer on issue #161;
+**Status:** Amended (2026-12-13, issue #914): the default holds for
+`fetch()`; raw TCP to the internet is opt-in per workload
+(`tailnet.egress.tcp`) and new internet flows are capped per workload
+(the amendment under Decision; built on branch `fix-egress-policy-914`).
+Accepted (2026-11-21, decided by the maintainer on issue #161;
 built on branch `feat-161-worker-internet-egress`). Drafted as
 `ADR-worker-internet-egress`. Revises RFC §4.8 ("denies the public internet
 by default") and ADR-019 rule 1 ("internet egress only via an exit node or
@@ -34,6 +38,36 @@ Aperture"). Extends ADR-032 D4 (containers' `enableInternet`).
   upgrade behaviour.
 
 **Decision.**
+
+**Amendment (2026-12-13, issue #914, decided by the maintainer):** Point 1
+holds for `fetch()` (HTTP and HTTPS) only. Two things change, both
+detailed in [ADR-052](052-tcp-egress.md)'s amendment:
+
+- **Raw TCP sockets to the internet are opt-in per workload.** Stock
+  `connect()`, `ctx.tailnet.connect()`, `node:net`, and a Node app's
+  CONNECT to a port other than 80 and 443 are refused with
+  `tcp_egress_unavailable` (403) unless the workload's
+  `tailnet.egress.tcp` allows the destination: `true` (whatever
+  `tailnet.egress.internet` allows) or a list in point 6's syntax (a
+  socket must pass both lists). Tailnet sockets are unchanged.
+- **New internet flows are capped per workload**, all of its objects
+  together: a token bucket of 200 flows a second, in bursts of 5 s worth,
+  set per host with `tw-hostd -internet-flow-rate` (-1: no cap). A flow
+  over it is refused with `internet_flow_limit` (429) before DNS. A
+  refused flood is logged once and is one `deny` record per episode
+  (point 5), with the count, so the cap can't grow the audit log.
+
+Why: the default exists so code ported from Cloudflare calls internet
+APIs with no setting, and that code calls them with `fetch()`. A socket
+speaks any protocol to any port from the host's own address, which the
+destination can't tell apart from the host's other tenants: that is the
+half a prompt-injected agent abuses (mail, scans, credential stuffing),
+and the one ADR-052's follow-up left open with the rate cap. Containers
+already take the opposite default for the whole internet (ADR-032 D4).
+Upgrade: a workload that opens sockets to the internet needs the key and
+a redeploy, or gets `tcp_egress_unavailable` once its host runs the
+release; a bundle that sets the key needs the host feature `tcp-egress`.
+The text below is unchanged.
 
 1. **On by default.** A Worker's (and a Node app's, and a Durable
    Object's) outbound `fetch()` to a destination that is not on the tailnet

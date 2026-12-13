@@ -169,12 +169,12 @@ func (h *Host) serveConnect(w http.ResponseWriter, r *http.Request, inst *instan
 	f := &tcpFlow{c: c, obj: o.ID}
 	if ae := inst.flows.add(f); ae != nil {
 		sp.end(0, 0, ae.Code)
-		h.audit.add(mgmtapi.AuditRecord{ObjectID: o.ID, Kind: "deny", Dst: dst, Code: ae.Code, TraceID: sp.traceID()})
+		h.auditEgressDeny(o, dst, ae.Code, sp.traceID()) // egressdeny.go
 		refuse(ae)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), h.cfg.ReadyTimeout)
-	up, err := inst.w.tenant.reg.DialEgress(ctx, o.NetdID, dst)
+	up, err := inst.w.tenant.reg.DialEgressTCP(ctx, o.NetdID, dst) // a raw socket: tailnet.egress.tcp (#914)
 	cancel()
 	if err == nil && p.TLS {
 		up, err = clientTLS(up, dst, h.cfg.ReadyTimeout)
@@ -186,7 +186,7 @@ func (h *Host) serveConnect(w http.ResponseWriter, r *http.Request, inst *instan
 			e = &netd.Error{Code: netd.CodeDialFailed, Detail: err.Error(), Destination: dst}
 		}
 		sp.end(0, 0, e.Code)
-		h.audit.add(mgmtapi.AuditRecord{ObjectID: o.ID, Kind: "deny", Dst: dst, Code: e.Code, TraceID: sp.traceID()})
+		h.auditEgressDeny(o, dst, e.Code, sp.traceID()) // egressdeny.go
 		refuse(&apiError{Code: e.Code, Detail: e.Detail})
 		return
 	}

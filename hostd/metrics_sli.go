@@ -19,6 +19,9 @@ import (
 //     restarted after exiting on their own (restart.go, node.go).
 //   - tw.platform.host.audit_pending: chained audit records waiting to
 //     reach mgmt (audit.go).
+//   - tw.platform.host.egress_refused (counter): egress refusals by
+//     workload and code (egressdeny.go, #914), every one, where a
+//     refused flood's audit records are rolled up.
 //
 // Workloads and objects by status are the existing tw.workloads and
 // tw.do.objects gauges.
@@ -27,6 +30,8 @@ import (
 type platformMetrics struct {
 	restarts *obs.Counter
 	started  time.Time // heartbeat age before the first heartbeat is answered
+
+	egressRefused *obs.Counter // egressdeny.go (#914)
 }
 
 func (t *telemetry) registerPlatform() {
@@ -40,6 +45,8 @@ func (t *telemetry) registerPlatform() {
 		nil, t.fenced)
 	r.GaugeFunc("tw.platform.host.audit_pending", "{record}", "Chained audit records waiting to reach mgmt (in memory and spilled to disk).",
 		nil, t.auditPending)
+	t.plat.egressRefused = r.Counter("tw.platform.host.egress_refused", "{refusal}", "Egress flows netd refused, by workload and code (tw.error.code); an internet_flow_limit refusal is counted here and audited once per episode.",
+		attrTenant, attrWorkload, "tw.error.code")
 }
 
 func (t *telemetry) heartbeatAge(emit func(float64, ...string)) {

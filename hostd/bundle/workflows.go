@@ -43,11 +43,12 @@ type wranglerWorkflows struct {
 // then letters, digits, underscores or hyphens.
 var workflowNameRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 
-// parseWorkflows reads wrangler.jsonc "workflows" into a.Workflows. It runs
-// after the Durable Object bindings are known, so a name clash is caught.
-func parseWorkflows(wb []byte, a *App) error {
+// parseWorkflows reads wrangler.jsonc "workflows" (wj: the config as
+// standard JSON) into a.Workflows. It runs after the Durable Object
+// bindings are known, so a name clash is caught.
+func parseWorkflows(wj []byte, a *App) error {
 	var w wranglerWorkflows
-	if err := UnmarshalJSONC(wb, &w); err != nil {
+	if err := json.Unmarshal(wj, &w); err != nil {
 		return fmt.Errorf("bundle: wrangler.jsonc: %w", err)
 	}
 	if len(w.Workflows) == 0 {

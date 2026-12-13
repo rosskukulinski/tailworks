@@ -51,7 +51,11 @@ func refuseNodeQueues(files map[string][]byte) error {
 	if !ok {
 		return nil
 	}
-	c, err := queuecfg.FromWrangler(StripJSONC(wb))
+	wj, err := StandardJSON(wb)
+	if err != nil {
+		return fmt.Errorf("bundle: wrangler.jsonc: %w", err)
+	}
+	c, err := queuecfg.FromWrangler(wj)
 	if err != nil {
 		return fmt.Errorf("bundle: wrangler.jsonc %w", err)
 	}

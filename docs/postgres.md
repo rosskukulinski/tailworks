@@ -255,7 +255,9 @@ put, activate and get on the `tw/` names, as for `tw up --custody setec`.
   backs up the state to `~/.tailworks/backups/<time>-before-custody-migrate`.
 
 File custody is left as it was. Remove `~/.tailworks/mgmt/custody` once
-tailworks has served from setec for a while.
+tailworks has served from setec for a while. (To keep file custody but
+re-key it, after a state-directory exposure, use `tw custody rotate`:
+[secrets.md](secrets.md#rotating-the-custody-key).)
 
 **Going back.** `tw down`, `tw restore <the before-custody-migrate backup>
 --yes`, then `tw up`. As with any restore, every change made since the

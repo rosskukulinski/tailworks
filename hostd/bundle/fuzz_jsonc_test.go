@@ -2,55 +2,76 @@ package bundle_test
 
 // Fuzz harnesses for the deploy bundle's parsers (THREAT-MODEL.md B4: a
 // tenant admin's bundle is parsed by mgmt at the deploy and by hostd on
-// every host it is placed on). tailworks.jsonc is read by two different
-// JSONC parsers: the CLI checks it with hujson (schema.CheckTw) and
-// mgmt/hostd run it through bundle.StripJSONC. The differential oracle
-// pins that both accept the same documents with the same meaning, so the
-// schema the CLI validated is the config hostd runs.
+// every host it is placed on). tailworks.jsonc and wrangler.jsonc are read
+// by the CLI (schema.CheckTw), by mgmt and by hostd, all with hujson since
+// #922 (audit FZ-02: hostd's own stripper accepted documents hujson
+// refuses). FuzzUnmarshalJSONC pins that: hostd's reader accepts exactly
+// the documents hujson does, with the same meaning, every valid JSON
+// document among them, and what it refuses it refuses with a line and
+// column. testdata/fuzz/FuzzUnmarshalJSONC holds the inputs the old
+// differential found.
 
 import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
-	"os"
 	"reflect"
+	"regexp"
 	"testing"
 
 	"github.com/rosskukulinski/tailworks/hostd/bundle"
 	"github.com/tailscale/hujson"
 )
 
-func FuzzStripJSONC(f *testing.F) {
+// lineColRE: hujson's syntax errors say where ("hujson: line 2, column 1: …").
+var lineColRE = regexp.MustCompile(`line [0-9]+, column [0-9]+`)
+
+func FuzzUnmarshalJSONC(f *testing.F) {
 	for _, s := range []string{
-		`{"a":1}`, `{"a":1,}`, `[1,2,]`, `{"a":"x//y","b":"/*z*/",}`, "{// c\n\"a\":1 /* d */,}", `{"a":"\"//",}`, `{"a":1,,}`, `[,]`, `{,}`, "/* unterminated", "{\"a\":1}//", `{"a":1}/`, `{"a":"\\"}`, `{"a":'x'}`, "", " ", `{"a":[1,/*x*/]}`, "{\"a\":1 // c\r\n}", `{"tier":"microvm","public":{"routes":["/*"]}}`,
+		`{"a":1}`, `{"a":1,}`, `[1,2,]`, `{"a":"x//y","b":"/*z*/",}`, "{// c\n\"a\":1 /* d */,}", `{"a":"\"//",}`, `{"a":1,,}`, `[,]`, `{,}`, "/* unterminated", "{\"a\":1}//", "{\"a\":1}\n//", "{\"a\":1}\n// end\n", "{\"a\":1}/**/", `{"a":1}/`, `{"a":"\\"}`, `{"a":'x'}`, `{"a":01}`, "", " ", `{"a":[1,/*x*/]}`, "{\"a\":1 // c\r\n}", "\xef\xbb\xbf{}", "{\"a\":\"\xff\"}", `{"tier":"microvm","public":{"routes":["/*"]}}`,
 	} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, doc string) {
-		var v1 any
-		e1 := bundle.UnmarshalJSONC([]byte(doc), &v1)
-		var v2 any
-		std, e2 := hujson.Standardize([]byte(doc))
-		if e2 == nil {
-			e2 = json.Unmarshal(std, &v2)
+		var got any
+		err := bundle.UnmarshalJSONC([]byte(doc), &got)
+		// The CLI's reading: hujson, then encoding/json.
+		std, serr := hujson.Standardize([]byte(doc))
+		var want any
+		werr := serr
+		if serr == nil {
+			werr = json.Unmarshal(std, &want)
+		}
+		if bytes.Count([]byte(doc), []byte("["))+bytes.Count([]byte(doc), []byte("{")) > 100_000 || len(doc) > bundle.MaxJSONC {
+			// Beyond hostd's bounds (jsonc.go): refused before hujson parses.
+			if err == nil {
+				t.Fatalf("hostd accepts a %d-byte document", len(doc))
+			}
+			return
 		}
 		switch {
-		case e1 == nil && e2 == nil:
-			if !reflect.DeepEqual(v1, v2) {
-				t.Fatalf("StripJSONC and hujson read %q differently:\n%v\n%v", doc, v1, v2)
+		case err == nil && werr != nil:
+			t.Fatalf("hostd accepts %q (%v) but the CLI's hujson refuses it: %v", doc, got, werr)
+		case err != nil && werr == nil:
+			t.Fatalf("the CLI's hujson accepts %q (%v) but hostd refuses it: %v", doc, want, err)
+		case err == nil:
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("hostd and hujson read %q differently:\n%v\n%v", doc, got, want)
 			}
-		case e1 == nil && e2 != nil:
-			// Known today (ws-fuzzing FZ-02): StripJSONC is more lenient than
-			// hujson (a leading comma "[,]"/"{,}", a line comment at EOF
-			// without a newline). Strict mode fails on it; the default only
-			// records it, so `make test` stays green until the parsers are
-			// unified.
-			if os.Getenv("TW_FUZZ_STRICT") != "" {
-				t.Fatalf("hostd accepts %q (%v) but the CLI's hujson refuses it: %v", doc, v1, e2)
+		case serr != nil:
+			// hujson refused: the error says where. (When hujson accepts and
+			// encoding/json refuses, a number float64 can't hold, the error
+			// is encoding/json's.)
+			if !lineColRE.MatchString(err.Error()) {
+				t.Fatalf("hostd refuses %q without a line and column: %v", doc, err)
 			}
-			t.Logf("divergence (hostd accepts, hujson refuses): %q: %v", doc, e2)
-		case e1 != nil && e2 == nil:
-			t.Fatalf("the CLI's hujson accepts %q (%v) but hostd refuses it: %v", doc, v2, e1)
+		}
+		// JSON is JSONC: a valid JSON document decodes to encoding/json's value.
+		if json.Valid([]byte(doc)) {
+			var plain any
+			if perr := json.Unmarshal([]byte(doc), &plain); perr == nil && (err != nil || !reflect.DeepEqual(got, plain)) {
+				t.Fatalf("hostd reads the valid JSON %q as %v, %v; encoding/json reads %v", doc, got, err, plain)
+			}
 		}
 	})
 }

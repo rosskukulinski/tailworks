@@ -241,7 +241,10 @@ tw upgrade fleet status | pause | resume | abort
     tarball for each platform the hosts that upgrade themselves run
     (`--platform linux-amd64,…` names them instead), checks it against
     `SHA256SUMS`, and imports it. Each host checks the signature again
-    when it installs the tarball.
+    when it installs the tarball, and refuses a release older than the one
+    it runs unless the run was started with `--downgrade`
+    ([`downgrade_refused`](errors.md#downgrade_refused); see
+    [Roll a fleet back](#roll-a-fleet-back)).
   - `tw upgrade import <tarball>…` imports tarballs you downloaded yourself
     (`SHA256SUMS` next to them), for a fleet without internet access.
   - Nothing is fetched behind your back: `tw upgrade fleet` and `--plan`
@@ -290,6 +293,32 @@ tw upgrade fleet status | pause | resume | abort
 - **More than one release line.** A fleet more than one line behind the
   target, or a target past a release with contract migrations, needs an
   intermediate upgrade. The plan names the release to go through.
+
+### Roll a fleet back
+
+A run never moves a host backwards on its own: hosts that run a release
+newer than the target are skipped (the plan says so), and `tw-hostd`
+refuses an order for an older release unless mgmt marks it as a downgrade
+([`downgrade_refused`](errors.md#downgrade_refused)), so a wrong or
+compromised tw-mgmt can't roll a host back to a release with a known bug.
+To go back on purpose:
+
+```sh
+tw upgrade rollback                       # on mgmt's machine: tw-mgmt (and the store, if a migration ran) go back first
+tw upgrade fleet <version> --plan --downgrade
+tw upgrade fleet <version> --downgrade    # hosts newer than <version> install it; the orders are marked as downgrades
+```
+
+- The target may not be older than tw-mgmt (mgmt isn't downgraded by a run;
+  the first step above, or your deployment system, does that), and it must
+  be in the catalog with the hosts' tarballs (`tw upgrade import <version>`).
+- Hosts below the target are upgraded to it in the same run; hosts at it
+  are skipped. The run then waits for each host to re-register at exactly
+  the target.
+- Without `--downgrade`, a host that refuses pauses the run at once with
+  its reason (`tw upgrade fleet status`), and mgmt records a `deny`
+  (`tw audit`). A host whose version isn't a release version (a `dev`
+  build) never refuses.
 
 ## Hosts by hand
 

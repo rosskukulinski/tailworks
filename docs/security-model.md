@@ -67,8 +67,26 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | **process** (default) | macOS, Linux | V8 isolates (workerd) or a Node.js process, running as tailworks' own user inside a per-workload OS sandbox (`tw-hostd -sandbox auto`): Seatbelt on macOS, Landlock + seccomp on Linux. What each sandbox confines is below; it differs a lot by platform. |
 | **microVM** (`"tier": "microvm"`) | Linux with KVM (Firecracker), macOS on Apple silicon (Virtualization.framework) | A VM per workload. On Linux, Firecracker runs under its jailer (own chroot, uid, network namespace, cgroup) and Durable Object storage sits on a per-workload encrypted volume whose key mgmt releases only to the host that holds the workload's lease. Node keys stay on the host and never enter the guest; inside the guest, workerd runs as an unprivileged user and tw-guestd (PID 1) is root ([containers.md](containers.md), [INSTALL.md](microvm.md#linux-firecracker-kvm)). |
 
-The process tier is not a VM boundary. Don't run code you don't trust on
-it.
+The process tier is the default on every host, and it is not a VM
+boundary. It is a sandbox against bugs in code you trust: your own apps,
+the templates, the dependencies you chose, an agent whose code you wrote
+even when its inputs are hostile. A mistake or a compromised dependency in
+such code cannot read other tenants' files, keys or sockets, reach
+tailworks' own sockets or open a port on the LAN (the table below says what
+each sandbox confines). It is not a boundary against code written to
+escape: a V8 memory-safety bug or a speculative-execution attack gives such
+code the workload's whole process, its secrets and the platform wrapper's
+keys included ([Side channels inside a workload](#side-channels-inside-a-workload)),
+and a sandbox escape gives it tailworks' user on the host. Don't run code
+you don't trust on it. If you don't trust the code (code you did not write
+or review, a shared agent, a workload whose code others can change), run it
+on the microVM tier: `"tier": "microvm"` in the app's `tailworks.jsonc`, or
+`tw tenant set <tenant> --tier microvm` for every app of a tenant that does
+not say otherwise ([microvm.md](microvm.md)). The choice is never downgraded
+silently: a host that cannot run that tier refuses the deployment
+(`tier_unavailable`), and mgmt places it only on a host that offers it
+(`no_host` when none does). Why the process tier is the default, and what
+was weighed: [ADR-069](design/adr/069-default-tier.md).
 
 The process sandbox is on by default. On Linux it needs no root and no
 user namespaces, only a kernel with Landlock (5.13+ with Landlock enabled,
@@ -432,6 +450,10 @@ is `429 rate_limited` ([limits.md](limits.md#management-api)).
   value ([secrets.md](secrets.md)).
 - The state directory (`~/.tailworks`) holds node keys and the custody key.
   Back it up like a secret ([INSTALL.md](INSTALL.md#back-up-and-restore)).
+  Once a copy of it may have left your hands, `tw custody rotate` re-seals
+  every secret under a new custody key
+  ([secrets.md](secrets.md#rotating-the-custody-key)); `tw doctor` warns
+  when the key is more than a year old.
   On Linux, keep it, the run dir and every credential file outside the
   OS dirs the process sandbox lets workloads read (`/usr`, `/lib*`, `/bin`,
   `/sbin`, `/etc`, `/opt`, `/nix/store`, `/run/current-system`); tailworks
@@ -467,6 +489,34 @@ link or the event filter does. The hidden kinds, in
 - `transfer`
 - `upgrade_step`
 - `volume_key`
+
+## Host records mgmt annotates
+
+A host may write audit records only about workloads it has been assigned;
+a record naming another workload's object is refused
+(`audit_object_foreign`). A host that *was* assigned a workload may still
+write about its objects (its last records are in flight when a workload
+moves), and every host dates its own records. mgmt keeps each such record,
+chain and signature intact, and puts its own note beside it: `ingest` in
+`GET /v1/audit` and `tw audit --json`, a `⚠` in `tw audit`'s text view and
+on the console (issue #879):
+
+- `servedByStale: true`: the host had not been assigned the object's
+  workload for 60 s or more when the record arrived (the deploy that moved
+  the workload, or the undeploy that stopped it, is older than that);
+  `assignedTo` is the host that is assigned it now, absent when none.
+- `tsOriginal`, `tsClamp`: the record's own time was more than 60 s behind
+  or 5 s ahead of mgmt's clock, or not a time at all, so mgmt indexed the
+  record at the edge of that window instead (the `ts` that the API's
+  `since`/`until` and cross-chain ordering use). `tsOriginal` is what the
+  host wrote; so is `raw.ts`.
+
+The note is mgmt's, like `seq` and `chain`: outside the hashed body, so the
+chain verifies with or without it. The window (`mgmt.AuditTSPast`,
+`mgmt.AuditTSFuture`) follows from the lease timing in
+[ADR-028](design/adr/028-database-lease-clock-hosts-fence-themselves.md)
+"Timing relations". Neither makes mgmt refuse a record; that decision
+waits for the retention design (#879).
 
 ## Who you trust
 

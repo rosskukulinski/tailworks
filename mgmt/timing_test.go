@@ -2,6 +2,7 @@ package mgmt
 
 import (
 	"testing"
+	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd"
 )
@@ -61,6 +62,19 @@ func TestTimingRelations(t *testing.T) {
 	must(DefaultWarmKeyTTL >= 2*(WarmKeyTakeMargin+warmKeySafety),
 		"mgmt.DefaultWarmKeyTTL %v must be ≥ 2 × (mgmt.WarmKeyTakeMargin %v + mgmt.warmKeySafety %v)", DefaultWarmKeyTTL, WarmKeyTakeMargin, warmKeySafety)
 
+	// Mint outcome (#1053, mintundo.go): the landed check gets at least one
+	// retry within its budget, and a reconcile that times out every read
+	// still settles or gives up before the key it may leave behind expires,
+	// so its error line names a key that still exists.
+	must(mintReadBackoff < mintFinishTimeout,
+		"mgmt.mintReadBackoff %v must be < mgmt.mintFinishTimeout %v", mintReadBackoff, mintFinishTimeout)
+	var reconcileWorst time.Duration
+	for i, b := 0, mintReconcileBackoff; i < mintReconcileAttempts; i, b = i+1, min(2*b, mintReconcileMaxBackoff) {
+		reconcileWorst += b + mintFinishTimeout
+	}
+	must(reconcileWorst < KeyExpiry,
+		"a mint reconcile's worst case %v (mgmt.mintReconcileAttempts %d reads) must be < mgmt.KeyExpiry %v", reconcileWorst, mintReconcileAttempts, KeyExpiry)
+
 	// Kill tiers (#489): the device is deleted while the host's tombstone
 	// still answers object_killed; once the device is gone it can't.
 	must(DefaultDeviceDeleteDelay < hostd.DefaultKillTombstone,
@@ -75,4 +89,16 @@ func TestTimingRelations(t *testing.T) {
 		"mgmt.reapLeaseTicks %d must be ≥ 2 (the lease must outlive a late tick)", reapLeaseTicks)
 	must(reapLeaseTicks*DefaultReapInterval <= ReplicaLiveTTL,
 		"mgmt.reapLeaseTicks %d × mgmt.DefaultReapInterval %v must be ≤ mgmt.ReplicaLiveTTL %v", reapLeaseTicks, DefaultReapInterval, ReplicaLiveTTL)
+
+	// Audit ingest (issue #879): a host's record is indexed at its own ts
+	// only within [now − AuditTSPast, now + AuditTSFuture] of the store
+	// clock, and a host that lost an assignment writes about it at face
+	// value for AuditTSPast. A host that kept its lease through a blip
+	// delivers records NamespaceLeaseTTL old legitimately, plus the
+	// host-to-mgmt clock allowance; a host's clock may run ahead by that
+	// allowance.
+	must(AuditTSPast >= NamespaceLeaseTTL+FenceMargin,
+		"mgmt.AuditTSPast %v must be ≥ mgmt.NamespaceLeaseTTL %v + mgmt.FenceMargin %v", AuditTSPast, NamespaceLeaseTTL, FenceMargin)
+	must(AuditTSFuture >= FenceMargin,
+		"mgmt.AuditTSFuture %v must be ≥ mgmt.FenceMargin %v", AuditTSFuture, FenceMargin)
 }

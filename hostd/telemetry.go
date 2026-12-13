@@ -109,6 +109,9 @@ type telemetry struct {
 	// plat: the host's own health (metrics_sli.go).
 	plat platformMetrics
 
+	// panics: goroutine panics recovered at a tenant's root (panicguard.go).
+	panics *obs.Counter
+
 	mu      sync.Mutex
 	pending map[string]*pendingHalf // span ID → the half waiting for the other
 	logs    map[string]*recordLog   // tenant/workload
@@ -165,6 +168,7 @@ func newTelemetry(h *Host) *telemetry {
 		[]string{"tw.resource"}, t.usage)
 	r.GaugeFunc("tw.workloads", "{workload}", "Workloads on this host by status.", []string{attrTenant, "tw.workload.status"}, t.workloadCounts)
 	t.registerPlatform() // metrics_sli.go: tw.platform.host.*
+	t.registerPanics()   // panicguard.go: tw.host.panics
 	return t
 }
 
@@ -883,6 +887,7 @@ func (e *exporter) refresh() {
 	e.fetching, e.lastTry = true, time.Now()
 	e.mu.Unlock()
 	go func() {
+		defer e.t.h.recoverPanic(roleTelemetry, e.w.tenantID, e.w.name) // panicguard.go (#896)
 		defer func() {
 			e.mu.Lock()
 			e.fetching = false
@@ -1052,6 +1057,7 @@ func (e *exporter) export(now time.Time) {
 	t, w := e.t, e.w
 	res := t.resource(w)
 	go func() {
+		defer t.h.recoverPanic(roleTelemetry, w.tenantID, w.name) // panicguard.go (#896)
 		defer func() {
 			e.mu.Lock()
 			e.busy = false

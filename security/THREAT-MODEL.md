@@ -10,7 +10,7 @@ strict Seatbelt profile at master adae38b (#171).
 Revised: 2026-11-24 (#333): §3.1 on side channels inside a workload's
 process; the §5 MAC-key claim holds against JavaScript only.
 Revised: 2026-12-13 (#913): §3 records the default tier and the trust
-statement (ADR-default-tier).
+statement (ADR-069).
 
 Companions: [`docs/security-model.md`](../docs/security-model.md) (the
 user-facing model; where this file and that one disagree, fix both),
@@ -225,7 +225,7 @@ files but not TCP is admitted as shared, and `tw status`/`tw doctor` say
 so.
 
 **The default tier and the trust statement**
-([ADR-default-tier](../docs/design/adr/default-tier.md), #913). The process
+([ADR-069](../docs/design/adr/069-default-tier.md), #913). The process
 tier is the default on every host. It is a sandbox against bugs in code the
 operator trusts, not a boundary against code written to escape: a V8
 memory-safety bug or a speculative read yields the workload's process (its

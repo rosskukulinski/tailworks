@@ -1,10 +1,9 @@
-# ADR-default-tier: The process tier is the default on every host; it is a sandbox against bugs, not a boundary against hostile code, and code its owner does not trust runs on the microVM tier, chosen per workload or per tenant
+# ADR-069: The process tier is the default on every host; it is a sandbox against bugs, not a boundary against hostile code, and code its owner does not trust runs on the microVM tier, chosen per workload or per tenant
 
 **Date:** 2026-12-13
-**Status:** Proposed (branch `docs-adr-amendments`, issue
-[#913](https://github.com/rosskukulinski/tailworks/issues/913); decided by
-the maintainer on 2026-12-13, option (a) of the issue: the process tier
-stays the default everywhere). Built: this records the default that ships
+**Status:** Accepted (2026-12-13, issue
+[#913](https://github.com/rosskukulinski/tailworks/issues/913), option (a):
+the process tier stays the default everywhere). Built: this records the default that ships
 (hostd runs a workload on the process tier unless its tailworks.jsonc or
 its tenant says `microvm`, `hostd/host.go`; the microVM tier is ADR-024 and
 ADR-030) and the trust statement, which

@@ -86,7 +86,7 @@ not say otherwise ([microvm.md](microvm.md)). The choice is never downgraded
 silently: a host that cannot run that tier refuses the deployment
 (`tier_unavailable`), and mgmt places it only on a host that offers it
 (`no_host` when none does). Why the process tier is the default, and what
-was weighed: [ADR-default-tier](design/adr/default-tier.md).
+was weighed: [ADR-069](design/adr/069-default-tier.md).
 
 The process sandbox is on by default. On Linux it needs no root and no
 user namespaces, only a kernel with Landlock (5.13+ with Landlock enabled,

@@ -12,7 +12,7 @@ channels inside a workload") and `security/THREAT-MODEL.md` §3.1.
 Backfilled from the 2026-12 ADR review (issue #918). This ADR records the
 *unit*; the *default tier*, and what an operator who does not trust the
 code does, was [#913](https://github.com/rosskukulinski/tailworks/issues/913)
-and is decided in [ADR-default-tier](default-tier.md) (2026-12-13: the
+and is decided in [ADR-069](069-default-tier.md) (2026-12-13: the
 process tier stays the default), not here.
 
 ## Context
@@ -70,7 +70,7 @@ process tier stays the default), not here.
   `MAC_KEY` leaves the process that runs tenant isolates. Not weighed
   before the 2026-12 audit; it would double the process count and the
   per-instance sockets. Left as an option: a hardening of the process
-  tier, independent of the default ([ADR-default-tier](default-tier.md),
+  tier, independent of the default ([ADR-069](069-default-tier.md),
   Alternatives).
 - **Per-object MAC keys instead of one per instance.** Does not help: an
   object that can read a sibling's memory reads any key in the process.
@@ -95,7 +95,7 @@ process tier stays the default), not here.
   the answer for such code.
 - Residual: the default tier is the process tier for a platform whose
   flagship workload is agents. The default was decided 2026-12-13
-  ([ADR-default-tier](default-tier.md): it stays the process tier, with the
+  ([ADR-069](069-default-tier.md): it stays the process tier, with the
   trust statement and the microVM tier as the answer for code the operator
   does not trust); a `tw deploy` warning for such workloads and the
   posture as a placement input are not built (#913).

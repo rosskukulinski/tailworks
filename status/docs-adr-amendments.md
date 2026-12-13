@@ -4,7 +4,7 @@ Last update: 2026-12-12 22:35 PT. Issues #905, #913 and #915 (audit 2026-12, dec
 
 ### #913: the default tier (option a)
 
-- `docs/design/adr/default-tier.md` (new, draft `ADR-default-tier` per
+- `docs/design/adr/069-default-tier.md` (new, draft `ADR-069` per
   AGENTS.md rule 5; the lead numbers it at merge): the process tier is the
   default on every host; it is a sandbox against bugs in trusted code, not
   a boundary against hostile code; an operator who does not trust the code

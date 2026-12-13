@@ -3,7 +3,7 @@
 **Date:** 2026-11-07
 **Status:** Amended 2026-12-12 and 2026-12-13 (see below): the microVM tier
 is built and opt-in per workload; the default tier is the process tier,
-decided in [ADR-default-tier](default-tier.md). Originally: Accepted in
+decided in [ADR-069](069-default-tier.md). Originally: Accepted in
 direction (Ross). Mechanism details are in Phase 2.
 **Context:** workerd is not a hardened sandbox, and tenants from different tailnets share hosts. tailscale/tailvisor (BSD-3, experimental) already gives a VM a tailnet identity from a host-side tsnet node via TAP (Linux) or a vmnet socket (macOS).
 **Decision:** Tenant code runs inside microVMs: Firecracker on Linux, Virtualization.framework for local dev on macOS. The VM's network is a host-side tsnet-backed NIC, derived from or shared with tailvisor's netd. The guest never holds tailnet keys.
@@ -27,7 +27,7 @@ sandbox against bugs in trusted code, not a boundary against hostile
 code), what an operator who does not trust the code does (`"tier":
 "microvm"` per workload, or `tw tenant set <tenant> --tier microvm` per
 tenant) and the alternatives weighed are recorded in
-[ADR-default-tier](default-tier.md). The 2026-12-12 paragraph stays as
+[ADR-069](069-default-tier.md). The 2026-12-12 paragraph stays as
 written.
 **Consequences:**
 - Strong isolation, and the identity can't be stolen from inside the guest.

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -713,13 +712,13 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 			}
 			vm.Ingress().ServeHTTP(rw, r)
 		})
-		inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: netd.UpstreamIdleTimeout, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		inst.direct = directClient(func(ctx context.Context, _, _ string) (net.Conn, error) { // instadmin.go
 			vm := inst.currentVM()
 			if vm == nil {
 				return nil, errors.New("microVM is not running")
 			}
 			return vm.DialGuest(ctx)
-		}}}
+		})
 		hc, _ := json.Marshal(map[string]any{"tw": map[string]any{"kind": "admin", "op": "health"}})
 		inst.spec = sandbox.Spec{
 			ID:          fmt.Sprintf("i%d", n),
@@ -738,9 +737,9 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 		inst.spec.PySnapshotSHA256 = h.guestPySnapshotFor(pd, res, app, dir) // pysnapshot_dedicated.go
 	} else {
 		inst.ingress = netd.UnixUpstream(res.Sockets.Ingress)
-		inst.direct = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{IdleConnTimeout: netd.UpstreamIdleTimeout, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		inst.direct = directClient(func(ctx context.Context, _, _ string) (net.Conn, error) { // instadmin.go
 			return (&net.Dialer{}).DialContext(ctx, "unix", res.Sockets.Ingress)
-		}}}
+		})
 		if loop != nil {
 			// workerd's ingress listener, created here and inherited.
 			ln, err := net.Listen("unix", res.Sockets.Ingress)
@@ -1041,8 +1040,8 @@ func (inst *instance) logTail(n int) string {
 func (inst *instance) waitHealthy(d time.Duration) error {
 	deadline := time.Now().Add(d)
 	for {
-		code, _ := inst.admin(map[string]any{"kind": "admin", "op": "health"})
-		if code == 200 {
+		code, _, err := inst.admin(map[string]any{"kind": "admin", "op": "health"}) // instadmin.go
+		if err == nil && code == 200 {
 			return nil
 		}
 		inst.mu.Lock()
@@ -1065,26 +1064,12 @@ func (inst *instance) waitHealthy(d time.Duration) error {
 	}
 }
 
-// admin sends a platform admin request (cf.tw.kind = admin).
-func (inst *instance) admin(tw map[string]any) (int, []byte) {
-	blob, _ := json.Marshal(map[string]any{"tw": tw})
-	req, _ := http.NewRequest("POST", "http://platform/_tw/admin", nil)
-	req.Header.Set(netd.HeaderCF, string(blob))
-	resp, err := inst.direct.Do(req)
-	if err != nil {
-		return 0, nil
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, b
-}
-
 // interceptClient sends intercepted container requests to the platform
 // (ADR-032 D4). Like direct, but streaming: no overall timeout, no
 // redirects followed, bodies passed through unchanged.
 func (inst *instance) interceptClient() *http.Client {
 	inst.icOnce.Do(func() {
-		tr := &http.Transport{DisableCompression: true, ResponseHeaderTimeout: 5 * time.Minute}
+		tr := &http.Transport{DisableCompression: true, ResponseHeaderTimeout: 5 * time.Minute, MaxResponseHeaderBytes: runtimeHeaderMax} // instadmin.go (#1107)
 		if t, ok := inst.direct.Transport.(*http.Transport); ok {
 			tr.DialContext = t.DialContext
 			tr.IdleConnTimeout = t.IdleConnTimeout // below the server's idle close (#309)

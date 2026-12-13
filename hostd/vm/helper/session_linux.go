@@ -22,6 +22,7 @@ import (
 	"unsafe"
 
 	"github.com/rosskukulinski/tailworks/hostd/vm/helperapi"
+	"github.com/rosskukulinski/tailworks/internal/termsafe"
 	"golang.org/x/sys/unix"
 )
 
@@ -328,11 +329,7 @@ func (s *Server) start(c *net.UnixConn, uid int, req *helperapi.StartRequest, fd
 		sess.cmd.Wait()
 		close(exited)
 	}()
-	// Firecracker's API socket is the VMM's, in its chroot: dialled through
-	// the checked inode, never the path (jailpath_linux.go).
-	sess.api = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return dialJailSock(ctx, sess.chroot, "api.sock", sess.jailID)
-	}}}
+	sess.api = sess.apiClient()
 	if err := sess.waitSock(exited, 10*time.Second); err != nil {
 		sess.kill()
 		<-exited
@@ -483,20 +480,55 @@ func (sess *session) waitSock(exited <-chan struct{}, d time.Duration) error {
 	}
 }
 
+// apiAnswerMax bounds what the helper reads of a Firecracker API answer,
+// its headers and its body each, and apiExcerptMax how much of it, or of
+// net/http's error about it, an error quotes. A VMM compromised from the
+// guest writes that answer, and the error reaches hostd's log and tw
+// (#1107).
+const (
+	apiAnswerMax  = 64 << 10
+	apiExcerptMax = 256
+)
+
+// apiClient is sess.api. Firecracker's API socket is the VMM's, in its
+// chroot: dialled through the checked inode, never the path
+// (jailpath_linux.go).
+func (sess *session) apiClient() *http.Client {
+	return &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
+		MaxResponseHeaderBytes: apiAnswerMax, // net/http's default is 10 MiB
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialJailSock(ctx, sess.chroot, "api.sock", sess.jailID)
+		},
+	}}
+}
+
 func (sess *session) call(method, path string, body any) error {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(method, "http://fc"+path, bytes.NewReader(b))
 	req.Header.Set("content-type", "application/json")
 	resp, err := sess.api.Do(req)
 	if err != nil {
-		return fmt.Errorf("firecracker %s %s: %w", method, path, err)
+		// net/http's error can quote the VMM's malformed status or header
+		// line.
+		return fmt.Errorf("firecracker %s %s: %s", method, path, apiExcerpt(err.Error()))
 	}
 	defer resp.Body.Close()
-	rb, _ := io.ReadAll(resp.Body)
+	rb, _ := io.ReadAll(io.LimitReader(resp.Body, apiAnswerMax))
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("firecracker %s %s: %d %s", method, path, resp.StatusCode, strings.TrimSpace(string(rb)))
+		return fmt.Errorf("firecracker %s %s: %d %s", method, path, resp.StatusCode, apiExcerpt(string(rb)))
 	}
 	return nil
+}
+
+// apiExcerpt is s trimmed, at most its first apiExcerptMax bytes ("…" when
+// clipped), escaped by termsafe (at most 4 bytes per byte): one line of
+// the VMM's text that can't drive a terminal.
+func apiExcerpt(s string) string {
+	s, more := strings.TrimSpace(s), ""
+	if len(s) > apiExcerptMax {
+		s, more = s[:apiExcerptMax], "…"
+	}
+	return termsafe.String(s) + more
 }
 
 func (sess *session) kill() {

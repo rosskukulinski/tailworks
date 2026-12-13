@@ -34,14 +34,24 @@ var deliveryCodes = map[string]bool{
 // and code (printable, clipped), never its text (#1104, as mgmt's
 // hostError does for a host's answer). The approval stays pending either
 // way; the host's log has what the runtime said.
-func (h *Host) deliveryError(a *Approval, status int, body []byte) *apiError {
+//
+// err is inst.admin's (#1107): the call failed or broke off, or the
+// answer was over adminAnswerMax. That is no answer, upstream_unavailable
+// "did not answer", and err's text goes only to the log (redacted,
+// clipped), as net/http's error can quote the runtime.
+func (h *Host) deliveryError(a *Approval, status int, body []byte, err error) *apiError {
 	var e struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}
+	why := ""
+	if err != nil {
+		status, body = 0, nil // as inst.admin returns them: nothing of a failed call counts
+		why = printable(netd.Redact(err.Error()), 512)
+	}
 	json.Unmarshal(body, &e)
 	h.log.Warn("approval not delivered", "tenant", a.TenantID, "workload", a.Workload, "workflow", a.Workflow, "instance", a.Instance,
-		"status", status, "code", printable(e.Code, 64), "message", printable(netd.Redact(e.Message), 512))
+		"status", status, "code", printable(e.Code, 64), "message", printable(netd.Redact(e.Message), 512), "err", why)
 	answered := "did not answer"
 	switch {
 	case status == 0:

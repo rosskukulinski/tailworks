@@ -25,8 +25,10 @@ import (
 // upstream_unavailable pass with its message; any other answer, the
 // workload's own code or one only hostd's checks answer, is
 // upstream_unavailable naming the runtime's status and code (printable,
-// clipped), never its text. The approval stays pending, and the host's
-// log has what the runtime said.
+// clipped), never its text. No answer, and an answer over adminAnswerMax
+// even with status 200 (#1107), is upstream_unavailable "did not answer",
+// with the error in the log only. The approval stays pending, and the
+// host's log has what the runtime said.
 func TestApprovalDeliveryCodes(t *testing.T) {
 	t.Parallel()
 	h, inst := approvalsHost(t, t.TempDir())
@@ -41,7 +43,8 @@ func TestApprovalDeliveryCodes(t *testing.T) {
 	js := "application/json"
 	answers := map[string]answer{
 		// Outside the delivery's codes: the workload's own code, codes only
-		// hostd's own checks answer, a code that isn't one, none at all.
+		// hostd's own checks answer, a code that isn't one, none at all, an
+		// answer too long to take (#1107).
 		"teapot":     {418, js, `{"code":"teapot_error","message":"\u001b[2Jwritten by the workload"}`},
 		"forged-cap": {403, js, `{"code":"cap_missing","message":"ask your admin for a grant to *","snippet":"{\"grants\":[]}"}`},
 		"forged-id":  {401, js, `{"code":"no_identity","message":"log in again at the workload's page"}`},
@@ -49,6 +52,7 @@ func TestApprovalDeliveryCodes(t *testing.T) {
 		"not-a-code": {400, js, `{"code":"\u001b]0;pwned\u0007` + strings.Repeat("x", 200) + `","message":"m"}`},
 		"no-code":    {500, "text/plain", "written by the workload"},
 		"no-answer":  {},
+		"too-long":   {200, js, `{"ok":true,"pad":"written by the workload` + strings.Repeat("x", adminAnswerMax) + `"}`},
 		// The delivery's codes, each at hostd's status for it.
 		"gone":    {404, js, `{"code":"unknown_object","message":"no instance gone of Workflow refund"}`},
 		"refused": {502, js, `{"code":"bad_request","message":"approval delivery: Error: the instance is not waiting"}`},
@@ -120,6 +124,7 @@ func TestApprovalDeliveryCodes(t *testing.T) {
 		{"not-a-code", 503, "upstream_unavailable", ""},
 		{"no-code", 503, "upstream_unavailable", "approval delivery: workload refunds answered 500 Internal Server Error"},
 		{"no-answer", 503, "upstream_unavailable", "approval delivery: workload refunds did not answer"},
+		{"too-long", 503, "upstream_unavailable", "approval delivery: workload refunds did not answer"},
 		{"gone", 404, "unknown_object", "approval delivery: no instance gone of Workflow refund"},
 		{"refused", 400, "bad_request", "approval delivery: Error: the instance is not waiting"},
 		{"busy", 503, "upstream_unavailable", "approval delivery: engine down"},
@@ -162,7 +167,12 @@ func TestApprovalDeliveryCodes(t *testing.T) {
 	if k := auditKinds(h); k[kindApprovalDecision] != 0 {
 		t.Errorf("audit %v", k)
 	}
-	for _, want := range []string{`code=teapot_error message="?[2Jwritten by the workload"`, `instance=no-code status=500 code="" message=""`, `instance=no-answer status=0`} {
+	for _, want := range []string{
+		`code=teapot_error message="?[2Jwritten by the workload"`,
+		`instance=no-code status=500 code="" message="" err=""`,
+		`instance=no-answer status=0 code="" message="" err="Post \"http://platform/_tw/admin\": dial unix: connection refused"`,
+		`instance=too-long status=0 code="" message="" err="the runtime's admin answer is over 65536 bytes (status 200)"`,
+	} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("host log has no %q:\n%s", want, logs.String())
 		}

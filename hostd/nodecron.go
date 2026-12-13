@@ -71,7 +71,7 @@ func (h *Host) invokeNodeCron(ctx context.Context, w *workload, inst *instance, 
 	}
 	defer resp.Body.Close()
 	head, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, runtimeDrainMax)); err != nil { // instadmin.go (#1107)
 		return res, timedOut(err)
 	}
 	if resp.StatusCode/100 == 2 {

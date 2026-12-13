@@ -3,6 +3,8 @@ package hostd
 import (
 	"fmt"
 	"time"
+
+	"github.com/rosskukulinski/tailworks/netd"
 )
 
 // killRun is one run of killLocal's steps for an object (#94).
@@ -88,11 +90,18 @@ func (h *Host) killInProcess(o *object, reason string) error {
 		if inst == nil || inst.node != nil {
 			return nil // not running, or a Node app (no platform DOs): nothing in workerd to stop
 		}
-		code, body := inst.admin(map[string]any{"kind": "admin", "op": "kill", "class": o.Class, "name": o.Name, "reason": reason})
-		if code == 200 {
+		code, body, aerr := inst.admin(map[string]any{"kind": "admin", "op": "kill", "class": o.Class, "name": o.Name, "reason": reason})
+		if aerr == nil && code == 200 {
 			return nil
 		}
-		err = fmt.Errorf("in-process kill of %s: workerd answered %d %s", o.ID, code, trimReason(string(body)))
+		// Why, redacted, clipped and with what doesn't print replaced: the
+		// runtime writes its answer, and net/http's error can quote it
+		// (#1107).
+		if aerr != nil {
+			err = fmt.Errorf("in-process kill of %s: %s", o.ID, printable(netd.Redact(aerr.Error()), 512)) // no whole answer (instadmin.go)
+		} else {
+			err = fmt.Errorf("in-process kill of %s: workerd answered %d %s", o.ID, code, printable(netd.Redact(string(body)), 256))
+		}
 		if i >= len(killInProcessBackoff) {
 			h.log.Error("object not stopped in workerd", "object", o.ID, "err", err)
 			return err

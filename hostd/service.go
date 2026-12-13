@@ -198,7 +198,7 @@ func (inst *instance) probe(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	io.Copy(io.Discard, resp.Body)
+	io.Copy(io.Discard, io.LimitReader(resp.Body, runtimeDrainMax)) // instadmin.go (#1107)
 	resp.Body.Close()
 	if inst.node != nil {
 		return true // any answer, as waitNodeHealthy

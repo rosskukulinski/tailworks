@@ -469,10 +469,10 @@ func (h *Host) decideApproval(d approvalDecision) (*Approval, *apiError) {
 	if inst == nil {
 		return nil, &apiError{Code: "upstream_unavailable", Detail: "workload " + d.Workload + " has no running instance"}
 	}
-	code, body := inst.admin(map[string]any{"kind": "approval", "workflow": view.Workflow, "instance": view.Instance, "type": view.Type, "payload": payload})
+	code, body, err := inst.admin(map[string]any{"kind": "approval", "workflow": view.Workflow, "instance": view.Instance, "type": view.Type, "payload": payload})
 	release()
-	if code != 200 {
-		return nil, h.deliveryError(&view, code, body) // approvals_delivery.go (#1104)
+	if err != nil || code != 200 {
+		return nil, h.deliveryError(&view, code, body, err) // approvals_delivery.go (#1104, #1107)
 	}
 
 	s.mu.Lock()

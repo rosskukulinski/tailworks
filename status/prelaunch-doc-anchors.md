@@ -15,9 +15,9 @@ Last update: 2026-12-12. Fixed seven broken in-repo anchors and the dead celld l
   headings slugged wrong before). `docs/cli.md` is unchanged.
 - Fixed links: `docs/testing.md` (2), `docs/COMPAT.md` (3), `docs/agents.md`,
   `docs/tailworks-jsonc.md`.
-- `docs/alternatives.md`: the celld `guarantees` link now points at the
-  file in the archived repo at the last commit that had it (8702f6d). #861
-  rewrites the row.
+- `docs/alternatives.md`: no change. #983 (#861) rewrote the celld row
+  and removed the dead `guarantees.md` link, so this branch takes
+  master's row.
 
 ## Tests
 

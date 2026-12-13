@@ -23,7 +23,9 @@ tw deploy
 ```
 
 The tools need an MCP server (the `mcp` template) at the `mcp` URL you
-pass.
+pass. Under `tw dev` there is none, so the run still completes, with each
+tool call in its result marked `"isError": true` and `"code":
+"peer_not_visible"`; try the tools with a deployment.
 
 ## What to change
 

@@ -15,10 +15,12 @@ import (
 // hosts get a larger one, because their store appends, heartbeats and
 // queue pulls are the data path. Non-host callers (admins, tenant admins,
 // approvers, MCP clients) also share a bounded number of in-flight
-// requests, so a flood of slow requests can't exhaust mgmt; hosts are
-// outside that gate, so a user flood can never delay a heartbeat into a
-// fence. mgmt's own node (the operator console) and the local socket are
-// not limited. Over a limit is 429 rate_limited with Retry-After.
+// requests, each caller at most a share of them (inflight_fair.go), so a
+// flood of slow requests can't exhaust mgmt or crowd the other callers
+// out; hosts are outside that gate, so a user flood can never delay a
+// heartbeat into a fence. mgmt's own node (the operator console) and the
+// local socket are not limited. Over a limit is 429 rate_limited with
+// Retry-After.
 const (
 	// DefaultAPIRPS is a non-host caller's sustained requests per second;
 	// its burst is twice that.
@@ -37,13 +39,18 @@ type APILimits struct {
 	RPS      float64 // per non-host caller
 	HostRPS  float64 // per host
 	InFlight int     // non-host callers, all together
+
+	// InFlightPerCaller bounds one non-host caller's (WhoIs node's) share
+	// of InFlight: 0 is a quarter of it (DefaultAPIInFlightShare), and a
+	// negative value turns the per-caller bound off (inflight_fair.go).
+	InFlightPerCaller int
 }
 
 // APILimiter enforces APILimits (Wrap). The zero value is not usable; use
 // NewAPILimiter.
 type APILimiter struct {
 	rps, hostRPS float64
-	gate         chan struct{} // nil: no in-flight bound
+	pool         *inflightPool // nil: no in-flight bounds
 	now          func() time.Time
 
 	mu      sync.Mutex
@@ -65,8 +72,12 @@ func NewAPILimiter(l APILimits) *APILimiter {
 	if n == 0 {
 		n = DefaultAPIInFlight
 	}
-	if n > 0 {
-		a.gate = make(chan struct{}, n)
+	per := l.InFlightPerCaller
+	if per == 0 && n > 0 {
+		per = max(1, n/DefaultAPIInFlightShare)
+	}
+	if n > 0 || per > 0 {
+		a.pool = newInflightPool(n, per)
 	}
 	return a
 }
@@ -105,10 +116,15 @@ func (a *APILimiter) allow(key string, rps float64) time.Duration {
 	return 0
 }
 
-func tooMany(w http.ResponseWriter, r *http.Request, wait time.Duration, format string, a ...any) {
+// rateLimited is the 429 with Retry-After in wait.
+func rateLimited(wait time.Duration, format string, a ...any) *Error {
 	e := errf(http.StatusTooManyRequests, "rate_limited", format, a...)
 	e.RetryAfter = max(1, int(math.Ceil(wait.Seconds())))
-	writeErr(w, r, e)
+	return e
+}
+
+func tooMany(w http.ResponseWriter, r *http.Request, wait time.Duration, format string, a ...any) {
+	writeErr(w, r, rateLimited(wait, format, a...))
 }
 
 // Wrap limits h. It must run inside TailnetHandler (it reads the
@@ -132,14 +148,13 @@ func (a *APILimiter) Wrap(h http.Handler) http.Handler {
 			tooMany(w, r, wait, "caller %s is over its mgmt API rate (%g requests/s); retry after Retry-After", key, rps)
 			return
 		}
-		if p.Kind != "host" && a.gate != nil {
-			select {
-			case a.gate <- struct{}{}:
-				defer func() { <-a.gate }()
-			default:
-				tooMany(w, r, time.Second, "mgmt is serving its maximum of %d concurrent API requests from non-host callers; retry after Retry-After", cap(a.gate))
+		if p.Kind != "host" && a.pool != nil {
+			release, refused := a.pool.acquire(key)
+			if refused != nil {
+				writeErr(w, r, refused)
 				return
 			}
+			defer release()
 		}
 		h.ServeHTTP(w, r)
 	})

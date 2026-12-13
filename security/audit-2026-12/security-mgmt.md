@@ -8,9 +8,12 @@ rule 6 (CONFIRMED = re-read `file:line` trace or executed test; otherwise
 PLAUSIBLE). Every finding says whether the red team (LEDGER / RED-TEAM /
 THREAT-MODEL / closed `security` issues) already knew it.
 
-**1 finding withheld pending private advisory (severity: Critical).** It is a
-CONFIRMED Critical on boundary B4; per the disclosure gate it is not described
-here. Maintainer: see the private advisory.
+**1 finding was withheld under the disclosure gate (severity: Critical) until
+its fix landed.** It is `H-release-artifact-path` in `../LEDGER.md`: the
+release-artifact routes passed their two path parameters to the filesystem
+unvalidated, so a registered host could read outside the release directory.
+Fixed and merged in #959 (`mgmt/release_paths.go`,
+`mgmt.TestReleaseArtifactPathConfined`); the systemic follow-up is #970.
 
 Status: COMPLETE.
 
@@ -267,10 +270,19 @@ SM-07's line corrected to `mgmt/v1.go:978`.
   `if p := principalOf(r.Context()); p.Kind == "host" { }`. No effect; remove.
 - Already known: no.
 
-### Withheld (Critical, CONFIRMED)
+### Withheld until fixed (Critical, CONFIRMED): release-artifact path traversal
 
-1 finding, not described here per the disclosure gate in `../AUDIT.md`;
-see the private advisory.
+`GET`/`PUT /v1/releases/{version}/artifacts/{name}` (`mgmt/v1_upgrades.go`)
+joined `version` and `name` onto the release directory without checking them;
+the spec's `pattern`s were not enforced at runtime, and a percent-encoded
+separator inside one segment survives the router's path cleaning. The GET
+route is open to the `host` role, so any registered host could read any file
+mgmt's uid can read (custody key, database, node key). Withheld from this
+report under the gate in `../AUDIT.md` until the fix merged: #959 validates
+both parameters against the spec patterns, answers `400` with an audited
+`deny`, and opens through `os.OpenRoot`. Ledger row `H-release-artifact-path`
+(**fixed**); follow-up #970 (enforce every spec pattern) and #971 (custody-key
+rotation, since there was no remedy for an exposed state directory).
 
 ## 9. Issue drafts
 
@@ -331,7 +343,7 @@ Filed 2026-12-12 as #878–#882 (label `audit-2026-12`; tracking #855), in the o
 
 ## 10. Proposed LEDGER rows
 
-Add on fix (one line each; the Critical row is in the private advisory):
+Add on fix (one line each; the Critical row, `H-release-artifact-path`, landed with #959):
 
 ```
 | H-notify-ssrf | Medium | Tenant admin (deploy) | notifyClient refuses only unspecified/link-local/loopback, so webhook delivery and POST notifications/test reach RFC1918/ULA/host-own and tailnet nodes (dialed as tag:tw-mgmt) as a synchronous status/error oracle (B10) | audit-2026-12 security-mgmt | **open** (needs-decision) | TestNotifyDialPolicy (to extend) |

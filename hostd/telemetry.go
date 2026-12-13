@@ -106,6 +106,9 @@ type telemetry struct {
 	expDropped  *obs.Counter
 	expErrors   *obs.Counter
 
+	// plat: the host's own health (metrics_sli.go).
+	plat platformMetrics
+
 	mu      sync.Mutex
 	pending map[string]*pendingHalf // span ID → the half waiting for the other
 	logs    map[string]*recordLog   // tenant/workload
@@ -157,6 +160,7 @@ func newTelemetry(h *Host) *telemetry {
 	r.GaugeFunc("tw.host.usage", "1", "This host's live usage against its capacity (same resources, plus containers).",
 		[]string{"tw.resource"}, t.usage)
 	r.GaugeFunc("tw.workloads", "{workload}", "Workloads on this host by status.", []string{attrTenant, "tw.workload.status"}, t.workloadCounts)
+	t.registerPlatform() // metrics_sli.go: tw.platform.host.*
 	return t
 }
 
@@ -560,7 +564,8 @@ func (t *telemetry) tail(inst *instance, as *attested, ev *tailEvent) {
 	for _, x := range ev.Exceptions {
 		rec.Exceptions = append(rec.Exceptions, obs.Exception{Time: msTime(x.T), Name: x.Name, Message: x.Message, Stack: inst.mapStack(x.Stack)}) // stackmap.go
 	}
-	t.invocations.Add(1, w.tenantID, w.name, rec.Class, ev.Event, ev.Outcome)
+	rec.Bound() // before the labels: tenant strings, cut to obs.MaxFieldBytes
+	t.invocations.Add(1, w.tenantID, w.name, rec.Class, rec.Event, rec.Outcome)
 	if tc, ok := obs.ParseTraceparent(ev.Traceparent); ok {
 		rec.TraceID, rec.SpanID = tc.TraceID, tc.SpanID
 		if ev.Event == "scheduled" {

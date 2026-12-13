@@ -21,6 +21,9 @@ Edit a file in `public/` while `tw dev` runs and reload the page: the change
 is there. `npm test` runs `test/app.test.js` against `tw dev` as a person and
 as a tagged node.
 
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
+
 ## How requests are routed
 
 `wrangler.jsonc` `assets` sets it up:

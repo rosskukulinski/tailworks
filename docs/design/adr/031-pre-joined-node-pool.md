@@ -52,8 +52,22 @@
 
 **Recommendation (lead).** Build B first, for the hottest classes only (the per-class cap is 1–2 nodes per host): it needs no new credential scope and has no tag window. Revisit A after measuring grant propagation (open problem 2) and when device counts matter. Keep the warm-key pool for everything the node pool doesn't cover.
 
+**Decision (Ross, 2026-11-14).** Variant B, as recommended: pre-joined nodes
+assigned by rename, for the hottest classes, with the warm-key pool kept for
+the rest; variant A (retag) is not built. The status line above records what
+was measured once it shipped.
+
 **Measurements still owed before building.**
 - Grant (packet filter / CapMap) propagation after a retag (A).
 - MagicDNS collision behaviour on rename.
 - Whether control's registration pacing (finding above) is per tailnet, per credential or per IP: it decides how fast a pool can refill.
 - Headscale's support for node-side renames and the tags API (ADR-002).
+
+**Consequences (added 2026-12-12, from the 2026-12 ADR review).** Create →
+first request on the object's own node fell from 1.7 s to 232 ms p50 (status
+line). The costs: idle pre-joined devices in the tenant's tailnet that grants
+and device lists can see, counted against the device budget
+(`docs/limits.md`, "Tailnet node budget"); two leak bugs where pool nodes
+were left behind ([#567](https://github.com/rosskukulinski/tailworks/issues/567), [#610](https://github.com/rosskukulinski/tailworks/issues/610), hence the `pool_unjoined`
+reaper); and one more tsnet node per hot class per host. Variant A's retag
+window was avoided by building B.

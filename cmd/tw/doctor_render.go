@@ -62,7 +62,7 @@ var doctorMetas = map[string]doctorMeta{
 	"do_bucket":                  {group: "Storage", label: "DO bucket"}, // doctor_storage.go
 	"firecracker":                {group: "Linux host", label: "Firecracker"},
 	"glibc":                      {group: "Install", label: "glibc"},
-	"host_sockets":               {group: "Isolation", label: "host sockets"},
+	"host_sockets":               {group: "Isolation", label: "host sockets", fact: hostSocketsFact},
 	"https_certs":                {group: "Tailnet", label: "HTTPS certs"},
 	"install":                    {group: "Install", label: "installed by", fact: installFact},
 	"kernel":                     {group: "Linux host", label: "kernel"},
@@ -76,6 +76,7 @@ var doctorMetas = map[string]doctorMeta{
 	"sandbox":                    {group: "Isolation", label: "sandbox", fact: submatch(reSandboxKind)},
 	"side_channels":              {group: "Isolation", label: "side channels"},
 	"state_dir_writable":         {group: "Install", label: "state dir writable"},
+	"store_integrity":            {group: "Storage", label: "store", fact: storeIntegrityFact}, // doctor_store.go
 	"store_sizes":                {group: "Storage", label: "stores", fact: submatch(reStoreTenants)},
 	"system_tailscaled_not_used": {group: "Tailnet", label: "system tailscaled unused"},
 	"systemd":                    {group: "Linux host", label: "systemd"},

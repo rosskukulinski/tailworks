@@ -46,7 +46,7 @@ An independent second reader (fresh agent, given the code and the reports, not t
 
 ### Disclosure
 
-Two findings met the gate in `security/AUDIT.md` (1 Critical, 1 High on B1). They are not in the repo or in any public issue; the maintainer has the private write-ups. Each report states the count and severity it withheld.
+Two findings met the gate in `security/AUDIT.md` (1 Critical, 1 High on B1). They were kept out of the repo and the issues until their fixes merged the same day: #959 (`H-release-artifact-path`) and #958 (`H-vmhelper-tenant-reach`). The maintainer decided against an advisory or a patch release because tailworks is pre-launch; the reports now describe both.
 
 ## Commands run and results (merged with origin/master at fa305a57)
 
@@ -76,6 +76,6 @@ Two findings met the gate in `security/AUDIT.md` (1 Critical, 1 High on B1). The
 
 - No production code was changed (AUDIT.md: an audit never fixes what it
   finds; the fixes are the `agent-ready` issues).
-- The two withheld findings are with the maintainer for a private advisory;
-  their LEDGER rows land when the fixes do.
+- The two withheld findings were fixed and merged the same day (#958, #959);
+  their LEDGER rows are **fixed**.
 - `make fuzz` and the nightly fuzz job are #933; ClusterFuzzLite is #934.

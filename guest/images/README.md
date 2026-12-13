@@ -48,14 +48,24 @@ The 1.0.x shim Dockerfile's `verify` stage asserts x86-64, so the script
 builds the `image` target (which `verify` does not gate) directly; the shim
 is a static Rust binary built natively for the platform.
 
-Everything the Dockerfiles download is pinned upstream (cloudflared,
-fuse-overlayfs, python-build-standalone by sha256; base images by tag). The
-script also builds the e2e images (`Dockerfile.debian-trixie-python`: the
-raw-exec flow's image, Debian trixie + python3 + the 1.0.1 shim, standing in
-for Cloudflare's non-public `cloudflare/debian-trixie`; and the two upstream
-`examples/minimal` Dockerfiles, unmodified, with the aliases as named
-contexts), `docker save`s every image to `OUT_DIR`, and writes
-`OUT_DIR/images.json` (the index `image.DirSource` reads) and `SHA256SUMS`.
+Everything the upstream Dockerfiles download is pinned upstream
+(cloudflared, fuse-overlayfs, python-build-standalone by sha256; their base
+images by tag). The script also builds the e2e images
+(`Dockerfile.debian-trixie-python`: the raw-exec flow's image, Debian trixie
++ python3 + the 1.0.1 shim, standing in for Cloudflare's non-public
+`cloudflare/debian-trixie`; and the two upstream `examples/minimal`
+Dockerfiles, unmodified, with the aliases as named contexts), `docker
+save`s every image to `OUT_DIR`, and writes `OUT_DIR/images.json` (the
+index `image.DirSource` reads) and `SHA256SUMS`.
+
+`Dockerfile.debian-trixie-python`'s two `FROM` lines are pinned by digest
+(`…:trixie@sha256:…`, `…:1.0.1@sha256:…`; issue #890), and Dependabot's
+`docker` entry (`.github/dependabot.yml`) opens a PR when a tag moves. The
+script reads the shim donor's ref from the Dockerfile for the arm64 named
+context, so the pin lives in the Dockerfile only; it refuses a donor that
+isn't `cloudflare/sandbox:1.0.1`, because a new donor version is a new shim
+rebuild (the 1.0.1 pins above move with it). The table in
+`docs/RELEASING.md` "Upstream advisories" owns these pins.
 
 Built 2026-11-13 on macOS (OrbStack, BuildKit 0.33.1): the 0.12.14 rebuild is
 ~250 MB as a tarball and 569 MiB as erofs; the shims are 1.6 MB.
@@ -71,6 +81,13 @@ into `sandboxSourceDigests` in `internal/registry/aliassource.go` in a normal
 PR, which makes them the default aliases' `source`; `make test-images` checks
 each one resolves. Until then those digests are placeholders and the aliases
 have no `source`.
+
+Each image a run pushes also gets a build provenance attestation (issue
+#888): a signed statement, stored by GitHub, that this workflow built that
+digest. Check one with
+`gh attestation verify oci://ghcr.io/rosskukulinski/cloudflare-sandbox:1.0.1-arm64 -R rosskukulinski/tailworks`.
+A tag that already existed is not re-attested by a later run (it didn't
+build it), so an image published before the attestation step has none.
 
 ## Licence
 

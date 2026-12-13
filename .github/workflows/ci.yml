@@ -8,6 +8,9 @@
 #   suite  the fast, deterministic suites, one matrix job each so they run
 #          in parallel with test (issue #163): test-vitest, e2e-local and
 #          templates-typecheck (which uses the npm registry).
+#   site   `make site`: builds the docs site (VitePress, site/) and fails on
+#          a dead link or anchor. Runs for docs-only PRs too: that's where
+#          a broken link comes from. pages.yml deploys the same build.
 #   changes  decides whether the PR is docs-only (scripts/docs-only.sh:
 #          every changed file is Markdown prose). A docs-only pull_request
 #          runs `make lint-docs` and `make test-docs` instead of lint and
@@ -175,6 +178,19 @@ jobs:
           path: ${{ env.GO_CACHE_PATHS }}
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: make site
+        run: make site
+
   suite:
     name: ${{ matrix.target }}
     needs: changes
@@ -231,6 +247,7 @@ jobs:
     needs:
       - changes
       - lint
+      - site
       - suite
       - test
     runs-on: ubuntu-24.04

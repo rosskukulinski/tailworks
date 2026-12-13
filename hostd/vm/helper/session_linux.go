@@ -96,6 +96,11 @@ func (s *Server) start(c *net.UnixConn, uid int, req *helperapi.StartRequest, fd
 	if req.VolumeSlot && req.Volume != nil {
 		return nil, resp, nil, herr(helperapi.CodeBadRequest, "volume and volume slot are exclusive")
 	}
+	if req.Volume != nil {
+		if err := checkVolume(req.Volume); err != nil {
+			return nil, resp, nil, err
+		}
+	}
 	if err := checkBaseStart(req); err != nil {
 		return nil, resp, nil, err
 	}

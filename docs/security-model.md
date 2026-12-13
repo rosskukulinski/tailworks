@@ -65,7 +65,7 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | Tier | Where | What separates a workload from the host and other tenants |
 |---|---|---|
 | **process** (default) | macOS, Linux | V8 isolates (workerd) or a Node.js process, running as tailworks' own user inside a per-workload OS sandbox (`tw-hostd -sandbox auto`): Seatbelt on macOS, Landlock + seccomp on Linux. What each sandbox confines is below; it differs a lot by platform. |
-| **microVM** (`"tier": "microvm"`) | Linux with KVM (Firecracker), macOS on Apple silicon (Virtualization.framework) | A VM per workload. On Linux, Firecracker runs under its jailer (own chroot, uid, network namespace, cgroup) and Durable Object storage sits on a per-workload encrypted volume whose key mgmt releases only to the host that holds the workload's lease. Node keys stay on the host and never enter the guest ([containers.md](containers.md), [INSTALL.md](microvm.md#linux-firecracker-kvm)). |
+| **microVM** (`"tier": "microvm"`) | Linux with KVM (Firecracker), macOS on Apple silicon (Virtualization.framework) | A VM per workload. On Linux, Firecracker runs under its jailer (own chroot, uid, network namespace, cgroup) and Durable Object storage sits on a per-workload encrypted volume whose key mgmt releases only to the host that holds the workload's lease. Node keys stay on the host and never enter the guest; inside the guest, workerd runs as an unprivileged user and tw-guestd (PID 1) is root ([containers.md](containers.md), [INSTALL.md](microvm.md#linux-firecracker-kvm)). |
 
 The process tier is not a VM boundary. Don't run code you don't trust on
 it.
@@ -213,11 +213,19 @@ other). The flag is saved in tw.json and kept by every later `tw up`, so
   refuses every unix socket outside the workload's own dirs; under
   `-sandbox seatbelt-legacy` it refuses only those under the deny list,
   and hostd doesn't check for the tailscaled socket.)
+- **Your user can reach the root microVM helper's socket**
+  (`/run/tailworks/vmhelper.sock`, which `tw host setup --microvm` installs
+  0666 for hostd's uid): refused in the same cases as the tailscaled
+  socket. The helper itself refuses a sandboxed peer whatever its uid, so
+  this is a second check, not the boundary.
 
-`tw doctor` reports the last two as `host_sockets`: it warns if *your
-user* can reach the system tailscaled's socket or a container engine, or
-is in the docker/podman/lxd groups. To share a host, run tailworks as a
-dedicated user without them.
+`tw doctor` reports the last three as `host_sockets`: it warns if *your
+user* can reach a container engine or is in the docker/podman/lxd groups,
+and if a workload could use the tailscaled or helper socket (no Landlock,
+or a `listen: "unix"` Node app); otherwise it lists those two as info, the
+helper's with its mode. To share a host, run tailworks as a dedicated user
+outside the container engines, with Landlock and Node apps in TCP listen
+mode.
 
 A host whose sandbox works but doesn't confine TCP (Landlock ABI 1–3, or
 macOS with `-sandbox seatbelt-legacy`) **is admitted** as a shared host.
@@ -321,9 +329,10 @@ put them on the microVM tier or on separate hosts.
 
 mgmt protects itself from its tailnet callers: each WhoIs node has its
 own request-rate bucket (hosts a larger one), and non-host callers share a
-bounded number of in-flight requests, so neither a script nor a flood
-from one admin's machine can starve the hosts' heartbeats. Over either
-limit is `429 rate_limited` ([limits.md](limits.md#management-api)).
+bounded number of in-flight requests, each caller at most a share of them,
+so neither a script nor a flood from one admin's machine can starve the
+hosts' heartbeats or crowd the other callers out. Over any of these limits
+is `429 rate_limited` ([limits.md](limits.md#management-api)).
 
 ## Egress
 
@@ -363,7 +372,8 @@ limit is `429 rate_limited` ([limits.md](limits.md#management-api)).
 - **The SSRF guard always applies.** netd refuses loopback, private
   (RFC 1918, ULA), link-local (including `169.254.169.254` and other cloud
   metadata), Azure's wire server `168.63.129.16`, CGNAT `100.64.0.0/10`
-  and the tailnet ranges, the host's own addresses, and translated forms
+  and the tailnet ranges, the host's own addresses (re-read every 30 s and
+  on each link change, so one acquired later is refused too), and translated forms
   of these (IPv4-mapped, NAT64, 6to4, Teredo), with
   `forbidden_destination`. It checks the address it actually dials, after
   DNS: a name with **any** forbidden answer is refused (no DNS

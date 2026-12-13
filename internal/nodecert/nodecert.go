@@ -47,6 +47,19 @@ var (
 
 var b64 = base64.RawURLEncoding
 
+// decode decodes one base64url field of the wire form, refusing any text
+// but the canonical encoding of its bytes: base64 itself would accept
+// non-zero padding bits and ignore line breaks, giving one certificate
+// several wire forms. With this check a certificate has exactly one, the
+// one Sign produced.
+func decode(s string) ([]byte, error) {
+	b, err := b64.DecodeString(s)
+	if err != nil || b64.EncodeToString(b) != s {
+		return nil, ErrMalformed
+	}
+	return b, nil
+}
+
 // Sign encodes and signs p (V is forced to 1).
 func Sign(priv ed25519.PrivateKey, p Payload) (string, error) {
 	p.V = 1
@@ -65,11 +78,11 @@ func Verify(pub ed25519.PublicKey, cert, stableNodeID string, now time.Time) (*P
 	if !ok {
 		return nil, ErrMalformed
 	}
-	payload, err := b64.DecodeString(pb)
+	payload, err := decode(pb)
 	if err != nil {
 		return nil, ErrMalformed
 	}
-	sig, err := b64.DecodeString(sb)
+	sig, err := decode(sb)
 	if err != nil || len(sig) != ed25519.SignatureSize || len(pub) != ed25519.PublicKeySize {
 		return nil, ErrMalformed
 	}
@@ -95,7 +108,7 @@ func Decode(cert string) (*Payload, error) {
 	if !ok {
 		return nil, ErrMalformed
 	}
-	payload, err := b64.DecodeString(pb)
+	payload, err := decode(pb)
 	if err != nil {
 		return nil, ErrMalformed
 	}

@@ -152,8 +152,11 @@ while read -r pf psha psize; do
 done <"$PYODIDE_LIST"
 [ -n "$PYODIDE_JSON" ] || { echo "build-image: no Pyodide bundles in $PYODIDE_LIST" >&2; exit 1; }
 
-printf 'root:x:0:0:root:/tmp:/sbin/tw-guestd\n' >"$STAGE/etc/passwd"
-printf 'root:x:0:\n' >"$STAGE/etc/group"
+# root is tw-guestd (PID 1). workerd runs as the unprivileged workerd user
+# (guest/tw-guestd/unpriv_linux.go: workerdUID; its test pins these two
+# lines to it), which owns nothing in the image; its HOME is the tmpfs /tmp.
+printf 'root:x:0:0:root:/tmp:/sbin/tw-guestd\nworkerd:x:1000:1000:workerd:/tmp:/usr/sbin/nologin\n' >"$STAGE/etc/passwd"
+printf 'root:x:0:\nworkerd:x:1000:\n' >"$STAGE/etc/group"
 printf 'tw-guest\n' >"$STAGE/etc/hostname"
 printf 'hosts: files\n' >"$STAGE/etc/nsswitch.conf"
 printf '127.0.0.1 localhost\n' >"$STAGE/etc/hosts"

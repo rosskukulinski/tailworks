@@ -39,6 +39,8 @@ import (
 
 // DefaultDOFailoverInterval is how often a mgmt replica looks for
 // replicated workloads to move off silent hosts (Config.DOFailoverInterval).
+// It only bounds how soon after a lease expires the move starts; no other
+// timing depends on it (ADR-028, "Timing relations").
 const DefaultDOFailoverInterval = 5 * time.Second
 
 // doFailoverRetry is how long a workload whose failover failed (no host

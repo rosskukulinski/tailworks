@@ -18,7 +18,7 @@ A project with only a wrangler config deploys too. Then tailworks uses defaults:
 the workload node is tagged `tag:tw-wl-<workload>` (the same default as a
 `tailworks.jsonc` without `tailnet.tags`), and every Durable
 Object class is internal (`"node": false`). `tw deploy` says when it does
-this ([wrangler.md](wrangler.md#without-a-twjsonc)).
+this ([wrangler.md](wrangler.md#without-a-tailworksjsonc)).
 
 ## Validation and editor completion
 

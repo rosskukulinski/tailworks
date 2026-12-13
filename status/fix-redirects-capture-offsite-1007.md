@@ -16,15 +16,24 @@ Last update: 2026-12-12 PT. Fix #1007: a `_redirects` path destination can no lo
   with `Location: //evil.example/x...`.
 - `changes/fix-redirects-capture-offsite-1007.md` (kind: security).
 
-## Not done here
-
-- The issue's JS property-test step (drop the `path-destination-off-site`
-  gate in `hostd/gen/js/test/assets-router.test.mjs`) can't be done: that
-  file comes from #952 (branch `fuzz-js-assets`), which isn't on master or
-  on the remote. With this fix the property holds, so #952 can land it as a
-  plain assertion with no gate. Noted on #952.
+- `hostd/gen/js/test/assets-router.test.mjs` (landed from #952 while
+  this PR was open; its CI run failed on the merge): the
+  `path-destination-off-site` gate is gone. The property "a redirect to a
+  path destination stays on this site" and the committed example
+  (`/docs//evil.example/x` -> `/evil.example/x`) are plain assertions, moved
+  above the findings section. New `destModel` (the slash collapse) is
+  applied in the model of the redirect property and the capture round-trip
+  property; `fillModel` (also used for `_headers`) is unchanged.
 
 ## Tests
+
+- `TW_FUZZ_STRICT=1 node --test hostd/gen/js/test/assets-router.test.mjs`:
+  10 pass. The 3 failures are the #1008 gate (`html-redirect-dead-end`),
+  as expected until #1008 lands. Same with `TW_PROP_RUNS=2000`.
+- `node --test hostd/gen/js/test/*.test.mjs`: 15 pass, 0 fail (only the
+  #1008 known gap reported). `npm test`: ok.
+- First CI run (before the test file was on this branch) failed in
+  test-js on exactly the model this PR changes; fixed above.
 
 - `go test ./hostd/gen -run TestAssetsRedirects -count=1 -v`: PASS (after
   `npm ci` / `make deps`); FAIL with `onSite` removed, as expected.

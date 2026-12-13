@@ -7,6 +7,8 @@ design records (`design/`) don't; read them here on GitHub.
 
 ## Start here by role
 
+- **You have questions first.** The [FAQ](faq.md): the twenty questions
+  newcomers ask, with short answers and links to the detail.
 - **You write Cloudflare Workers.** Run the app locally first, with no
   tailnet: [Try it without a tailnet](dev-debugging.md#try-it-without-a-tailnet).
   Then the [quick start](../README.md#quick-start).

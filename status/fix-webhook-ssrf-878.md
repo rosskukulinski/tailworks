@@ -1,4 +1,4 @@
-Last update: 2026-12-13 10:20 PT. Revised on review: option (b) only (master's error detail for allowed destinations, one message for a refusal; the coarse outcome is gone), and tailnet names under the node's MagicDNS suffix.
+Last update: 2026-12-13 10:22 PT. Revised on review: option (b) only (master's error detail for allowed destinations, one message for a refusal; the coarse outcome is gone), and tailnet names under the node's MagicDNS suffix.
 
 # fix-webhook-ssrf-878: webhook delivery is no longer a proxy into the operator's network
 
@@ -142,41 +142,58 @@ else on the host's network. So:
 
 (Result lines below are verbatim excerpts, "…" marking elided lines; the
 PR body has the same.) The machine was shared with other agents' suites;
-the load average at each start is given.
+each run started at a 1-minute load average under 16, given with it.
 
-After merging `origin/master` (`ea4a2918`, #1084: bundle config bounds;
-the only shared file, `security/LEDGER.md`, merged cleanly):
+Revision on review (option (b) only; MagicDNS suffix), after merging
+`origin/master` at `795c4fa4` (#1081, #1082, #1083, #1085, #1087; one
+conflict, the THREAT-MODEL revision notes and B10/B11 boundary, both
+kept):
 
-- `make lint` (09:35, load 4.64): exit 0.
+- `make lint` (10:15, load 8.55): exit 0.
   ```
-  ok  	github.com/rosskukulinski/tailworks/mgmt/api/v1	0.324s
+  ok  	github.com/rosskukulinski/tailworks/mgmt/api/v1	0.470s
   check-changes: ok (needs: protocol; found in changes/fix-webhook-ssrf-878.md)
-  ok  	github.com/rosskukulinski/tailworks/e2e/compat	0.083s
+  ok  	github.com/rosskukulinski/tailworks/e2e/compat	0.156s
   No vulnerabilities found.
   …
   check-secrets-test: ok (11 fixtures)
   check-secrets: ok
   make lint exit=0
   ```
-- `go test -count=1 ./mgmt/ ./cmd/tw/ ./internal/mgmtd/` (09:35, load
-  9.27): exit 0, no port exhaustion.
+- `go test -count=1 ./mgmt/ ./cmd/tw/ ./internal/mgmtd/` (10:16, load
+  13.67): exit 0, no port exhaustion.
   ```
-  ok  	github.com/rosskukulinski/tailworks/mgmt	22.031s
-  ok  	github.com/rosskukulinski/tailworks/cmd/tw	16.372s
-  ok  	github.com/rosskukulinski/tailworks/internal/mgmtd	6.533s
+  ok  	github.com/rosskukulinski/tailworks/mgmt	22.623s
+  ok  	github.com/rosskukulinski/tailworks/cmd/tw	20.908s
+  ok  	github.com/rosskukulinski/tailworks/internal/mgmtd	6.494s
   go test exit=0
   ```
-- `make test-docs` (09:36, load 10.73): exit 0.
+- `make test-docs` (10:17, load 13.99): exit 0.
   ```
-  ok  	github.com/rosskukulinski/tailworks/docs	0.289s
-  ok  	github.com/rosskukulinski/tailworks/agent	0.054s
-  ok  	github.com/rosskukulinski/tailworks/internal/catalog	0.059s
-  ok  	github.com/rosskukulinski/tailworks/internal/compatdoc	1.037s
-  ok  	github.com/rosskukulinski/tailworks/cmd/tw	0.479s
+  ok  	github.com/rosskukulinski/tailworks/docs	0.299s
+  ok  	github.com/rosskukulinski/tailworks/agent	0.121s
+  ok  	github.com/rosskukulinski/tailworks/internal/catalog	0.058s
+  ok  	github.com/rosskukulinski/tailworks/internal/compatdoc	1.116s
+  ok  	github.com/rosskukulinski/tailworks/cmd/tw	0.446s
   make test-docs exit=0
   ```
+  `TestCLIReferenceUpToDate` passes, so no help text changed (`make
+  cli-docs` not needed).
+- The same three passed on the revision before that merge (`b66b20fc`:
+  `make lint` at load 15.06; `mgmt` 22.682s, `cmd/tw` 21.814s,
+  `internal/mgmtd` 7.104s; `make test-docs`).
+- Mutation check for the suffix: with the dialer ignoring
+  `TailnetDNSSuffix` (a `go test -overlay`, the worktree untouched),
+  `TestWebhookTailnetPath` fails:
+  ```
+  --- FAIL: TestWebhookTailnetPath (0.08s)
+      webhook_dial_test.go:235: http://tw-mgmt.hs.example/ui: {Delivered:false Status:0 Error:no such host detail:}
+      webhook_dial_test.go:278: http://chat-bot.hs.example/hook: {Delivered:false Status:0 Error:no such host detail:} dialed [], want 100.111.0.2:80
+      webhook_dial_test.go:288: http://tw-mgmt.hs.example/ui with the tailnet range allowed: {Delivered:false Status:0 Error:no such host detail:}
+  FAIL	github.com/rosskukulinski/tailworks/mgmt	0.444s
+  ```
 
-Before the merge, on this branch's final code (`7987d190`):
+Before the revision (first review, `7987d190`):
 
 - `TW_MM_PG_NAME=tw-mm-pg-878 TW_MM_PG_PORT=55478 make e2e-multimgmt`
   (09:11, load 14.18): exit 0.
@@ -185,21 +202,16 @@ Before the merge, on this branch's final code (`7987d190`):
   --- PASS: TestMM_S12_SmartPlacement (3.62s)
   PASS
   ok  	github.com/rosskukulinski/tailworks/e2e/multimgmt	1333.041s
-  env TW_MM_PG_NAME=tw-mm-pg-878 TW_MM_PG_PORT=55478 make e2e-multimgmt  97.96s user 154.38s system 18% cpu 22:16.43 total
   e2e-multimgmt exit=0
   ```
   (Top-level results only, artifact-path lines omitted.) 26 passed, 0
   failed: S1-S6, S7a, S8-S12, Soak, H01-H04, H06-H08, H11, H13, H14,
-  H16, H24 and I3Check. The Go code was final when it started; only
-  `docs/approvals.md` wording changed after. Not rerun after the merge:
-  #1084 only bounds bundle configs before parsing them.
-- `make lint` (09:08, load 40.41), `go test -count=1 ./mgmt/ ./cmd/tw/
-  ./internal/mgmtd/` (09:09, load 34.67: `mgmt` 22.120s, `cmd/tw`
-  17.229s, `internal/mgmtd` 6.609s) and `make lint-docs test-docs`
-  (09:33, load 3.69): all exit 0.
-- Mutation check: with `ts.Dial` wired in as the webhook dial instead of
-  the netstack-only one (a `go test -overlay`, the worktree untouched),
-  `mgmtd.TestWebhookTailnetHooks` fails:
+  H16, H24 and I3Check. Not rerun for the revision: the delivery wiring
+  doesn't change (the error text and the tailnet-name rule do).
+- `make lint`, the three packages and `make test-docs` passed then too,
+  before and after merging `ea4a2918` (#1084).
+- Mutation check for the netstack-only dial: with `ts.Dial` wired in as
+  the webhook dial instead, `mgmtd.TestWebhookTailnetHooks` fails:
   ```
   --- FAIL: TestWebhookTailnetHooks (2.70s)
       webhooktailnet_test.go:193: the tailnet-only dial connected to 127.0.0.1:59584

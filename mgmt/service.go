@@ -57,6 +57,11 @@ type Config struct {
 	ReapInterval     time.Duration
 	RevocationWindow time.Duration
 
+	// ReapMaxKills is the most objects one reaper pass kills for one
+	// reason (reaper.go): 0 = DefaultReapMaxKills, -1 = no cap. A reason
+	// that applies to more live objects is halted and reported, not reaped.
+	ReapMaxKills int
+
 	// DOFailoverInterval is how often this replica moves replicated DO
 	// workloads off silent hosts (dofailover.go). 0: never (tests);
 	// tw-mgmt and tw up set DefaultDOFailoverInterval (internal/mgmtd).
@@ -177,6 +182,9 @@ type Mgmt struct {
 
 	upgradeKick chan struct{} // wakes the upgrade-run driver (upgrades.go)
 
+	// reaper.go: the reaper lease this replica holds and the reasons it halted.
+	reaper reaperState
+
 	// notify.go: the tenants' notification webhooks.
 	notifs notifyState
 }
@@ -283,31 +291,7 @@ func (m *Mgmt) Start() error {
 	m.startRetention() // retention.go
 	m.startDOFailover()
 	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
-		for {
-			select {
-			case <-m.ctx.Done():
-				return
-			case <-m.clock.After(m.cfg.ReapInterval):
-				m.checkClock()
-				if _, err := m.registerReplica(m.ctx); err != nil {
-					m.log.Warn("replica registry", "err", err)
-				}
-				m.sweepDeviceDeletes(m.ctx)
-				m.drainAuditOutbox(m.ctx)
-				if err := m.sweepPending(m.ctx); err != nil {
-					m.log.Warn("pending sweep", "err", err)
-				}
-				m.purgeRetiredJournals(m.ctx) // storerecover.go
-				if n, err := m.Reap(m.ctx); err != nil {
-					m.log.Warn("reaper", "err", err)
-				} else if n > 0 {
-					m.log.Info("reaper killed objects", "n", n)
-				}
-			}
-		}
-	}()
+	go m.reaperLoop() // reaper.go
 	return nil
 }
 
@@ -321,6 +305,7 @@ func (m *Mgmt) Close() {
 	}
 	m.cancel()
 	m.wg.Wait()
+	m.releaseReapLease() // reaper.go: hand the reaper to another replica at once
 	if m.cfg.RevokeWarmKeysOnClose {
 		m.revokeWarmOnClose() // after the pool loop stopped: nothing refills
 	}
@@ -3012,49 +2997,6 @@ func (m *Mgmt) deleteDevice(ctx context.Context, o Object) error {
 		m.mu.Unlock()
 	}
 	return err
-}
-
-// ---- reaper ----
-
-// Reap kills (cascade) every live object past its TTL, every live
-// sub-agent whose parent is dead and every pool node that never joined
-// (poolReapReason). It returns how many it killed.
-func (m *Mgmt) Reap(ctx context.Context) (int, error) {
-	live, err := m.store.ListObjects(ctx, ObjectFilter{Status: LiveStatuses})
-	if err != nil {
-		return 0, err
-	}
-	sli.observeLiveObjects(live) // metrics_sli.go: tw.platform.objects
-	now := m.now().UnixMilli()
-	n := 0
-	for _, o := range live {
-		reason := ""
-		if o.TTLSeconds > 0 && now >= o.CreatedAt+o.TTLSeconds*1000 {
-			reason = "ttl_expired"
-		} else if o.ParentID != "" {
-			p, err := m.store.GetObject(ctx, o.ParentID)
-			if errors.Is(err, ErrNotFound) || (err == nil && !p.Live()) {
-				reason = "parent_dead"
-			}
-		}
-		if reason == "" {
-			reason = poolReapReason(o, now) // #610: orphaned unjoined pool node
-		}
-		if reason == "" {
-			continue
-		}
-		cur, err := m.store.GetObject(ctx, o.ID)
-		if err != nil || !cur.Live() {
-			continue // killed by an earlier cascade in this pass
-		}
-		res, err := m.Kill(ctx, o.ID, KillRequest{Cascade: true, Reason: reason, By: "tw-reaper"})
-		if err != nil {
-			return n, err
-		}
-		sli.reaperKilled(reason, len(res.Killed)) // metrics_sli.go
-		n += len(res.Killed)
-	}
-	return n, nil
 }
 
 // ---- audit ingest / query ----

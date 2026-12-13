@@ -92,6 +92,7 @@ const (
 	AuditKindQueuePurge            AuditKind = "queue_purge"
 	AuditKindReady                 AuditKind = "ready"
 	AuditKindReap                  AuditKind = "reap"
+	AuditKindReapHalted            AuditKind = "reap_halted"
 	AuditKindReleaseArtifact       AuditKind = "release_artifact"
 	AuditKindReleaseImport         AuditKind = "release_import"
 	AuditKindRemint                AuditKind = "remint"
@@ -240,6 +241,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindReady:
 		return true
 	case AuditKindReap:
+		return true
+	case AuditKindReapHalted:
 		return true
 	case AuditKindReleaseArtifact:
 		return true
@@ -1235,6 +1238,7 @@ type AuditBatch struct {
 // `notification_failed` (a notification was not delivered; the webhook's host and the error),
 // `notification_test` (`tw notify test`; the origin and the outcome),
 // `reap`,
+// `reap_halted` (the reaper refused a reap reason that applies to more live objects than `tw-mgmt -reap-max-kills` lets one pass kill: the reason, the count, the cap and the oldest ten objects; nothing is killed for it until an operator acts),
 // `preflight` (optional; dryRun deploys),
 // `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
 // `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
@@ -1352,6 +1356,7 @@ type AuditRecord struct {
 	// `notification_failed` (a notification was not delivered; the webhook's host and the error),
 	// `notification_test` (`tw notify test`; the origin and the outcome),
 	// `reap`,
+	// `reap_halted` (the reaper refused a reap reason that applies to more live objects than `tw-mgmt -reap-max-kills` lets one pass kill: the reason, the count, the cap and the oldest ten objects; nothing is killed for it until an operator acts),
 	// `preflight` (optional; dryRun deploys),
 	// `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
 	// `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),

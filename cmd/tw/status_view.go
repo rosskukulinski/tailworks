@@ -144,6 +144,7 @@ func printHostStatus(s *state, r statusResult, hv hostd.StatusView, hostOK bool)
 		}
 	}
 	printDegradedStores(r.DegradedStores)
+	printReaperHalted(r.Reaper) // status_reaper.go
 	printContainers(r.Capacity, r.Reservations, r.Containers, hv.ImageCacheBytes)
 }
 

@@ -327,9 +327,10 @@ func (a *v1api) GetStatus(w http.ResponseWriter, r *http.Request) {
 	if listeners == nil {
 		listeners = []string{}
 	}
-	writeJSON(w, 200, map[string]any{"ok": st.Clock.OK && st.Replicas.OK, "transport": transport, "listeners": listeners,
+	writeJSON(w, 200, map[string]any{"ok": st.Clock.OK && st.Replicas.OK && st.Reaper.OK, "transport": transport, "listeners": listeners,
 		"pendingDeviceDeletes": st.PendingDeletes, "hosts": map[string]int{"total": st.Hosts, "live": st.LiveHosts},
 		"tenants": st.Tenants, "objects": st.Objects, "version": cmp.Or(a.s.Version, a.s.M.Version()), "clock": st.Clock, "replicas": st.Replicas,
+		"reaper":   st.Reaper, // reaper.go
 		"versions": st.Versions})
 }
 

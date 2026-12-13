@@ -98,8 +98,9 @@ func TestPlatformMetrics(t *testing.T) {
 		}
 	}
 
-	// A reaper pass publishes the live objects by status and its kills.
-	sli.observeLiveObjects([]Object{{Status: StatusReady}, {Status: StatusReady}, {Status: StatusPending}})
+	// A reaper tick publishes the live objects by status (dead ones are not
+	// a series); a pass its kills.
+	sli.observeLiveObjects(map[string]int{StatusReady: 2, StatusPending: 1, StatusKilled: 7})
 	sli.reaperKilled("ttl_expired", 2)
 	b.Reset()
 	Metrics().WritePrometheus(&b)

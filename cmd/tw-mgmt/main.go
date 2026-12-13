@@ -87,6 +87,7 @@ func run() error {
 	sec.Section("Kills and reaping")
 	var (
 		reapEvery = flag.Duration("reap-interval", mgmtd.DefaultReapInterval, "reaper interval")
+		reapMax   = flag.Int("reap-max-kills", mgmt.DefaultReapMaxKills, "the most objects the reaper kills for one reason (ttl_expired, parent_dead, pool_unjoined) in one pass; a reason that applies to more live objects is halted, not reaped, until an operator kills them or raises this (tw status and the reap_halted audit record say so); -1 = no cap")
 		delDelay  = flag.Duration("device-delete-delay", mgmt.DefaultDeviceDeleteDelay, "defer kill tier 2 (device delete) this long after the tier-1 push, so the host's tombstone answers new connections with object_killed; keep it below tw-hostd's -kill-tombstone ("+mgmtHostdKillTombstone+" by default); 0 = delete the device with the kill")
 	)
 	sec.Section("Warm keys")
@@ -143,6 +144,7 @@ func run() error {
 		RegistryDir: *registryDir, NoMirror: *noMirror, ImageAliasesFile: *aliasFile, Log: log,
 		MetricsPort: *metricsPort}
 	o.BundleRetention = *bundleKeep
+	o.ReapMaxKills = *reapMax                                     // mgmt/reaper.go
 	o.AuditMaxAge, o.AuditMaxRecords = *auditMaxAge, *auditMaxRec // mgmt/retention.go
 	o.APILimits = mgmt.APILimits{
 		RPS:               *apiRPS,

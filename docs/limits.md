@@ -112,6 +112,7 @@ See also [create-admission.md](create-admission.md).
 | Spawn depth below a root object | 3 (a deployment may only lower it) | `tailworks.jsonc` `tailnet.spawn.maxDepth` | `mgmt/types.go:DefaultMaxDepth`, `mgmt/service.go:#spawn-lower` |
 | Live descendants of one root object | 64 (a deployment may only lower it) | `tailworks.jsonc` `tailnet.spawn.maxLive` | `mgmt/types.go:DefaultMaxLive`, `mgmt/service.go:#spawn-lower` |
 | Node registrations per tenant | 200 per minute (tailworks' own throttle) | `tw tenant set --registrations-per-minute` | `mgmt/types.go:DefaultRegistrationsPerMinute` |
+| Objects the reaper kills for one reason in one pass | 100; a reason (`ttl_expired`, `parent_dead`, `pool_unjoined`) that applies to more live objects is halted, not reaped, until an operator kills them or raises the cap (`tw status`, audit `reap_halted`) | `tw-mgmt -reap-max-kills` (-1: no cap) | `mgmt/reaper.go:DefaultReapMaxKills` |
 | Create ticket lifetime | 2 min | no | `hostd/gen/mac.go:TicketTTL` |
 | `ready()` wait after a spawn | `timeoutMs`, at most 5 min (else 30 s) | per call | `hostd/http.go:#ready-wait-max` |
 | Node join after a create | 3 min | no | `hostd/objects.go:#node-join-after-create` |

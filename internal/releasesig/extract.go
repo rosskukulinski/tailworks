@@ -21,7 +21,12 @@ import (
 // no entry may replace an existing one; and once everything is out, every
 // symlink must resolve inside dir, so nothing that later reads or copies
 // the tree (VerifyTree, install.sh) can be led outside it.
-func ExtractTarGz(src, dir string) error {
+//
+// On any error after it has created dir, ExtractTarGz removes dir and
+// everything in it, so a refused archive leaves no partial tree (with
+// links that may lead outside it) behind. A dir that already existed is
+// left for the caller to discard.
+func ExtractTarGz(src, dir string) (err error) {
 	f, err := os.Open(src)
 	if err != nil {
 		return err
@@ -30,6 +35,13 @@ func ExtractTarGz(src, dir string) error {
 	zr, err := gzip.NewReader(f)
 	if err != nil {
 		return err
+	}
+	if _, serr := os.Lstat(dir); errors.Is(serr, fs.ErrNotExist) {
+		defer func() {
+			if err != nil {
+				os.RemoveAll(dir)
+			}
+		}()
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

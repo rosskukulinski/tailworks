@@ -434,6 +434,7 @@ func (h *Host) deploySerial(w *workload, a mgmtapi.Assignment, app *bundle.App, 
 // rejoin now (nodes stay online; no auth key, no registration budget),
 // once mgmt re-confirmed them for this deployment (rejoinreconfirm.go).
 func (h *Host) rejoinObjects(w *workload, app *bundle.App) {
+	h.endLingers(w) // fencedrain.go (#1101): fenced nodes still up close first
 	var jobs []rejoinJob
 	h.mu.Lock()
 	for _, o := range h.objects {

@@ -1,5 +1,8 @@
 # The launch demo
 
+This page is the script behind the recording; to run tailworks yourself,
+start with the [quick start](../README.md#quick-start).
+
 `scripts/demo.sh` runs the same ten steps every time, on a real tailnet: an
 MCP server and an agent are deployed, a device on the tailnet asks the agent
 to call a tool, one grant is narrowed and the same call is denied, the grant
@@ -28,8 +31,11 @@ as described under [Record it](#record-it).
 The call in steps 5 to 9 goes device → agent workload → the agent object,
 and the object calls the MCP server from its own node. The MCP server
 decides by the object's tag and the `example.com/cap/mcp` capability on its
-grant. The agent template's `/tool` route and the MCP template's
-`authorizeTool` do this; the demo adds no code to either.
+grant. That capability name is the template's own (yours to rename);
+`github.com/rosskukulinski/tailworks/cap/mcp` is for tailworks' own MCP
+server on mgmt ([agents.md](agents.md#tailworks-mcp-server)). The agent
+template's `/tool` route and the MCP template's `authorizeTool` do this;
+the demo adds no code to either.
 
 ## Run it
 
@@ -63,8 +69,9 @@ environment variable. The ones you are most likely to set:
 - **Adds** `tagOwners` entries for `tag:tw-wl-demo`, `tag:tw-wl-demo-agent`,
   `tag:tw-demo-agent-support-agent` and `tag:tw-demo-agent-lookup-agent`.
   `tw policy --apply` writes them.
-- **Adds two grants**, written by `internal/demogrant` because `tw` never
-  writes who may call an app:
+- **Adds two grants**, written by `internal/demogrant` because these
+  grants carry `tools` and `limits`, which `tw deploy` never writes; it
+  writes only the plain caller grant for a new tag:
 
   ```hujson
   {"src": ["autogroup:member"], "dst": ["tag:tw-wl-demo-agent"], "ip": ["tcp:80"]},
@@ -111,15 +118,14 @@ run, a rerun, an interrupted run (the grant must come back) and `--cleanup`.
 
 ## Record it
 
-The assets and where they go:
+The assets in the repo:
 
 | Asset | Path | Made by |
 | --- | --- | --- |
 | Terminal cast | `docs/assets/demo/demo.cast` | asciinema |
 | README GIF, under 60 s | `docs/assets/demo/demo.gif` | agg, from the cast |
-| MP4 for the blog post and social, about 90 s | `docs/assets/demo/demo-90s.mp4` | a slower cast, then ffmpeg |
-| Screenshot: Tailscale admin console, Machines, the `tw-*` nodes | `docs/assets/demo/admin-console-machines.png` | by hand, during step 6 |
-| Screenshot: tailworks admin console, the agent's object page | `docs/assets/demo/tw-console-object.png` | by hand, during step 6 |
+
+Steps 5 and 6 make a longer MP4 and two screenshots, if you want them.
 
 Install the tools with `brew install asciinema agg ffmpeg`.
 
@@ -173,20 +179,10 @@ Install the tools with `brew install asciinema agg ffmpeg`.
    open the agent's object page. Crop out the tailnet name and your login,
    or blur them.
 
-### The recording in this repo
-
-`demo.cast` and `demo.gif` were recorded on 2026-11-24 on a Tailscale
-tailnet, with the commands in steps 2 and 4 (`asciinema rec` also had
-`--headless -f asciicast-v2`, and `DEMO_CALLER_SRC=group:admin` kept the
-caller grant to that tailnet's admins). tailworks ran from a checkout with
-its own state directory and a new OAuth client with Policy File › Write;
-the calls are plain `curl` on the same machine, which is a device of that
-tailnet. `tw kill` reports no posture tier because that tailnet's plan has
-no custom posture attributes.
-
-These strings in the cast were replaced before the GIF was made: the
-tailnet name (now `example.ts.net`), the caller's login (`you@example.com`),
-the host name in the audit line (`demo@host`), and a user ID and a key ID
-(`uDEMOuser11CNTRL`, `kDEMOkey011CNTRL`). Nothing else was edited.
-
-The screenshots and the MP4 are not in the repo yet.
+Note on the recording in this repo: `demo.cast` and `demo.gif` were made
+on 2026-11-24 on a Tailscale tailnet with steps 2 and 4
+(`DEMO_CALLER_SRC=group:admin` kept the caller grant to that tailnet's
+admins; its plan has no custom posture attributes, so `tw kill` reports no
+posture tier). Only the tailnet name, the login, the audit host name, a
+user ID and a key ID were replaced (`example.ts.net`, `you@example.com`,
+`demo@host`, `uDEMOuser11CNTRL`, `kDEMOkey011CNTRL`).

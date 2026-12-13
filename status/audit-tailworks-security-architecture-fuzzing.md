@@ -1,4 +1,4 @@
-Last update: 2026-12-12 PT. All six workstreams reported; 73 issues filed (#878–#920, #921–#953) under `audit-2026-12`, tracking #855; 23 ledger rows added; 13 fuzz harness files and 12 seeds added.
+Last update: 2026-12-12 PT. Branch was `stoic-deer` while the work ran (the issue footers say so); renamed before the PR. All six workstreams reported; 73 issues filed (#878–#920, #921–#953) under `audit-2026-12`, tracking #855; 23 ledger rows added; 13 fuzz harness files and 12 seeds added.
 
 # stoic-deer: audit program (security, architecture, processes, fuzzing)
 
@@ -47,3 +47,35 @@ An independent second reader (fresh agent, given the code and the reports, not t
 ### Disclosure
 
 Two findings met the gate in `security/AUDIT.md` (1 Critical, 1 High on B1). They are not in the repo or in any public issue; the maintainer has the private write-ups. Each report states the count and severity it withheld.
+
+## Commands run and results (merged with origin/master at fa305a57)
+
+- `make lint`: first run failed on staticcheck ST1018 (raw U+202E characters in
+  string literals of `internal/termsafe/fuzz_termsafe_test.go` and
+  `hostd/bundle/fuzz_assetrules_test.go`); escaped as `\u202e`, rerun green
+  (see the PR for the final run).
+- `make test`: green, 73 packages `ok`, 0 `FAIL` (Go with `-race`, plus the JS
+  package tests).
+- Seed-only runs of every new harness: `go test -run '^Fuzz' ./netd/sbxnet/
+  ./netd/publicip/ ./hostd/bundle/ ./hostd/gen/ ./internal/termsafe/
+  ./internal/publicspec/ ./internal/caps/ ./internal/srcmap/ ./internal/pages/
+  ./internal/releasesig/`, `go test -run '^Fuzz(ChainHashAgreement|CanonicalizeRaw)$'
+  ./mgmt/`, `go test -run '^(FuzzStripIdentityHeaders|TestIdentityHeadersSetByTailworksAreStripped)$'
+  ./netd/`: all `ok`.
+- `TW_FUZZ_STRICT=1 go test -run '^FuzzString$' ./internal/termsafe/`: `FAIL`,
+  as intended: the committed seeds reproduce FZ-11 and FZ-12.
+- `go test ./docs/`: `ok`.
+- Fuzz campaigns (darwin/arm64, `-parallel 4`, 60 s per target, 180 s for the
+  top three; execs per target in `security/audit-2026-12/fuzzing.md` §3): no
+  panics; 12 oracle findings, all filed.
+- Skipped: every live or Docker suite (nothing here touches a running system).
+  The two withheld findings' live impact needs a Linux root host with KVM and
+  is marked PLAUSIBLE where not executable.
+
+## Not done, by design
+
+- No production code was changed (AUDIT.md: an audit never fixes what it
+  finds; the fixes are the `agent-ready` issues).
+- The two withheld findings are with the maintainer for a private advisory;
+  their LEDGER rows land when the fixes do.
+- `make fuzz` and the nightly fuzz job are #933; ClusterFuzzLite is #934.

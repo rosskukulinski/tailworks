@@ -19,7 +19,7 @@ import (
 )
 
 func FuzzParseRedirects(f *testing.F) {
-	for _, s := range []string{"/old /new 301\n/a/* /b/:splat\n/u/:id /users/:id 302\n", "# c\n\n/x https://e.com/x 200\n", "/x /y 999\n", "/x\n", "/a*b* /c\n", "/:splat /x\n", "/:a/:a /x\n", "https://d/x /y\n", "/x /:nope\n", strings.Repeat("a", 1001) + " /b\n", "/‮ /x\n", "/x\x00 /y\n"} {
+	for _, s := range []string{"/old /new 301\n/a/* /b/:splat\n/u/:id /users/:id 302\n", "# c\n\n/x https://e.com/x 200\n", "/x /y 999\n", "/x\n", "/a*b* /c\n", "/:splat /x\n", "/:a/:a /x\n", "https://d/x /y\n", "/x /:nope\n", strings.Repeat("a", 1001) + " /b\n", "/\u202e /x\n", "/x\x00 /y\n"} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {

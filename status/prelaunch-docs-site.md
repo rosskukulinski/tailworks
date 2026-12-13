@@ -40,6 +40,8 @@ slugs after renames). They are fixed: `agents.md` and `COMPAT.md`
 `#cloudflare-agents-sdk-agents-0340` and
 `#logs-metrics-and-traces-adr-observability`, `testing.md` `#twtailnettesting`
 (twice), and `tailworks-jsonc.md` `wrangler.md#without-a-twjsonc`.
+#987 fixed the same slugs on master; after the merge this branch's docs/
+matches master.
 
 ## Still to do (not this branch)
 
@@ -60,5 +62,8 @@ slugs after renames). They are fixed: `agents.md` and `COMPAT.md`
 - `SITE_BASE=/ make site`: OK, with links at `/docs/...`.
 - `make lint`: OK. `make test` (on mbp via mbp-test.sh): exit 0, no FAIL. `make test-docs`: OK.
 - After merging origin/master (#980, #975 with docs/faq.md): `make site` OK (122 pages), `make lint-docs test-docs` OK.
+- After merging origin/master again (#987, #983, #977, #981, #985): the docs/
+  files merged cleanly to master's version; `make site` OK (123 pages),
+  `make lint-docs test-docs` OK.
 - Browsed the built site with `vitepress preview`: home page with the demo
   GIF, sidebar, search results.

@@ -207,8 +207,11 @@ func TestMCPServer(t *testing.T) {
 	if r := post("ro", "GET", MCPPath, ""); r.status != 405 {
 		t.Fatalf("GET /mcp: %d", r.status)
 	}
-	if r := post("ro", "POST", MCPPath, `{`); r.body["error"].(map[string]any)["code"] != float64(-32700) {
-		t.Fatalf("parse error: %v", r.body)
+	// A body that is not a JSON object is refused by the spec validator
+	// before the handler, as the typed 400 (the spec's MCPRequest "400");
+	// the handler's -32700 is the second layer.
+	if r := post("ro", "POST", MCPPath, `{`); r.status != 400 || r.body["code"] != "bad_request" {
+		t.Fatalf("parse error: %d %v", r.status, r.body)
 	}
 	if b := rpc("ro", "tools/call", map[string]any{"name": "nope"}); b["error"].(map[string]any)["code"] != float64(-32602) {
 		t.Fatalf("unknown tool: %v", b)

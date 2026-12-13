@@ -58,7 +58,8 @@ func dropTagged(doc *openapi3.T, tags ...string) {
 
 // Validator validates HTTP requests and responses against the spec. Tests
 // wrap mgmt's handler with Middleware so every exchange in the hermetic
-// suites is checked; production handlers do not pay for it.
+// suites is checked, responses included. Production checks requests only,
+// with the RequestValidator (request.go), inside the serving path.
 type Validator struct {
 	doc    *openapi3.T
 	router routers.Router
@@ -96,7 +97,7 @@ func (v *Validator) ValidateRequest(r *http.Request) (*routers.Route, error) {
 		Request:    r,
 		PathParams: pathParams,
 		Route:      route,
-		Options:    &openapi3filter.Options{AuthenticationFunc: authOK, MultiError: true, SchemaValidationOptions: schemaOpts},
+		Options:    &openapi3filter.Options{AuthenticationFunc: authOK, MultiError: true},
 	}
 	if err := openapi3filter.ValidateRequest(r.Context(), in); err != nil {
 		return route, fmt.Errorf("%s %s: request: %w", r.Method, r.URL.Path, err)
@@ -112,15 +113,13 @@ func (v *Validator) ValidateResponse(r *http.Request, route *routers.Route, path
 			Request:    r,
 			PathParams: pathParams,
 			Route:      route,
-			Options:    &openapi3filter.Options{AuthenticationFunc: authOK, IncludeResponseStatus: true, SchemaValidationOptions: schemaOpts},
+			Options:    &openapi3filter.Options{AuthenticationFunc: authOK, IncludeResponseStatus: true},
 		},
 		Status: status,
 		Header: header,
 		Options: &openapi3filter.Options{
 			IncludeResponseStatus: true,
 			MultiError:            true,
-
-			SchemaValidationOptions: schemaOpts, // byteformat.go
 		},
 	}
 	in.SetBodyBytes(body)

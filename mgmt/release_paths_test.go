@@ -81,9 +81,12 @@ func TestReleaseArtifactPathConfined(t *testing.T) {
 		t.Fatalf("download SHA256SUMS: %d %q", code, out)
 	}
 
-	// The requests below break the spec's patterns on purpose, which is
-	// the point: nothing enforces them at runtime. The suite checks every
-	// request against the spec, so tell it; responses are still checked.
+	// The requests below break the spec's patterns on purpose. Since #970
+	// the request validator (validate_requests.go) refuses them before the
+	// handler, so the hand checks of release_paths.go are a second layer;
+	// this test keeps asserting what matters, that nothing leaves the
+	// release directory. The suite checks every request against the spec,
+	// so tell it; responses are still checked.
 	e.expectSpecErr(func(err error) bool {
 		return strings.Contains(err.Error(), "/v1/releases/") && strings.Contains(err.Error(), "request: parameter")
 	})
@@ -135,19 +138,18 @@ func TestReleaseArtifactPathConfined(t *testing.T) {
 		t.Errorf("files under base: %q, want %q", files, want)
 	}
 
-	// Every refusal is in the audit trail as a deny with the caller.
+	// The validator answered, not the handler: no request reached the
+	// release_paths.go checks, so none is in the audit trail as a
+	// release_artifact_path deny (those record a request the validator
+	// let through, which the spec's patterns make impossible).
 	var audit struct {
 		Items []AuditRecord `json:"items"`
 	}
 	e.c.ok("GET", "/v1/audit?kind=deny", nil, &audit)
-	denies := 0
 	for _, rec := range audit.Items {
 		if rec.Kind == "deny" && rec.Code == "release_artifact_path" {
-			denies++
+			t.Errorf("a release_artifact_path deny record: the handler saw a request the validator should have refused: %+v", rec)
 		}
-	}
-	if denies != 2*len(bad) {
-		t.Errorf("%d release_artifact_path deny records, want %d", denies, 2*len(bad))
 	}
 }
 

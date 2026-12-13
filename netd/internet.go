@@ -36,6 +36,15 @@ type InternetConfig struct {
 	Policy func(objectID string) InternetPolicy
 	// OnFlow is called for each internet flow opened (audit and logs).
 	OnFlow func(InternetFlow)
+	// FlowRate and FlowBurst cap new internet flows per workload
+	// (egress_flowcap.go): flows per second, sustained, and the burst.
+	// 0: DefaultInternetFlowRate and InternetFlowBurstFactor times the
+	// rate; a negative FlowRate: no cap. A policy's own values win.
+	FlowRate  float64
+	FlowBurst int
+	// OnFlowCap is called once per episode of a workload over its flow
+	// cap, with the roll-up (hostd's one audit record per refused flood).
+	OnFlowCap func(InternetFlowCap)
 }
 
 // InternetPolicy is one object's internet egress setting.
@@ -46,6 +55,20 @@ type InternetPolicy struct {
 	// Allow limits internet destinations to these hosts ("*.suffix", IPs,
 	// CIDRs); nil allows any public host.
 	Allow []string
+	// TCP allows raw TCP sockets to the internet (tailworks.jsonc
+	// tailnet.egress.tcp; egress_tcp_optin.go). Off by default: a socket
+	// to an internet destination is tcp_egress_unavailable.
+	TCP bool
+	// TCPAllow limits those sockets to these entries (the same syntax as
+	// Allow); nil: wherever Allow allows.
+	TCPAllow []string
+	// FlowKey names the flow-cap bucket this object draws on (the
+	// workload; egress_flowcap.go); "" is the object alone.
+	FlowKey string
+	// FlowRate and FlowBurst override InternetConfig's cap for this
+	// object's bucket (0: the config's; a negative FlowRate: no cap).
+	FlowRate  float64
+	FlowBurst int
 }
 
 // InternetFlow is one internet flow netd opened for an object.
@@ -56,10 +79,12 @@ type InternetFlow struct {
 }
 
 // internetDst is a destination resolveEgress routed to the internet path:
-// the name (lowercase) or IP literal, and the port.
+// the name (lowercase) or IP literal, the port, and the object's policy
+// as internetRoute read it (the flow cap keys on it).
 type internetDst struct {
 	host string
 	port uint16
+	pol  InternetPolicy
 }
 
 func (d *internetDst) hostport() string {
@@ -75,8 +100,9 @@ func internetEgressDetail(host, why string) string {
 
 // internetRoute decides whether (host, port), which is not a tailnet
 // destination, may go out the internet path. ipLiteral is set for an IP
-// destination (already known not to be a tailnet address).
-func (o *Object) internetRoute(host string, port uint16, ipLiteral bool) (*internetDst, *Error) {
+// destination (already known not to be a tailnet address). ctx says
+// whether this is a raw TCP socket (DialEgressTCP) or a fetch().
+func (o *Object) internetRoute(ctx context.Context, host string, port uint16, ipLiteral bool) (*internetDst, *Error) {
 	refuse := func(code, detail string) (*internetDst, *Error) {
 		e := newErr(code, detail)
 		e.Object, e.Destination = o.id, net.JoinHostPort(host, strconv.Itoa(int(port)))
@@ -104,10 +130,13 @@ func (o *Object) internetRoute(host string, port uint16, ipLiteral bool) (*inter
 	if pol.Off {
 		return refuse(CodeInternetEgressUnavailable, internetEgressDetail(host, "this workload has internet egress turned off (tailnet.egress.internet)"))
 	}
+	if code, detail := tcpEgressPolicy(ctx, host, port, pol); code != "" { // egress_tcp_optin.go (#914)
+		return refuse(code, detail)
+	}
 	if code, detail := internetPortPolicy(host, port, pol); code != "" { // internetports.go
 		return refuse(code, detail)
 	}
-	return &internetDst{host: host, port: port}, nil
+	return &internetDst{host: host, port: port, pol: pol}, nil
 }
 
 // internetBlocked is the full SSRF guard for one address: publicip's
@@ -146,6 +175,9 @@ func (o *Object) dialInternet(ctx context.Context, d *internetDst) (net.Conn, er
 	refuse := func(code, detail string) (net.Conn, error) {
 		e := newErr(code, detail)
 		e.Object, e.Destination = o.id, d.hostport()
+		return nil, e
+	}
+	if e := o.takeInternetFlow(d); e != nil { // egress_flowcap.go (#914): before DNS
 		return nil, e
 	}
 	var addrs []netip.Addr

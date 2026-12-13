@@ -11,6 +11,9 @@ Revised: 2026-11-24 (#333): §3.1 on side channels inside a workload's
 process; the §5 MAC-key claim holds against JavaScript only.
 Revised: 2026-12-13 (#913): §3 records the default tier and the trust
 statement (ADR-069).
+Revised: 2026-12-13 (#914): B11 records raw TCP to the internet as opt-in
+per workload (`tailnet.egress.tcp`) and the per-workload cap on new
+internet flows.
 
 Companions: [`docs/security-model.md`](../docs/security-model.md) (the
 user-facing model; where this file and that one disagree, fix both),
@@ -144,7 +147,7 @@ code wins.
   probes and upgrade orders to `POST /v1/push/*` on the host. On the
   tailnet the push API admits only mgmt's node (`tag:tw-mgmt`, pinned at
   start; `hostd/pushauth.go`).
-- **B11 Workload → internet (egress).** On by default
+- **B11 Workload → internet (egress).** On by default for `fetch()`
   (ADR-049); `tailnet.egress.internet` turns it off or
   limits it, and `tw-hostd -worker-internet=off` turns it off per host.
   Flows leave from the host's network, never from a tailnet node, and
@@ -155,15 +158,19 @@ code wins.
   address actually dialled, after DNS; any forbidden answer refuses the
   name (no rebinding); special-use names are never looked up. Tailnet
   names never reach host DNS. Since ADR-052 the same path carries raw TCP
-  (`connect()`, `node:net`); TCP port 25 is refused by default unless the
-  workload's list names the destination with the port
-  (`internet_port_refused`, ADR-052 follow-up, #339). **Residual:** a
-  Worker can send whatever it can read on the tailnet to the internet; the
-  host's resolver sees the internet names it looks up, and tenants on one
-  host share its cache (a timing side channel); an upstream sees the
-  host's address, so it can't tell tenants on one host apart, and nothing
-  caps how many flows a workload opens from it per unit of time
-  (docs/limits.md "Limits that don't exist").
+  (`connect()`, `node:net`); since the amendment of 2026-12-13 (#914) a
+  socket to the internet is refused (`tcp_egress_unavailable`) unless the
+  workload opts in with `tailnet.egress.tcp`. TCP port 25 is refused by
+  default unless the workload's list names the destination with the port
+  (`internet_port_refused`, ADR-052 follow-up, #339). New internet flows
+  are capped per workload (`internet_flow_limit`, before DNS; a refused
+  flood is one `deny` record per episode, so the cap can't grow the
+  chain). **Residual:** a Worker can send whatever it can read on the
+  tailnet to the internet; the host's resolver sees the internet names it
+  looks up, and tenants on one host share its cache (a timing side
+  channel); an upstream sees the host's address, so it can't tell tenants
+  on one host apart, and under the cap (docs/limits.md "Requests") a
+  workload allowed internet egress can still send from it.
 
 ## 3. Attacker capabilities per tier
 

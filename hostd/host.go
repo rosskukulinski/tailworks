@@ -245,6 +245,11 @@ type Config struct {
 	// guard. Nil: none; such fetches are refused. tw-hostd and tw up set
 	// DirectInternet unless -worker-internet=off.
 	WorkerInternet *ContainerInternet
+	// InternetFlowRate caps the new internet flows (fetch() connections,
+	// connect() sockets) one workload may open per second, sustained, with
+	// bursts of InternetFlowBurstFactor times that (netd/egress_flowcap.go,
+	// issue #914). 0: netd.DefaultInternetFlowRate; negative: no cap.
+	InternetFlowRate int
 
 	// PathEvery is how often hostd measures and reports the tailnet paths
 	// to its assignments' placement targets (smart placement, ADR-033).

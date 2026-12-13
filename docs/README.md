@@ -7,6 +7,8 @@ design records (`design/`) don't; read them here on GitHub.
 
 ## Start here by role
 
+- **You have questions first.** The [FAQ](faq.md): the twenty questions
+  newcomers ask, with short answers and links to the detail.
 - **You write Cloudflare Workers.** Run the app locally first, with no
   tailnet: [Try it without a tailnet](dev-debugging.md#try-it-without-a-tailnet).
   Then the [quick start](../README.md#quick-start).
@@ -54,7 +56,7 @@ design records (`design/`) don't; read them here on GitHub.
   `chat-agent` (Cloudflare's `AIChatAgent` chat example, with a chat page)
   `pi-agent` (Cloudflare's Pi harness example) and `triage-desk` (a support
   inbox in D1 where an LLM agent proposes and a person approves); they use
-  an LLM gateway on your tailnet, such as Aperture, when you point them at it.
+  an LLM gateway on your tailnet, such as Tailscale's [Aperture](https://tailscale.com/docs/aperture), when you point them at it.
   Each has a README.md: what it shows, how to run it, what to change.
 - [The launch demo](demo.md): `scripts/demo.sh` deploys an MCP server and an
   agent, shows a tool call allowed, then denied by one grant, then the agent

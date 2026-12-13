@@ -70,6 +70,13 @@ func TestCanonicalPath(t *testing.T) {
 			t.Errorf("%q: accepted as %q", s, p)
 		}
 	}
+	// url.Parse reads a leading "//" as an authority, so give these paths
+	// as the server would decode them from the request target (FZ-08).
+	for _, s := range []string{"//", "///", "/a//", "//a"} {
+		if p, err := CanonicalPath(&url.URL{Path: s}); err == nil {
+			t.Errorf("%q: accepted as %q", s, p)
+		}
+	}
 }
 
 func TestClassSpec(t *testing.T) {

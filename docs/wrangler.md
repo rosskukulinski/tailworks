@@ -44,7 +44,8 @@ commands that call Cloudflare's API. See [below](#wrangler-commands-that-call-cl
   to another workload's `WorkerEntrypoint` work, as the calling node, so
   they need a grant like any tailnet call ([below](#service-bindings)).
 - **Not there:** Workers AI, Vectorize, Hyperdrive, Browser Rendering,
-  Email, TCP `connect()`. Static assets work, with
+  Email. TCP `connect()` works, to tailnet peers and the internet
+  ([COMPAT.md](COMPAT.md#connect)). Static assets work, with
   `_redirects` and `_headers` ([below](#assets)), and so do Cloudflare
   Pages projects with `functions/` ([below](#pages)). The full list,
   with tests: [COMPAT.md](COMPAT.md).

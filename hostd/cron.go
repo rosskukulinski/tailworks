@@ -248,7 +248,7 @@ func (h *Host) invokeCron(ctx context.Context, w *workload, cronExpr string, at 
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode != 200 {
-		return res, fmt.Errorf("platform refused the cron run: %d %s", resp.StatusCode, netd.Redact(string(b)))
+		return res, runtimeRefusal("cron run", resp.StatusCode, b) // runtimetext.go
 	}
 	if err := json.Unmarshal(b, &res); err != nil {
 		return res, fmt.Errorf("bad platform response: %w", err)

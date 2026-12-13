@@ -1,8 +1,15 @@
-# ADR-038: D1 databases are platform-store Durable Objects behind workerd's own D1 API, with statement journals in mgmt
+# ADR-038: D1 databases are platform-store Durable Objects behind workerd's own D1 API, with statement journals in mgmt: the bucketless mode (with a DO bucket, ADR-060 applies)
 
 **Date:** 2026-11-15
-**Status:** Accepted (2026-11-16, built and shipped in v0.2.0: `d1_databases`,
-`tw d1`, [docs/d1.md](../../d1.md); results in `status/d1-databases.md`). Builds on
+**Status:** Amended (2026-12-13, issue #915): the decision line says what
+this is, the **bucketless mode**; with a DO bucket
+[ADR-060](060-platform-stores-off-mgmt.md) applies. ADR-060's Q.15 is
+decided and recorded under Decisions: `tw deploy` warns when a migration
+uses non-deterministic SQL and the database stays in the journal
+(`cmd/tw/deploy_d1replay.go`, `internal/d1mig.NonDeterministic`), and
+[docs/d1.md](../../d1.md) states that a rebuild re-evaluates it. Accepted
+2026-11-16, built and shipped in v0.2.0: `d1_databases`, `tw d1`,
+[docs/d1.md](../../d1.md); results in `status/d1-databases.md`. Builds on
 [ADR-044](044-platform-stores.md).
 
 **Amended by [ADR-060](060-platform-stores-off-mgmt.md)** (2026-12-10): in a
@@ -42,7 +49,34 @@ bucket this ADR applies unchanged.
 
 **Decisions.**
 
-1. **Implementation: a D1 database is a platform store of kind `d1`.**
+**Amendment (2026-12-13, issue #915, decided by the maintainer):** Two
+things, and the text below is unchanged.
+
+- The decisions below are the **bucketless mode**: they hold for every
+  database on an install without a DO bucket, and with one for the
+  databases ADR-060 keeps in the journal (replica groups, microVM-tier
+  workloads, databases pinned there by `tw store rejournal`). With a DO
+  bucket a database lives in the workload's replicated DO storage, a write
+  runs once and is in the bucket before it is acknowledged, and a new host
+  restores the database page by page, not by replay
+  ([ADR-060](060-platform-stores-off-mgmt.md) I.18), so decision 1's
+  replay caveat does not apply there.
+- **ADR-060 Q.15 (refuse, warn or document non-deterministic SQL in the
+  journaled mode) is decided: (b), warn and document.** `tw deploy` warns,
+  once per database, when a D1 migration uses SQL that SQLite evaluates at
+  run time (`CURRENT_TIMESTAMP`, `CURRENT_TIME`, `CURRENT_DATE`,
+  `random()`, `randomblob()`, `datetime('now')` and the other date
+  functions on `'now'` or with no argument) and the workload's host has no
+  DO bucket, so the database stays in the journal
+  (`internal/d1mig.NonDeterministic`, `cmd/tw/deploy_d1replay.go`); and
+  [docs/d1.md](../../d1.md) states that a rebuild re-evaluates such SQL and
+  what to do instead (bind the value from JS). Refusing such SQL (a) would
+  break the wrangler projects whose schemas use `DEFAULT
+  CURRENT_TIMESTAMP`, wrangler's own migrations table among them;
+  documenting alone (c) leaves the operator to find out at the first
+  rebuild. A migration is scanned, not the app's queries: the default
+  clause is where the operator fixes it, and an `INSERT` that relies on it
+  is the write that drifts.
    Confirmed. Each `d1_databases` entry is the store `("d1",
    database_name)` of the workload: one platform-owned SQLite Durable
    Object (`Store`, `getByName("d1:<name>")`) whose SQL namespace holds

@@ -87,6 +87,8 @@ Isolation and egress:
     	let deployments on this host set compatibility flags workerd marks experimental (unsafe_module, rtti_api, precise_timers, …); refused by default (docs/COMPAT.md#experimental-flags)
   -insecure-shared-host
     	on a host without a process sandbox (Linux without Landlock), still serve process-tier workloads of more than one tenant; tenants are then NOT isolated from each other
+  -webhook-allow string
+    	networks (CIDRs or addresses, comma-separated) that tenants' notification webhooks may be delivered to although mgmt refuses them by default: loopback, private (RFC 1918, ULA), link-local, CGNAT and this machine's own addresses; e.g. 192.168.1.0/24 for a notifier on your LAN (docs/approvals.md)
   -worker-internet string
     	how Workers' fetch() reaches internet hosts, subject to each workload's tailnet.egress.internet: direct (this host's network, public addresses only), exit-node=<node>[,dns=<ip[:port]>] (through that tailnet exit node, via this host's own node) or off (default "direct")
 

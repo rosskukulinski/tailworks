@@ -84,8 +84,9 @@ func TestCLINotify(t *testing.T) {
 	if out, err := run("show", "--json"); err != nil || !strings.Contains(out, `"origin": "http://127.0.0.1:9"`) || strings.Contains(out, "s3cret") {
 		t.Fatalf("show --json: %q %v", out, err)
 	}
-	// mgmt refuses to deliver to loopback; the outcome says so, not the URL.
-	if out, err := run("test"); err != nil || !strings.Contains(out, "not delivered") || !strings.Contains(out, "not allowed") || strings.Contains(out, "s3cret") {
+	// mgmt refuses to deliver to loopback (#878); the outcome says so in
+	// one message, without the URL or an address.
+	if out, err := run("test"); err != nil || !strings.Contains(out, "not delivered") || !strings.Contains(out, "refused by policy") || strings.Contains(out, "s3cret") || strings.Contains(out, "127.0.0.1:9/services") {
 		t.Fatalf("test: %q %v", out, err)
 	}
 	for _, args := range [][]string{

@@ -1206,7 +1206,9 @@ Deploys of a workload bundle to a host.
 `CreateDeployment` · role **admin\|tenant:deploy** · audited: yes
 
 mgmt reads `tailworks.jsonc` from the bundle (a tar, optionally gzipped;
-the shallowest `tailworks.jsonc`): `tailnet.tags` (the `_workload` entry
+the `tailworks.jsonc` at its root, the one hosts read; a tar hosts
+refuse to unpack, such as one with an escaping path or a symlink, is
+`400 bad_bundle`): `tailnet.tags` (the `_workload` entry
 node), `tailnet.objects.<Class>.{tags, ttl, node}`,
 `tailnet.spawn.{maxLive ≤ 64, maxDepth ≤ 3}`, `tailnet.connects`,
 `tier`, `runtime`, `placement.{mode, targets, aggregate}` (or

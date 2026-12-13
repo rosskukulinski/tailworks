@@ -14,6 +14,9 @@ func TestValidatePatterns(t *testing.T) {
 		}
 	}
 	bad := []string{"", "webhooks", "/a/*/b", "/a*", "/a/", "//a", "/a/../b", "/a/./b", "/_tw/*", "/_tw", "/_tw/o/X/y", "/a?b", "/a#b", "/a%2fb", "/a b", "/*/x", "*"}
+	// Control bytes (#887, I5): a route pattern is printed on the operator's
+	// terminal by tw deploy, and no legitimate path has one.
+	bad = append(bad, "/a\x1b[2J", "/a\r\nb", "/a\x00", "/a\x7f", "/a\x1f", "/a\x1b[2J/*")
 	for _, p := range bad {
 		s := Spec{Routes: []string{p}}
 		if err := s.Validate(); err == nil {

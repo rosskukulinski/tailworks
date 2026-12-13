@@ -1,0 +1,5 @@
+go test fuzz v1
+int(221)
+byte('\b')
+int64(-48)
+string("0")

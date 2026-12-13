@@ -5,7 +5,7 @@ tailnet identities. Test it at two levels:
 
 | Level | Runs in | Use it for | Tools |
 |---|---|---|---|
-| Unit | workerd (vitest-plugin) or Node | your Worker and Durable Object logic, with callers and `ctx.tailnet` faked | [`@cloudflare/vitest-plugin`](#unit-tests-with-cloudflarevitest-plugin), [`@tailworks/tailnet/testing`](#twtailnettesting) |
+| Unit | workerd (vitest-plugin) or Node | your Worker and Durable Object logic, with callers and `ctx.tailnet` faked | [`@cloudflare/vitest-plugin`](#unit-tests-with-cloudflarevitest-plugin), [`@tailworks/tailnet/testing`](#tailworkstailnettesting) |
 | Black box | a real local tailworks (`tw dev`) | the app as deployed: `getCaller` verified by netd, real `ctx.tailnet`, per-object nodes, approvals, typed denials | [`tw dev --caller`, `@tailworks/tailnet/testing/dev`](#black-box-tests-tw-dev---caller-and-startdev) |
 
 Every template ships one black-box test, `test/app.test.js`, and an
@@ -81,7 +81,7 @@ Limits of `tw dev` today:
 - The embedded control plane names users itself (`user-<n>@…`). You can't
   pick a caller's login, so compare against `caller.login` / `caller.nodeId`
   instead of a fixed string. To test logic that depends on a specific login,
-  use a [unit test with `withCaller`](#twtailnettesting).
+  use a [unit test with `withCaller`](#tailworkstailnettesting).
 - There's no policy evaluator yet: every dev node can reach every other, and
   the only app capability granted is a test one. A tool or approval gated on
   your own capability is refused (`cap_missing`), which is what the `mcp` and
@@ -193,3 +193,44 @@ a deployed app. As a guard against a stray import, the top-level
 The `node-workflow` template's test is a black-box test too
 (`startDev`, `/whoami` as a caller). `@tailworks/node` verifies a signed caller
 header; there's no `withCaller` for it yet.
+
+## Fuzzing tailworks itself
+
+The parsers that take bytes from a less-trusted party (bundles and asset
+rules, identity headers, release signatures and tarballs, DNS, capability
+grants, terminal output, …) have Go fuzz harnesses: `func Fuzz*` in
+`<pkg>/fuzz_<topic>_test.go`, each with an oracle stronger than "doesn't
+panic" (a second implementation, a round trip, an invariant from the design
+docs). The inventory and the conventions are in
+`security/audit-2026-12/fuzzing.md`; `git grep -l '^func Fuzz'` lists the
+files.
+
+- **Seeds run in `make test`.** Every harness replays its `f.Add` seeds and
+  the committed inputs under `<pkg>/testdata/fuzz/<Fuzz>/` as an ordinary
+  test, so CI runs them on every pull request. `testdata/fuzz` is the
+  regression corpus: a crash's minimized input is committed there with its
+  fix, never before.
+- **`TW_FUZZ_STRICT=1`** makes a harness fail on a divergence it knows
+  about and would otherwise only log, so a known gap keeps `make test` green
+  while its fix is pending and is still a finding when the fuzzer runs. A
+  harness that logs such a gap names the issue that tracks it.
+- **`make fuzz`** runs the engine on every target for `FUZZ_TIME` each
+  (default 15s, about 10 minutes in all) in strict mode and prints
+  `PASS`, `FAIL` or `SKIP` per target. A crash leaves its input under
+  `testdata/fuzz/<Fuzz>/` (Go's convention), a copy and every target's log
+  under `fuzz-artifacts/`, and the `go test -run` line that replays it.
+  `make fuzz FUZZ=FuzzCanonicalPath FUZZ_TIME=60s` is a campaign on one
+  target. The skip list in `scripts/fuzz.sh` names the targets whose strict
+  seed run fails on an open finding, each with its issue number; the entry
+  goes with the fix.
+- **`make fuzz-cover FUZZ=<name>`** measures what a target's corpus reaches:
+  per-function statement coverage of the package under test from its seeds
+  plus the corpus the engine grew under `$(go env GOCACHE)/fuzz`, which
+  `go test -run` alone never replays. Functions under 90% are marked.
+- **Nightly:** `.github/workflows/nightly.yml` runs every target for 120 s
+  in three slices, keeps the corpus between nights, uploads a failed slice's
+  inputs and logs as an artifact, and opens or comments on the `security`
+  issue "nightly fuzz found a crash" (`scripts/fuzz-issue.sh`).
+
+A new parser gets a harness in its own `fuzz_*_test.go`; `make fuzz` finds
+it without any registration.

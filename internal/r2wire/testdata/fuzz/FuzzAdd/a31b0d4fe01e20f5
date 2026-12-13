@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("{\"o\":\"put\",\"k\":\"a/1\",\"row\":{\"size\":\"5\"}}")
+string("")
+string("")

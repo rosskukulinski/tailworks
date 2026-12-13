@@ -79,7 +79,10 @@ func publicStatus(e *hostdtest.Env, workload string) *hostd.PublicStatus {
 func TestPublicIngress(t *testing.T) {
 	t.Parallel()
 	ff := &fakeFunnel{addrs: map[string]string{}, src: netip.MustParseAddrPort("203.0.113.7:40000")}
-	s := startSuiteCapsOpts(t, fakemgmt.Config{}, nil, func(o *hostdtest.Options) { o.PublicListen = ff.listen })
+	s := startSuiteCapsOpts(t, fakemgmt.Config{}, nil, func(o *hostdtest.Options) {
+		o.PublicListen = ff.listen
+		o.FenceAfter = 5 * time.Second // step 8 trips the stall fence
+	})
 	e := s.e
 	d := e.Deploy(hostdtest.Fixture("pubprobe"), "pubprobe", nil)
 	wl := e.WaitActive("pubprobe", d, 90*time.Second)
@@ -416,5 +419,38 @@ func TestPublicIngress(t *testing.T) {
 	if !kinds["expose_off"] || !kinds["expose_on"] {
 		t.Fatalf("expose audit records missing: %v", kinds)
 	}
+
+	// 8. #883: a platform error on the public path tells the client nothing
+	// about this host. A heartbeat later than FenceAfter (a slow mgmt; it
+	// succeeds, late, so nothing is undeployed) leaves the lease stale from
+	// 5 s to 10 s in, and the stall fence refuses requests meanwhile with a
+	// detail that names the workload: the tailnet caller gets it, the Funnel
+	// client a fixed upstream_unavailable body (netd/public_upstream_err.go).
+	t.Run("NoInstanceDetail", func(t *testing.T) {
+		e.FM.DelayHeartbeat(10 * time.Second)
+		var code int
+		var h http.Header
+		var r map[string]any
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			if code, h, r = pub("GET", "/hook/x", nil); code == 503 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("public request not fenced while the heartbeat was late: %d %v", code, r)
+			}
+		}
+		body := js(r)
+		if h.Get("tw-error") != "upstream_unavailable" || r["code"] != "upstream_unavailable" {
+			t.Fatalf("fenced public request: %d %q %s", code, h.Get("tw-error"), body)
+		}
+		detail, _ := r["detail"].(string)
+		if detail == "" || strings.Contains(detail, "/") || strings.Contains(body, "pubprobe") ||
+			strings.Contains(body, "heartbeat") || strings.Contains(body, e.DataDir()) {
+			t.Fatalf("public error body names the host or the workload: %s", body)
+		}
+		if tcode, tr := s.getJSON("http://" + wl.IP + "/hook/x"); tcode != 503 || !strings.Contains(fmt.Sprint(tr["detail"]), "workload pubprobe") {
+			t.Fatalf("tailnet fenced request: %d %s (want 503 with the full detail)", tcode, js(tr))
+		}
+	})
 	_ = context.Background
 }

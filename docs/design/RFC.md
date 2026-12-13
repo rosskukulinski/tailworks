@@ -2,14 +2,15 @@
 
 Status: Draft, for public comment · Applies to: tailworks MVP and v1 · License of this document: CC-BY-4.0
 
-What is built, and where it differs from this design: [As built (v0.2.0)](#as-built-v020).
+What is built, and where it differs from this design: [As built (master, 2026-12)](#as-built-master-2026-12).
 
 ---
 
-## As built (v0.2.0)
+## As built (master, 2026-12)
 
 > This RFC is the design tailworks started from, and it reads as that
-> design. What shipped in v0.2.0, and on master since, differs in places.
+> design. What shipped in v0.2.0, and on master since (this table was last
+> checked on 2026-12-12), differs in places.
 > This table is the summary; sections the build revised carry a "Revised"
 > note, and the rest of the text is not updated line by line. The operator
 > docs describe the real behaviour: [README](../../README.md),
@@ -23,10 +24,10 @@ Status: **Built** as designed · **Differs**: built, but not as this RFC says ·
 |---|---|---|---|
 | §1, §4.3 | Every workload and every object is its own tailnet node | Built | Objects of a class with tags in `tailnet.objects` get their own node ([concepts.md](../concepts.md)) |
 | §1, §4.8 | Tenant code runs in Firecracker microVMs | Differs | The default is the process tier: workerd as a sandboxed process (Landlock and seccomp on Linux, Seatbelt on macOS; ADR-023). The microVM tier (Firecracker on Linux, Virtualization.framework on macOS; ADR-024, ADR-030) is opt-in, one VM per workload |
-| §4.8 | One VM per trust domain (`isolation: "tenant"`, `"principal"`, `"object"`) | Not built | The unit of isolation is the workload |
+| §4.8 | One VM per trust domain (`isolation: "tenant"`, `"principal"`, `"object"`) | Not built | The unit of isolation is the workload ([ADR-067](adr/067-isolation-unit.md)) |
 | §4.8 | Per-object egress through a platform wrapper with a request MAC | Differs | Facet mode (the default) sends each object's `fetch()` from its own node; plain-DO mode sends it from the workload's node ([egress-modes.md](../egress-modes.md)) |
 | §4.8 | Internet egress opt-in per class (`egress.internet`) | Revised | Internet egress is on by default per workload and leaves from the host's network through netd's SSRF guard, not via an exit node or gateway. `tailnet.egress.internet` (`false`, or an allowlist) turns it off or limits it, for Workers and containers alike (ADR-049, ADR-032); see §4.8 |
-| §4.1, §4.2 | `netd[tenant]`: one process per (tenant, host), supervised by `tw-hostd` | Differs | netd is a Go library inside `tw-hostd`: one registry per tenant in the `tw-hostd` process, no separate daemon. `cmd/tw-netd` is a test harness for `make e2e-local` and is not shipped |
+| §4.1, §4.2 | `netd[tenant]`: one process per (tenant, host), supervised by `tw-hostd` | Differs | netd is a Go library inside `tw-hostd`: one registry per tenant in the `tw-hostd` process, no separate daemon ([ADR-063](adr/063-netd-in-hostd.md)). `cmd/tw-netd` is a test harness for `make e2e-local` and is not shipped |
 | §4.2, §4.8, §15 | `stord` (`tw-stord`): DO storage over vsock, encrypted per object, shipped to a tenant bucket | Differs | No `stord`. DO storage is a host-local directory (on the microVM tier, a per-workload volume), unless the operator brings a DO bucket: then workerd's cluster mode replicates it there, unencrypted by tailworks (the bucket's encryption at rest; [ADR-056](adr/056-do-replication.md)). KV, D1 and R2 indexes are journaled in mgmt (ADR-044), or with a bucket live in replicated DO storage ([ADR-060](adr/060-platform-stores-off-mgmt.md)); Queues live in mgmt (ADR-039) |
 | §4.9, §9, §10 | Async encrypted DO backup, RPO ≤ 5 s, a per-namespace restore drilled in CI | Differs | With a DO bucket, synchronous replication instead: RPO 0 for acknowledged writes, restore on any host on the bucket, automatic failover after the lease expires ([ADR-056](adr/056-do-replication.md), [do-replication.md](../do-replication.md), drilled by `make e2e-do-cluster`). Without one, [ADR-012](adr/012-mvp-single-host-per-tenant-namespace.md) as amended: back up the state directory ([INSTALL.md](../INSTALL.md#what-is-durable-where)); moving a workload with Durable Objects starts them empty (`--allow-local-state-loss`) |
 | §4.9 | Namespace lease on S3 or Postgres, TTL 15 s, renew 5 s | Differs | The database is the lease clock (ADR-028): SQLite or Postgres, no S3. The namespace lease TTL is 45 s, and hosts fence themselves after 30 s without a renewal |
@@ -35,11 +36,11 @@ Status: **Built** as designed · **Differs**: built, but not as this RFC says ·
 | §4.4 | Minting with a tenant OAuth client; single-use keys; warm keys; registration throttle | Built | ADR-042. The WIF and API-key modes were built, then removed. Headscale mints with a Headscale API key (ADR-015) |
 | §4.3, §4.4 | Mint-time node attributes (`custom:tw-*`) | Not built | Auth keys carry tags only; lineage lives in tailworks' audit |
 | §4.3, §8 | Node keys rotated on migration and every 30 days | Not built | A node keeps its key for its lifetime |
-| §4.4, §4.8 | Node keys and DEKs in setec; the OBO root key in KMS | Differs | Node state lives in the host's state directory. mgmt's custody is a file store (AES-GCM, the default) or setec (`tw-mgmt -custody setec`); there is no KMS and no per-object DEK ([ADR-018](adr/018-use-setec-node-key-dek-custody.md) stays Proposed) |
+| §4.4, §4.8 | Node keys and DEKs in setec; the OBO root key in KMS | Differs | Node state lives in the host's state directory. mgmt's custody is a file store (AES-GCM, the default) or setec (`tw-mgmt -custody setec`); there is no KMS and no per-object DEK ([ADR-064](adr/064-custody-default.md); ADR-018 is superseded by it) |
 | §4.4 | Browser OIDC login; CI deploys by OIDC token exchange | Not built | Developers, agents and CI runners on the tailnet use `tw link`: mgmt identifies the machine by WhoIs |
 | §4.5 | `getCaller()`: WhoIs at ingress, `request.cf`, client identity headers stripped | Built | [COMPAT.md](../COMPAT.md#identity) |
 | §4.6 | Node certificates with `lim`; spawn budgets (64 live, depth 3); `--cascade` | Built | ADR-025 |
-| §4.6, §6 | Per-request on-behalf-of assertions (`Tailnet-Assertion`, `actingFor`); `forward()` re-signs the act chain | Not built | A receiver sees the calling node, not the human it acts for. The SDK has no `actingFor`, `chain` or `forward()`: to call on, re-send the request from the calling node with `ctx.tailnet.fetch(new Request(url, request))` ([COMPAT.md](../COMPAT.md#identity)) |
+| §4.6, §6 | Per-request on-behalf-of assertions (`Tailnet-Assertion`, `actingFor`); `forward()` re-signs the act chain | Not built | A receiver sees the calling node, not the human it acts for. The SDK has no `actingFor`, `chain` or `forward()`: to call on, re-send the request from the calling node with `ctx.tailnet.fetch(new Request(url, request))` ([COMPAT.md](../COMPAT.md#identity)). [ADR-010](adr/010-behalf-delegation-node-bound-per-request.md) is Deferred |
 | §4.8, §6.1 | Stock `connect()` and `ctx.tailnet.connect()` | Built, differs | Raw TCP egress through the platform's egress entrypoints and netd's `DialEgress` (ADR-052). `ctx.tailnet.connect()` throws `not_supported` in plain-DO mode (no per-object identity before WD-3); stock `secureTransport` TLS doesn't work through workerd's `connect()` handlers, so TLS is `tls: "netd"` (hostd originates it) or off on the tailnet |
 | §6.2, §6.3 | Go and Python verifiers | Not built | The packages are `@tailworks/tailnet` (with `@tailworks/tailnet/mcp`), `@tailworks/node` and `create-tailworks` |
 | §4.11, §5.5 | Kill tiers 1 and 2 | Built | Tier 1 resets flows and closes the node; tier 2 deletes the device after a tombstone window |
@@ -54,7 +55,7 @@ Status: **Built** as designed · **Differs**: built, but not as this RFC says ·
 | §3 | Goal 6: ≤5 lines of code and one CLI step | Revised | See §3 |
 | §10 | `tw-mgmt init`; N≥2 stateless replicas | Differs | `tw up` runs mgmt and a host in one process (SQLite, file custody). Replicas run `tw-mgmt` on Postgres behind `svc:tw-mgmt` ([services.md](../services.md#mgmt-replicas-svctw-mgmt)). Hosts join with `tw host add` |
 | §10 | Blue/green deploys; `tw host drain`; N−1 upgrades | Built | ADR-041 |
-| §4.9, §12 | v1: workerd cluster mode through upstream hooks (WD-1 to WD-4) | Not built | Single host per namespace (ADR-012) |
+| §4.9, §12 | v1: workerd cluster mode through upstream hooks (WD-1 to WD-4) | Not built | The hooks never landed. Cluster mode was adopted as shipped for installs with a DO bucket ([ADR-056](adr/056-do-replication.md)); without one, single host per namespace (ADR-012) |
 | §15 | `MAINTAINERS`, DCO sign-off, `rfcs/` | Not built | See §15 |
 
 ---
@@ -1064,18 +1065,22 @@ None is on the MVP critical path. Every item has a fallback that also works on t
 
 Headscale: tailworks needs no Headscale changes, only the profile (§7.2).
 
-## 13. Open questions
+## 13. Known unknowns
 
-1. What per-tailnet registration rate (sustained and burst) applies to API-minted single-use keys from a few source hosts? Does parallelism across processes add up? *Partly answered (2026-11-21, [limits.md](../limits.md#registration-rate-measured)):* one host registered bursts of 50 fresh nodes in 2.6–6.3 s, with single-use keys minted per object or one reusable key, and the register round trip stayed at 0.43 s with 50 at once. Up to 50 nodes the rate is set by netd's join concurrency, not by control. Still open: sustained rates beyond 50 nodes, and several hosts at once.
-2. What are the TTL and rate limits for `/oauth/token`, `POST /keys`, device attribute writes, and `DELETE /device`?
-3. How quickly do posture-attribute changes and device deletes propagate to peers? Is there a published SLO?
-4. Can OAuth client scopes be restricted to tagged devices (TS-5)?
-5. How fast is re-attach of a known node key from a different host, and do peers converge on it quickly?
-6. Can multiple co-located nodes share a DERP connection, and what NAT/conntrack load should self-hosters on consumer routers expect?
-7. How should tailworks coexist with Tailnet Lock: for example, a tenant-pre-signed tailworks signing key with limited authority?
-8. What ACME issuance rates apply per tailnet if per-object HTTPS is added in v1?
-9. Is there a supported way for an LLM gateway such as Aperture to read tailworks' `actingFor` for per-human attribution?
-10. Will workerd upstream accept WD-1 to WD-4, and in what shape?
+The open questions of the design phase (2026-11-07), as they stand on
+2026-12-12. Each says what would answer it; the answered and moot ones are
+marked, not deleted.
+
+1. **Registration rate per tailnet** for API-minted single-use keys from a few source hosts, and whether parallelism across processes adds up. *Partly answered (2026-11-21, [limits.md](../limits.md#registration-rate-measured)):* one host registered bursts of 50 fresh nodes in 2.6–6.3 s, with single-use keys minted per object or one reusable key, and the register round trip stayed at 0.43 s with 50 at once; up to 50 nodes the rate is set by netd's join concurrency, not by control. Still unknown: sustained rates beyond 50 nodes, and several hosts at once. What would answer it: the node-density benchmark (`status/bench-114-node-density.md`) run from two or more hosts against production control ([#114](https://github.com/rosskukulinski/tailworks/issues/114)).
+2. **Control-plane API limits:** the TTL and rate limits for `/oauth/token`, `POST /keys`, device attribute writes and `DELETE /device`. What would answer it: published limits, or a run that hits them. It bounds the per-object-node bet (#114), which today relies on mgmt's adaptive registration throttle.
+3. **Propagation:** how quickly posture-attribute changes and device deletes reach peers, and whether there is a published SLO. What would answer it: a measurement in the kill suites, from the tier 2 device delete to the moment peers stop seeing the node.
+4. **OAuth client scopes restricted to tagged devices** (TS-5). What would answer it: Tailscale's OAuth scope documentation. Meanwhile the per-tenant client and the owner tags of ADR-043 bound what one client can mint.
+5. **Re-attach speed** of a known node key from a different host, and how quickly peers converge on it. What would answer it: a measurement in `make e2e-placement` (a move's time to the first request on the new host) on a real tailnet.
+6. **DERP and NAT load:** whether co-located nodes can share a DERP connection, and the conntrack load self-hosters on consumer routers should expect. What would answer it: connections per host under the node-density benchmark; [limits.md](../limits.md) records memory per node, not connections.
+7. **Tailnet Lock:** how tailworks should coexist with it, for example a tenant-pre-signed signing key with limited authority. Unsupported in the MVP (§8). What would answer it: a design note once a tenant asks for it.
+8. **ACME issuance rates** per tailnet if per-object HTTPS is added. *Partly answered:* tailnet HTTPS is per workload, not per object ([ADR-061](adr/061-tailnet-https.md)), and Let's Encrypt's limits already constrain the real-tailnet test suites ([#790](https://github.com/rosskukulinski/tailworks/issues/790), [#831](https://github.com/rosskukulinski/tailworks/issues/831)). Still unknown: per object.
+9. *Moot:* whether an LLM gateway such as Aperture can read tailworks' `actingFor` for per-human attribution. On-behalf-of assertions are not built ([ADR-010](adr/010-behalf-delegation-node-bound-per-request.md), Deferred; As built row "§4.6, §6").
+10. *Overtaken:* whether workerd upstream would accept WD-1 to WD-4, and in what shape. [ADR-056](adr/056-do-replication.md) adopted cluster mode as shipped, and the project opens no upstream PRs; WD-3 (per-DO outbound props) remains the reason facet mode has no alarms (ADR-019 rule 5).
 
 ## 14. Phased roadmap
 

@@ -68,7 +68,7 @@ func cmdExposeNames(f *flags, tenant string, pos []string) error {
 				if by == "" {
 					by = "-"
 				}
-				fmt.Printf("%-32s %-20s %s\n", n.Name, time.UnixMilli(n.ClaimedAt).Local().Format("2006-01-02 15:04"), by)
+				fmt.Printf("%-32s %-20s %s\n", tsafe(n.Name), time.UnixMilli(n.ClaimedAt).Local().Format("2006-01-02 15:04"), tsafe(by))
 			}
 			fmt.Printf("  a name stays this tenant's across undeploys · free one: tw expose release <name>\n")
 		})

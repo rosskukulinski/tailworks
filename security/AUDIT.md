@@ -149,9 +149,12 @@ and out of scope here.
   canonical form, differential (two implementations must agree) and
   invariant (a parsed `lim` is a subset of its parent; a verified chain
   never accepts a mutated record; escaped output has no control bytes).
-- *Infrastructure*: `make fuzz` (every `Fuzz*` for `FUZZ_TIME`, sharded),
-  a nightly job that uploads crashers and opens or updates one issue, as
-  `v8-check` does; a decision on ClusterFuzzLite.
+- *Infrastructure*: `make fuzz` (every `Fuzz*` for `FUZZ_TIME`, sharded;
+  `scripts/fuzz.sh`), `make fuzz-cover` (what a target's corpus reaches;
+  `scripts/fuzz-cover.sh`), the `fuzz` job in nightly.yml that uploads
+  crashers and opens or updates one issue, as `v8-check` does
+  (`scripts/fuzz-issue.sh`; docs/testing.md "Fuzzing tailworks itself");
+  a decision on ClusterFuzzLite (#934).
 
 **Acceptance.** Every inventory row above the priority cut-off has a
 harness with committed seeds; the nightly job runs them; every crash it

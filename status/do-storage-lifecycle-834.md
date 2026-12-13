@@ -52,4 +52,11 @@ Decision on the issue: A + B.
 
 ## Tests
 
-See the PR body.
+All on 2026-12-12, branch merged with origin/master (fa305a57):
+
+- `make lint`: ok
+- `make test`: ok (local; mbp unreachable)
+- `make test-pg`: ok
+- `make e2e-placement`: ok
+- `make e2e-upgrade`: ok (changes-check: schema-expand, protocol)
+- `make changes-check`: ok

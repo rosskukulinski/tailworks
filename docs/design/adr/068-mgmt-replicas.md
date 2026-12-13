@@ -1,7 +1,7 @@
-# ADR-mgmt-replicas: mgmt replicas coordinate only through the shared store: its clock, conditional writes, intents in the change's transaction, and store leases for background work
+# ADR-068: tw-mgmt replicas coordinate only through the shared store: its clock, conditional writes, intents in the change's transaction, and store leases for background work
 
 **Date:** 2026-12-12
-**Status:** Proposed (branch `adr-mgmt-replicas-897`, issue #897). Built:
+**Status:** Accepted 2026-12-13 (issue #897). Built:
 every decision below is in master and was found and fixed by the
 multi-replica chaos loop ([LEDGER](../../../e2e/multimgmt/LEDGER.md),
 F1–F22); this ADR records it. The invariants run in `make e2e-multimgmt`,

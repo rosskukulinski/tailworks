@@ -1,7 +1,7 @@
 # ADR-028: The database is the lease clock, and hosts fence themselves for stateful namespaces
 
 **Date:** 2026-11-11
-**Status:** Amended (2026-12-12, by [ADR-mgmt-replicas](mgmt-replicas.md); see the amendment under the decision). Accepted and implemented: §1–2 (tailworks mm-loop F1/F2); **§3 re-decided by Ross (2026-11-11, second interview)** after a correction: hostd already self-fenced every workload after 9 s. Guarded moves (tailworks F4) are implemented.
+**Status:** Amended (2026-12-12, by [ADR-068](068-mgmt-replicas.md); see the amendment under the decision). Accepted and implemented: §1–2 (tailworks mm-loop F1/F2); **§3 re-decided by Ross (2026-11-11, second interview)** after a correction: hostd already self-fenced every workload after 9 s. Guarded moves (tailworks F4) are implemented.
 **Updated 2026-12-09 (issue #489):** the host heartbeat default is now 1 s
 (`hostd.DefaultHeartbeat`, the value `tw up` already used) for every host,
 not only `tw up`'s. The fence and the lease are unchanged, so the margin in
@@ -54,7 +54,7 @@ about the host side.
    deadline. mgmt never hands a lease to another holder before
    `expires_at` by the store clock.
 
-**Amendment (2026-12-12, [ADR-mgmt-replicas](mgmt-replicas.md), issue #897):** As built, §1's
+**Amendment (2026-12-12, [ADR-068](068-mgmt-replicas.md), issue #897):** As built, §1's
 "inside the same SQL statement" is not literal. Each replica samples the
 database clock (`clock_timestamp()`) every 5 s and extrapolates between
 samples on its own monotonic clock (`mgmt/storeclock.go`, `dbClock`); that
@@ -67,7 +67,7 @@ includes the registration throttle: its state is a store row timed by the
 store clock (mm F7). §2's "not-ready" was built as a warning (F2), as §2
 already says. The Consequences' "about 12 s" for a partitioned host
 predates §3's 30 s fence. The rest of the replica design is
-ADR-mgmt-replicas. The text above stands.
+ADR-068. The text above stands.
 
 **Consequences.**
 - Correctness of DO state no longer depends on NTP.

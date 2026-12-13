@@ -56,6 +56,7 @@ tenants sharing a host is in
 |---|---|---|---|
 | Deploy request body (the bundle, JSON-encoded) | 64 MiB | no | `mgmt/server.go:#mgmt-body` |
 | Unpacked bundle, all files | 64 MiB | no | `hostd/bundle/bundle.go:MaxBundle` |
+| A config file in the bundle (`wrangler.jsonc`, `tailworks.jsonc`) | 1 MiB, and 100000 `[` and `{` characters (a bound on nesting) | no | `hostd/bundle/jsonc.go:MaxJSONC`, `hostd/bundle/jsonc.go:maxJSONCBrackets` |
 | Static assets (`assets.directory`), counted in the bundle | 64 MiB (about 48 MiB fits one deploy request) | no | `hostd/bundle/bundle.go:MaxBundle` |
 | `_redirects` rules: static, dynamic | 2000, 100 | no | `hostd/bundle/assetrules.go:MaxStaticRedirects`, `hostd/bundle/assetrules.go:MaxDynamicRedirects` |
 | `_redirects` line | 1000 characters | no | `hostd/bundle/assetrules.go:MaxRedirectLine` |

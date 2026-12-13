@@ -17,11 +17,13 @@ line.** On v0.29.7, two stock Tailscale clients of different minor versions
 between them never completes: the WireGuard handshake gets no answer. Two
 1.106 clients work. This happens with no tailworks involved, so it is a
 Headscale bug, not a Tailscale incompatibility. Tailworks' nodes are built
-from `tailscale.com` v1.107.0-pre (the 1.106 line); `make e2e-mixed-client`
-checks that the stock client pinned in `e2e/headscale/stock-client.txt`
-(1.106.4) and a tailworks node reach each other, both ways, every night and
-on every PR that moves `go.mod` (#912); a 1.104 client fails it (#738). On
-v0.29.7, run 1.106 or later on the machines that call your workloads.
+from the `tailscale.com` release tagged in `go.mod` (a 1.106 release; the
+pin policy is in `docs/RELEASING.md`, "The tailscale.com dependency");
+`make e2e-mixed-client` checks that the stock client pinned in
+`e2e/headscale/stock-client.txt` (the same minor) and a tailworks node reach
+each other, both ways, every night and on every PR that moves `go.mod`
+(#912); a 1.104 client fails it (#738). On v0.29.7, run 1.106 or later on
+the machines that call your workloads.
 
 ## What's different from Tailscale
 

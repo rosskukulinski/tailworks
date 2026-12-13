@@ -113,6 +113,11 @@ type UpgradeRequest struct {
 	Canary        string   `json:"canary,omitempty"`
 	SoakSeconds   *int     `json:"soakSeconds,omitempty"`
 	SettleSeconds *int     `json:"settleSeconds,omitempty"`
+	// Downgrade: hosts that run a release newer than To install To as
+	// well, and every push order is marked as a downgrade (#886;
+	// upgrades_downgrade.go). Without it such hosts are skipped and
+	// tw-hostd would refuse the order.
+	Downgrade bool `json:"downgrade,omitempty"`
 }
 
 // UpgradeStep is one step of a plan or run.
@@ -149,6 +154,8 @@ type UpgradePlan struct {
 	Actions  []catalog.Note `json:"actions,omitempty"`
 	Blockers []string       `json:"blockers"`
 	Warnings []string       `json:"warnings"`
+	// Downgrade: the plan was asked for with UpgradeRequest.Downgrade.
+	Downgrade bool `json:"downgrade,omitempty"`
 }
 
 // Defaults for a run's gates.
@@ -291,10 +298,11 @@ func (m *Mgmt) PlanUpgrade(ctx context.Context, req UpgradeRequest) (UpgradePlan
 	}
 	now := m.now()
 	var hostSteps []UpgradeStep
+	p.Downgrade = req.Downgrade
 	for _, h := range scope {
 		st := UpgradeStep{Kind: "host", Host: h.ID, Status: "pending"}
-		if atLeast(h.Version, tv) {
-			st.Status, st.Detail = "skipped", "already runs "+h.Version
+		if hostAtTarget(h.Version, tv, req.Downgrade) { // upgrades_downgrade.go
+			st.Status, st.Detail = "skipped", skippedHostDetail(h.Version, tv, req.Downgrade)
 			hostSteps = append(hostSteps, st)
 			continue
 		}
@@ -309,7 +317,7 @@ func (m *Mgmt) PlanUpgrade(ctx context.Context, req UpgradeRequest) (UpgradePlan
 			if !slices.Contains(m.artifactNames(p.To), st.Artifact) {
 				p.Blockers = append(p.Blockers, fmt.Sprintf("host %s upgrades itself but this tw-mgmt has no %s: tw upgrade import %s", h.ID, st.Artifact, p.To))
 			}
-			st.Detail = "the host installs " + st.Artifact + " and restarts"
+			st.Detail = "the host installs " + st.Artifact + " and restarts" + downgradeNote(h.Version, tv, req.Downgrade)
 		} else {
 			st.NeedsOperator = fmt.Sprintf("install tw %s on host %s and restart it: it doesn't upgrade itself (an npm install: npm install -g tailworks@%s, then tw up there; a hand-run tw-hostd needs -self-upgrade under a service manager)", p.To, h.ID, p.To)
 		}
@@ -380,6 +388,9 @@ type UpgradeRun struct {
 	// Gates (seconds).
 	SoakSeconds   int `json:"soakSeconds"`
 	SettleSeconds int `json:"settleSeconds"`
+	// Downgrade: the run was started with UpgradeRequest.Downgrade; its
+	// push orders carry the mark (upgrades_downgrade.go).
+	Downgrade bool `json:"downgrade,omitempty"`
 }
 
 // StartUpgrade creates a run from a plan without blockers.
@@ -397,7 +408,8 @@ func (m *Mgmt) StartUpgrade(ctx context.Context, req UpgradeRequest, by string) 
 	}
 	now := m.now().UnixMilli()
 	run := UpgradeRun{ID: newID("up_"), To: p.To, State: "running", Steps: p.Steps, Plan: &p, CreatedBy: by,
-		CreatedAt: now, UpdatedAt: now, SoakSeconds: int(DefaultUpgradeSoak / time.Second), SettleSeconds: int(DefaultUpgradeSettle / time.Second)}
+		CreatedAt: now, UpdatedAt: now, SoakSeconds: int(DefaultUpgradeSoak / time.Second), SettleSeconds: int(DefaultUpgradeSettle / time.Second),
+		Downgrade: p.Downgrade}
 	if req.SoakSeconds != nil {
 		run.SoakSeconds = *req.SoakSeconds
 	}
@@ -411,7 +423,11 @@ func (m *Mgmt) StartUpgrade(ctx context.Context, req UpgradeRequest, by string) 
 		}
 		return UpgradeRun{}, err
 	}
-	m.audit(ctx, AuditRecord{Kind: "upgrade_start", ActingFor: by}, map[string]any{"run": run.ID, "to": run.To, "steps": len(run.Steps)})
+	started := map[string]any{"run": run.ID, "to": run.To, "steps": len(run.Steps)}
+	if run.Downgrade {
+		started["downgrade"] = true
+	}
+	m.audit(ctx, AuditRecord{Kind: "upgrade_start", ActingFor: by}, started)
 	m.kickUpgrades()
 	return run, nil
 }
@@ -655,7 +671,7 @@ func (m *Mgmt) advanceHost(ctx context.Context, run *UpgradeRun, st *UpgradeStep
 	}
 	switch st.Phase {
 	case "":
-		if atLeast(h.Version, tv) && h.CordonedAt == 0 {
+		if hostAtTarget(h.Version, tv, run.Downgrade) && h.CordonedAt == 0 {
 			st.Detail = "already runs " + h.Version
 			return true, nil
 		}
@@ -680,7 +696,15 @@ func (m *Mgmt) advanceHost(ctx context.Context, run *UpgradeRun, st *UpgradeStep
 		if st.SelfUpgrade {
 			body := map[string]any{"runID": run.ID, "version": run.To, "name": st.Artifact,
 				"url": "/v1/releases/" + run.To + "/artifacts/" + st.Artifact, "sha256": m.artifactSum(run.To, st.Artifact)}
+			if run.Downgrade {
+				body["downgrade"] = true // upgrades_downgrade.go: only a run the operator started with --downgrade
+			}
 			if err := m.pushJSON(ctx, h.ID, "/v1/push/upgrade", body, nil); err != nil {
+				if pe := downgradeRefused(err); pe != nil {
+					m.audit(ctx, AuditRecord{Kind: "deny", Code: errDowngradeRefused, ActingFor: by},
+						map[string]any{"run": run.ID, "host": h.ID, "to": run.To, "runs": clipParam(h.Version)})
+					return false, fmt.Errorf("host %s refused the upgrade order: %v", h.ID, pe)
+				}
 				if now-st.PhaseAt > settle {
 					return false, fmt.Errorf("host %s: the upgrade push failed for %ds: %v", h.ID, run.SettleSeconds, err)
 				}
@@ -695,7 +719,7 @@ func (m *Mgmt) advanceHost(ctx context.Context, run *UpgradeRun, st *UpgradeStep
 		phase("wait")
 		return false, nil
 	case "wait":
-		if atLeast(h.Version, tv) && h.Live(m.now()) && h.UpdatedAt >= st.PhaseAt {
+		if hostAtTarget(h.Version, tv, run.Downgrade) && h.Live(m.now()) && h.UpdatedAt >= st.PhaseAt {
 			st.Status, st.NeedsOperator = "running", ""
 			phase("settle")
 			return false, nil

@@ -422,10 +422,20 @@ func TestObservabilityHermetic(t *testing.T) {
 	// mgmt's platform SLIs (#901), on its local socket (its tailnet node
 	// serves the same on port 9464): the one live host, the heartbeats it
 	// answered and their store statements, this replica, its clock, and
-	// the audit chain's write path.
+	// the audit chain's write path. The alert rules' events (#903): no host
+	// outside the version window, and the mgmt chain's last verification
+	// passed (it is verified on request, so request one; the host has
+	// chained nothing yet in this scenario).
+	var vr struct{ OK bool }
+	e.must("GET", "/v1/audit/verification", nil, &vr)
+	if !vr.OK {
+		t.Fatalf("audit verification: %+v", vr)
+	}
 	mst, mb := e.do("GET", "/metrics", nil, nil)
 	for _, want := range []string{
 		`tw_platform_hosts{tw_host_status="live"} 1`,
+		"\ntw_platform_hosts_skewed 0\n",
+		"\ntw_platform_audit_chain_ok{tw_audit_chain=\"mgmt\"} 1\n",
 		`tw_platform_heartbeats_total{tw_heartbeat_outcome="ok"} `,
 		`tw_platform_heartbeat_duration_seconds_count `,
 		`tw_platform_store_op_duration_seconds_count{tw_store_op="update",tw_store_table="hosts"} `,

@@ -274,13 +274,22 @@ func Parse(files map[string][]byte) (*App, error) {
 	if !ok {
 		return nil, errors.New("bundle: wrangler.jsonc missing")
 	}
+	// Both configs as standard JSON (jsonc.go), once, for every reader below.
+	wj, err := StandardJSON(wb)
+	if err != nil {
+		return nil, fmt.Errorf("bundle: wrangler.jsonc: %w", err)
+	}
 	var w wranglerConfig
-	if err := UnmarshalJSONC(wb, &w); err != nil {
+	if err := json.Unmarshal(wj, &w); err != nil {
 		return nil, fmt.Errorf("bundle: wrangler.jsonc: %w", err)
 	}
 	var t twConfig
+	var tj []byte // tailworks.jsonc as standard JSON; nil without one
 	if tb, ok := files["tailworks.jsonc"]; ok {
-		if err := UnmarshalJSONC(tb, &t); err != nil {
+		if tj, err = StandardJSON(tb); err != nil {
+			return nil, fmt.Errorf("bundle: tailworks.jsonc: %w", err)
+		}
+		if err := json.Unmarshal(tj, &t); err != nil {
 			return nil, fmt.Errorf("bundle: tailworks.jsonc: %w", err)
 		}
 	}
@@ -332,7 +341,7 @@ func Parse(files map[string][]byte) (*App, error) {
 	if a.CompatDate == "" {
 		a.CompatDate = "2026-04-01"
 	}
-	assets := hasAssetsConfig(StripJSONC(wb)) // assets.go: assets/ holds files, not modules
+	assets := hasAssetsConfig(wj) // assets.go: assets/ holds files, not modules
 	if w.Main == "" && !assets {
 		return nil, errors.New("bundle: wrangler.jsonc has no main")
 	}
@@ -407,28 +416,24 @@ func Parse(files map[string][]byte) (*App, error) {
 			return nil, fmt.Errorf("bundle: tailnet.objects.%s.egress must be %q or %q", name, EgressObject, EgressWorkload)
 		}
 	}
-	stores, err := parseStores(StripJSONC(wb), a)
+	stores, err := parseStores(wj, a)
 	if err != nil {
 		return nil, err
 	}
 	a.Stores = stores
-	if a.Queues, err = parseQueues(StripJSONC(wb), a); err != nil {
+	if a.Queues, err = parseQueues(wj, a); err != nil {
 		return nil, err
 	}
-	if err := parseWorkflows(wb, a); err != nil {
+	if err := parseWorkflows(wj, a); err != nil {
 		return nil, err
 	}
-	if err := parseAssets(StripJSONC(wb), files, a); err != nil { // assets.go
+	if err := parseAssets(wj, files, a); err != nil { // assets.go
 		return nil, err
 	}
-	if err := parseServices(StripJSONC(wb), a); err != nil { // services.go
+	if err := parseServices(wj, a); err != nil { // services.go
 		return nil, err
 	}
-	var twJSON []byte
-	if tb, ok := files["tailworks.jsonc"]; ok {
-		twJSON = StripJSONC(tb)
-	}
-	cs, err := container.Parse(StripJSONC(wb), twJSON)
+	cs, err := container.Parse(wj, tj)
 	if err != nil {
 		return nil, fmt.Errorf("bundle: %w", err)
 	}
@@ -660,58 +665,4 @@ func ReadDir(dir string, paths ...string) (map[string][]byte, error) {
 		}
 	}
 	return out, nil
-}
-
-// UnmarshalJSONC decodes JSON with // and /* */ comments and trailing commas.
-func UnmarshalJSONC(b []byte, v any) error {
-	return json.Unmarshal(StripJSONC(b), v)
-}
-
-// StripJSONC removes comments and trailing commas outside strings.
-func StripJSONC(b []byte) []byte {
-	out := make([]byte, 0, len(b))
-	inStr, esc := false, false
-	for i := 0; i < len(b); i++ {
-		c := b[i]
-		if inStr {
-			out = append(out, c)
-			if esc {
-				esc = false
-			} else if c == '\\' {
-				esc = true
-			} else if c == '"' {
-				inStr = false
-			}
-			continue
-		}
-		switch {
-		case c == '"':
-			inStr = true
-			out = append(out, c)
-		case c == '/' && i+1 < len(b) && b[i+1] == '/':
-			for i < len(b) && b[i] != '\n' {
-				i++
-			}
-			out = append(out, '\n')
-		case c == '/' && i+1 < len(b) && b[i+1] == '*':
-			i += 2
-			for i+1 < len(b) && !(b[i] == '*' && b[i+1] == '/') {
-				i++
-			}
-			i++
-		case c == ']' || c == '}':
-			// drop a trailing comma before this close
-			j := len(out) - 1
-			for j >= 0 && (out[j] == ' ' || out[j] == '\n' || out[j] == '\t' || out[j] == '\r') {
-				j--
-			}
-			if j >= 0 && out[j] == ',' {
-				out = append(out[:j], out[j+1:]...)
-			}
-			out = append(out, c)
-		default:
-			out = append(out, c)
-		}
-	}
-	return out
 }

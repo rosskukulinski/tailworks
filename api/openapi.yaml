@@ -3661,6 +3661,14 @@ paths:
         with `kind: tenant_note` and vice versa; `source: mgmt` is refused;
         a missing source means `host`. The store refuses UPDATE/DELETE on
         audit rows. Mutating by nature; it *is* the audit.
+
+        A host may append records only about workloads it has been
+        assigned (`403 audit_object_foreign`). A record from a host that
+        lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+        whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+        clock (or not a time), is stored all the same, with mgmt's note on
+        it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+        of that window, and `raw` keeps the record as signed.
       x-tw-role: host
       x-tw-audit: true
       requestBody:
@@ -3747,7 +3755,7 @@ paths:
             default: asc
       responses:
         "200":
-          description: One page, ordered by `(ts, chain, seq)` (reversed with `order=desc`), with per-chain verification of the records returned.
+          description: One page, ordered by `(ts, chain, seq)` (reversed with `order=desc`; `ts` as mgmt indexed it, see `AuditIngest`), with per-chain verification of the records returned.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditPage" }
@@ -4382,6 +4390,9 @@ paths:
         (it downloads its tarball from `GET /v1/releases/{version}/artifacts/{name}`, installs it
         and restarts), wait for it to re-register at `to` and settle, uncordon. A failed gate
         pauses the run. Only one run may be active (`409 exists`). Audited `upgrade_start`.
+        Hosts that run a release newer than `to` are skipped unless `downgrade` is set; a host
+        refuses an order for an older release that isn't marked so (`downgrade_refused`), and the
+        run pauses with its reason.
       x-tw-role: admin
       x-tw-audit: true
       requestBody:
@@ -5861,6 +5872,13 @@ components:
         canary: { type: string, description: "The canary host (default: the first host in order)." }
         soakSeconds: { type: integer, minimum: 0, maximum: 86400, description: How long to watch the canary before the rest (default 300). }
         settleSeconds: { type: integer, minimum: 10, maximum: 3600, description: How long a host may take to re-register and settle (default 300). }
+        downgrade:
+          type: boolean
+          description: >-
+            Also install `to` on hosts that run a newer release (a fleet rollback; `tw upgrade fleet
+            --downgrade`), and mark every push order as a downgrade. Without it such hosts are skipped,
+            and tw-hostd refuses an order for a release older than the one it runs (`downgrade_refused`).
+            mgmt itself is never downgraded by a run: `to` may not be older than this tw-mgmt.
       additionalProperties: false
     UpgradePlan:
       type: object
@@ -5879,6 +5897,7 @@ components:
         actions: { type: array, items: { $ref: "#/components/schemas/ReleaseNote" }, description: Notes that need an operator action. }
         blockers: { type: array, items: { type: string }, description: Why the run can't start; empty when it can. }
         warnings: { type: array, items: { type: string } }
+        downgrade: { type: boolean, description: "The plan was asked for with `downgrade`: hosts newer than `to` have a step." }
     UpgradeStep:
       type: object
       required: [kind, status]
@@ -5906,6 +5925,7 @@ components:
         createdBy: { type: string }
         createdAt: { type: integer, format: int64 }
         updatedAt: { type: integer, format: int64 }
+        downgrade: { type: boolean, description: "The run was started with `downgrade`; its push orders carry the mark." }
     Lease:
       type: object
       required: [namespace, epoch]
@@ -6933,7 +6953,10 @@ components:
       properties:
         seq: { type: integer, format: int64, readOnly: true }
         chain: { type: string, readOnly: true, description: "`mgmt` or `host:<hostID>`." }
-        ts: { type: string, format: date-time }
+        ts:
+          type: string
+          format: date-time
+          description: "When the record was made. A host record's own `ts` (kept in `raw`), unless mgmt indexed it at the edge of its window: see `ingest`."
         tenantID: { type: string }
         objectID: { type: string }
         kind: { $ref: "#/components/schemas/AuditKind" }
@@ -6951,6 +6974,46 @@ components:
         prevHash: { type: string, description: "`\"\"` for the first record of a chain." }
         hash: { type: string, pattern: "^[0-9a-f]{64}$" }
         hostSig: { type: string, description: base64 ed25519 over utf8(hash); host chains only. }
+        ingest: { $ref: "#/components/schemas/AuditIngest" }
+    AuditIngest:
+      type: object
+      readOnly: true
+      description: |
+        What mgmt noted about a host record as it stored it (issue #879).
+        A host appends records only about workloads it has been assigned
+        (`403 audit_object_foreign` otherwise); one it was assigned earlier
+        still may, and every host dates its own records. mgmt keeps each
+        such record and notes beside it what a reader should know. The
+        note is mgmt's, like `seq` and `chain`: outside the hashed body, so
+        the chain verifies with or without it, and `raw` keeps the record
+        as the host signed it. Absent from most records. `tw audit` shows
+        it as `⚠` in the text view and as `ingest` with `--json`.
+      properties:
+        servedByStale:
+          type: boolean
+          description: |
+            The host was no longer assigned the object's workload when the
+            record arrived, and had not been for `mgmt.AuditTSPast` (60 s):
+            the deploy that moved the workload elsewhere, or the undeploy
+            that stopped it, is older than that.
+        assignedTo:
+          type: string
+          description: With `servedByStale`, the host assigned the workload now. Absent when it is undeployed.
+        tsOriginal:
+          type: string
+          description: |
+            The record's own `ts`, when mgmt indexed the record at the edge
+            of its window instead (`ts`): more than `mgmt.AuditTSPast`
+            (60 s) behind the store clock, more than `mgmt.AuditTSFuture`
+            (5 s) ahead of it, or not an RFC 3339 time (then `ts` is the
+            store clock, and this is the value's first 64 characters).
+        tsClamp:
+          type: string
+          description: Why `ts` is not `tsOriginal`.
+          enum:
+            - past
+            - future
+            - invalid
     AuditBatch:
       type: object
       required: [records]
@@ -7320,6 +7383,7 @@ components:
         keys: { type: array, items: { $ref: "#/components/schemas/KVKey" } }
         listComplete: { type: boolean }
         cursor: { type: string, description: "Pass as `cursor` for the next page (absent when `listComplete`)." }
+        unreadable: { type: integer, description: "Journal entries of the namespace that are not KV entries a reader can name (a key or metadata KV's rules refuse) and are left out of every page; absent when there are none." }
     KVValue:
       type: object
       required: [name, value]

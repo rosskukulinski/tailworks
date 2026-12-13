@@ -1330,7 +1330,7 @@ Same flags as [tw image public ls](#tw-image-public-ls).
 back up mgmt's store, custody and DO storage, online
 
 ```text
-tw backup: back up this install while it runs: mgmt's store (a consistent SQLite copy), custody, the ID secret, mgmt's node state and tw.json, and this host's Durable Object storage (each database a consistent copy) and fs R2 bytes, into a new directory (tw restore puts it back); --hostd=false copies the control plane only
+tw backup: back up this machine while it runs: mgmt's store (a consistent SQLite copy), custody, the ID secret, mgmt's node state and tw.json, and this host's Durable Object storage (each database a consistent copy) and fs R2 bytes, into a new directory (tw restore puts it back); other hosts take their own tw backup; --hostd=false copies the control plane only
 
 usage: tw backup [--out <dir>] [--hostd=false]
 
@@ -1368,7 +1368,7 @@ tw upgrade: upgrade tailworks: on a tw up machine, back up, install a newer rele
 
 subcommands:
   tw upgrade [<version>] [--from <tarball|dir>] [--plan] [--yes] [--allow-unsigned]
-  tw upgrade fleet [<version>] [--plan] [--yes] [--hosts <host>,…] [--canary <host>] [--soak <d>] [--settle <d>] [--no-wait]
+  tw upgrade fleet [<version>] [--plan] [--yes] [--hosts <host>,…] [--canary <host>] [--soak <d>] [--settle <d>] [--no-wait] [--downgrade]
   tw upgrade fleet status|pause|resume|abort [<run-id>]
   tw upgrade import <tarball>…|<version> [--platform <os>-<arch>,…]
   tw upgrade releases
@@ -1392,7 +1392,7 @@ Advanced:
   -prefix string
     	the install.sh prefix to upgrade (default: the one that owns --state-dir)
 
-also accepted, for one release (now tw upgrade fleet): --canary --fleet --hosts --no-wait --settle --soak
+also accepted, for one release (now tw upgrade fleet): --canary --downgrade --fleet --hosts --no-wait --settle --soak
 global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 ```
 
@@ -1402,6 +1402,8 @@ global: --state-dir <dir> (default $TW_STATE_DIR or ~/.tailworks) · --json
 flags:
   -canary string
     	the canary host (default: the first)
+  -downgrade
+    	also install <version> on hosts that run a newer release (a fleet rollback; without it they are skipped, and a host refuses an older release)
   -hosts string
     	only these hosts (comma-separated)
   -no-wait

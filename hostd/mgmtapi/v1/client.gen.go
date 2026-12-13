@@ -36,6 +36,27 @@ func (e Arch) Valid() bool {
 	}
 }
 
+// Defines values for AuditIngestTSClamp.
+const (
+	Future  AuditIngestTSClamp = "future"
+	Invalid AuditIngestTSClamp = "invalid"
+	Past    AuditIngestTSClamp = "past"
+)
+
+// Valid indicates whether the value is a known member of the AuditIngestTSClamp enum.
+func (e AuditIngestTSClamp) Valid() bool {
+	switch e {
+	case Future:
+		return true
+	case Invalid:
+		return true
+	case Past:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditKind.
 const (
 	AuditKindAllow                 AuditKind = "allow"
@@ -1173,6 +1194,39 @@ type AuditBatch struct {
 	Records []AuditRecord `json:"records"`
 }
 
+// AuditIngest What mgmt noted about a host record as it stored it (issue #879).
+// A host appends records only about workloads it has been assigned
+// (`403 audit_object_foreign` otherwise); one it was assigned earlier
+// still may, and every host dates its own records. mgmt keeps each
+// such record and notes beside it what a reader should know. The
+// note is mgmt's, like `seq` and `chain`: outside the hashed body, so
+// the chain verifies with or without it, and `raw` keeps the record
+// as the host signed it. Absent from most records. `tw audit` shows
+// it as `⚠` in the text view and as `ingest` with `--json`.
+type AuditIngest struct {
+	// AssignedTo With `servedByStale`, the host assigned the workload now. Absent when it is undeployed.
+	AssignedTo *string `json:"assignedTo,omitempty"`
+
+	// ServedByStale The host was no longer assigned the object's workload when the
+	// record arrived, and had not been for `mgmt.AuditTSPast` (60 s):
+	// the deploy that moved the workload elsewhere, or the undeploy
+	// that stopped it, is older than that.
+	ServedByStale *bool `json:"servedByStale,omitempty"`
+
+	// TSClamp Why `ts` is not `tsOriginal`.
+	TSClamp *AuditIngestTSClamp `json:"tsClamp,omitempty"`
+
+	// TSOriginal The record's own `ts`, when mgmt indexed the record at the edge
+	// of its window instead (`ts`): more than `mgmt.AuditTSPast`
+	// (60 s) behind the store clock, more than `mgmt.AuditTSFuture`
+	// (5 s) ahead of it, or not an RFC 3339 time (then `ts` is the
+	// store clock, and this is the value's first 64 characters).
+	TSOriginal *string `json:"tsOriginal,omitempty"`
+}
+
+// AuditIngestTSClamp Why `ts` is not `tsOriginal`.
+type AuditIngestTSClamp string
+
 // AuditKind Host chain (netd/hostd):
 // `allow`,
 // `deny`,
@@ -1292,6 +1346,17 @@ type AuditRecord struct {
 	// HostSig base64 ed25519 over utf8(hash); host chains only.
 	HostSig *string `json:"hostSig,omitempty"`
 
+	// Ingest What mgmt noted about a host record as it stored it (issue #879).
+	// A host appends records only about workloads it has been assigned
+	// (`403 audit_object_foreign` otherwise); one it was assigned earlier
+	// still may, and every host dates its own records. mgmt keeps each
+	// such record and notes beside it what a reader should know. The
+	// note is mgmt's, like `seq` and `chain`: outside the hashed body, so
+	// the chain verifies with or without it, and `raw` keeps the record
+	// as the host signed it. Absent from most records. `tw audit` shows
+	// it as `⚠` in the text view and as `ingest` with `--json`.
+	Ingest *AuditIngest `json:"ingest,omitempty"`
+
 	// Kind Host chain (netd/hostd):
 	// `allow`,
 	// `deny`,
@@ -1401,7 +1466,9 @@ type AuditRecord struct {
 	Source   *AuditSource `json:"source,omitempty"`
 	TenantID *string      `json:"tenantID,omitempty"`
 	TraceID  *string      `json:"traceID,omitempty"`
-	TS       time.Time    `json:"ts"`
+
+	// TS When the record was made. A host record's own `ts` (kept in `raw`), unless mgmt indexed it at the edge of its window: see `ingest`.
+	TS time.Time `json:"ts"`
 }
 
 // AuditRecordDetail0 defines model for AuditRecord.Detail.0.
@@ -3728,6 +3795,14 @@ type ClientInterface interface {
 	// a missing source means `host`. The store refuses UPDATE/DELETE on
 	// audit rows. Mutating by nature; it *is* the audit.
 	//
+	// A host may append records only about workloads it has been
+	// assigned (`403 audit_object_foreign`). A record from a host that
+	// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+	// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+	// clock (or not a time), is stored all the same, with mgmt's note on
+	// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+	// of that window, and `raw` keeps the record as signed.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /v1/audit (the `AppendAudit` operationId).
@@ -3744,6 +3819,14 @@ type ClientInterface interface {
 	// with `kind: tenant_note` and vice versa; `source: mgmt` is refused;
 	// a missing source means `host`. The store refuses UPDATE/DELETE on
 	// audit rows. Mutating by nature; it *is* the audit.
+	//
+	// A host may append records only about workloads it has been
+	// assigned (`403 audit_object_foreign`). A record from a host that
+	// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+	// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+	// clock (or not a time), is stored all the same, with mgmt's note on
+	// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+	// of that window, and `raw` keeps the record as signed.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -4744,6 +4827,14 @@ type ClientInterface interface {
 // a missing source means `host`. The store refuses UPDATE/DELETE on
 // audit rows. Mutating by nature; it *is* the audit.
 //
+// A host may append records only about workloads it has been
+// assigned (`403 audit_object_foreign`). A record from a host that
+// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+// clock (or not a time), is stored all the same, with mgmt's note on
+// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+// of that window, and `raw` keeps the record as signed.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /v1/audit (the `AppendAudit` operationId).
@@ -4770,6 +4861,14 @@ func (c *Client) AppendAuditWithBody(ctx context.Context, contentType string, bo
 // with `kind: tenant_note` and vice versa; `source: mgmt` is refused;
 // a missing source means `host`. The store refuses UPDATE/DELETE on
 // audit rows. Mutating by nature; it *is* the audit.
+//
+// A host may append records only about workloads it has been
+// assigned (`403 audit_object_foreign`). A record from a host that
+// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+// clock (or not a time), is stored all the same, with mgmt's note on
+// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+// of that window, and `raw` keeps the record as signed.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -8681,6 +8780,14 @@ type ClientWithResponsesInterface interface {
 	// a missing source means `host`. The store refuses UPDATE/DELETE on
 	// audit rows. Mutating by nature; it *is* the audit.
 	//
+	// A host may append records only about workloads it has been
+	// assigned (`403 audit_object_foreign`). A record from a host that
+	// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+	// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+	// clock (or not a time), is stored all the same, with mgmt's note on
+	// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+	// of that window, and `raw` keeps the record as signed.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /v1/audit (the `AppendAudit` operationId).
@@ -8697,6 +8804,14 @@ type ClientWithResponsesInterface interface {
 	// with `kind: tenant_note` and vice versa; `source: mgmt` is refused;
 	// a missing source means `host`. The store refuses UPDATE/DELETE on
 	// audit rows. Mutating by nature; it *is* the audit.
+	//
+	// A host may append records only about workloads it has been
+	// assigned (`403 audit_object_foreign`). A record from a host that
+	// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+	// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+	// clock (or not a time), is stored all the same, with mgmt's note on
+	// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+	// of that window, and `raw` keeps the record as signed.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -13429,6 +13544,14 @@ func (r CreateVolumeKeyGrantResponse) ContentType() string {
 // a missing source means `host`. The store refuses UPDATE/DELETE on
 // audit rows. Mutating by nature; it *is* the audit.
 //
+// A host may append records only about workloads it has been
+// assigned (`403 audit_object_foreign`). A record from a host that
+// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+// clock (or not a time), is stored all the same, with mgmt's note on
+// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+// of that window, and `raw` keeps the record as signed.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /v1/audit (the `AppendAudit` operationId).
@@ -13451,6 +13574,14 @@ func (c *ClientWithResponses) AppendAuditWithBodyWithResponse(ctx context.Contex
 // with `kind: tenant_note` and vice versa; `source: mgmt` is refused;
 // a missing source means `host`. The store refuses UPDATE/DELETE on
 // audit rows. Mutating by nature; it *is* the audit.
+//
+// A host may append records only about workloads it has been
+// assigned (`403 audit_object_foreign`). A record from a host that
+// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
+// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
+// clock (or not a time), is stored all the same, with mgmt's note on
+// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
+// of that window, and `raw` keeps the record as signed.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

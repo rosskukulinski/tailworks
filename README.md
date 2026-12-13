@@ -167,7 +167,7 @@ same way: [docs/wrangler.md#pages](docs/wrangler.md#pages).
 ## Using tailworks with a coding agent
 
 ```sh
-tw agent setup    # installs skills for Claude Code, Codex, Cursor, Gemini CLI, OpenCode
+tw agent setup    # installs skills for Claude Code, Codex, Cursor (per project), Gemini CLI, OpenCode
 ```
 
 Then register tailworks' MCP server with your agent: `tw mcp --config`

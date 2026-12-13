@@ -388,6 +388,29 @@
               },
               "detail": {
                 "type": "object"
+              },
+              "ingest": {
+                "type": "object",
+                "description": "mgmt's note on a host record (GET /v1/audit AuditIngest, issue #879): the host had lost the object's workload, or the record's time was indexed at the edge of mgmt's window",
+                "properties": {
+                  "servedByStale": {
+                    "type": "boolean"
+                  },
+                  "assignedTo": {
+                    "type": "string"
+                  },
+                  "tsOriginal": {
+                    "type": "string"
+                  },
+                  "tsClamp": {
+                    "type": "string",
+                    "enum": [
+                      "past",
+                      "future",
+                      "invalid"
+                    ]
+                  }
+                }
               }
             },
             "required": [

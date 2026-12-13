@@ -73,9 +73,10 @@ on the host.
 ## Metrics: `GET /metrics`
 
 hostd and mgmt serve the Prometheus text format on **port 9464 of their own
-tailnet node**, and nowhere else. There is no token: the tailnet policy
-decides who can scrape. Grant your Prometheus (here tagged `tag:prometheus`)
-the port:
+tailnet node**, and on their local operator sockets (hostd's run-dir socket;
+mgmt's `-local-dev` unix socket, host token required), nowhere else. There
+is no token on the port: the tailnet policy decides who can scrape. Grant
+your Prometheus (here tagged `tag:prometheus`) the port:
 
 ```jsonc
 "grants": [
@@ -119,6 +120,10 @@ unit becomes a suffix, counters end in `_total`).
 | `tw.public.rejected` | `tw_public_rejected_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.public.reason` (`conns`, `ip_conns`, `rate_limited`, `too_large`) | public requests and connections the public listener's limits refused (added once a minute, with the `public_rejected` audit summary) |
 | `tw.telemetry.export.dropped` | `tw_telemetry_export_dropped_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.signal` | telemetry not exported (queue full, or the export failed) |
 | `tw.telemetry.export.errors` | `tw_telemetry_export_errors_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.signal` | failed OTLP exports |
+| `tw.platform.host.heartbeat_age` (s) | `tw_platform_host_heartbeat_age_seconds` | gauge | | seconds since the last heartbeat mgmt answered, counted from when it was sent (since the host started while none has); the host fences its stateful workloads past `FenceAfter` (30 s) |
+| `tw.platform.host.fenced` | `tw_platform_host_fenced` | gauge | | `1` while the host has fenced its stateful workloads for want of a heartbeat (ADR-028 §3), else `0` |
+| `tw.platform.host.restarts` | `tw_platform_host_restarts_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.process` (`workerd`, `node`) | workload processes restarted after exiting on their own (a crash loop counts every exit) |
+| `tw.platform.host.audit_pending` | `tw_platform_host_audit_pending` | gauge | | chained audit records waiting to reach mgmt (in memory and spilled to disk) |
 
 ### mgmt
 
@@ -126,6 +131,32 @@ unit becomes a suffix, counters end in `_total`).
 |---|---|---|---|---|
 | `tw.mint.duration` (s) | `tw_mint_duration_seconds` | histogram | `tw.tenant.id`, `tw.mint.pooled` | an object's node mint, create to minted |
 | `tw.mint.stage.duration` (s) | `tw_mint_stage_duration_seconds` | histogram | `tw.mint.stage` (`queued`, `load`, `claim`, `throttle`, `reclaim`, `broker`, `createkey`, `custody`, `commit`) | one stage of a mint attempt (the "mint spans" log line) |
+| `tw.platform.heartbeats` | `tw_platform_heartbeats_total` | counter | `tw.heartbeat.outcome` (`ok`, `error`) | host heartbeats (`PUT /v1/hosts/{id}/status`); its rate is heartbeats per second |
+| `tw.platform.heartbeat.duration` (s) | `tw_platform_heartbeat_duration_seconds` | histogram | | one heartbeat, arrival to answer, with all its store statements (p99 from the buckets) |
+| `tw.platform.lease.renew_failures` | `tw_platform_lease_renew_failures_total` | counter | | namespace leases a heartbeat could not renew (the host is told to revoke them) |
+| `tw.platform.store.op.duration` (s) | `tw_platform_store_op_duration_seconds` | histogram | `tw.store.op` (`select`, `insert`, `update`, `delete`, `begin`, `commit`, `rollback`, `ping`, `prepare`, `connect`, …), `tw.store.table` (absent when the op has none, or the statement starts with a subquery) | one store statement at the SQL driver, SQLite or Postgres |
+| `tw.platform.store.errors` | `tw_platform_store_errors_total` | counter | `tw.store.op`, `tw.store.table` | store statements the driver failed (connection lost, `SQLITE_BUSY`, a constraint, a cancelled context) |
+| `tw.platform.hosts` | `tw_platform_hosts` | gauge | `tw.host.status` (`live`, `stale`, `pending`) | registered hosts by status, as `tw host ls` shows them (read at the scrape; one row per host) |
+| `tw.platform.objects` | `tw_platform_objects` | gauge | `tw.object.status` (`pending`, `minted`, `assigned`, `ready`) | live objects by status, from the reaper's last pass (every 10 s); absent until the first pass |
+| `tw.platform.reaper.kills` | `tw_platform_reaper_kills_total` | counter | `tw.kill.reason` (`ttl_expired`, `parent_dead`, `pool_unjoined`) | objects the reaper killed (a cascade counts every object) |
+| `tw.platform.device_deletes.pending` | `tw_platform_device_deletes_pending` | gauge | | killed objects whose tailnet device this replica still has to delete |
+| `tw.platform.audit.appended` | `tw_platform_audit_appended_total` | counter | | audit records this replica appended to the hash chain |
+| `tw.platform.audit.outbox` | `tw_platform_audit_outbox` | gauge | | audit intents older than the drain delay (3 s) that the last outbox drain found; above `0` for long, state changes' records are not reaching the chain |
+| `tw.platform.audit.drain_failures` | `tw_platform_audit_drain_failures_total` | counter | | appends from the outbox to the chain that failed (the intent is kept and retried) |
+| `tw.platform.clock.offset` (s) | `tw_platform_clock_offset_seconds` | gauge | | store clock minus this replica's wall clock at the last sync (`0` with SQLite: the local clock is the store clock) |
+| `tw.platform.clock.sync_age` (s) | `tw_platform_clock_sync_age_seconds` | gauge | | seconds since the store clock was last sampled (`0` with SQLite) |
+| `tw.platform.clock.ok` | `tw_platform_clock_ok` | gauge | | `1` while the offset is within 2 s and the last sample within 30 s (`tw status`'s clock check), else `0` |
+| `tw.platform.replicas.live` | `tw_platform_replicas_live` | gauge | | tw-mgmt replicas seen on this store in the last 30 s, this one included |
+| `tw.platform.replicas.ok` | `tw_platform_replicas_ok` | gauge | | `1` while the live replicas agree on custody and versions, else `0` |
+| `tw.platform.api.errors` | `tw_platform_api_errors_total` | counter | `http.response.status_code`, `tw.error.code` ([errors.md](errors.md)) | error responses of the mgmt API on every listener; `version_skew` is a host or replica refused for its version |
+
+The `tw.platform.*` metrics are the platform's own health, on both
+components: they answer "is tailworks working" where the others answer
+"what are the tenants doing". Their names suit alert rules: counters end
+in `_total`, durations in `_seconds`, and a condition is a `0`/`1` gauge.
+None adds load: the gauges that need the store read one small table at the
+scrape or are sampled from a loop mgmt runs anyway. A host's workloads and
+objects by status are `tw.workloads` and `tw.do.objects` above.
 
 Each metric keeps at most 2000 series; more fold into one series with the
 attribute `otel_metric_overflow="true"`, so per-object attributes can't grow

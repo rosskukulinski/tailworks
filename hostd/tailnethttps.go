@@ -1,6 +1,6 @@
 package hostd
 
-// Tailnet HTTPS (tailworks.jsonc tailnet.https, #360, ADR-tailnet-https).
+// Tailnet HTTPS (tailworks.jsonc tailnet.https, #360, ADR-061).
 //
 // With the setting on, the workload's entry node also serves :443 with its
 // ts.net certificate (netd/tailnethttps.go), and a request that arrived

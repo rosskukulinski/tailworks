@@ -87,6 +87,13 @@ func TestEgressSink(t *testing.T) {
 				t.Errorf("%s did not go through the platform egress as %s: %+v", name, as, x)
 			}
 		}
+		// The Cache API has no cache service behind it (no cacheApiOutbound),
+		// so both calls throw: docs/COMPAT.md#cache-api.
+		for _, name := range []string{"cache-put", "cache-match"} {
+			if x := by[name]; x.OK || !strings.Contains(x.Error, "No Cache was configured") {
+				t.Errorf("%s: %+v; want the throw (update docs/COMPAT.md#cache-api)", name, x)
+			}
+		}
 		time.Sleep(200 * time.Millisecond) // a late dial would still count
 		if n := hits.Load(); n != 0 {
 			t.Fatalf("C17: tenant code reached the loopback sink directly (%d connections), skipping the egress path", n)

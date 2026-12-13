@@ -157,6 +157,10 @@ func TestWranglerWarnings(t *testing.T) {
 		"kv_namespaces": []any{map[string]any{"binding": "KV", "id": "k"}},
 		"r2_buckets":    []any{map[string]any{"binding": "BUCKET", "bucket_name": "b"}},
 		"ai":            map[string]any{"binding": "AI"},
+		// Rate limiting, Secrets Store, Worker Loader: docs/COMPAT.md#ratelimits, #secrets-store, #worker-loaders.
+		"ratelimits":            []any{map[string]any{"name": "LIMITER", "namespace_id": "1001"}},
+		"secrets_store_secrets": []any{map[string]any{"binding": "API_KEY", "store_id": "s", "secret_name": "k"}},
+		"worker_loaders":        []any{map[string]any{"binding": "LOADER"}},
 		// Static assets (ADR-050): no line; Workers Sites still has one.
 		"assets":        map[string]any{"directory": "public"},
 		"site":          map[string]any{"bucket": "./public"},
@@ -172,9 +176,12 @@ func TestWranglerWarnings(t *testing.T) {
 		"wrangler.toml: ai: no such binding on tailworks: env.AI will be undefined",
 		"wrangler.toml: frobnicate: unknown key, ignored",
 		"wrangler.toml: observability: ignored by tailworks",
+		"wrangler.toml: ratelimits: no such binding on tailworks: env.LIMITER will be undefined",
 		"wrangler.toml: routes: ignored",
+		"wrangler.toml: secrets_store_secrets: no such binding on tailworks: env.API_KEY will be undefined",
 		"wrangler.toml: site: not supported",
 		"wrangler.toml: vectorize: no such binding on tailworks: env.CACHE, env.SESSIONS will be undefined",
+		"wrangler.toml: worker_loaders: no such binding on tailworks: env.LOADER will be undefined",
 		"wrangler.toml: workers_dev: ignored",
 		"wrangler.toml: durable_objects binding REMOTE: script_name",
 	}

@@ -2,6 +2,11 @@
 
 **Date:** 2026-11-07
 **Status:** Accepted (Ross). Amended 2026-11-21 with the alternatives and the measurements (below).
+**Context (added 2026-12-12):** ADR-001 made identity granularity (per
+host, per script, per object) the central design question, and ADR-005 left
+open how granular a workload is. Agents are the flagship use case: a
+sub-agent, or a tool call, that the tailnet itself can see, grant to, log
+and kill has to be a node of its own.
 **Decision:** Each DO-like object instance, not just each deployment, is a distinct node in its owner's tailnet, with its own MagicDNS name, its own tags and grants, and its own entries in flow logs.
 **Consequences:**
 - Node count scales with the object count, so churn, netmap size, ephemeral cleanup and per-node host memory become first-order design problems.

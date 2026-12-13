@@ -5,14 +5,21 @@ template:
 
 ```sh
 npm create tailworks@latest my-app -- --template hello
-cd my-app && npm install && npx tsc --noEmit
+cd my-app && npx tailworks dev      # run it locally, no tailnet needed
+npx tailworks deploy                # or tw deploy: run it on your tailnet
+npm install && npx tsc --noEmit     # only for type-checking and npm test
 ```
+
+Running an app needs the `tw` CLI (the `tailworks` npm package, or the
+release tarball) on macOS 14+ on Apple silicon or Linux arm64/amd64; see
+[docs/INSTALL.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/INSTALL.md).
 
 With the `tw` CLI on your PATH this runs `tw init`; otherwise it copies
 the template and renames it the way `tw init` does: the workload, the npm
 package and the template's `tag:tw-…` tags are named after the directory
 (or `--name`). `--tags` and `--object-tags` are passed to `tw init` and
-need it. The templates are in [`templates/`](templates/):
+need it. The templates are in
+[`templates/`](https://github.com/rosskukulinski/tailworks/tree/master/js/packages/create-tailworks/templates):
 
 - `hello`: a Worker that returns its verified caller and does a private fetch.
 - `agent`: a Cloudflare Agents SDK `Agent` (state, `this.sql`, per-object node
@@ -66,6 +73,9 @@ need it. The templates are in [`templates/`](templates/):
   a `node:http` server with a Vercel Workflow (`"use workflow"`) behind
   `@tailworks/node`. Needs Node.js and `npm install` on the deploying machine; it is
   not deployable offline from the release.
+- `python`: a Python Worker (Pyodide, as on Cloudflare) with a Python
+  Durable Object; it answers with its verified caller. See
+  [docs/python.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/python.md).
 
 The verified SDK surface and its gaps are in
 [docs/COMPAT.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/COMPAT.md).

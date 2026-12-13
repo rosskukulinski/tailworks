@@ -16,6 +16,9 @@ tw dev --once          # smoke test: sends an MCP initialize to /mcp
 tw deploy
 ```
 
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
+
 The template hosts a Tailscale Service, `svc:<app>` (`tailworks.jsonc`
 `"service": true`), so the server keeps one name and address across
 redeploys and host moves. Connect a client to `http://<app>/mcp` (the
@@ -35,10 +38,11 @@ OAuth, see
   `budget(…).reserve(n)` for anything with a running total.
 - The tailnet policy decides who gets which tools. A grant to the
   Service carries the app capability for callers that dial
-  `http://<app>/`:
+  `http://<app>/`. Here the callers are the `SupportAgent`s of an app made
+  with `tw init agent --template agent`:
 
   ```jsonc
-  {"src": ["tag:tw-<app>-support-agent"], "dst": ["svc:<app>"], "ip": ["tcp:80"],
+  {"src": ["tag:tw-agent-support-agent"], "dst": ["svc:<app>"], "ip": ["tcp:80"],
    "app": {"example.com/cap/mcp": [{"tools": ["lookup_order", "refund"],
            "limits": {"refund": {"maxUsd": 50, "perDayUsd": 200}}}]}}
   ```

@@ -102,7 +102,9 @@ func (m *Mgmt) recordIntent(ctx context.Context, ai *auditIntent, extra map[stri
 			m.log.Warn("audit intent amend failed (base record kept)", "kind", ai.Rec.Kind, "object", ai.Rec.ObjectID, "err", err)
 		}
 	}
-	if _, err := m.store.DrainAuditIntent(ctx, ai.ID); err != nil {
+	appended, err := m.store.DrainAuditIntent(ctx, ai.ID)
+	sli.auditDrained(appended, err) // metrics_sli.go
+	if err != nil {
 		m.log.Warn("audit append deferred (kept in the outbox)", "kind", ai.Rec.Kind, "object", ai.Rec.ObjectID, "err", err)
 	}
 }
@@ -117,7 +119,9 @@ func (m *Mgmt) audit(ctx context.Context, r AuditRecord, detail map[string]any) 
 		m.log.Error("audit record lost: the store is unavailable", "kind", r.Kind, "object", r.ObjectID, "err", err)
 		return
 	}
-	if _, err := m.store.DrainAuditIntent(ctx, ai.ID); err != nil {
+	appended, err := m.store.DrainAuditIntent(ctx, ai.ID)
+	sli.auditDrained(appended, err) // metrics_sli.go
+	if err != nil {
 		m.log.Warn("audit append deferred (kept in the outbox)", "kind", r.Kind, "object", r.ObjectID, "err", err)
 	}
 }
@@ -128,11 +132,15 @@ func (m *Mgmt) drainAuditOutbox(ctx context.Context) {
 	ctx = withoutIntents(ctx)
 	ids, err := m.store.ListAuditIntents(ctx, m.now().Add(-3*time.Second).UnixMilli(), 1000)
 	if err != nil {
+		sli.auditDrained(false, err) // metrics_sli.go
 		m.log.Warn("audit outbox drain", "err", err)
 		return
 	}
+	sli.auditOutbox.Store(int64(len(ids))) // metrics_sli.go: tw.platform.audit.outbox
 	for _, id := range ids {
-		if _, err := m.store.DrainAuditIntent(ctx, id); err != nil {
+		appended, err := m.store.DrainAuditIntent(ctx, id)
+		sli.auditDrained(appended, err)
+		if err != nil {
 			m.log.Warn("audit outbox drain", "intent", id, "err", err)
 			return
 		}

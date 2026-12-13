@@ -8,7 +8,7 @@
   }
   // policy: grant callers of the Service the app cap (caps follow the
   // address the caller dialed, so they go on the svc: grant), e.g.
-  //   { "src": ["tag:tw-agent-support"], "dst": ["svc:mcp"], "ip": ["tcp:80"],
+  //   { "src": ["tag:tw-agent-support-agent"], "dst": ["svc:mcp"], "ip": ["tcp:80"],
   //     "app": { "example.com/cap/mcp": [{ "tools": ["lookup_order", "refund"],
   //              "limits": { "refund": { "maxUsd": 50, "perDayUsd": 200 } } }] } }
 }

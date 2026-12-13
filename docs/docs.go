@@ -97,12 +97,21 @@ func Read(name string) (string, bool) {
 // "docs/errors.md", "README.md#quick-start".
 func RepoPath(doc string) string { return path.Join("docs", doc) }
 
-var anchorStrip = regexp.MustCompile(`[^\p{L}\p{N} _-]`)
+var (
+	anchorStrip = regexp.MustCompile(`[^\p{L}\p{N} _-]`)
+	// anchorTag is an inline <a id="…"> or </a> in a heading, which GitHub
+	// doesn't render as text; anchorLink is a [text](url) whose url isn't text.
+	anchorTag  = regexp.MustCompile(`</?a\b[^>]*>`)
+	anchorLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+)
 
 // Anchor is GitHub's heading slug: lowercase, punctuation dropped, spaces
-// to hyphens.
+// to hyphens. Inline <a> tags and link targets aren't part of the slug.
+// A repeated slug in one file gets "-1", "-2" (see Sections).
 func Anchor(heading string) string {
-	s := strings.ToLower(strings.TrimSpace(heading))
+	s := anchorTag.ReplaceAllString(heading, "")
+	s = anchorLink.ReplaceAllString(s, "$1")
+	s = strings.ToLower(strings.TrimSpace(s))
 	s = anchorStrip.ReplaceAllString(s, "")
 	return strings.ReplaceAll(s, " ", "-")
 }

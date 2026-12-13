@@ -82,6 +82,21 @@ test-js:
 test-sdk: deps
 	$(GO) test -tags sdk -count=1 -v -timeout 10m ./e2e/sdk/...
 
+## fuzz: every Go fuzz target (func Fuzz* in a *_test.go) for FUZZ_TIME each (default 15s, about 10 min in
+## all) in strict mode (TW_FUZZ_STRICT=1), inputs and logs into fuzz-artifacts/, exit 1 on a crash (scripts/fuzz.sh,
+## #933). FUZZ='<name> ...' picks targets; FUZZ_SHARDS=n FUZZ_SHARD=i runs the i-th of n slices (nightly.yml:
+## 3 x 120s); FUZZ_RACE=1 adds -race. The harnesses are plain Go tests, so this needs no deps.
+.PHONY: fuzz
+fuzz:
+	sh scripts/fuzz.sh
+
+## fuzz-cover: per-function statement coverage of the package under test from a target's corpus: its seeds plus
+## what the engine grew under $(go env GOCACHE)/fuzz, which go test -run alone never replays (scripts/fuzz-cover.sh,
+## #935). FUZZ=<name> (default: every target); `make fuzz FUZZ=<name> FUZZ_TIME=60s` first grows the corpus.
+.PHONY: fuzz-cover
+fuzz-cover:
+	sh scripts/fuzz-cover.sh
+
 ## test-images: ADR-032 D3 on the developer machine: tw deploy's image builder for real (docker
 ## buildx, both arches, alias contexts from tailworks' registry) and the registry conformance run with
 ## crane (CRANE=<path>, default: crane on PATH; go install github.com/google/go-containerregistry/cmd/crane@v0.20.6), and
@@ -645,6 +660,21 @@ e2e-linux: $(if $(LINUX_RELEASE),,release)
 .PHONY: cli-docs
 cli-docs:
 	TW_UPDATE_CLI_DOCS=1 $(GO) test ./cmd/tw -run '^TestCLIReferenceUpToDate$$' -count=1
+
+## site: build the docs site (VitePress over docs/, README.md and the other
+## top-level docs; site/.vitepress/config.mts) into site/.vitepress/dist, and
+## fail on a dead link or anchor. Needs the npm registry the first time
+## (npm ci in site/), so it isn't part of lint-docs; CI's site job runs it.
+## The URL base is in site/base.mjs. `make site-dev` serves it with live reload.
+.PHONY: site
+site:
+	@[ -d site/node_modules ] || npm ci --prefix site --no-audit --no-fund
+	npm run --prefix site build
+
+.PHONY: site-dev
+site-dev:
+	@[ -d site/node_modules ] || npm ci --prefix site --no-audit --no-fund
+	npm run --prefix site dev
 
 ## api: regenerate everything derived from api/openapi.yaml (the /v1 source of truth):
 ## Go server interfaces + types + embedded spec (mgmt/api/v1), the Go client

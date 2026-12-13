@@ -21,6 +21,9 @@ curl http://127.0.0.1:8787/locks/nightly
 tw deploy
 ```
 
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
+
 ## What to change
 
 - Use it from your app: copy `src/client.ts` into the app that takes the

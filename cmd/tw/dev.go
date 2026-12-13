@@ -270,7 +270,7 @@ func cmdDev(args []string) error {
 		if route != "" && fmt.Sprint(res.Smoke["status"]) == "404" {
 			res.Smoke = devMCPInitialize(res.Serves)
 		}
-		emit(f, res, func() { fmt.Printf("tw dev · %s → %v\n", res.Serves, res.Smoke) })
+		emit(f, res, func() { fmt.Printf("tw dev · %s → %s\n", res.Serves, devSmokeText(res.Smoke)) })
 		return nil
 	}
 	devRefreshTypes(a, os.Stderr) // dev_types.go: before the snapshot, so its write is no edit

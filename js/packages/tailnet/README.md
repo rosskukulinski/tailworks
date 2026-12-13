@@ -4,6 +4,11 @@ The tailnet side of a [tailworks](https://github.com/rosskukulinski/tailworks)
 Worker or Durable Object: who is calling (verified over WireGuard), and
 egress from the workload's or the object's own tailnet node.
 
+It is a library for apps that tailworks runs: running one needs the `tw`
+CLI, on macOS 14+ on Apple silicon or Linux arm64/amd64 (see
+[docs/INSTALL.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/INSTALL.md)). `tw init` scaffolds an app that already depends
+on it.
+
 ```ts
 import { getCaller, tailnet, isTailnetError } from "@tailworks/tailnet";
 

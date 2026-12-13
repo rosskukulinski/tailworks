@@ -103,7 +103,7 @@ func printApproverGrants(a *app, res policyResult) {
 	}
 	fmt.Println()
 	if w, _ := approverWarning(a, res.Preflight, res.Checked); w != "" {
-		fmt.Printf("! approvers  no one can approve %s yet\n", strings.Join(res.Preflight.UnapprovedWorkflows, ", "))
+		fmt.Printf("! approvers  no one can approve %s yet\n", tsafe(strings.Join(res.Preflight.UnapprovedWorkflows, ", ")))
 	}
 	fmt.Printf("Optional: who may approve %s's Workflows. tailworks can't know who should, so tw policy --apply never writes these; fill in src:\n\n", a.Name)
 	for _, l := range strings.Split(res.ApproverGrants, "\n") {

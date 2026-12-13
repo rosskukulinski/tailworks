@@ -131,7 +131,7 @@ func TestDecideApprovalHostCodes(t *testing.T) {
 		st, hdr, b := decide(c.instance)
 		msg, _ := b["message"].(string)
 		if st != c.status || b["code"] != c.code || hdr.Get("Tw-Error") != c.code || c.message != "" && msg != c.message {
-			t.Errorf("%s: got %d %s (Tw-Error %q) %q, want %d %s %q", c.instance, st, b["code"], hdr.Get("Tw-Error"), msg, c.status, c.code, c.message)
+			t.Errorf("%s: got %d %q (Tw-Error %q) %q, want %d %s %q", c.instance, st, b["code"], hdr.Get("Tw-Error"), msg, c.status, c.code, c.message)
 		}
 		if c.code == "cap_missing" && (b["snippet"] != "{}" || b["missing"] == nil) {
 			t.Errorf("%s: the snippet and missing are not passed on: %v", c.instance, b)

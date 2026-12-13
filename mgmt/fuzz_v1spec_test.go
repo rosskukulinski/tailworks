@@ -121,13 +121,6 @@ func fuzzAddr(p int) string { return fmt.Sprintf("100.64.0.%d:1", p+1) }
 // accepted on an operation that lists neither them nor a default response.
 var fuzzGenericStatus = map[int]bool{400: true, 401: true, 403: true, 404: true, 405: true}
 
-// fuzzExpected5xx are 5xx answers that are not server bugs: mgmt proxies
-// logs, D1 queries and approval decisions to the workload's host, and the
-// fixture host has no push URL, so those calls fail as they would for a
-// host that is down. The spec's default response covers them; the
-// operations that proxy to a host list no 502 of their own (spec drift, listed in #1045).
-var fuzzExpected5xx = map[string]bool{"502 host_unavailable": true}
-
 func FuzzV1Spec(f *testing.F) {
 	env := newFuzzSpecEnv(f)
 	f.Cleanup(func() { env.summary(f) })
@@ -656,9 +649,10 @@ func (env *fuzzSpecEnv) run(t *testing.T, in fuzzInput) {
 		// The mux redirected a non-canonical path; no handler ran, and the
 		// body is Go's HTML. The request-side oracle still counts it below.
 	case status >= 500:
-		if fuzzExpected5xx[answer] {
-			t.Logf("spec gap (known): %s %s answered %s", op.method, target, answer)
-		} else if !listed {
+		// mgmt proxies logs, D1 queries and approval decisions to the
+		// workload's host, and the fixture host has no push URL, so those
+		// answer the 502 host_unavailable their operations list (#1045).
+		if !listed {
 			env.miss(t, op, in, "server-error", answer+": "+clipBytes(rb))
 		}
 	case status/100 == 2 || status/100 == 3:

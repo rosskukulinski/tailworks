@@ -471,7 +471,7 @@ is withheld. Verdicts: CONFIRMED = reproduced by a seed or a saved input.
   200 times the input; so `StandardJSON` refuses a document over 1 MiB or
   100k `[`/`{` bytes before parsing. mgmt's own hujson calls on bundle
   configs (`mgmt/bundle.go`, `placement_service.go`, `queues.go`,
-  `servicebind.go`) have no such bound yet.
+  `servicebind.go`) have no such bound yet (#1062).
 
 ### FZ-03 · Info · CONFIRMED · B9 — releasesig.Verify ignores bytes after the signature blob
 

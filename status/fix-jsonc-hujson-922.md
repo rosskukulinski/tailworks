@@ -105,8 +105,8 @@ projects of `e2e-compat`, 904 files) found none the new reader refuses.
   any size out of the 64 MiB bundle and `mgmt/bundle.go`,
   `placement_service.go`, `queues.go` and `servicebind.go` call
   `hujson.Standardize` on it directly. Not changed here (the issue is
-  hostd's parser); filed separately, with the fix being to call
-  `bundle.StandardJSON` from those sites.
+  hostd's parser); filed as #1062 (`security`, `agent-ready`), with the fix
+  being to call `bundle.StandardJSON` from those sites.
 
 ## Tests
 
@@ -146,4 +146,47 @@ macOS/arm64, `npm ci` + `make js-build` done (`make deps`).
   `wrangler.json`, `wrangler.jsonc` and `tailworks.jsonc` under the repo and
   `~/.cache/tailworks-compat` (the upstream projects `e2e-compat` runs):
   `904 config files, 0 refused`.
+- `make e2e-wrangler` (the table's suite for wrangler config parsing):
+
+      --- PASS: TestDevWrangler (10.84s)
+          --- PASS: TestDevWrangler/BuiltinEsbuild (1.47s)
+          --- PASS: TestDevWrangler/FromWranglerOut (0.93s)
+          --- PASS: TestDevWrangler/WranglerCLI (1.73s)
+      --- PASS: TestDevViteRedirect (6.65s)
+      PASS
+      ok  	github.com/rosskukulinski/tailworks/e2e/wrangler	17.744s
+
+- `make e2e-compat` (the credentials for tailnet 1 exist on this machine, so
+  it ran for real; 93 projects): `FAIL TestE2ECompat (580.40s)`, exit 2,
+  with 64 PASS, 4 XFAIL (the expected ones) and 25 FAIL. None of the 25 is
+  a config refusal: the log has no `hujson`, `jsonc:` or `line N, column M`
+  anywhere. 24 failed before their request left the machine, all with the
+  same local error from `tw deploy --dry-run` or `tw secret put`,
+
+      socks connect tcp 127.0.0.1:51776->100.118.235.7:80: dial tcp 127.0.0.1:51776: connect: can't assign requested address
+
+  (ephemeral-port exhaustion on the loopback SOCKS proxy the test's `tw`
+  uses to reach mgmt; 472 sockets in TIME_WAIT right after the run), and
+  `ag-mcp-worker-auth` failed on `the tailnet issued no HTTPS certificate
+  for tw-compat-5f4719-ag-mcp-worker-auth.tail7906d5.ts.net within 8m0s`
+  (tailnet-side). The 64 that passed deployed their real `wrangler.jsonc`
+  and `tailworks.jsonc` through hostd's new reader and answered their
+  probes. The 25 were rerun alone afterwards (`TW_COMPAT_ONLY=^(…)$ make
+  e2e-compat`):
+
+      --- FAIL: TestE2ECompat (540.43s)
+          --- FAIL: TestE2ECompat/projects (0.00s)
+              --- FAIL: TestE2ECompat/projects/ag-mcp-worker-auth (490.34s)
+      FAIL
+      FAIL	github.com/rosskukulinski/tailworks/e2e/compat	540.672s
+
+  `counts: map[FAIL:1 PASS:21 XFAIL:3]`: the 24 port-exhaustion failures all
+  pass (3 of them as their expected XFAIL), and `ag-mcp-worker-auth` fails
+  the same way as in the first run, after a successful deploy:
+
+      compat_test.go:327: FAIL: the tailnet issued no HTTPS certificate for tw-compat-fe3872-ag-mcp-worker-auth.tail7906d5.ts.net within 8m0s (certificate issuance for the tailnet, not the app; last handshake error: context deadline exceeded)
+
+  Over both runs: 93 projects, 85 PASS, 7 XFAIL (all expected), 1 FAIL on
+  tailnet-side certificate issuance (the same project was in the closed
+  nightly issue #614). No JSONC refusal in either run.
 - `make templates-typecheck`: not run, no template or binding changed.

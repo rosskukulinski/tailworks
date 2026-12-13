@@ -745,16 +745,19 @@ multi-host operator. With hosts added by `tw host add`:
   host's lease epochs.
 - **On each joined host** (`tw up --join`), `tw backup` holds that host's
   `hostd/`: the Durable Object storage and fs R2 bytes of the workloads
-  placed there, listed in its `backup.json`, and nothing of mgmt. Take it
-  on the same schedule as the mgmt machine's and keep the backups
-  together. `tw restore` doesn't take a joined host's backup yet (its
-  restore fence needs mgmt's store), so that backup goes back by hand,
-  with tailworks stopped on that host: `tw down`, move each
-  `~/.tailworks/hostd/tenants/<tenant>/workloads/<workload>/do` aside and
-  copy the backup's `hostd/tenants/<tenant>/workloads/<workload>/do` in its
-  place (and `hostd/r2` for fs R2 bytes), then `tw up`. The host's copies
-  of KV and D1 stores catch up from mgmt's journal on their next sync, so
-  only the tenant's own Durable Objects go back to the backup's state.
+  placed there, listed in its `backup.json`, and `tw.json`, but nothing of
+  mgmt (`"store": "none"`; `--hostd=false` is refused there, since it
+  would copy nothing). Take it on the same schedule as the mgmt machine's
+  and keep the backups together. `tw restore` takes it back on that host,
+  with tailworks stopped there (`tw down`, `tw restore <backup> --yes`,
+  `tw up`): it moves the DO storage and R2 blobs it replaces into
+  `~/.tailworks/backups/<time>-before-restore`, puts the backup's in their
+  place, and leaves `tw.json` and the host's node state as they are. It
+  runs no restore fence: the leases are in mgmt's store, which didn't go
+  back. The host's copies of KV and D1 stores catch up from mgmt's journal
+  on their next sync, so only the tenant's own Durable Objects go back to
+  the backup's state. `tw restore` refuses a control-plane backup on a
+  joined host, and a joined host's backup on the mgmt machine.
 - **With a DO bucket**, the Durable Objects of process-tier workloads, and
   their KV, D1 and R2 indexes, are in the bucket on every host; a host's
   local copy is a cache that may be behind it. Back up the bucket

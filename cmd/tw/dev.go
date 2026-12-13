@@ -67,7 +67,7 @@ func cmdDev(args []string) error {
 	workerdFlag := f.String("workerd", "", "workerd binary (default: $TW_WORKERD, the install's, or PATH)")
 	verbose := f.Bool("v", false, "hostd logs to stderr")
 	testScheduled := f.Bool("test-scheduled", false, "serve /__scheduled?cron=<expr>[&time=<ms>] on the local port: run a cron trigger's scheduled() now")
-	inspectorPort := f.Int("inspector-port", 0, "serve workerd's V8 inspector on 127.0.0.1:<port> for Chrome DevTools or VS Code; any local web page can attach while it runs, so pass it only while you debug (docs/dev-debugging.md)")
+	inspectorPort := f.Int("inspector-port", 0, "serve workerd's V8 inspector on 127.0.0.1:<port> for Chrome DevTools or VS Code, 0 picks a free port; any local web page can attach while it runs, so pass it only while you debug (docs/dev-debugging.md)")
 	consolePort := f.Int("console-port", 0, "serve the read-only data console (KV keys, D1 rows) on 127.0.0.1:<port>; 0 picks a free port, -1 turns it off (devconsole.go)")
 	var callers callerFlags
 	f.Var(&callers, "caller", "an extra identity: its own dev node (tagged with =tag:a,tag:b) and local URL, listed in the result (repeatable; black-box tests of who may call what: docs/testing.md)")
@@ -82,6 +82,11 @@ func cmdDev(args []string) error {
 	pos, err := f.parse(args)
 	if err != nil {
 		return err
+	}
+	// --inspector-port 0 picks a free port, as --port 0 does; without the
+	// flag there is no inspector, which is -1 from here on.
+	if !flagGiven(f.FlagSet, "inspector-port") {
+		*inspectorPort = -1
 	}
 	dir := "."
 	if len(pos) > 0 {
@@ -154,7 +159,7 @@ func cmdDev(args []string) error {
 		// The local control issues no certificates (tailnethttps.go).
 		TailnetHTTPSOff: true,
 		// --inspector-port: each workerd gets an inspector (hostd/inspector.go).
-		WorkerdInspector: *inspectorPort > 0,
+		WorkerdInspector: *inspectorPort >= 0,
 		// Python Workers: the per-user Pyodide cache, fetched once (python.go).
 		PyodideDir: devPyodideDir()})
 	if err != nil {

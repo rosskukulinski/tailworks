@@ -69,9 +69,30 @@ func TestContainerFenceInheritance(t *testing.T) {
 		}
 		return hostd.ContainerStatus{}
 	}
+	// Before the partition, the stall fence (stallfence.go) can already
+	// refuse the fenced workload's requests: a loaded runner that goes
+	// FenceAfter without a successful heartbeat gets upstream_unavailable,
+	// as designed, until the next heartbeat succeeds (#1079). A refused
+	// request never reaches the object, so setup retries it. FenceAfter
+	// stays 1 s, because what this test measures is the timing after the
+	// partition.
+	setup := func(ip, path string, q ...string) map[string]any {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for n := 0; ; n++ {
+			r := call(ip, path, q...)
+			if r["code"] != "upstream_unavailable" || time.Now().After(deadline) {
+				if n > 0 {
+					t.Logf("setup %s %s: upstream_unavailable %d times before the partition (stall fence)", ip, path, n)
+				}
+				return r
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 	for _, ip := range []string{wF.IP, wN.IP} {
-		call(ip, "/f/a/start")
-		if r := call(ip, "/f/a/exec", "argv", `["true"]`); r["exitCode"] != float64(0) {
+		setup(ip, "/f/a/start")
+		if r := setup(ip, "/f/a/exec", "argv", `["true"]`); r["exitCode"] != float64(0) {
 			t.Fatalf("exec: %v", r)
 		}
 	}

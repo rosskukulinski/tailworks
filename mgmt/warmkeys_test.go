@@ -385,8 +385,15 @@ func TestWarmKeyExpiry(t *testing.T) {
 
 // TestWarmKeyRefillRespectsThrottle: refills spend the tenant's shared
 // registration budget (ADR-017) and never get ahead of it. At 10/min
-// (burst 1), the deploy's seed refill takes the one token; after a take,
-// the next refill waits for a token (~6 s), not a moment less.
+// (burst 1), the deploy's seed refill takes the one token; the object takes
+// that warm key (no token needed), and the next refill waits for a token
+// (~6 s), not a moment less.
+//
+// Every check is on what happened, not on how long the test's own steps
+// took (#956): which key the credential released, and when each key create
+// reached the API. A loaded runner stretches the pooled path past any fixed
+// budget (once 3 s), and a slow credential then ran the old "no second key
+// within ~3 s" check after the next token was legitimately due.
 func TestWarmKeyRefillRespectsThrottle(t *testing.T) {
 	t.Parallel()
 	e := newPoolEnv(t, 10, nil)
@@ -395,11 +402,7 @@ func TestWarmKeyRefillRespectsThrottle(t *testing.T) {
 		PoolName([]string{"tag:tw-agent-support-sub"}, false): "LookupAgent",
 		PoolName([]string{"tag:crm"}, false):                  "Rogue",
 	}
-	// seeded: when the seed key was first seen. Its CreateKey spent the one
-	// token just before, so the next token is due ~6 s after it (#137: timing
-	// from the take instead failed under load, when the take came > 2 s later).
 	var pool string
-	var seeded time.Time
 	for dl := time.Now().Add(5 * time.Second); pool == ""; time.Sleep(20 * time.Millisecond) {
 		st, _ := e.m.WarmKeyStats(context.Background())
 		for k := range st {
@@ -407,39 +410,45 @@ func TestWarmKeyRefillRespectsThrottle(t *testing.T) {
 				pool = p
 			}
 		}
-		seeded = time.Now()
 		if time.Now().After(dl) {
 			t.Fatal("no warm key after 5 s")
 		}
 	}
-	time.Sleep(time.Second) // three pools want a key; the burst allows one
-	count := func() int {
+	created := func() []time.Time {
 		e.ts.mu.Lock()
 		defer e.ts.mu.Unlock()
-		return len(e.ts.keys)
+		return slices.Clone(e.ts.keyCreatedAt)
 	}
-	if n := count(); n != 1 {
-		t.Fatalf("%d keys minted with a burst of 1, want 1", n)
+	// Three pools want a key; the burst allows one. The next token is due
+	// ~6 s after the seed's, so a second key in the first ~1 s is a burst
+	// violation however slow the runner is.
+	time.Sleep(time.Second)
+	if c := created(); len(c) != 1 {
+		t.Fatalf("%d keys minted with a burst of 1, want 1", len(c))
 	}
+	e.ts.mu.Lock()
+	seedSecret := e.ts.secrets["k1"]
+	e.ts.mu.Unlock()
 	var o CreateObjectResponse
 	e.h1.ok("POST", "/v1/objects", map[string]any{"tenantID": e.tenant, "namespace": classOf[pool], "objectName": "alice"}, &o)
 	var cred Credential
 	t0 := time.Now()
 	e.h1.ok("POST", "/v1/objects/"+o.ObjectID+"/credentials?epoch=1&wait=10", nil, &cred)
-	if d := time.Since(t0); d > 2*time.Second {
-		t.Fatalf("the warm key was not used: credential after %v", d)
-	}
-	time.Sleep(2 * time.Second)
-	if n := count(); n != 1 {
-		t.Fatalf("%d keys minted within ~3 s at 10/min (burst 1)", n)
+	took := time.Since(t0)
+	// The warm key, not a fresh mint: a fresh mint would be a second key
+	// create at the API, waiting on the throttle.
+	if seedSecret == "" || cred.AuthKey != seedSecret {
+		t.Fatalf("the warm key was not used: credential after %v is not the seed key k1 (%d keys created)", took, len(created()))
 	}
 	// One token per 6 s: the next key comes, but only then.
-	for dl := time.Now().Add(10 * time.Second); count() < 2; time.Sleep(50 * time.Millisecond) {
+	for dl := time.Now().Add(12 * time.Second); len(created()) < 2; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(dl) {
-			t.Fatal("no refill within 10 s at 10/min")
+			t.Fatal("no refill within 12 s at 10/min")
 		}
 	}
-	if d := time.Since(seeded); d < 4*time.Second {
-		t.Fatalf("refill %v after the seed mint, faster than the 10/min budget allows", d)
+	c := created()
+	if gap := c[1].Sub(c[0]); gap < 4*time.Second {
+		t.Fatalf("refill reached the API %v after the seed key, faster than the 10/min budget allows", gap)
 	}
+	t.Logf("warm credential in %v; refill %v after the seed key", took.Round(time.Millisecond), c[1].Sub(c[0]).Round(time.Millisecond))
 }

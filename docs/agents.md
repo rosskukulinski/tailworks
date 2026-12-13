@@ -91,7 +91,7 @@ upgrading tailworks to update the skills; when nothing changed it does nothing.
 - **The MCP server enforces it.** Over MCP, `kill`, `undeploy` and
   `deploy` exist for an agent only if a `github.com/rosskukulinski/tailworks/cap/mcp` grant (or the
   operator's `tw mcp --allow`) names them. See
-  [tailworks' MCP server](#tws-mcp-server).
+  [tailworks' MCP server](#tailworks-mcp-server).
 - **Destructive commands need your go-ahead.** `tw kill`, `tw undeploy`,
   `tw down` and `tw secret rm` act immediately and have no undo. The
   commands that delete data or a tenant's resources (`tw d1 rm`,

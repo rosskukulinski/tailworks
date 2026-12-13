@@ -44,8 +44,8 @@ const (
 	DefaultMaxContainerVCPU       = 8.0
 	DefaultMaxLive                = 64
 	DefaultMaxDepth               = 3
-	NamespaceLeaseTTL             = 45 * time.Second // > hostd's FenceAfter (30 s) + margin (ADR-028 §3)
-	HostLeaseTTL                  = 10 * time.Second
+	NamespaceLeaseTTL             = 45 * time.Second // ≥ hostd.MaxFenceAfter + FenceMargin, > HostLeaseTTL (ADR-028 §3; TestTimingRelations)
+	HostLeaseTTL                  = 10 * time.Second // ≥ 3 × hostd.DefaultHeartbeat, < NamespaceLeaseTTL (TestTimingRelations)
 	KeyExpiry                     = 5 * time.Minute
 )
 

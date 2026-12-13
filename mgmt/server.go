@@ -109,6 +109,10 @@ type Server struct {
 	// Hosts are the Host header values TailnetHandler admits (the
 	// DNS-rebinding guard, hostguard.go); nil admits any.
 	Hosts *HostAllowlist
+
+	// specValidationOff skips the request validator (validate_requests.go)
+	// so the benchmarks can measure its cost; nothing else sets it.
+	specValidationOff bool
 }
 
 // SelfInfo is mgmt's own identity, reported to callers so `tw link` can

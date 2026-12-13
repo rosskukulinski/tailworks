@@ -268,6 +268,9 @@ func (s *Server) mcpHandler(api http.Handler) http.Handler {
 			writeErr(w, r, errf(405, "bad_request", "POST JSON-RPC to %s (stateless Streamable HTTP; no server stream)", MCPPath))
 			return
 		}
+		if !s.validateSpec(w, r, http.MethodPost+" "+MCPPath) { // validate_requests.go: the body is a JSON object
+			return
+		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 		if err != nil {
 			writeRPC(w, nil, nil, &rpcError{-32700, "can't read the body"})

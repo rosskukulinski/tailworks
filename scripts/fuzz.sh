@@ -47,7 +47,6 @@ export GOTOOLCHAIN=local
 
 # <pkg> <Fuzz> <issue> <why>, one per line.
 SKIP='
-mgmt FuzzV1Spec #1045 the spec differential fails on committed seeds: spec-invalid requests mgmt accepts (the #970 measurement)
 '
 
 FUZZ_TIME=${FUZZ_TIME:-15s}

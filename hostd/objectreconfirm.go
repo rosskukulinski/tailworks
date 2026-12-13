@@ -62,6 +62,7 @@ func (h *Host) reconfirm(ctx context.Context, c *createCall, key string, w *work
 	if err != nil && reconfirmFallsBack(err) {
 		h.log.Warn("mgmt unreachable to re-confirm an object; restarting it from local state", "object", old.ID, "err", err)
 		o, err = old, nil
+		h.endLinger(old.TenantID, old.NetdID) // lingerend.go (#1111): a fenced node may still linger
 		h.mu.Lock()
 		if h.byKey[key] == old && !old.live && !old.terminal() && w.isActive() {
 			h.startNodeLocked(old)
@@ -96,7 +97,11 @@ func reconfirmFallsBack(err error) bool {
 }
 
 // dropStaleObject forgets a local object mgmt no longer has and removes its
-// node (and saved state): the identity has a new object now.
+// node (and saved state): the identity has a new object now. A live node
+// whose flows the kill resets lingers, as a fenced one does (fenceLinger,
+// #1101), so a caller whose RST was lost is reset by its next segment. The
+// new object came with another object ID from mgmt, so its node has
+// another ID and state dir, which the linger can't touch.
 func (h *Host) dropStaleObject(old *object) {
 	h.mu.Lock()
 	if h.objects[old.ID] == old {
@@ -116,7 +121,7 @@ func (h *Host) dropStaleObject(old *object) {
 		return
 	}
 	if live {
-		if _, err := t.reg.Kill(context.Background(), old.NetdID, netd.KillOptions{Reason: "object purged by mgmt", SkipDelete: true}); err != nil && !errors.Is(err, netd.ErrNotFound) {
+		if _, err := t.reg.Kill(context.Background(), old.NetdID, netd.KillOptions{Reason: "object purged by mgmt", SkipDelete: true, Linger: fenceLinger}); err != nil && !errors.Is(err, netd.ErrNotFound) {
 			h.log.Warn("stale object node kill failed", "object", old.ID, "err", err)
 		}
 		return

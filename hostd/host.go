@@ -413,8 +413,8 @@ type Host struct {
 
 // DefaultFenceAfter rides out typical mgmt restarts and database failovers;
 // MaxFenceAfter keeps it below mgmt's 45 s namespace lease with a 5 s margin
-// for heartbeat RTT and clock-rate drift (ADR-028 §3; checked against
-// mgmt.NamespaceLeaseTTL in hostd's tests).
+// for heartbeat RTT and clock-rate drift (ADR-028 §3; mgmt.FenceMargin,
+// checked in mgmt's TestTimingRelations).
 const (
 	DefaultFenceAfter = 30 * time.Second
 	MaxFenceAfter     = 40 * time.Second

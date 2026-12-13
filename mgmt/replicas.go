@@ -22,7 +22,8 @@ type Replica struct {
 }
 
 // ReplicaLiveTTL: a replica not seen for this long is treated as gone. It is
-// refreshed at Start and every reaper tick, so keep ReapInterval well below.
+// refreshed at Start and every reaper tick, so it must stay above
+// 2 × DefaultReapInterval (TestTimingRelations).
 const ReplicaLiveTTL = 30 * time.Second
 
 // LoadOrCreateReplicaID returns the stable replica ID kept in path, creating

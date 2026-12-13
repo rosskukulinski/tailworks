@@ -45,6 +45,8 @@ type dbClock struct {
 	done     chan struct{}
 }
 
+// dbClockSyncEvery is the sample period; it must stay below MaxClockSyncAge
+// (TestTimingRelations).
 const dbClockSyncEvery = 5 * time.Second
 
 func newDBClock(sample func(ctx context.Context) (time.Time, error)) *dbClock {
@@ -113,7 +115,8 @@ func (localClock) Now() time.Time { return time.Now() }
 
 // Skew thresholds for GET /v1/status (ADR-028 §2): beyond these the replica
 // reports ok=false and logs a warning. Ownership decisions use the store
-// clock regardless, so nothing is refused.
+// clock regardless, so nothing is refused. MaxClockSyncAge must stay above
+// dbClockSyncEvery (TestTimingRelations).
 const (
 	MaxClockOffset  = 2 * time.Second
 	MaxClockSyncAge = 30 * time.Second

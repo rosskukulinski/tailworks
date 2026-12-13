@@ -1,4 +1,4 @@
-Last update: 2026-12-12 21:10 PT. Fixes for #1031 (FZ-13) and #1032 (FZ-14) from the #951 public-ingress property test; the harness's two known-gap gates are now outright failures. Based on #1034 (`fuzz-public-ingress`).
+Last update: 2026-12-12 21:10 PT. Fixes for #1031 (FZ-13) and #1032 (FZ-14) from the #951 public-ingress property test (PR #1047); the harness's two known-gap gates are now outright failures. Based on #1034 (`fuzz-public-ingress`).
 
 ## What changed
 
@@ -30,7 +30,7 @@ Last update: 2026-12-12 21:10 PT. Fixes for #1031 (FZ-13) and #1032 (FZ-14) from
   say the two findings are fixed.
 - `security/LEDGER.md`: rows `H-conn-token-stamped` and `H-upgrade-decision`
   are **fixed**; `security/audit-2026-12/fuzzing.md` §4: FZ-13 and FZ-14
-  say fixed (both edited once the PR number was known).
+  say fixed in #1047 (both edited once the PR number was known).
 - `changes/fix-public-ingress-headers.md` (kind `security`, `upgrade: []`).
 
 ## Commands run

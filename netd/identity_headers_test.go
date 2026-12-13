@@ -13,10 +13,20 @@ func TestStripIdentityHeadersPrefixes(t *testing.T) {
 		"x-tw-caller", "X-Tw-Caller", "x-tw-host", "x-tw-as", "x-tw-exec",
 		"Tw-Actor", "Tw-Error", "Tw-MCP-Tools", "tw-anything",
 		"cf-connecting-ip", "x-forwarded-for", "tailscale-user-login", "tailnet-assertion",
+		// Underscore spellings of every family (FZ-07).
+		"X_TW_CF",
+		"Tailscale_User_Login",
+		"X_Forwarded_For",
+		"CF_Connecting_IP",
+		"Tailnet_Assertion",
+		"X_Real_IP",
+		"True_Client_IP",
+		"Proxy_Authorization",
 	}
 	kept := []string{
 		"twilio-signature", "X-Twilio-Signature", "x-twitter-token", "twitch-id", "tweak",
 		"content-type", "authorization", "x-request-id",
+		"twilio_signature", "x_request_id",
 	}
 	h := http.Header{}
 	for _, k := range append(append([]string{}, spoofed...), kept...) {

@@ -13,13 +13,13 @@
 #
 # A second pass checks the files behind a build tag, which the first never
 # sees: the e2e suites' (e2emultimgmt, …) and the test hooks' (twtestpanic,
-# …). Its tags are every name in a //go:build line that isn't a GOOS, a
-# GOARCH or one of Go's own (unix, cgo, go1.N, …), so a new tag needs no
-# list. It checks only the packages that have a tagged file, with all the
-# tags set at once: one more run, not one per tag. That needs the tagged
-# files to build together, which they do while no two tags choose between
-# two versions of the same code. A file behind a negated tag (!twtestpanic)
-# is checked by the first pass.
+# …). The tags, and the packages that have such files, come from
+# scripts/buildtags.sh, so a new tag needs no list. Only those packages are
+# checked, with all the tags set at once: one more run, not one per tag.
+# That needs the tagged files to build together, which they do while no two
+# tags choose between two versions of the same code. A file behind a
+# negated tag (!twtestpanic) is checked by the first pass. (scripts/vet.sh
+# vets each package's sets of tags separately.)
 set -eu
 sc=$1
 GO=${GO:-go}
@@ -53,26 +53,14 @@ for os in linux darwin; do
 done
 check
 
-# The tagged pass. One "<package> <tag>" line per tag a //go:build names.
-mod=$($GO list -m)
-gotags=$({ $GO tool dist list | tr / '\n'; echo unix cgo gc gccgo ignore; } | sort -u | tr '\n' ' ')
-git ls-files -co --exclude-standard '*.go' | xargs grep -H '^//go:build' |
-	awk -F'//go:build' -v mod="$mod" -v gotags="$gotags" '
-	BEGIN { n = split(gotags, t, " "); for (i = 1; i <= n; i++) skip[t[i]] = 1 }
-	{
-		dir = $1
-		pkg = sub(/\/[^\/]*:$/, "", dir) ? mod "/" dir : mod
-		n = split($2, t, "[^A-Za-z0-9_.]+")
-		for (i = 1; i <= n; i++)
-			if (t[i] != "" && !(t[i] in skip) && t[i] !~ /^go(1\.[0-9]+$|experiment\.)/)
-				print pkg, t[i]
-	}' >"$tmp/tagged"
-if [ -s "$tmp/tagged" ]; then
-	tags=$(cut -d' ' -f2 "$tmp/tagged" | sort -u | paste -sd, -)
-	cut -d' ' -f1 "$tmp/tagged" | sort -u >"$tmp/pkgs"
+# The tagged pass: every tag and every package scripts/buildtags.sh lists.
+GO=$GO sh "$(dirname "$0")/buildtags.sh" >"$tmp/sets"
+if [ -s "$tmp/sets" ]; then
+	tags=$(cut -d' ' -f2 "$tmp/sets" | tr , '\n' | sort -u | paste -sd, -)
+	pkgs=$(cut -d' ' -f1 "$tmp/sets" | sort -u)
 	for os in linux darwin; do
-		GOOS=$os CGO_ENABLED=0 $GO list -tags "$tags" ./... >"$tmp/all"
-		grep -Fx -f "$tmp/pkgs" "$tmp/all" | grep -v '/cmd/tw-vz$' | sort >"$tmp/$os"
+		GOOS=$os CGO_ENABLED=0 $GO list -e -tags "$tags" -f '{{if or .GoFiles .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $pkgs |
+			grep -v '/cmd/tw-vz$' | sort >"$tmp/$os"
 	done
 	check "$tags"
 fi

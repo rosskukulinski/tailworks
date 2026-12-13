@@ -32,7 +32,9 @@ import (
 // Either way the state it replaces is kept first, in
 // <state>/backups/<time>-before-rollback.
 
-const upgradeRollbackHealthTimeout = 3 * time.Minute
+// upgradeRollbackHealthTimeout bounds the previous release's health check
+// (a var: tests shorten it).
+var upgradeRollbackHealthTimeout = 3 * time.Minute
 
 // upgradeRollbackResult is `tw upgrade rollback --json`.
 type upgradeRollbackResult struct {
@@ -212,11 +214,11 @@ func cmdUpgradeRollback(args []string) error {
 	if wasService || wasRunning {
 		if err := startTw(s, prefix, wasService, wasRunning); err != nil {
 			return fail("upgrade_failed", "rolled back to tw "+prev+", but it didn't start: "+err.Error()).
-				withFix("tw logs --component mgmt   and   tw doctor", "the state before the rollback: "+res.SafetyBackup)
+				withFix(upgradeLogsHint(s)+"   and   tw doctor", "the state before the rollback: "+res.SafetyBackup) // upgrade_joined.go
 		}
 		if err := waitHealthy(s, prev, upgradeRollbackHealthTimeout, prior); err != nil {
 			return fail("upgrade_failed", fmt.Sprintf("rolled back to tw %s, but it did not become healthy (%v)", prev, err)).
-				withFix("tw logs --component mgmt   and   tw doctor", "the state before the rollback: "+res.SafetyBackup)
+				withFix(upgradeLogsHint(s)+"   and   tw doctor", "the state before the rollback: "+res.SafetyBackup)
 		}
 		res.Health = "ok"
 	}

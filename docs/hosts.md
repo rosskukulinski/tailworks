@@ -45,7 +45,8 @@ same host back. As on the first machine, `tw up` installs the login
 service (`--service`). On the joined host, `tw status` and `tw doctor` show
 it as a host joined to mgmt with the host agent's health, `tw logs
 --component hostd` reads its log, `tw down` stops it and `tw upgrade`
-upgrades the install. A fleet upgrade run (`tw upgrade fleet`,
+upgrades the install (its backup and rollback there are `tw.json`'s, with
+no store: [upgrading.md](upgrading.md#a-tw-up-machine)). A fleet upgrade run (`tw upgrade fleet`,
 [upgrading.md](upgrading.md#a-fleet-tw-mgmt-replicas-and-remote-hosts))
 upgrades it too: from a release tarball (install.sh), the supervisor starts
 the host agent with `-self-upgrade`, and once the run has installed the

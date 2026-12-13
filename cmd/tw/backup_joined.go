@@ -50,12 +50,17 @@ func custodyOfState(s *state) string {
 // control plane. Nothing of mgmt exists here, so no mgmt/ is written and
 // the store is neither copied nor checked.
 func backupJoined(ctx context.Context, s *state, dst string) (*hostdBackup, error) {
-	return backupHostd(ctx, s, dst, func() error {
-		if err := os.MkdirAll(dst, 0o700); err != nil {
-			return err
-		}
-		return copyTree(filepath.Join(s.Dir, "tw.json"), filepath.Join(dst, "tw.json"))
-	})
+	return backupHostd(ctx, s, dst, func() error { return backupJoinedConfig(s, dst) })
+}
+
+// backupJoinedConfig copies a joined host's tw.json into dst, all its
+// backup holds besides hostd/: tw backup's (backupJoined), and tw
+// upgrade's before it installs (upgradeBackupJoined), which has no hostd/.
+func backupJoinedConfig(s *state, dst string) error {
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		return err
+	}
+	return copyTree(filepath.Join(s.Dir, "tw.json"), filepath.Join(dst, "tw.json"))
 }
 
 // joinedNotIncluded is what a joined host's backup leaves to the mgmt

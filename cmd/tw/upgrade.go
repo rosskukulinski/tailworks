@@ -478,8 +478,7 @@ func homelabUpgrade(f *flags, s *state, want, from, prefixFlag string, planOnly,
 		}
 	}
 	// 1. Back up the store with custody (they are only valid together).
-	dsn, _ := s.Cfg.storeDSN(s.Dir) // up_store.go
-	before, _ := mgmt.CheckSchema(ctx, dsn)
+	before := upgradeSchema(ctx, s) // upgrade_joined.go: none on a joined host
 	backup, err := backupMgmt(ctx, s, cur)
 	if err != nil {
 		return fail("upgrade_failed", "backup: "+err.Error())
@@ -542,7 +541,7 @@ func homelabUpgrade(f *flags, s *state, want, from, prefixFlag string, planOnly,
 		return nil
 	}
 	res.Health = err.Error()
-	after, _ := mgmt.CheckSchema(ctx, dsn)
+	after := upgradeSchema(ctx, s)
 	contracted := after.MinBinary != "" && after.MinBinary != before.MinBinary
 	if noRollback || contracted {
 		why := "--no-rollback"
@@ -550,21 +549,21 @@ func homelabUpgrade(f *flags, s *state, want, from, prefixFlag string, planOnly,
 			why = "a contract migration ran (the old tailworks can't open the store)"
 		}
 		return fail("upgrade_failed", fmt.Sprintf("tw %s did not become healthy (%v); not rolled back: %s", meta.Version, err, why)).
-			withFix("tw logs --component mgmt   and   tw doctor",
-				"to go back: tw upgrade rollback "+backup+" --yes   (puts tw "+cur+" and the store from before the upgrade back)")
+			withFix(upgradeLogsHint(s)+"   and   tw doctor", // upgrade_joined.go: hostd's on a joined host
+				"to go back: tw upgrade rollback "+backup+" --yes   (puts tw "+cur+" and the "+upgradeBackupHolds(s)+" from before the upgrade back)")
 	}
 	say("! tw %s did not become healthy (%v): rolling back to %s", meta.Version, err, cur)
 	if rerr := rollback(ctx, s, prefix, backup, wasService, wasRunning); rerr != nil {
 		return fail("upgrade_failed", fmt.Sprintf("health check failed (%v) and the rollback failed too: %v", err, rerr)).
 			withFix("if "+filepath.Join(prefix, "VERSION")+" still says "+meta.Version+": tw upgrade rollback "+backup+" --yes",
-				"if it says "+cur+" (the release went back, the store didn't): tw down; tw restore "+backup+" --yes; tw up")
+				upgradeHalfRolledBack(s, cur, backup)) // upgrade_joined.go
 	}
 	res.RolledBack = true
 	if *f.json {
 		emit(f, res, func() {})
 	}
-	return fail("upgrade_failed", fmt.Sprintf("tw %s did not become healthy (%v); rolled back to %s, store restored from %s", meta.Version, err, cur, backup)).
-		withFix("tw logs --component mgmt   (why the new release failed)")
+	return fail("upgrade_failed", fmt.Sprintf("tw %s did not become healthy (%v); rolled back to %s, %s restored from %s", meta.Version, err, cur, upgradeBackupHolds(s), backup)).
+		withFix(upgradeLogsHint(s) + "   (why the new release failed)")
 }
 
 // installPrefixOf is the install.sh prefix this tailworks binary runs from, or
@@ -643,6 +642,9 @@ func localPlanFor(cur string, meta releaseMeta, rel, source string, s *state) lo
 		"install tw " + meta.Version + " (the current release is kept as bin.prev / share.prev)",
 		"start tailworks and wait until it is healthy",
 		"if it isn't: roll back to " + cur + " and restore the store (unless a contract migration ran)",
+	}
+	if s.Cfg.joined() {
+		upgradePlanJoined(&p, s, cur) // upgrade_joined.go: tw.json, no store to back up, migrate or restore
 	}
 	if inst, _ := serviceOf(s); !inst && !s.supervisorAlive() {
 		// No health check then, so nothing is rolled back (homelabUpgrade).
@@ -834,6 +836,9 @@ func backupMgmt(ctx context.Context, s *state, cur string) (string, error) {
 
 // backupMgmtTo is backupMgmt into dst (tw backup --out).
 func backupMgmtTo(ctx context.Context, s *state, dst string) (string, error) {
+	if s.Cfg.joined() {
+		return upgradeBackupJoined(s, dst) // upgrade_joined.go: tw.json, no mgmt/
+	}
 	if err := os.MkdirAll(filepath.Join(dst, "mgmt"), 0o700); err != nil {
 		return "", err
 	}
@@ -1028,7 +1033,11 @@ func versionsAt(vs mgmt.VersionStatus, want string) string {
 
 func rollback(ctx context.Context, s *state, prefix, backup string, service, running bool) error {
 	_ = stopTw(s, prefix, service, running)
-	if err := restoreMgmt(s, backup); err != nil {
+	restore := restoreMgmt
+	if s.Cfg.joined() {
+		restore = rollbackRestoreJoined // upgrade_joined.go: tw.json, nothing of mgmt
+	}
+	if err := restore(s, backup); err != nil {
 		return fmt.Errorf("restore %s: %w", backup, err)
 	}
 	if out, err := exec.CommandContext(ctx, "sh", filepath.Join(prefix, "install.sh"), "--prefix", prefix, "--rollback", "--force").CombinedOutput(); err != nil {
@@ -1036,8 +1045,9 @@ func rollback(ctx context.Context, s *state, prefix, backup string, service, run
 	}
 	// The store went back in time: no lease epoch may be reused. Done here,
 	// not by the restored release's tw-mgmt (an older one has no
-	// restore-fence), and without migrating the restored store.
-	if db := filepath.Join(s.Dir, "mgmt", "mgmt.db"); fileExists(db) {
+	// restore-fence), and without migrating the restored store. A joined
+	// host has none, whatever an older tw left in <state>/mgmt (#1098).
+	if db := filepath.Join(s.Dir, "mgmt", "mgmt.db"); fileExists(db) && !s.Cfg.joined() {
 		if _, err := mgmt.RestoreFenceDSN(ctx, db); err != nil {
 			return fmt.Errorf("restore fence: %w", err)
 		}

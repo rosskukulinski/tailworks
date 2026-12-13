@@ -263,7 +263,8 @@ tw expose release <name>    # give one up, once nothing serves it
 
 - **`off`:** closes the Funnel listener and resets in-flight public
   connections. The node stays joined, so its certificate stays warm.
-  Measured on a real tailnet, see STATUS.md.
+  `make e2e-public` checks on a real tailnet that an in-flight public
+  stream is cut.
 - **Removing `"public"` from `tailworks.jsonc` and redeploying** deletes the
   public node.
 

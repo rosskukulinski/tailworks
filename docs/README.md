@@ -2,11 +2,15 @@
 
 Every tailworks doc, by who you are and by what you need. The guides in this
 directory ship in the CLI: `tw docs ls`, `tw docs search <words>`,
-`tw docs show <doc>[#<anchor>]`. The API contract (`contracts/`) and the
-design records (`design/`) don't; read them here on GitHub.
+`tw docs show <doc>[#<anchor>]`; `tw docs show quick-start` prints the quick
+start and `tw docs show README` the repository README. The API contract
+(`contracts/`) and the design records (`design/`) don't; read them here on
+GitHub.
 
 ## Start here by role
 
+- **You have questions first.** The [FAQ](faq.md): the twenty questions
+  newcomers ask, with short answers and links to the detail.
 - **You write Cloudflare Workers.** Run the app locally first, with no
   tailnet: [Try it without a tailnet](dev-debugging.md#try-it-without-a-tailnet).
   Then the [quick start](../README.md#quick-start).
@@ -70,6 +74,7 @@ design records (`design/`) don't; read them here on GitHub.
 - Use KV, R2, D1: [kv.md](kv.md), [r2.md](r2.md), [d1.md](d1.md)
 - Send and consume messages: [queues.md](queues.md)
 - Run code on a schedule: [cron-triggers.md](cron-triggers.md)
+- Test an app: [testing.md](testing.md)
 - Wait for a person's approval: [approvals.md](approvals.md)
 - Serve a webhook or OAuth callback to the internet:
   [public-ingress.md](public-ingress.md)

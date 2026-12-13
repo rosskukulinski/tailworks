@@ -473,6 +473,20 @@ paths:
         workload's: forgetting a replica (`<w>--r<n>`) deletes none of
         them. Only the audit log stays. Can't be undone.
 
+        Issue #850: the tailnet policy entries `tw policy --apply` / `tw
+        deploy --apply-policy` wrote for it go too, when no other
+        workload's latest deployment (in any tenant on the tailnet) needs
+        them. Only entries a `policy_apply` audit record shows tailworks
+        wrote are candidates, never the operator's own; each goes only
+        whole and exactly as written, a tag the rest of the policy still
+        uses stays, and the write is verified to remove those entries and
+        change nothing else (the one exception to RT-06), then validated
+        and written with If-Match. Audited `kind: policy_remove`. Only an
+        admin's forget writes the policy (a tenant deployer's lists the
+        entries in `policyNotRemoved`); `keepPolicy=true` leaves it alone.
+        A policy failure doesn't fail the forget: `policyNotRemoved` says
+        why and lists the entries.
+
         `409 workload_running` while the workload's latest deployment is
         running (undeploy it first), or while a replica or preview of it,
         which runs with its stores and secrets, still runs; `404
@@ -486,6 +500,10 @@ paths:
         - name: reason
           in: query
           schema: { type: string, maxLength: 200 }
+        - name: keepPolicy
+          in: query
+          description: Leave the tailnet policy entries tailworks wrote for the workload in place.
+          schema: { type: boolean, default: false }
       responses:
         "200":
           description: Forgotten; the hosts delete their local state at their next heartbeat.
@@ -5451,6 +5469,8 @@ components:
           type: array
           description: The hosts asked to delete the workload's local state (every host a deployment ran on).
           items: { type: string }
+        policyRemoved: { type: string, description: "The tailnet policy entries removed (HuJSON), when any were." }
+        policyNotRemoved: { type: string, description: "Why entries tailworks wrote for the workload, and that nothing else needs, stay in the tailnet policy, with the entries: not an admin, no Policy File write, a conflict, or tags the policy still uses." }
     WorkloadStoragePurged:
       type: object
       description: What `DELETE /v1/tenants/{id}/workloads/{workload}/storage` queued.
@@ -6758,6 +6778,7 @@ components:
         `reap`,
         `preflight` (optional; dryRun deploys),
         `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
+        `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
         `host_add`,
         `credential`,
         `obo_root`,
@@ -6851,6 +6872,7 @@ components:
         - reap
         - preflight
         - policy_apply
+        - policy_remove
         - host_add
         - credential
         - obo_root

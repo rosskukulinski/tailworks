@@ -663,7 +663,8 @@ func cmdLogs(args []string) error {
 func cmdUndeploy(args []string) error {
 	f := newFlags("undeploy")
 	reason := f.String("reason", "", "why (recorded in audit)")
-	forget := f.Bool("forget", false, "then delete its Durable Object storage, stores, queues only it uses, secrets and deployment history, and release its killed names (no undo)")
+	forget := f.Bool("forget", false, "then delete its Durable Object storage, stores, queues only it uses, secrets, deployment history and the tailnet policy entries tailworks wrote that nothing else needs, and release its killed names (no undo)")
+	keepPolicy := f.Bool("keep-policy", false, "with --forget: leave the tailnet policy entries tailworks wrote for it in place")
 	purgeStorage := f.Bool("purge-storage", false, "then delete its Durable Object storage on every host that ran it, keeping everything else (no undo)")
 	yes := yesFlag(f)
 	tenantF := tenantFlag(f)
@@ -676,6 +677,9 @@ func cmdUndeploy(args []string) error {
 	}
 	if *forget && *purgeStorage {
 		return fail("bad_request", "--forget already deletes the Durable Object storage; use one of --forget and --purge-storage")
+	}
+	if *keepPolicy && !*forget {
+		return fail("bad_request", "--keep-policy only applies to --forget (only a forget removes tailnet policy entries)")
 	}
 	if *forget {
 		if err := confirmForget(f, *yes, pos[0]); err != nil {
@@ -709,7 +713,7 @@ func cmdUndeploy(args []string) error {
 	}
 	d := deps[len(deps)-1]
 	if d.Status == "stopped" && *forget {
-		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, "", 0, time.Now())
+		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, *keepPolicy, "", 0, time.Now())
 	}
 	if d.Status == "stopped" && *purgeStorage {
 		return purgeWorkloadStorage(ctx, f, s, tn.TenantID, pos[0], *reason, "", 0, time.Now())
@@ -731,7 +735,7 @@ func cmdUndeploy(args []string) error {
 		return err
 	}
 	if *forget {
-		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, d.DeploymentID, len(kr.Killed), t0)
+		return forgetWorkload(ctx, f, s, tn.TenantID, pos[0], *reason, *keepPolicy, d.DeploymentID, len(kr.Killed), t0)
 	}
 	if *purgeStorage {
 		return purgeWorkloadStorage(ctx, f, s, tn.TenantID, pos[0], *reason, d.DeploymentID, len(kr.Killed), t0)

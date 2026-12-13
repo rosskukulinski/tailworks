@@ -52,6 +52,11 @@ type WorkloadForgotten struct {
 	Secrets int64 `json:"secrets"`
 	// Hosts are the hosts asked to delete the workload's local state.
 	Hosts []string `json:"hosts"`
+
+	// PolicyRemoved and PolicyNotRemoved: the tailnet policy entries
+	// removed with it, and why any tailworks wrote stay (forgetpolicy.go).
+	PolicyRemoved    string `json:"policyRemoved,omitempty"`
+	PolicyNotRemoved string `json:"policyNotRemoved,omitempty"`
 }
 
 // workloadPurgeWait bounds how long a deploy waits for live hosts to purge
@@ -61,7 +66,7 @@ const workloadPurgeWait = 2 * HostLeaseTTL
 // ForgetWorkload removes a stopped workload's deployment history and dead
 // objects, and queues the deletion of its DO storage on every host that
 // ran it.
-func (m *Mgmt) ForgetWorkload(ctx context.Context, tenantID, workload, reason, by string) (WorkloadForgotten, error) {
+func (m *Mgmt) ForgetWorkload(ctx context.Context, tenantID, workload, reason, by string, po forgetPolicyOpts) (WorkloadForgotten, error) {
 	res := WorkloadForgotten{Workload: workload, Hosts: []string{}}
 	fs, ok := m.store.(workloadForgetStore)
 	if !ok {
@@ -76,11 +81,15 @@ func (m *Mgmt) ForgetWorkload(ctx context.Context, tenantID, workload, reason, b
 		return res, asAPIError(err)
 	}
 	found := false
+	need := newForgetPolicyNeeds()
 	for _, d := range latest {
 		if d.Workload != workload {
 			continue
 		}
 		found = true
+		if n, err := m.forgetPolicyNeedsOf(ctx, t, d); err == nil { // forgetpolicy.go
+			need = n
+		}
 		if d.StoppedAt == 0 {
 			return res, errWorkloadRunningAPI(workload)
 		}
@@ -156,6 +165,7 @@ func (m *Mgmt) ForgetWorkload(ctx context.Context, tenantID, workload, reason, b
 	m.audit(ctx, AuditRecord{TenantID: t.ID, Kind: "workload_forget", ActingFor: by}, map[string]any{"workload": workload,
 		"reason": reason, "by": by, "deployments": res.Deployments, "objects": res.Objects, "stores": res.Stores, "queues": res.Queues,
 		"secrets": res.Secrets, "hosts": res.Hosts, "removed": gone.Counts})
+	res.PolicyRemoved, res.PolicyNotRemoved = m.forgetPolicy(ctx, t, workload, need, po, by)
 	return res, nil
 }
 

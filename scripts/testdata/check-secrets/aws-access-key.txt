@@ -1,0 +1,2 @@
+AKIAFIXTURE000000000
+check-secrets fixture: not a real AWS access key ID

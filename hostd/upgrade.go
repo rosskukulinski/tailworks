@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rosskukulinski/tailworks/internal/releasesig"
 )
 
 // Self-upgrade (ADR-041 §8): an upgrade run in mgmt
@@ -134,7 +136,13 @@ func (h *Host) installArtifact(ctx context.Context, tgz, dir, version string) er
 	if b, err := os.ReadFile(filepath.Join(filepath.Dir(inst[0]), "VERSION")); err != nil || strings.TrimSpace(string(b)) != version {
 		return fmt.Errorf("%s: refusing an unverified release: its VERSION is %q, the order was for %s", name, strings.TrimSpace(string(b)), version)
 	}
-	cmd := exec.CommandContext(ctx, "sh", inst[0], "--prefix", h.cfg.InstallPrefix, "--force")
+	args := []string{inst[0], "--prefix", h.cfg.InstallPrefix, "--force"}
+	// install.sh checks the signature again when it can; without ssh-keygen
+	// it refuses a signed release (#885), and this binary verified it above.
+	if !releasesig.HaveSSHKeygen() {
+		args = append(args, "--allow-unsigned")
+	}
+	cmd := exec.CommandContext(ctx, "sh", args...)
 	cmd.Env = append(os.Environ(), "TW_HOME="+h.cfg.InstallPrefix)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

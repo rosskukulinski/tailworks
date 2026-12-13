@@ -267,6 +267,9 @@ func ParseRef(ref string) (Ref, error) {
 	first, rest, ok := strings.Cut(s, "/")
 	if ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
 		r.Registry, r.Repository = first, rest
+		if !ValidRegistry(r.Registry) {
+			return r, fmt.Errorf("image reference %q: bad registry host %q", ref, r.Registry)
+		}
 	} else {
 		r.Registry, r.Repository = "docker.io", s
 	}

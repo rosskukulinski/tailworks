@@ -2037,6 +2037,15 @@ type HostStatusResponse struct {
 	// AssignmentsChanged A hint to re-list assignments (set when a push could not be delivered).
 	AssignmentsChanged *bool `json:"assignmentsChanged,omitempty"`
 
+	// AssignmentsVersion Identifies the host's assignments (issue #898): it changes when a
+	// deployment joins or leaves them or a lease changes epoch, and
+	// only then. A host whose last `GET /v1/hosts/{id}/assignments`
+	// was answered at this version has nothing new to list; hostd
+	// still lists every 10 heartbeats, and whenever a push or a
+	// failed heartbeat asks for it. Opaque: compare for equality.
+	// Absent from an older mgmt: list every time.
+	AssignmentsVersion *string `json:"assignmentsVersion,omitempty"`
+
 	// PurgeDOStorage Workloads (`tw undeploy --purge-storage`) whose Durable Object
 	// storage this host must delete (`do/`, `do.img`, `do.epoch`, and
 	// the workload's DO replication data in the bucket); repeated
@@ -3943,13 +3952,15 @@ type ClientInterface interface {
 
 	// ReportHostStatusWithBody Heartbeat (replace the host's reported status)
 	//
-	// Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-	// in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-	// matches). The reply lists the leases that are no longer held
-	// (`revoke`) and the objects killed in the last 10 min in namespaces
-	// this host holds (`revokeObjects`; they repeat until the window passes,
-	// so the host's kill must be idempotent). Replaces
-	// `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+	// Every second. Renews the host lease (TTL 10 s) and every namespace
+	// lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+	// still matches; one statement for all of them). The reply lists the
+	// leases that are no longer held (`revoke`), the objects killed in the
+	// last 10 min in namespaces this host holds (`revokeObjects`; they
+	// repeat until the window passes, so the host's kill must be
+	// idempotent) and `assignmentsVersion`, which lets a host whose
+	// assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+	// Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3958,13 +3969,15 @@ type ClientInterface interface {
 
 	// ReportHostStatus Heartbeat (replace the host's reported status)
 	//
-	// Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-	// in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-	// matches). The reply lists the leases that are no longer held
-	// (`revoke`) and the objects killed in the last 10 min in namespaces
-	// this host holds (`revokeObjects`; they repeat until the window passes,
-	// so the host's kill must be idempotent). Replaces
-	// `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+	// Every second. Renews the host lease (TTL 10 s) and every namespace
+	// lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+	// still matches; one statement for all of them). The reply lists the
+	// leases that are no longer held (`revoke`), the objects killed in the
+	// last 10 min in namespaces this host holds (`revokeObjects`; they
+	// repeat until the window passes, so the host's kill must be
+	// idempotent) and `assignmentsVersion`, which lets a host whose
+	// assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+	// Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -5085,13 +5098,15 @@ func (c *Client) GetHostSandboxDeny(ctx context.Context, id HostID, reqEditors .
 
 // ReportHostStatusWithBody Heartbeat (replace the host's reported status)
 //
-// Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-// in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-// matches). The reply lists the leases that are no longer held
-// (`revoke`) and the objects killed in the last 10 min in namespaces
-// this host holds (`revokeObjects`; they repeat until the window passes,
-// so the host's kill must be idempotent). Replaces
-// `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+// Every second. Renews the host lease (TTL 10 s) and every namespace
+// lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+// still matches; one statement for all of them). The reply lists the
+// leases that are no longer held (`revoke`), the objects killed in the
+// last 10 min in namespaces this host holds (`revokeObjects`; they
+// repeat until the window passes, so the host's kill must be
+// idempotent) and `assignmentsVersion`, which lets a host whose
+// assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+// Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 //
 // Takes any type of body and a specified content type.
 //
@@ -5110,13 +5125,15 @@ func (c *Client) ReportHostStatusWithBody(ctx context.Context, id HostID, conten
 
 // ReportHostStatus Heartbeat (replace the host's reported status)
 //
-// Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-// in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-// matches). The reply lists the leases that are no longer held
-// (`revoke`) and the objects killed in the last 10 min in namespaces
-// this host holds (`revokeObjects`; they repeat until the window passes,
-// so the host's kill must be idempotent). Replaces
-// `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+// Every second. Renews the host lease (TTL 10 s) and every namespace
+// lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+// still matches; one statement for all of them). The reply lists the
+// leases that are no longer held (`revoke`), the objects killed in the
+// last 10 min in namespaces this host holds (`revokeObjects`; they
+// repeat until the window passes, so the host's kill must be
+// idempotent) and `assignmentsVersion`, which lets a host whose
+// assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+// Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -8898,13 +8915,15 @@ type ClientWithResponsesInterface interface {
 
 	// ReportHostStatusWithBodyWithResponse Heartbeat (replace the host's reported status)
 	//
-	// Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-	// in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-	// matches). The reply lists the leases that are no longer held
-	// (`revoke`) and the objects killed in the last 10 min in namespaces
-	// this host holds (`revokeObjects`; they repeat until the window passes,
-	// so the host's kill must be idempotent). Replaces
-	// `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+	// Every second. Renews the host lease (TTL 10 s) and every namespace
+	// lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+	// still matches; one statement for all of them). The reply lists the
+	// leases that are no longer held (`revoke`), the objects killed in the
+	// last 10 min in namespaces this host holds (`revokeObjects`; they
+	// repeat until the window passes, so the host's kill must be
+	// idempotent) and `assignmentsVersion`, which lets a host whose
+	// assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+	// Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8913,13 +8932,15 @@ type ClientWithResponsesInterface interface {
 
 	// ReportHostStatusWithResponse Heartbeat (replace the host's reported status)
 	//
-	// Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-	// in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-	// matches). The reply lists the leases that are no longer held
-	// (`revoke`) and the objects killed in the last 10 min in namespaces
-	// this host holds (`revokeObjects`; they repeat until the window passes,
-	// so the host's kill must be idempotent). Replaces
-	// `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+	// Every second. Renews the host lease (TTL 10 s) and every namespace
+	// lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+	// still matches; one statement for all of them). The reply lists the
+	// leases that are no longer held (`revoke`), the objects killed in the
+	// last 10 min in namespaces this host holds (`revokeObjects`; they
+	// repeat until the window passes, so the host's kill must be
+	// idempotent) and `assignmentsVersion`, which lets a host whose
+	// assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+	// Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -13720,13 +13741,15 @@ func (c *ClientWithResponses) GetHostSandboxDenyWithResponse(ctx context.Context
 
 // ReportHostStatusWithBodyWithResponse Heartbeat (replace the host's reported status)
 //
-// Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-// in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-// matches). The reply lists the leases that are no longer held
-// (`revoke`) and the objects killed in the last 10 min in namespaces
-// this host holds (`revokeObjects`; they repeat until the window passes,
-// so the host's kill must be idempotent). Replaces
-// `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+// Every second. Renews the host lease (TTL 10 s) and every namespace
+// lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+// still matches; one statement for all of them). The reply lists the
+// leases that are no longer held (`revoke`), the objects killed in the
+// last 10 min in namespaces this host holds (`revokeObjects`; they
+// repeat until the window passes, so the host's kill must be
+// idempotent) and `assignmentsVersion`, which lets a host whose
+// assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+// Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13741,13 +13764,15 @@ func (c *ClientWithResponses) ReportHostStatusWithBodyWithResponse(ctx context.C
 
 // ReportHostStatusWithResponse Heartbeat (replace the host's reported status)
 //
-// Every 3 s. Renews the host lease (TTL 10 s) and every namespace lease
-// in `leases` (TTL 15 s; a renew succeeds while `(holder, epoch)` still
-// matches). The reply lists the leases that are no longer held
-// (`revoke`) and the objects killed in the last 10 min in namespaces
-// this host holds (`revokeObjects`; they repeat until the window passes,
-// so the host's kill must be idempotent). Replaces
-// `POST /v0/hosts/{id}/heartbeat`. Not audited (3 s cadence).
+// Every second. Renews the host lease (TTL 10 s) and every namespace
+// lease in `leases` (TTL 45 s; a renew succeeds while `(holder, epoch)`
+// still matches; one statement for all of them). The reply lists the
+// leases that are no longer held (`revoke`), the objects killed in the
+// last 10 min in namespaces this host holds (`revokeObjects`; they
+// repeat until the window passes, so the host's kill must be
+// idempotent) and `assignmentsVersion`, which lets a host whose
+// assignments are unchanged skip `GET /v1/hosts/{id}/assignments`.
+// Replaces `POST /v0/hosts/{id}/heartbeat`. Not audited (1 s cadence).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

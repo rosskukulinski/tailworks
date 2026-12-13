@@ -25,6 +25,9 @@ type Store interface {
 
 	UpsertHost(ctx context.Context, h Host) error
 	GetHost(ctx context.Context, id string) (Host, error)
+	// HostByNodeID is the host registered with the tailnet node (the
+	// newest registration when several; ErrNotFound: none).
+	HostByNodeID(ctx context.Context, nodeID string) (Host, error)
 	ListHosts(ctx context.Context, pg Page) ([]Host, error)
 	// TouchHost records a heartbeat (usage nil: keep the stored usage).
 	TouchHost(ctx context.Context, id string, liveNodes, workloads int, usage *HostUsage, now time.Time) error
@@ -62,6 +65,9 @@ type Store interface {
 	// Assignments returns the latest deployment of every (tenant, workload)
 	// whose namespace lease this host currently holds.
 	Assignments(ctx context.Context, hostID string) ([]Deployment, error)
+	// AssignmentsVersion identifies what Assignments returns for the host
+	// (sqlstore_assignments.go, #898); it changes iff the assignments do.
+	AssignmentsVersion(ctx context.Context, hostID string) (string, error)
 	// FindClass returns the latest deployment of the tenant's workload that
 	// declares the DO class (namespace). With workload "", the class must be
 	// declared by exactly one workload (else ErrAmbiguous).
@@ -100,6 +106,9 @@ type Store interface {
 	// so every replica reports it (F13, H08). Only the host the deployment
 	// is assigned to may set it (RT3-12): a mismatch is a no-op.
 	SetDeploymentStatus(ctx context.Context, id, hostID, status, errText string) error
+	// SetDeploymentStatuses is SetDeploymentStatus for a heartbeat's
+	// statuses, marking the active ones active at now, in one statement.
+	SetDeploymentStatuses(ctx context.Context, hostID string, sts []DeploymentStatus, now int64) error
 	// Durable device deletes (F10, H07): SetDeviceDelete records when a
 	// killed object's device is due for deletion (unix ms); ClaimDeviceDelete
 	// takes a due one (at most one replica wins); DueDeviceDeletes lists them.
@@ -138,6 +147,9 @@ type Store interface {
 
 	AcquireLease(ctx context.Context, name, holder string, ttl time.Duration, now time.Time) (Lease, error)
 	RenewLease(ctx context.Context, name, holder string, epoch int64, ttl time.Duration, now time.Time) (Lease, error)
+	// RenewLeases is RenewLease for every (name, epoch) in one statement;
+	// it returns the renewed ones (a missing one is lost).
+	RenewLeases(ctx context.Context, holder string, ls []LeaseRenewal, ttl time.Duration, now time.Time) ([]Lease, error)
 	ReleaseLease(ctx context.Context, name, holder string, epoch int64) error
 	GetLease(ctx context.Context, name string) (Lease, error)
 	// MoveLease hands a held lease from (from, epoch) to to at epoch+1 in

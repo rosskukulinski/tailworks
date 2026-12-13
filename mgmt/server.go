@@ -492,11 +492,8 @@ func (s *Server) TailnetHandler(whois WhoIsFunc, h http.Handler) http.Handler {
 			p.Login = "operator"
 		case slices.Contains(wi.Tags, HostTag):
 			p.Kind = "host"
-			hosts, _ := s.M.store.ListHosts(r.Context(), Page{})
-			for _, hst := range hosts {
-				if hst.NodeID == wi.NodeID {
-					p.HostID = hst.ID
-				}
+			if hst, err := s.M.store.HostByNodeID(r.Context(), wi.NodeID); err == nil { // one indexed read, not every host (#898)
+				p.HostID = hst.ID
 			}
 			registerOrProbe := (r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/v1/hosts/") && strings.Count(r.URL.Path, "/") == 3) ||
 				(r.Method == http.MethodGet && (r.URL.Path == "/v1/healthz" || r.URL.Path == "/v1/whoami"))

@@ -370,6 +370,7 @@ type Host struct {
 	quota      ContainerQuota
 
 	syncMu     sync.Mutex
+	assign     assignSync // assignsync.go: whether a tick lists the assignments (#898)
 	syncNow    chan struct{}
 	pushSrv    *http.Server // local socket: pushes + operator routes
 	tsPushSrv  *http.Server // Config.PushListener: WhoIs-authenticated pushes
@@ -702,6 +703,7 @@ func (h *Host) Close() error {
 
 // TriggerSync asks the loop to poll assignments now.
 func (h *Host) TriggerSync() {
+	h.assign.invalidate() // assignsync.go: whatever the version says
 	select {
 	case h.syncNow <- struct{}{}:
 	default:
@@ -736,6 +738,7 @@ func (h *Host) tick() {
 			return
 		}
 		h.log.Warn("heartbeat failed", "err", err)
+		h.assign.invalidate() // assignsync.go: list at the next good heartbeat
 		if e, ok := mgmtapi.AsError(err); ok && e.Status == 404 {
 			h.register(ctx)
 		}
@@ -755,8 +758,14 @@ func (h *Host) tick() {
 	h.mu.Lock()
 	h.lastHB, h.fenced = sent, false
 	h.mu.Unlock()
-	if err := h.syncAssignments(ctx); err != nil && h.ctx.Err() == nil {
-		h.log.Warn("assignment sync failed", "err", err)
+	if h.assign.needed() { // assignsync.go (#898): the version, a push or the refresh asks for it
+		if err := h.syncAssignments(ctx); err != nil {
+			if h.ctx.Err() == nil {
+				h.log.Warn("assignment sync failed", "err", err)
+			}
+		} else {
+			h.assign.synced()
+		}
 	}
 	h.flushAudit(ctx)
 	h.retryReleases(ctx)
@@ -767,6 +776,7 @@ func (h *Host) heartbeat(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	h.assign.heartbeat(resp.AssignmentsVersion, resp.AssignmentsChanged) // assignsync.go
 	for _, id := range resp.RevokeObjects {
 		go h.killLocal(id, "revoked by mgmt")
 	}

@@ -514,6 +514,68 @@ No registration was refused or slowed: the register round trip stayed at
 set by netd's concurrent-join limit (`JoinParallel`), not by control. Sustained rates over more
 than 50 nodes, and several hosts registering at once, were not measured.
 
+## Control plane
+
+What a host costs mgmt (issue #898). Every host heartbeats once a second
+(`PUT /v1/hosts/{id}/status`); mgmt answers it with the host's
+`assignmentsVersion`, and the host lists its assignments
+(`GET /v1/hosts/{id}/assignments`) only when that version changed, every
+10 heartbeats as a safety net, and when a push or a failed heartbeat asks.
+Deploys, undeploys, moves and `tw expose` are pushed to the host, so the
+listing is not their delivery path.
+
+| Limit | Value | Configurable? | Source |
+|---|---|---|---|
+| Store statements per heartbeat, whatever the host runs (statuses in one, lease renewals in one) | 10 | no | `mgmt/heartbeat_bench_test.go:#control-plane-heartbeats` |
+| Store statements per assignment listing | 4, plus one per tenant beyond the first and one per public workload | no | `mgmt/sqlstore_assignments.go:#assignments-listing` |
+| Assignments listed although unchanged | every 10 heartbeats (10 s) | no | `hostd/assignsync.go:AssignmentsRefreshTicks` |
+| Rows per batched statement | 500 | no | `mgmt/sqlstore_assignments.go:batchRows` |
+
+A hostd from before this change lists every heartbeat (it knows no
+version), and a status with a cron minute or a DO replication state to
+record adds one statement per such deployment.
+
+### Heartbeat load (measured)
+
+`BenchmarkHeartbeat` (`mgmt/heartbeat_bench_test.go`, `make bench`): N
+registered hosts, each running D deployments whose leases it holds, tick
+in turn through `Server.TailnetHandler` as hostd does. One op is one
+host's tick: the heartbeat, then the listing when the version changed
+("changed") or only when the version asks ("unchanged": the steady
+state). Statements are counted at the SQL driver. One client, no other
+load, on a laptop; Postgres 17 in a container on the same machine.
+
+| Store | Hosts | Deployments per host | Statements per tick, before → after (unchanged / changed) | One tick, before → after (unchanged / changed) | p99, before → after (unchanged / changed) |
+|---|---|---|---|---|---|
+| SQLite | 100 | 1 | 17 → 10 / 14 | 0.76 ms → 0.20 ms / 0.29 ms | 1.6 ms → 0.36 ms / 0.55 ms |
+| SQLite | 100 | 10 | 80 → 10 / 14 | 2.4 ms → 0.40 ms / 1.3 ms | 3.6 ms → 0.68 ms / 16 ms |
+| SQLite | 100 | 50 | 360 → 10 / 14 | 9.9 ms → 1.2 ms / 2.3 ms | 12 ms → 2.1 ms / 3.9 ms |
+| SQLite | 1000 | 10 | 80 → 10 | 10.9 ms → 1.9 ms | 22 ms → 3.7 ms |
+| Postgres | 100 | 1 | 17 → 10 / 14 | 7.0 ms → 2.1–5.9 ms / 2.5–7.5 ms | 14 ms → 3.6–74 ms / 4.1–141 ms |
+| Postgres | 100 | 10 | 80 → 10 / 14 | 25 ms → 4.5–7.1 ms / 4.7–7.0 ms | 33 ms → 12–35 ms / 14–107 ms |
+| Postgres | 100 | 50 | 360 → 10 / 14 | 165 ms → 2.8–7.6 ms / 4.9–7.7 ms | 368 ms → 6.1–35 ms / 9.6–78 ms |
+| Postgres | 1000 | 10 | 80 → 10 | 21 ms → 3.7–7.9 ms | 174 ms → 11–50 ms |
+
+Before, every tick listed, each statement count was 7 × D + 10, and the
+host lookup in `TailnetHandler` read every registered host (the 1000-host
+rows). After, a steady host is 10 statements a second and a listing is
+one join. The Postgres times are the range of two runs: a Postgres in a
+container on a laptop varies 2–3× from run to run, which is why the
+statement counts, not the times, are the limit above.
+
+**Hosts per mgmt.** The benchmark serves ticks from one client in turn,
+so it gives a ceiling, not a validated fleet size: one replica served
+about 5,000 steady ticks a second on SQLite and between 170 and 480 on this
+Postgres, so hosts in the hundreds are inside the measured range on
+either store, and the host count no longer sets the per-tick cost. A
+fleet-size figure needs hosts heartbeating in parallel over a network
+against a Postgres on its own machine, with mints and API traffic
+alongside; until then, watch `tw_platform_heartbeat_duration_seconds`
+(p99 should stay far below the 1 s heartbeat; a host fences its stateful
+workloads after 30 s without an answered heartbeat) and
+`tw_platform_assignments_lists_total` (a rate near the heartbeat rate
+means the version keeps changing, or old hosts).
+
 ## Management API
 
 The contract is [contracts/mgmt-api.md](contracts/mgmt-api.md). The rate

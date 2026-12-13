@@ -17,7 +17,7 @@ Export to a collector is one command: `tw telemetry set`. The design is
 
 ```console
 $ tw logs support
-2026-11-15T10:00:00.123Z GET /agents/support-agent/alice 200 14ms  SupportAgent/alice  caller=ross@example.com  trace=4bf92f3577b34da6a3ce929d0e0e4736
+2026-11-15T10:00:00.123Z GET /agents/support-agent/alice 200 14ms  SupportAgent/alice  caller=alice@example.com  trace=4bf92f3577b34da6a3ce929d0e0e4736
     log   loaded 3 messages
 2026-11-15T10:00:02.511Z POST /hook 500 3.2ms exception  caller=public:203.0.113.9  trace=9a1c…
     error TypeError: Cannot read properties of undefined (reading 'id')

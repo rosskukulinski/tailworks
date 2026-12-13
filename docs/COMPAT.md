@@ -161,7 +161,7 @@ caught up with the time workerd held.
 |---|---|---|---|---|---|---|
 | <a id="agents-sdk"></a>Cloudflare Agents SDK (`agents`) | ⚠️ | — | runs unmodified: routing, state, SQL, schedules, `@callable` RPC, WebSockets and hibernation, MCP client and server (`createMcpHandler`, `McpAgent`), in both object modes. `getCaller` in `onRequest` and `onConnect`. `AgentWorkflow` and `waitForApproval`, with the approver's verified identity. `AIChatAgent` turns with server and approval tools, and `PiHarness` (Pi Durable) with a tool. [Details](#cloudflare-agents-sdk-agents-0340). Cloudflare's own examples, one row each: [upstream examples](#upstream-examples-agents-sdk) | an agent can't call an MCP server on the same host over the tailnet (`forbidden_destination`); `approveWorkflow()`/`rejectWorkflow()` from app code are refused by design ([approvals](#approvals)) | `subAgent()`, `env.AI`, email, browser, codemode. Most of Cloudflare's examples need Workers AI or another of these. Those that need only Workers AI run with a scripted `env.AI` the suite adds ("pass with change (scripted model)"); the rest were not run, and some of those that ran fail ([each one, and why](#upstream-examples-agents-sdk)) | `e2e/sdk:TestCloudflareAgents/RouteAgentRequest`, `e2e/sdk:TestCloudflareAgents/Schedule`, `e2e/sdk:TestCloudflareAgents/AgentAsMCPClient`, `e2e/sdk:TestAgentTemplate`, `e2e/sdk:TestWorkflowApprovals`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make e2e-compat-dev`), `cmd/tw:TestTemplateTests/chat-agent`, `cmd/tw:TestTemplateTests/pi-agent` |
 | <a id="mcp"></a>MCP servers (`createMcpHandler`, `mcp-handler`) | ✅ | — | `@tailworks/tailnet/mcp` `withTailnet`: a per-request caller, and tools allowed or denied by tailnet grants (`cap_missing`). mcp-handler's own examples, one row each: [upstream examples](#upstream-examples-mcp-handler) | mcp-handler's examples are route modules, so each needs a Worker entry that mounts it | stdio transport. An OAuth-protected server (workers-oauth-provider wants an `https://` resource URL) needs `tailnet.https: true` ([#360](https://github.com/rosskukulinski/tailworks/issues/360)) | `e2e/sdk:TestCloudflareAgents/CreateMcpHandlerWithTailnet`, `e2e/sdk:TestVercelAI/McpHandlerWithTailnet`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make e2e-compat-dev`), `cmd/tw:TestTemplateTests/chat-agent`, `cmd/tw:TestTemplateTests/pi-agent` |
-| <a id="vercel-ai"></a>Vercel AI SDK (`ai`) | ⚠️ | — | `ToolLoopAgent` and UI message streams run in the Worker and in objects (one agent, one node). [Details](#vercel-ai-sdk-ai-70177-and-mcp-handler-240). The AI SDK's own examples, one row each: [upstream examples](#upstream-examples-vercel-ai-sdk) | `@ai-sdk/mcp` with the default `fetch` throws in workerd; use `@tailworks/tailnet/mcp` `mcpFetch`. None of the AI SDK's examples targets Workers: the three that ran are Node servers given a Worker entry, with a scripted model | `WorkflowAgent` in the Worker (it runs on [Node apps](#node-runtime)), on-behalf-of assertions; the AI SDK's Next.js, Nuxt and SvelteKit examples (not run) | `e2e/sdk:TestVercelAI/ToolLoopAgent`, `e2e/sdk:TestVercelAI/EgressRefusalIsTyped`, `e2e/node:TestNodeWorkflow`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make test-node`, `make e2e-compat-dev`) |
+| <a id="vercel-ai"></a>Vercel AI SDK (`ai`) | ⚠️ | — | `ToolLoopAgent` and UI message streams run in the Worker and in objects (one agent, one node). [Details](#vercel-ai-sdk-ai-711-and-mcp-handler-250). The AI SDK's own examples, one row each: [upstream examples](#upstream-examples-vercel-ai-sdk) | `@ai-sdk/mcp` with the default `fetch` throws in workerd; use `@tailworks/tailnet/mcp` `mcpFetch`. None of the AI SDK's examples targets Workers: the three that ran are Node servers given a Worker entry, with a scripted model | `WorkflowAgent` in the Worker (it runs on [Node apps](#node-runtime)), on-behalf-of assertions; the AI SDK's Next.js, Nuxt and SvelteKit examples (not run) | `e2e/sdk:TestVercelAI/ToolLoopAgent`, `e2e/sdk:TestVercelAI/EgressRefusalIsTyped`, `e2e/node:TestNodeWorkflow`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make test-node`, `make e2e-compat-dev`) |
 
 ## Tooling
 
@@ -191,18 +191,18 @@ Pinned versions (root `package.json`, exact):
 
 | Package | Version | Note |
 |---|---|---|
-| workerd | 1.20261121.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
+| workerd | 1.20261208.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
 | `agents` (Cloudflare Agents SDK) | 0.35.0 | runs on the pinned workerd unmodified. `agents/harness/pi` needs 0.34.0 or later. From 0.35.0, `addMcpServer` refuses an IP literal in a private range, which includes every tailnet IP: name the server instead (see below) |
-| `@cloudflare/ai-chat` | 0.12.3 | `AIChatAgent` (`chat-agent` template) |
-| `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.6.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.34 wants `~1.6.0` |
+| `@cloudflare/ai-chat` | 0.12.4 | `AIChatAgent` (`chat-agent` template) |
+| `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.8.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.35 wants `~1.8.0` |
 | `@modelcontextprotocol/server` / `client` | 2.4.0 | MCP SDK v2 (agents' peers; `createMcpHandler`, `addMcpServer`) |
 | `@modelcontextprotocol/sdk` | 1.32.2 | v1, only for agents' deprecated `McpAgent` (not used) |
-| `ai` (Vercel AI SDK) | 7.0.177 | `ToolLoopAgent`, `ai/test` `MockLanguageModelV4` |
-| `@ai-sdk/provider` / `provider-utils` | 4.0.39 / 5.0.82 | |
-| `@ai-sdk/mcp` | 2.0.101 | HTTP transport only |
-| `mcp-handler` (Vercel) | 2.4.0 | MCP SDK v2, 2026-07-28 spec |
+| `ai` (Vercel AI SDK) | 7.1.1 | `ToolLoopAgent`, `ai/test` `MockLanguageModelV4` |
+| `@ai-sdk/provider` / `provider-utils` | 4.0.40 / 5.0.88 | |
+| `@ai-sdk/mcp` | 2.0.110 | HTTP transport only |
+| `mcp-handler` (Vercel) | 2.5.0 | MCP SDK v2, 2026-07-28 spec |
 | `zod` | 4.6.7 | |
-| `@cloudflare/workers-oauth-provider` | 1.2.4 | `OAUTH_KV` on tailworks' KV binding (`TestOAuthProviderKV`) |
+| `@cloudflare/workers-oauth-provider` | 1.4.0 | `OAUTH_KV` on tailworks' KV binding (`TestOAuthProviderKV`) |
 
 Egress modes (ADR-019 #5, `docs/egress-modes.md`): **facet** (default; the
 object's `fetch()` leaves from its own node) and **plain-DO**
@@ -429,7 +429,7 @@ separate processes).
 | CPU time (`cpuTime` in tail events, the CPU time metric) | ❌ | `TestTelemetry` | workerd reports `cpuTime: 0` and `wallTime: 0`; tailworks reports wall time from its ingress |
 | Workers Analytics Engine binding | ❌ | — | not a binding on tailworks |
 
-## Vercel AI SDK (`ai` 7.0.177) and `mcp-handler` 2.4.0
+## Vercel AI SDK (`ai` 7.1.1) and `mcp-handler` 2.5.0
 
 | Feature | Status | Test | Notes |
 |---|---|---|---|
@@ -443,7 +443,7 @@ separate processes).
 | Typed egress refusals through the MCP client | ✅ | `EgressRefusalIsTyped` | `mcpFetch` throws `TailnetError`; the template renders it (`403 peer_not_visible`) instead of a 500 |
 | `traceparent` propagation | ✅ | `TraceparentPropagated`, `TestTelemetry/TraceparentAcrossDOAndEgress` | `mcpFetch` sends `00-<caller traceId>-<span>-01`, and tailworks itself propagates the W3C trace across ingress, DO calls and egress (ADR-045). The **audit** trace ID (`getCaller().traceId`) is still each hop's own: the header is never trusted for audit or identity |
 | On-behalf-of (`actingFor`) assertions on MCP calls | ❌ | — | RFC §4.6 not implemented: the server sees the agent's node, not the human it acts for |
-| `WorkflowAgent` / Workflow SDK | ❌ | — | `node:vm` (ADR-022: Node runtime, branch m9) |
+| `WorkflowAgent` / Workflow SDK | ❌ | — | `node:vm` ([ADR-022](design/adr/022-agent-sdk-support-plan.md)) |
 | `HarnessAgent`, Vercel Sandbox, hosted Vercel services | ❌ | — | client-only or process tier (Cloudflare's Sandbox SDK: see below) |
 
 ### Upstream examples: Vercel AI SDK
@@ -560,8 +560,8 @@ Not run:
 
 Measured by `make e2e-container` (Firecracker, Lima `tw-dev`, arm64),
 `make e2e-vz-container` (vz, this Mac) and `make e2e-container-registry`
-(the examples built from their own Dockerfiles through tailworks' registry), on
-branch `design/containers-sandboxes-microvm-tier` (2026-11-14). Each
+(the examples built from their own Dockerfiles through tailworks' registry), for
+[ADR-032](design/adr/032-containers-code-sandboxes.md) (2026-11-14). Each
 container is its own microVM attached to one Durable Object; see
 [containers.md](containers.md).
 

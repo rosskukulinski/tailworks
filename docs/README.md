@@ -72,6 +72,7 @@ design records (`design/`) don't; read them here on GitHub.
 - Use KV, R2, D1: [kv.md](kv.md), [r2.md](r2.md), [d1.md](d1.md)
 - Send and consume messages: [queues.md](queues.md)
 - Run code on a schedule: [cron-triggers.md](cron-triggers.md)
+- Test an app: [testing.md](testing.md)
 - Wait for a person's approval: [approvals.md](approvals.md)
 - Serve a webhook or OAuth callback to the internet:
   [public-ingress.md](public-ingress.md)

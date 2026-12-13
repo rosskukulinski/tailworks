@@ -41,6 +41,20 @@ type KillOptions struct {
 	// object_killed (Connection: close). Ignored with CloseFirst.
 	// Registry.Close still closes tombstoned nodes at once.
 	Tombstone time.Duration
+
+	// Linger keeps a node whose flows the kill reset up (listeners
+	// closed, serving nothing) for this long after the device delete, if
+	// any, and then closes it in the background: a Tombstone without the
+	// 410s. Each flow's RST is sent once, at the abort. If it leaves late
+	// (a loaded host) or is lost, the caller can only learn of the reset
+	// from the RST netstack sends in answer to its next segment, which
+	// needs the node up. Closed KillFlushDelay after the abort, the node
+	// took that chance away and the caller's socket stayed open until its
+	// own TCP timeout (#1101). A node with no flows to reset closes at
+	// once. Ignored with CloseFirst or Tombstone. As for a tombstone,
+	// Create of the same ID ends it early and Registry.Close still closes
+	// the node at once.
+	Linger time.Duration
 }
 
 // KillReport records what a kill did and how long each step took.
@@ -172,6 +186,8 @@ func (r *Registry) Kill(ctx context.Context, id string, opts KillOptions) (*Kill
 		doDelete()
 		if opts.Tombstone > 0 {
 			o.tomb.arm(o, opts.KeepState, opts.Tombstone) // tombstone_end.go
+		} else if opts.Linger > 0 && rep.FlowsAborted > 0 {
+			o.tomb.arm(o, opts.KeepState, opts.Linger) // the same timer and early end
 		} else {
 			doClose()
 		}

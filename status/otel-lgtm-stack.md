@@ -52,7 +52,7 @@ stack → demo → export → load → check).
 ## Tests run (2026-12-12, mini)
 
 - `make lint`: pass.
-- `make test`: pass (includes `deploy/observability`'s dashboard/alert
+- `make test`: pass; `test-go` now includes `./deploy/...` (the dashboard/alert
   drift tests and the new `Plain` wakeups assertion; that assertion fails
   without the runtime fix).
 - `make e2e-observability`: pass.

@@ -71,10 +71,17 @@ func refs(exprs []string) []string {
 	return out
 }
 
-// promExprs collects every "expr" and "query" string in a JSON document.
+// promExprs collects every "expr", "query" and "definition" string in a
+// JSON document, except Loki's and Tempo's queries (their field names
+// aren't metrics).
 func promExprs(v any, out *[]string) {
 	switch x := v.(type) {
 	case map[string]any:
+		if ds, ok := x["datasource"].(map[string]any); ok {
+			if t, _ := ds["type"].(string); t == "loki" || t == "tempo" {
+				return
+			}
+		}
 		for k, c := range x {
 			if s, ok := c.(string); ok && (k == "expr" || k == "query" || k == "definition") {
 				*out = append(*out, s)

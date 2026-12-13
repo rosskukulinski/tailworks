@@ -28,8 +28,8 @@ trap 'rm -r "$tmp"' EXIT
 status=0
 
 # check [tags]: staticcheck the packages in $tmp/linux and $tmp/darwin (the
-# import paths that build for each OS, sorted), with those build tags. A
-# finding with tags is marked [darwin_tags,linux_tags].
+# import paths that build for each OS, sorted), with those build tags. The
+# -matrix run marks a finding with tags [darwin_tags,linux_tags].
 check() {
 	flags=${1:+-tags=$1}
 	name=${1:+_tags}

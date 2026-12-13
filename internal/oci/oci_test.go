@@ -30,6 +30,15 @@ func TestParseRef(t *testing.T) {
 		{"localhost:5000", oci.Ref{Registry: "docker.io", Repository: "library/localhost", Tag: "5000"}}, // as Docker reads it
 		{"[::1]:5000/x:t", oci.Ref{Registry: "[::1]:5000", Repository: "x", Tag: "t"}},
 		{"tw.local/tn/app:1", oci.Ref{Registry: "tw.local", Repository: "tn/app", Tag: "1"}},
+		{"127.0.0.1:5000/x:y", oci.Ref{Registry: "127.0.0.1:5000", Repository: "x", Tag: "y"}},
+		{"GHCR.io/a/b", oci.Ref{Registry: "GHCR.io", Repository: "a/b", Tag: "latest"}},
+		{"a b.c/x", oci.Ref{}},          // #999: not a host
+		{".com/x", oci.Ref{}},           // #999: empty label
+		{"a_b-c.d/x", oci.Ref{}},        // #999: '_' in a host
+		{"ghcr.io#evil/x", oci.Ref{}},   // #999: would dial ghcr.io with a fragment
+		{"ghcr.io:port/x", oci.Ref{}},   // port not a number
+		{"[::1/x", oci.Ref{}},           // unclosed IPv6 literal
+		{"a-.example.com/x", oci.Ref{}}, // label ends in '-'
 		{"Debian", oci.Ref{}},
 		{"debian:", oci.Ref{}},
 		{"x:" + strings.Repeat("t", 129), oci.Ref{}},

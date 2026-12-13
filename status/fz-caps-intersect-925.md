@@ -32,4 +32,8 @@ Last update: 2026-12-12 18:10 PT. caps.Intersect is idempotent (FZ-05, #925); Fu
   (`context deadline exceeded`) with the machine at load average 120-190
   from other agents' runs; none of those packages import `internal/caps`
   (only `netd/ingress.go` does). CI is the authority for them.
-- `make e2e-placement`: see PR body.
+- `make e2e-placement`:
+  First run: TestUpJoinHermetic, TestSmartPlacementHermetic,
+  TestR2MoveBetweenHosts passed; TestD1SurvivesRestartAndMove failed with
+  "mgmt did not start" (startup timeout under load). Rerun alone
+  (`go test -tags e2eplacement -count=1 -run '^TestD1SurvivesRestartAndMove$' ./e2e/placement/...`): ok.

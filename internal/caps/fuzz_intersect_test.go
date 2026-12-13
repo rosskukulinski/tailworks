@@ -13,7 +13,6 @@ package caps_test
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"reflect"
 	"testing"
 
@@ -150,13 +149,12 @@ func FuzzIntersect(f *testing.F) {
 				}
 			}
 		}
-		// Narrowing again by the same lim never widens and never yields more
-		// values than granted × alternatives. (Intersect is not idempotent
-		// for an array lim: every pass intersects every value with every
-		// alternative, so {"tools":["a"]} ∩ {"tools":["c"]} adds a sibling
-		// {"tools":[]}; ws-fuzzing finding FZ-05.)
+		// Narrowing again by the same lim changes nothing (ws-fuzzing
+		// finding FZ-05: an array lim used to add {"tools":[]} siblings on
+		// every pass), and in any case never widens and never yields more
+		// values than granted × alternatives.
 		again := caps.Intersect(out, lim)
-		if os.Getenv("TW_FUZZ_STRICT") != "" && !reflect.DeepEqual(again, out) && !(len(again) == 0 && len(out) == 0) {
+		if !reflect.DeepEqual(again, out) && !(len(again) == 0 && len(out) == 0) {
 			t.Fatalf("Intersect is not idempotent (FZ-05): %v -> %v (lim %s)", out, again, lim)
 		}
 		for k, vs := range again {

@@ -153,7 +153,8 @@ hostd makes the state visible and refuses the dangerous combination:
 The strongest boundary is the **microVM tier**. There, the guest's only
 network is hostd's gVisor gateway, which exposes only the egress, workload
 and host-API ports, and every other SYN is RST'd (M8). Running Node apps
-inside the Firecracker guest is not built yet; see STATUS.md M9.
+inside the Firecracker guest is not built yet: the guest has no Node.js
+([#972](https://github.com/rosskukulinski/tailworks/issues/972)).
 
 ### Linux sandbox limits for the app's own processes
 

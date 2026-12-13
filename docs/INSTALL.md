@@ -478,7 +478,7 @@ umask 077; printf 'TS_OAUTH_CLIENT_SECRET=tskey-client-…\n' > ~/.config/tailwo
 tw tenant add <other-tailnet>.ts.net --oauth-client-file ~/.config/tailworks/other-oauth.env
 ```
 
-Each tenant gets its own netd registry (its tailnet's control plane and
+Each tenant gets its own [netd](concepts.md#netd) registry (its tailnet's control plane and
 netmap only), its own workerd/Node processes, each in its own sandbox, 0700
 state dirs, throttles and audit chain. Objects of one tenant can't resolve
 or reach the other's (`peer_not_visible`). On a host without a process

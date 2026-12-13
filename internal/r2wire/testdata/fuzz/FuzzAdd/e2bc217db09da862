@@ -1,0 +1,4 @@
+go test fuzz v1
+[]byte("{\"o\":\"part\",\"id\":\"u1\",\"n\":\"1\",\"blob\":\"b1\"}")
+string("")
+string("")

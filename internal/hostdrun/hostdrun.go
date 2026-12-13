@@ -167,6 +167,9 @@ type Options struct {
 	// exit node via this host's own node; internetpath.go) or "off"
 	// (ADR-049, ADR-054).
 	WorkerInternet string
+	// InternetFlowRate is hostd.Config.InternetFlowRate: new internet
+	// flows per workload per second (0: the default; -1: no cap; #914).
+	InternetFlowRate int
 
 	// R2 holds R2 bucket bytes (hostd.Config.R2; nil: files under
 	// <DataDir>/r2).
@@ -456,6 +459,7 @@ func New(ctx context.Context, o Options) (rt *Runtime, err error) {
 	if hcfg.WorkerInternet, hcfg.ContainerInternet, rt.exit, err = internetPaths(ctx, o.WorkerInternet, o.ContainerInternet, rt.TS, log); err != nil {
 		return nil, err
 	}
+	hcfg.InternetFlowRate = o.InternetFlowRate // -internet-flow-rate (#914)
 	if pushLn != nil {
 		lc, err := rt.TS.LocalClient()
 		if err != nil {

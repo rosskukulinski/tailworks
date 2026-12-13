@@ -231,7 +231,7 @@ func (h *Host) serveEgress(w http.ResponseWriter, r *http.Request, inst *instanc
 	t.egress.ServeHTTP(rec, r)
 	sp.end(rec.code, rec.Header().Get(netd.HeaderError))
 	if code := rec.Header().Get(netd.HeaderError); code != "" {
-		h.audit.add(mgmtapi.AuditRecord{ObjectID: o.ID, Kind: "deny", Dst: r.URL.Host, Code: code, TraceID: newTraceID()})
+		h.auditEgressDeny(o, r.URL.Host, code, newTraceID()) // egressdeny.go
 	}
 }
 

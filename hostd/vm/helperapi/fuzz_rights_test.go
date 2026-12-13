@@ -3,7 +3,6 @@
 package helperapi_test
 
 import (
-	"os"
 	"slices"
 	"syscall"
 	"testing"
@@ -17,9 +16,9 @@ import (
 // and every descriptor handed back is close-on-exec (a passed fd must
 // never leak into the next VM's jailer). The descriptors are dups made
 // here without CLOEXEC; mutated bytes may name any fd number, on which
-// the parser sets a flag at most. Gated: a message whose data length is
-// not a multiple of 4 makes syscall.ParseUnixRights panic (issue #1013; the
-// kernel never writes one, so it is not reachable from the socket).
+// the parser sets a flag at most. The seed 5aaa0f902bfb89f9 (a data length
+// that is not a multiple of 4, which the kernel never writes) made
+// syscall.ParseUnixRights panic (issue #1013); a panic fails the run.
 func FuzzParseRights(f *testing.F) {
 	f.Add([]byte{}, uint8(1), -1, byte(0))
 	f.Add([]byte("junk"), uint8(0), -1, byte(0))
@@ -62,11 +61,7 @@ func FuzzParseRights(f *testing.F) {
 			oob[flip] ^= x
 			intact = false
 		}
-		got, panicked := parseRights(oob)
-		if panicked != nil {
-			miss(t, "ParseRights panicked on %d control-message bytes (%d fds, byte %d xor %#x): %v (issue #1013)", len(oob), n, flip, x, panicked)
-			return
-		}
+		got := helperapi.ParseRights(oob)
 		if intact && !slices.Equal(got, fds) {
 			t.Fatalf("ParseRights of an intact message with %d fds returned %v, want %v", n, got, fds)
 		}
@@ -80,22 +75,4 @@ func FuzzParseRights(f *testing.F) {
 			}
 		}
 	})
-}
-
-// parseRights calls ParseRights and reports a panic instead of crashing
-// the harness.
-func parseRights(oob []byte) (fds []int, panicked any) {
-	defer func() { panicked = recover() }()
-	return helperapi.ParseRights(oob), nil
-}
-
-// miss records an oracle miss: logged by default so the seed run stays
-// green, fatal under TW_FUZZ_STRICT=1 (the audit's convention; the seed
-// under testdata/fuzz documents the open finding).
-func miss(t *testing.T, format string, args ...any) {
-	t.Helper()
-	if os.Getenv("TW_FUZZ_STRICT") != "" {
-		t.Fatalf(format, args...)
-	}
-	t.Logf(format, args...)
 }

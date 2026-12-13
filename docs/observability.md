@@ -123,7 +123,7 @@ unit becomes a suffix, counters end in `_total`).
 | `tw.workloads` | `tw_workloads` | gauge | `tw.tenant.id`, `tw.workload.status` | workloads on this host by status |
 | `tw.host.capacity` | `tw_host_capacity` | gauge | `tw.resource` (`nodes`, `vms`, `vm_memory_mib`, `huge_memory_mib`, `vcpus`, `scratch_mib`) | the host's capacity vector |
 | `tw.host.usage` | `tw_host_usage` | gauge | `tw.resource` (the same, plus `containers`) | live usage against it |
-| `tw.logs.dropped` | `tw_logs_dropped_total` | counter | `tw.tenant.id`, `tw.workload` | request records over the workload's rate (below) |
+| `tw.logs.dropped` | `tw_logs_dropped_total` | counter | `tw.tenant.id`, `tw.workload` | request records not written: over the workload's rate (below), or one hostd could not encode (a bug; said once in its log) |
 | `tw.public.rejected` | `tw_public_rejected_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.public.reason` (`conns`, `ip_conns`, `rate_limited`, `too_large`) | public requests and connections the public listener's limits refused (added once a minute, with the `public_rejected` audit summary) |
 | `tw.telemetry.export.dropped` | `tw_telemetry_export_dropped_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.signal` | telemetry not exported (queue full, or the export failed) |
 | `tw.telemetry.export.errors` | `tw_telemetry_export_errors_total` | counter | `tw.tenant.id`, `tw.workload`, `tw.signal` | failed OTLP exports |

@@ -118,6 +118,10 @@ type telemetry struct {
 	// spans (telemetry_entries.go); made on first use.
 	entries *entryJoin
 
+	// encodeOnce: emit has said once that a record could not be encoded
+	// (telemetry_time.go).
+	encodeOnce sync.Once
+
 	stop chan struct{}
 	wg   sync.WaitGroup
 }
@@ -150,7 +154,7 @@ func newTelemetry(h *Host) *telemetry {
 	t.invocations = r.Counter("tw.invocations", "{invocation}", "workerd invocations by event and outcome (from the tail).",
 		attrTenant, attrWorkload, attrClass, "tw.invocation.event", "tw.invocation.outcome")
 	t.wakeups = r.Counter("tw.do.wakeups", "{wakeup}", "Durable Object instances started (constructed) in workerd.", attrTenant, attrWorkload, attrClass)
-	t.logsDropped = r.Counter("tw.logs.dropped", "{record}", "Request records not written: the workload exceeded its record rate.", attrTenant, attrWorkload)
+	t.logsDropped = r.Counter("tw.logs.dropped", "{record}", "Request records not written: the workload exceeded its record rate, or the record could not be encoded.", attrTenant, attrWorkload)
 	t.expDropped = r.Counter("tw.telemetry.export.dropped", "{item}", "Telemetry items not exported (queue full, or the export failed).", attrTenant, attrWorkload, "tw.signal")
 	t.expErrors = r.Counter("tw.telemetry.export.errors", "{export}", "Failed OTLP exports.", attrTenant, attrWorkload, "tw.signal")
 	r.GaugeFunc("tw.do.objects", "{object}", "Objects (Durable Object instances with a tailnet node, and workload entry nodes) on this host, by status.",
@@ -524,20 +528,13 @@ func (t *telemetry) hostAPI(inst *instance, w http.ResponseWriter, r *http.Reque
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-func msTime(ms float64) time.Time {
-	if ms <= 0 {
-		return time.Time{}
-	}
-	return time.UnixMilli(int64(ms))
-}
-
 func (t *telemetry) tail(inst *instance, as *attested, ev *tailEvent) {
 	w := inst.w
-	rec := &obs.Record{Time: msTime(ev.Time), Kind: obs.KindInvocation, Tenant: w.tenantID, Workload: w.name, Deployment: inst.depID,
+	now := time.Now()
+	// The tenant's timestamps count only within tenantTimeWindow of now
+	// (telemetry_time.go); otherwise the host's clock stands in.
+	rec := &obs.Record{Time: tenantTime(ev.Time, now, now), Kind: obs.KindInvocation, Tenant: w.tenantID, Workload: w.name, Deployment: inst.depID,
 		Event: ev.Event, Entrypoint: ev.Entrypoint, Outcome: ev.Outcome, Truncated: ev.Truncated, Method: ev.Method, Path: ev.Path, Status: ev.Status}
-	if rec.Time.IsZero() {
-		rec.Time = time.Now()
-	}
 	switch {
 	case as != nil: // a facet: attested by the platform
 		rec.Class, rec.Name = as.Class, as.Name
@@ -559,10 +556,10 @@ func (t *telemetry) tail(inst *instance, as *attested, ev *tailEvent) {
 		}
 	}
 	for _, l := range ev.Logs {
-		rec.Logs = append(rec.Logs, obs.LogLine{Time: msTime(l.T), Level: l.Level, Message: l.Msg})
+		rec.Logs = append(rec.Logs, obs.LogLine{Time: tenantTime(l.T, now, rec.Time), Level: l.Level, Message: l.Msg})
 	}
 	for _, x := range ev.Exceptions {
-		rec.Exceptions = append(rec.Exceptions, obs.Exception{Time: msTime(x.T), Name: x.Name, Message: x.Message, Stack: inst.mapStack(x.Stack)}) // stackmap.go
+		rec.Exceptions = append(rec.Exceptions, obs.Exception{Time: tenantTime(x.T, now, rec.Time), Name: x.Name, Message: x.Message, Stack: inst.mapStack(x.Stack)}) // stackmap.go
 	}
 	rec.Bound() // before the labels: tenant strings, cut to obs.MaxFieldBytes
 	t.invocations.Add(1, w.tenantID, w.name, rec.Class, rec.Event, rec.Outcome)
@@ -595,7 +592,7 @@ func (t *telemetry) runtimeSpans(inst *instance, as *attested, spans []runtimeSp
 		if !obs.ValidTraceID(rs.TraceID) || !obs.ValidSpanID(rs.SpanID) || (rs.ParentSpanID != "" && !obs.ValidSpanID(rs.ParentSpanID)) {
 			continue
 		}
-		st, en := msTime(rs.Start), msTime(rs.End)
+		st, en := tenantTime(rs.Start, now, time.Time{}), tenantTime(rs.End, now, time.Time{})
 		if st.IsZero() || en.Before(st) || st.Before(now.Add(-time.Hour)) || en.After(now.Add(time.Minute)) {
 			continue
 		}
@@ -730,6 +727,7 @@ func (t *telemetry) emit(w *workload, rec *obs.Record) {
 	}
 	b, err := json.Marshal(rec)
 	if err != nil {
+		t.encodeFailed(w, err) // telemetry_time.go
 		return
 	}
 	l.f.Write(append(b, '\n'))

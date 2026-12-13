@@ -99,3 +99,11 @@ by its Date line: number it when it merges, or close it.
 | [065](065-locks.md) | Locks and leader election are a Durable Object pattern with fencing tokens from lease epochs, shipped as the `lock` template, not a platform service | 2026-12-12 | Accepted; built (backfilled) |
 | [066](066-cron-triggers.md) | Cron triggers run on the host that serves the active deployment, at most once per minute per host, best effort; a host with a stale heartbeat starts none | 2026-12-12 | Accepted; built (backfilled) |
 | [067](067-isolation-unit.md) | The workload is the unit of isolation, of the sandbox and of the identity root; the RFC's per-tenant, per-principal and per-object VM levels are not built | 2026-12-12 | Accepted; built (backfilled); the default tier is [#913](https://github.com/rosskukulinski/tailworks/issues/913) |
+
+**Drafts** (Proposed on a branch, no number yet; numbered and moved into
+the table above when they merge, per `AGENTS.md` rule 5):
+
+- [ADR-mgmt-replicas](mgmt-replicas.md): mgmt replicas coordinate only
+  through the shared store: its clock, conditional writes, intents in the
+  change's transaction, and store leases for background work (2026-12-12,
+  Proposed, issue [#897](https://github.com/rosskukulinski/tailworks/issues/897)).

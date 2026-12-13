@@ -60,7 +60,7 @@ func TestDoctorChecksHaveGroups(t *testing.T) {
 		"data_disk", "do_bucket", "firecracker", "glibc", "host_sockets",
 		"https_certs", "kernel", "kvm", "landlock", "microvm_tier", "mint_mode", "node_egress", "public_ingress", "sandbox",
 		"side_channels",
-		"state_dir_writable", "store_sizes", "system_tailscaled_not_used", "systemd", "transport", "tw_home_writable",
+		"state_dir_writable", "store_integrity", "store_sizes", "system_tailscaled_not_used", "systemd", "transport", "tw_home_writable",
 		"user_namespaces", "worker_internet", "workerd",
 		"workerd_age",
 		"funnel_attr:x", "public_probe:x"} {

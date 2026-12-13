@@ -20,6 +20,11 @@
 #   a new version tag.
 # - The Apache-2.0 notice travels as OCI labels (licenses, source, and the
 #   documentation link to guest/images/README.md at this commit).
+# - Each image this run pushes gets a build provenance attestation (issue
+#   #888), stored by GitHub, not in the registry (the image stays a plain
+#   manifest): `gh attestation verify oci://ghcr.io/<owner>/cloudflare-sandbox:<v>-arm64
+#   -R <owner>/tailworks`. An already-published tag is not re-attested: this
+#   run didn't build it.
 name: publish-sandbox-images
 
 on:
@@ -38,6 +43,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # attest-build-provenance signs with Sigstore via GitHub's OIDC token
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,9 +59,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Push (immutable tags) and report the digests
+        id: push
         run: |
           set -euo pipefail
           owner=${GITHUB_REPOSITORY_OWNER,,}
+          pushed=$RUNNER_TEMP/pushed.sha256 # "<hex digest>  <image ref>" per image this run pushed
+          : >"$pushed"
           {
             echo "## arm64 sandbox rebuilds"
             echo
@@ -78,6 +88,7 @@ jobs:
               docker tag "$src" "$dst"
               digest=$(docker push "$dst" | tee /dev/stderr | sed -n 's/.*digest: \(sha256:[0-9a-f]\{64\}\).*/\1/p' | tail -1)
               note=""
+              printf '%s  %s\n' "${digest#sha256:}" "$dst" >>"$pushed"
             else
               echo "$out" >&2
               exit 1
@@ -85,6 +96,14 @@ jobs:
             case "$digest" in sha256:*) ;; *) echo "no digest for $dst" >&2; exit 1 ;; esac
             echo "| $v | \`$dst\` | \`$digest\`$note |" >>"$GITHUB_STEP_SUMMARY"
           done
+          if [ -s "$pushed" ]; then echo "pushed=$pushed" >>"$GITHUB_OUTPUT"; fi
+      # Build provenance for the images this run pushed (issue #888): the
+      # subjects are their digests, by image ref, from the push step.
+      - name: Attest the build provenance of the pushed images
+        if: steps.push.outputs.pushed != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ steps.push.outputs.pushed }}
       - name: Log out
         if: always()
         run: docker logout ghcr.io

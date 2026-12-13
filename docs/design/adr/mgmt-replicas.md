@@ -1,307 +1,280 @@
-# ADR-mgmt-replicas: tw-mgmt replicas coordinate only through the shared store: its clock, conditional writes, intents in the change's transaction, and store leases for one-replica work; no leader
+# ADR-mgmt-replicas: mgmt replicas coordinate only through the shared store: its clock, conditional writes, intents in the change's transaction, and store leases for background work
 
 **Date:** 2026-12-12
-**Status:** Accepted (2026-12-12), recording what is built on master: the
-multi-replica fixes F1–F22 of the mm loop (`e2e/multimgmt/LEDGER.md`,
-2026-11-11 to 2026-11-13) and what later PRs added on the same model
-(warm-key pools, upgrade runs, DO failover, `mgmt:TestTimingRelations`).
-Results: `make e2e-multimgmt` (nightly), the `TestMM_*` tests in `mgmt/`
-and `hostd/`, [postgres.md](../../postgres.md#several-mgmt-replicas-ha),
-[services.md](../../services.md#mgmt-replicas-svctw-mgmt). Amends
-[ADR-011](011-leases-conditional-writes-durable-store.md) and
-[ADR-028](028-database-lease-clock-hosts-fence-themselves.md) (dated
-notes there). Issue [#897](https://github.com/rosskukulinski/tailworks/issues/897).
+**Status:** Proposed (branch `adr-mgmt-replicas-897`, issue #897). Built:
+every decision below is in master and was found and fixed by the
+multi-replica chaos loop ([LEDGER](../../../e2e/multimgmt/LEDGER.md),
+F1–F22); this ADR records it. The invariants run in `make e2e-multimgmt`,
+`make test` and `make test-pg`.
 
 ## Context
 
-- ADR-011 decided "leases as conditional writes on a durable store;
-  stateless controller replicas; no Raft", and ADR-028 decided that the
-  database is the lease clock and that hosts fence themselves. Neither
-  says what makes several replicas on one store safe beyond the lease.
-- The mm loop (`e2e/multimgmt/LOOP.md`) ran N = 3 real `tw-mgmt`
-  processes on one Postgres under crashes, stalls, store partitions,
-  store restarts, slow queries and clock skew, against invariants I1–I11.
-  It confirmed and fixed most of its 24 hypotheses (H01–H24). Every fix
-  (F1–F22) moved some piece of state or some decision out of a
-  replica's memory or clock and into the store. Those mechanisms are
-  recorded only as F-rows in the ledger and in code comments (audit
-  finding architecture-02, `security/audit-2026-12/architecture.md` §4.2).
-- This ADR writes them down as one design. It re-decides nothing: where a
-  question is open it names the issue.
-- **Not in scope:** the host's fence and the timing table (ADR-028); DO
-  storage replication and its bucket epoch (ADR-056); platform-store
-  journals (ADR-044, ADR-060); version skew and upgrade runs (ADR-041
-  §7–8); locks for tenant code (ADR-065); the `svc:tw-mgmt` Service
-  itself ([services.md](../../services.md#mgmt-replicas-svctw-mgmt)).
+[ADR-011](011-leases-conditional-writes-durable-store.md) chose stateless
+`tw-mgmt` replicas over a durable store with no Raft, and
+[ADR-028](028-database-lease-clock-hosts-fence-themselves.md) made the
+database the lease clock (§1) and the hosts fence themselves (§3). Those two
+records cover the namespace lease and the host side. They don't say how N
+replicas that share one store stay correct for everything else they do:
+minting, throttling, spawning, killing, auditing, refilling warm-key pools
+and running upgrades.
+
+The multi-replica chaos loop (`e2e/multimgmt`, [LOOP.md](../../../e2e/multimgmt/LOOP.md))
+ran N = 3 real replicas on one Postgres under crashes, stalls, store
+partitions, store restarts and clock skew. It tested hypotheses H01–H24
+([LEDGER](../../../e2e/multimgmt/LEDGER.md)) and fixed the races it
+confirmed (F1–F22). The fixes follow one model, but that model lives only in ledger
+rows and code comments:
+
+- replica registry: `mgmt/replicas.go` (`Replica`, `ReplicaLiveTTL`,
+  `replicaConflictFor`; F6);
+- the store clock: `mgmt/storeclock.go` (`dbClock`; F1) and skew
+  reporting (F2);
+- the audit outbox: `mgmt/auditoutbox.go`, `commitWithIntents` in
+  `mgmt/sqlstore.go` (F22);
+- durable device deletes (F10, F20, F21), the shared throttle (F7), host
+  status in the store (F13), mint claims (F3), creates, budgets and quotas
+  in the insert transaction (F12, F14, F17), one winner per kill (F15);
+- one-replica leases: `warmpool/<tenant>/<pool>` (`mgmt/warmkeys.go`) and
+  `upgrade/<run>` (`mgmt/upgrades.go`).
+
+The December 2026 architecture audit (issue #897) asked for that model as
+a design record, so a change to `mgmt` can be checked against it rather
+than against 1,200 lines of ledger.
+
+Not in scope: the namespace lease, host liveness and host fencing (ADR-028,
+invariants I1 and I2 of LOOP.md), version skew between replicas
+(ADR-041), and the platform stores' journals (ADR-044, ADR-060).
 
 ## Decision
 
-1. **The store is the only coordination channel.** Replicas share one
-   Postgres store (`docs/postgres.md`); SQLite is the one-replica store
-   (`tw up`). There is no leader, no election, no gossip and no traffic
-   between replicas. Every replica serves the whole API and runs the same
-   background loops (decision 7). What a replica keeps in memory is a
-   cache that the store can overrule: the throttle objects (state in the
-   store, F7), push targets (persisted in the `hosts` row, F8), the
-   per-replica change notification behind credential long-polls (which
-   also re-reads the store every 250 ms, F16), deployment status (written
-   to the store, never cached, F13).
+1. **The store is the only coordination channel.** Replicas never talk to
+   each other: no leader, no membership protocol, no replica-to-replica
+   RPC. Every replica serves every API request and runs every background
+   loop (reaper, mint workers, audit drain, device-delete sweep, warm-key
+   pools, upgrade runs, DO failover). Anything a replica keeps in memory
+   is a cache or a wake-up hint, never the authority: push targets are in
+   the `hosts` row with the in-memory map as a cache (F8); host-reported
+   deployment status is in the `deployments` row (F13); a credential
+   long-poll wakes on a local notification but also re-reads the store
+   every 250 ms, so it sees another replica's mint (F16); a throttle object
+   holds no tokens of its own (F7).
 
-2. **One clock: the store's** (F1, ADR-028 §1). `Mgmt.now()`
-   (`mgmt/service.go`) is the store clock whenever the store has one.
-   On Postgres `dbClock` (`mgmt/storeclock.go`) samples `clock_timestamp()`
-   at open and every 5 s (`dbClockSyncEvery`) and extrapolates between
-   samples on the local monotonic clock, so a wall-clock step on a replica
-   never reaches a decision and `now()` costs no round trip. The value is
-   passed into the conditional write that acquires, renews, claims or
-   expires. Every lease, liveness, claim, release-window, revocation and
-   TTL decision goes through it. On SQLite the store clock is the machine's
-   clock. Still on the local clock, because they decide no ownership: the
-   WIF issuer's JWT `iat`/`exp`, the policy cache's age and local timers.
-   Tests: `TestMM_H10_LeaseClockSkew` (0–20 s skew both ways),
-   `TestDBClockExtrapolates`, `TestStoreClockPostgres`,
-   `TestStoreClockSQLite`, `TestMM_S8_ClockSkew`.
+2. **One clock: the store's.** Every decision about ownership or time is
+   made with `Mgmt.now()`, the store clock: Postgres `clock_timestamp()`,
+   sampled every 5 s and extrapolated with the local monotonic clock
+   (`dbClock`), or the local clock for SQLite, which serves one replica.
+   That covers what ADR-028 §1 lists (leases, host liveness, expiry and
+   revocation windows, TTL reaping) and also the shared throttle's refills
+   (F7), device-delete due times (F10), mint-claim staleness (F3), warm-key
+   expiry and take margins, secret choices and the replica registry's
+   `last_seen` (F6). A replica's wall clock is used only for timers, the
+   policy cache's age and diagnostic timestamps.
 
-3. **Skew is reported, not gated** (F2, a deliberate change from ADR-028
-   §2's "not-ready"). `GET /v1/status` has `clock {source, ok, offsetMs,
-   syncAgeMs, message}`; `ok` is false beyond `MaxClockOffset` (2 s) or
-   when the last sample is older than `MaxClockSyncAge` (30 s), and the
-   change is logged once. A skewed replica keeps serving, since after
-   decision 2 skew changes no ownership. Test: `TestMM_F2_SkewGate`.
+3. **Races are decided by one conditional write.** Every contended
+   transition is one conditional statement, or one transaction that
+   re-checks its precondition under a row lock (`FOR UPDATE` on Postgres,
+   the immediate transaction on SQLite). The loser sees a no-op and backs
+   off; it never overwrites. As built:
+   - mint: `pending → minting` claim with stale-claim takeover, and a
+     custody name per key, so a loser deletes only its own entry (F3);
+     a warm key is taken once (`TakeWarmKey`);
+   - kill: the update refuses a row that is no longer live, so the first
+     kill's tombstone and record stand (F15);
+   - create: a UNIQUE conflict on the name means another replica created
+     it, and the existing object is returned (F12a);
+   - spawn budget and tenant quota: counted inside the insert transaction
+     with the root row locked (F14, F17);
+   - shared secrets (OBO root keys, the ID secret): `INSERT … ON CONFLICT
+     DO NOTHING` into `secret_choice` names the winner; losers delete
+     their candidate from custody and follow the row (F11, F12b);
+   - host status: `UPDATE … WHERE` the value differs (F13);
+   - read-modify-write of a custody entry (a workload's secrets) holds a
+     Postgres advisory lock per workload (`LockName`, H24).
 
-4. **Ownership is a lease with an epoch, taken by one conditional write.**
-   `AcquireLease`, `RenewLease`, `MoveLease` and `ReleaseLease`
-   (`mgmt/sqlstore.go`, "leases") each are one statement: acquire inserts
-   epoch 1 or takes an expired, released or own lease at epoch + 1; renew
-   succeeds only for the same (holder, epoch); move hands it over at
-   epoch + 1 only while the old holder still holds it; release keeps the
-   row so epochs never go back. The epoch is the fencing token: a commit
-   conditional on a lease (`Fence`, `mgmt/store.go`) re-reads the lease
-   row `FOR SHARE` in its transaction (H17), and credentials and worker
-   secrets are released only to the holder at the current, unexpired epoch
-   (`mgmt/secrets.go` `ReleaseSecrets`, `lease_lost`). A move off a silent
-   host is guarded (F4, ADR-028 §3); a still-valid lease on a host
-   placement thinks dead is explained as `lease_held` with Retry-After,
-   never handed out (F5). Tests: `TestMM_F4_GuardedTakeover`,
-   `TestMM_F5_LeaseHeldExplains`, `TestMM_S3_StallLongerThanLease`,
-   `TestMM_S11_HostFailover`, `TestMM_H24_SecretWritesAcrossReplicas`.
+4. **A change and its follow-up intents commit together.** Work that must
+   happen after a change, and must survive a crash between the two, is
+   written as an intent in the change's own transaction, then done by any
+   replica:
+   - **audit:** the record is an intent row in `audit_outbox`, inserted
+     before `Commit` (`commitWithIntents`). After commit it is appended to
+     the hash chain and deleted from the outbox in one transaction,
+     exactly once across replicas; every replica's reaper tick drains
+     intents older than 3 s (F22);
+   - **device deletes:** a kill, and a `ready` on a killed object, set
+     `objects.device_delete_at` in the same write as the state change
+     (F10, F21). A claim moves the due time forward (a lease, not a
+     terminal mark); success is recorded explicitly; a claim whose holder
+     died lapses and any replica's sweep retries (F20).
 
-5. **Every contended action has one winner, decided in the store.** Each
-   is a single conditional write or one transaction holding a row lock;
-   the loser skips silently or returns the winner's result.
-   - **Mint** (F3, F18): `ClaimMint` moves an object `pending → minting`
-     under the replica's stable ID, with takeover of a claim older than
-     `MintClaimTTL` (60 s); custody names are per key, so a loser deletes
-     only its own entry. The worker claims first, then spends a throttle
-     token. Warm keys are taken once by `TakeWarmKey`
-     (`mgmt/warmstore.go`). Tests: `TestMM_H02_DoubleMint`,
-     `TestStoreMintClaim`, `TestStoreWarmKeyTakeOnce`, `TestMMI3Check`.
-   - **Registration throttle** (F7, F15, F18): one `tenant_throttle` row per
-     tenant, read and written in one transaction (`UpdateThrottle`), timed
-     by the store clock, following the tenant's current limit. Tests:
-     `TestMM_H03_ThrottlePerReplica`, `TestStoreSharedThrottle`,
-     `TestMM_H15_ThrottleFollowsTenantLimit`.
-   - **Quota and spawn budget** (F14, F17): `CreateObjectChecked` locks the
-     tenant row, then the root row, counts, and inserts or refuses
-     (`object_quota_exceeded`, `spawn_budget_exceeded`). Creates in one
-     tenant are serialised across replicas. Tests:
-     `TestMM_H04_SpawnBudgetRace`, `TestMM_H16_TenantQuotaRace`,
-     `TestStoreCreateChildBudget`, `TestStoreTenantQuota`.
-   - **Create by name** (F12): a UNIQUE violation means another replica
-     created it; the existing object is returned as on the idempotent
-     path. Test: `TestMM_H14_ConcurrentSameNameCreate`.
-   - **Kill** (F15): the update returns `errAlreadyDead` when the row is no
-     longer live, so the first kill's tombstone and audit record stand.
-     Test: `TestMM_H09_ConcurrentKillOnce`.
-   - **Device delete** (F10, F20): `objects.device_delete_at` is a due
-     time; `ClaimDeviceDelete` takes it as a 2-minute lease, success is
-     recorded explicitly, and any replica's sweep retries a lapsed claim.
-     Tests: `TestMM_H07_DeviceDeleteLostOnCrash`, `TestStoreDeviceDelete`,
-     `TestStoreDeviceDeleteClaimLapses`.
-   - **Secrets every replica must agree on** (F11, F11b, F12): the OBO
-     root key per tenant, the WIF issuer signing key and the ID secret are
-     chosen once through a `secret_choice` row (`ChooseSecret`, insert or
-     keep the existing choice); candidates live in custody under per-key
-     names and losers delete theirs (`mgmt/sharedsecret.go`,
-     `mgmt/obo.go`). Tests: `TestMM_H13_OBORootKeyDiverges`,
-     `TestMM_F11_OBORootChosenOnce`, `TestMM_F12_IdentityConflictStillRefused`.
-   - **A workload's secrets** (H24, #578): one custody entry changed by
-     read-modify-write under a Postgres advisory lock per workload
-     (`LockName`, `mgmt/sqlstore_namelock.go`). Tests:
-     `TestMM_H24_SecretWritesAcrossReplicas`, `TestStoreLockName`.
+5. **Background work that must not run twice takes a store lease.** It
+   uses the same lease table as namespaces, with the replica ID as holder
+   and the store clock for expiry: `warmpool/<tenant>/<pool>` for refills,
+   `upgrade/<run>` for each step of a fleet upgrade (ADR-041 §8). Mint
+   claims and device-delete claims are leases on their own rows. Work that
+   is safe to repeat because of (3) runs on every replica without a lease:
+   the reaper (one winner per kill) and the audit drain (`DELETE …
+   RETURNING`).
 
-6. **Side effects commit with the change as intents** (F21, F22). An
-   audit record that describes a state change is an intent carried in the
-   request context to the one store call that makes the change; that call
-   inserts it into `audit_outbox` before `Commit` (`mgmt/auditoutbox.go`),
-   so the change and its record commit together or not at all. After
-   commit, `DrainAuditIntent` deletes the intent and appends it to the hash
-   chain in one transaction, exactly once across replicas; every
-   replica's reaper tick drains intents older than 3 s. A no-op update
-   withdraws its intent. Bound to the change today: create, spawn, mint,
-   credential release, ready, remint, kill, device delete, deploy. A
-   kill's device-delete intent is written in the same update as
-   `status=killed`, and `Ready` on a killed object uses the same durable
-   path. Tests: `TestMM_H22_KillAndAuditCommitTogether`,
-   `TestMM_H22_DeferredAppendIsNotLost`,
-   `TestMM_F21_DeviceDeleteIntentIsAtomic`, the soak's AuditComplete check.
+6. **Replicas register, and refuse a configuration that can't be
+   shared.** Each replica has a stable ID in its state directory and a row
+   in `replicas` (custody fingerprint, version, `last_seen` by the store
+   clock), refreshed at start and every reaper tick; a row not seen for
+   `ReplicaLiveTTL` is gone. A replica refuses to start next to a live
+   replica if either uses file custody or their custody differs, and the
+   reaper tick repeats the check and reports it in `/v1/status` (F6).
+   Secrets every replica needs live in custody and are chosen through the
+   store (4 and F11, F12b), never per state directory.
 
-7. **Every replica runs the background work; one-replica work takes a
-   store lease.** Each replica's reaper tick (`DefaultReapInterval`, 10 s;
-   `Mgmt.Start`, `mgmt/service.go`) refreshes its registry row, checks the
-   clock, sweeps device deletes, drains the audit outbox, re-queues pending
-   mints, purges retired journals and runs `Reap` (TTL, dead parent, pool
-   orphans). Each replica also runs per-tenant mint workers, the retention
-   pruner, the DO failover pass (ADR-056) and the warm-pool and upgrade
-   loops. That is safe because every action inside them is one of the
-   decision-5 writes: two replicas reaping the same object produce one
-   kill. Work that must not run twice at once takes a named store lease
-   held by the replica ID: `warmpool/<tenant>/<pool>` for refills
-   (`mgmt/warmkeys.go`) and `upgrade/<run>` for each step of a fleet
-   upgrade (`mgmt/upgrades.go`, ADR-041 §8), so a run survives the CLI and
-   the replica that started it.
+7. **A store outage fails static.** A store error, lock timeout or idle
+   transaction timeout is `503 store_unavailable` with `Retry-After`,
+   never a 404 or a hang (H18, H20); each replica's Postgres pool is
+   bounded (F19). With `-tsnet-service`, a replica whose store stops
+   answering withdraws from the Service (`ServiceGate`,
+   [services.md](../../services.md)). Hosts ride out the outage as ADR-028
+   §3 says.
 
-8. **Replicas register themselves and refuse a configuration they can't
-   share** (F6). The `replicas` table holds each replica's stable ID
-   (`<state-dir>/replica.id`, also the mint-claim owner, so a restarted
-   replica reclaims its own claims), custody fingerprint, version and
-   `last_seen` by the store clock; a replica is live for `ReplicaLiveTTL`
-   (30 s), refreshed at start and on every reaper tick
-   (`TestTimingRelations` keeps two ticks inside it). `Start` and
-   `PreflightReplica` (`mgmt/replicas.go`) refuse a second live replica
-   when either uses file custody or their custody differs, so replicas
-   share setec; a conflict that appears later is logged and makes
-   `/v1/status` `replicas.ok` false. Version skew between replicas is
-   ADR-041's: N and N−1 may run together, contract migrations wait while an
-   older replica is live (`TestContractMigrationsWaitForOlderReplicas`),
-   and concurrent migrations are serialised by an advisory lock. Tests:
-   `TestMM_F6_ReplicaRegistry`, `TestMM_H11_FileCustodyPerReplica`,
-   `TestMM_H01_StartupAdvisoryLock`, `TestMM_S7a_SimultaneousColdStart`,
-   `TestStoreConcurrentLegacyMigration`.
+### Invariants
 
-9. **A replica that loses the store says so and steps aside.** Store
-   unavailable, lock timeout or idle-transaction timeout map to
-   `503 store_unavailable` with Retry-After, never to a 404 (H18, H20;
-   `TestStoreUnavailableMapping`). Each replica's Postgres pool is bounded
-   (default 16, `?tw_max_conns=`; F19, `TestTakeMaxConns`). With
-   `-tsnet-service svc:tw-mgmt` each replica advertises the Service only
-   while its store answers (`mgmt/svcgate.go`: 3 failed checks withdraw it,
-   1 success restores it, SIGTERM withdraws first), and a withdraw drops
-   keep-alives so hosts' pooled connections move (H12).
+These are the ADR's invariants. IDs are LOOP.md's, so the ledger, the
+chaos oracle (`checkInvariants` in `e2e/multimgmt/chaos_test.go`) and this
+record name them the same way. I1 and I2 (lease safety, fencing) belong to
+ADR-028; I10 and I11 (cross-replica reads, Postgres health) are harness
+checks that follow from (1) and (7).
 
-**Invariants.** The design holds these, checked by the `e2e/multimgmt`
-oracle on every scenario and soak (LOOP.md has the full wording, and I1,
-I2, I10, I11 as well):
-
-| ID | Invariant | Mechanism | Tests besides the scenarios |
+| ID | Invariant | Decisions | Tests |
 |---|---|---|---|
-| I3 | at most one live auth key per object; custody matches the key used | decision 5, mint | `TestMM_H02_DoubleMint`, `TestMMI3Check` |
-| I4 | a tenant's key creation rate across replicas stays within its limit | decision 5, throttle | `TestMM_H03_ThrottlePerReplica` |
-| I5 | live descendants and depth within budget; quota held | decision 5, quota | `TestMM_H04_SpawnBudgetRace`, `TestMM_H16_TenantQuotaRace` |
-| I6 | killed objects are terminal, the host learns, no device is left | decisions 5 and 6 | `TestMM_H06_KillPushAcrossReplicas`, `TestMM_H07_DeviceDeleteLostOnCrash`, `TestMM_S10_KillStorm` |
-| I7 | the audit chain verifies with no gap, fork or duplicate; every kill and create has its record | decision 6 | `TestMM_H22_*`, `TestMM_S5_PostgresRestart` (AuditComplete) |
-| I8 | with one replica dead, stalled or cut off, ≥ 99 % of requests succeed within 5 s | decisions 1 and 9 | `TestMM_S1`–`S6` |
-| I9 | at quiescence nothing is stuck pending and nothing reapable is live | decisions 5 and 7 | `TestMM_S2_RandomKills`, `TestMM_H05_CredentialWaitSeesOtherReplicasMint` |
+| I3 | At most one live auth key per object; every extra key is deleted; the custody value is the key the object uses | 3, 5 | `TestMM_H02_DoubleMint`, `TestStoreMintClaim`, `TestStoreWarmKeyTakeOnce`, oracle I3 |
+| I4 | A tenant's registration rate holds across all replicas, and follows a changed limit | 1, 2 | `TestMM_H03_ThrottlePerReplica`, `TestStoreSharedThrottle`, `TestMM_H15_ThrottleFollowsTenantLimit`, `TestWarmKeyRefillRespectsThrottle` |
+| I5 | Live descendants ≤ maxLive, depth ≤ maxDepth and objects ≤ the tenant quota, under concurrent creates on every replica | 3 | `TestMM_H04_SpawnBudgetRace`, `TestStoreCreateChildBudget`, `TestMM_H16_TenantQuotaRace`, `TestStoreTenantQuota`, `TestMM_S9_HotTenant`, oracle I5 |
+| I6 | A killed object is terminal, killed once, pushed to its host by any replica, and its device is deleted even if the killing replica dies | 1, 3, 4 | `TestMM_H09_ConcurrentKillOnce`, `TestMM_H06_KillPushAcrossReplicas`, `TestMM_H07_DeviceDeleteLostOnCrash`, `TestStoreDeviceDelete`, `TestStoreDeviceDeleteClaimLapses`, `TestMM_F21_DeviceDeleteIntentIsAtomic`, `TestMM_S10_KillStorm`, oracle I6 |
+| I7 | The audit chain verifies, with no forks, gaps or duplicates, and no state change commits without its record | 4 | `TestMM_H22_KillAndAuditCommitTogether`, `TestMM_H22_DeferredAppendIsNotLost`, `TestMM_H22_SkippedIntentNotRecorded`, oracle I7 and AuditComplete |
+| I8 | With one replica dead, stalled or cut off from the store, ≥ 99 % of requests succeed within 5 s, and store errors are retryable 503s | 1, 7 | `TestMM_S1_RollingRestart` through `TestMM_S6_SlowPostgresOneReplica`, `TestMM_S7a_SimultaneousColdStart`, `TestStoreUnavailableMapping`, `TestTakeMaxConns`, oracle I8 |
+| I9 | At quiescence nothing is stuck `pending` or `minting`, and nothing the reaper should kill is live | 2, 4, 5 | `TestMM_H05_CredentialWaitSeesOtherReplicasMint`, `TestMM_Soak`, oracle I9 in every scenario |
 
-**What happens when something fails** (the scenarios that show it are in
-LEDGER.md; the host side is ADR-028):
+The registry (6) has `TestMM_H11_FileCustodyPerReplica`, and the store
+clock (2) has `TestMM_H10_LeaseClockSkew`, `TestStoreClockPostgres`,
+`TestDBClockExtrapolates` and `TestMM_S8_ClockSkew`. The timing constants
+these decisions rely on (`ReplicaLiveTTL` against the reap interval,
+`dbClockSyncEvery` against `MaxClockSyncAge`) are rows of ADR-028's timing
+table, asserted by `TestTimingRelations`.
 
-- *A replica crashes or restarts* (S1, S2, S7): the others keep serving;
-  its mint claims go stale after 60 s or are reclaimed when it restarts
-  with the same ID; its device-delete claims lapse after 2 min; its
-  outbox intents are drained by any replica.
-- *A replica stalls* (S3, SIGSTOP past the 45 s lease): it can't withdraw
-  from `svc:tw-mgmt`, so callers time out and retry; when it resumes, its
-  writes are refused by the epoch and the claims it held were taken over.
-- *One replica loses the database* (S4, S6): it answers 503 and withdraws;
-  the others carry the load.
-- *The database fails over or restarts* (S5): every write fails with 503
-  meanwhile; past 30 s hosts fence their stateful workloads (ADR-028 §3,
-  [postgres.md](../../postgres.md#what-the-fence-assumes-of-the-database)).
-  The store clock keeps extrapolating and `clock.ok` turns false after
-  30 s.
-- *Clock skew* (S8): reported, no effect on ownership.
+### Deliberately not provided
+
+- **No leader.** No replica is special, so there is no election, no
+  failover of a role and no window in which "the leader" is unknown.
+- **No gossip or replica-to-replica invalidation.** A replica learns of
+  another's write by reading the store, on the request path or by a short
+  poll (F16). Cross-replica reads are consistent because every
+  authoritative read goes to the store (I10), not because caches are
+  kept coherent.
+- **Clock skew is reported, not gated.** `/v1/status` shows each replica's
+  offset from the store clock (`clock`, not ok above 2 s or when the
+  sample is over 30 s old) and logs on each change, but a skewed replica
+  keeps serving: after (2) its wall clock decides nothing (F2,
+  `TestMM_F2_SkewGate`).
+- **No replication of the store.** The store is one Postgres; its
+  availability and backups are the operator's (`docs/postgres.md`).
+  SQLite serves a single replica.
+
+### Amendments to ADR-011 and ADR-028
+
+When this ADR is numbered, ADR-011 and ADR-028 get dated amendment
+paragraphs that point here, and their status becomes Amended:
+
+- **ADR-011, "stateless controller replicas":** replicas hold no
+  authoritative state outside the store and custody, but each has an
+  identity (a stable replica ID and a `replicas` row) and may keep caches
+  (decisions 1 and 6). Background work is coordinated by store leases
+  (5). "Placement freezes when the store is unreachable" is, as built,
+  `503 store_unavailable` and withdrawal from the Service (7).
+- **ADR-028 §1:** the store clock also times the shared throttle, mint
+  claims, device-delete claims, warm keys, secret choices and the replica
+  registry (2).
+- **ADR-028 §2:** of what it lists as left on the local clock, the
+  throttle is now store-timed (F7) and the WIF issuer was removed by
+  ADR-042. What remains is timers, the policy cache's age and diagnostic
+  timestamps.
 
 ## Alternatives considered
 
-- **A single leader elected through the store**, the others standing by
-  or proxying. It would make background work run once by construction
-  and remove the per-replica scans. It adds a failover gap on every
-  leader loss, a second liveness mechanism to get right, and a split
-  between "leader-only" and "any replica" code paths that every new
-  feature has to place. The mm loop showed that most races were in the
-  API paths, which every replica would still serve, so a leader would not
-  have removed the need for decision 5. Kept instead as a per-task
-  option: work that must run once takes a store lease (decision 7), which
-  is where #899 proposes to move the reaper.
-- **A store per replica**, replicated between them. Every invariant above
-  would need a replication protocol and a conflict rule, and the shared
-  store is already the system of record for platform stores (ADR-044).
-  Rejected.
-- **A consensus layer** (Raft, or an external coordination service).
-  ADR-011 rejected it: losing quorum takes out every tenant, and it is
-  one more stateful system for a self-hosted operator to run and back up.
-  Postgres with conditional writes and a managed failover gives the lease
-  decisions one linearizable home in a dependency the operator already
-  runs and backs up.
-- **Leases on S3 conditional writes** (ADR-011's first form). Not built:
-  ADR-028 made the database the clock, and the leases live next to the
-  rows they fence.
-- **Refusing traffic on clock skew** (ADR-028 §2 as first written).
-  Changed by F2: after decision 2, refusing would cost availability and
-  buy no correctness.
-- **Audit in the change's own transaction** (H22 option a) or **an
-  in-memory retry queue** (option c). (a) touches every audited path; (c)
-  loses records on a crash. The outbox (option b) was chosen.
-- **Doing nothing: in-memory state per replica**, as before the loop.
-  H02, H03, H04, H06, H07, H08, H09, H11, H13, H14, H16, H22 and H24 are
-  what that cost: lost credentials, a throttle three times its limit,
-  budgets exceeded by one, a lost device delete, diverging secrets and
-  dropped audit records.
+**A leader replica.** Elect one replica (with a store lease) to run the
+reaper, mints, refills and upgrades, and let the others only serve reads
+and forward writes. Rejected: every leader handover is an outage of all
+background work for at least a lease TTL; the leader's writes still have
+to be fenced against a stalled former leader (S3 is exactly that case), so
+the conditional writes of (3) are needed anyway; and request handling
+would need forwarding. Per-job leases (5) give the same "one at a time"
+only where it is needed, without a global role.
+
+**Consensus among replicas (Raft).** Rejected by ADR-011 for its failure
+mode (losing quorum takes out every tenant) and its operational cost; the
+store already provides a single serialization point.
+
+**Gossip or direct invalidation between replicas.** Would make in-memory
+caches authoritative-ish and cut the 250 ms credential poll. Rejected:
+it adds a membership protocol and a second channel that can disagree with
+the store, for a latency gain the polls already make small.
+
+**Partition tenants across replicas.** Give each tenant an owning replica
+so its state can live in memory. Rejected: it needs membership,
+rebalancing and handover, which is the leader problem per tenant.
+
+**Refuse traffic on clock skew** (ADR-028 §2 as first written:
+not-ready above 2 s). Rejected in F2: once (2) holds, skew affects no
+ownership decision, so refusing costs availability and buys no
+correctness.
+
+**Audit in the change's transaction, appended to the chain there** (H22
+option a), or an in-memory retry queue (option c). Option a would make
+every audited change contend on the tenant's chain head and touch every
+audited path; option c loses records on a crash. The outbox (option b,
+chosen) keeps the change and its record atomic and the chain append
+exactly once.
+
+**Do nothing.** Keep the model in the ledger and in comments. Rejected by
+issue #897: a reviewer of a new background loop or a new contended row
+has no record to check it against, and the ledger is a run log, not a
+design.
 
 ## Consequences and residual risks
 
-- **Correctness does not depend on replica clocks or on which replica a
-  request reaches.** It depends on the database: its clock, its
-  isolation, and its availability. The design assumes a database failover
-  under 30 s; longer, and every stateful workload on every host stops
-  until it is back. The RTO is documented in postgres.md; the slow-upgrade
-  case is [#909](https://github.com/rosskukulinski/tailworks/issues/909).
-- **Background work scales with replicas × objects.** Every replica's
-  `Reap` lists every live object of every tenant every 10 s, with no
-  status index; the conditional kill keeps it correct, not cheap. Leasing
-  it to one replica is [#899](https://github.com/rosskukulinski/tailworks/issues/899);
-  the reaper has no blast-radius guard against a wrong reap reason,
-  [#902](https://github.com/rosskukulinski/tailworks/issues/902).
-  Heartbeat fan-in (lease lookups per host per second) is
-  [#898](https://github.com/rosskukulinski/tailworks/issues/898).
-- **The store clock is approximate.** Between samples a decision's error
-  is the sampling round trip plus the local oscillator's rate drift since
-  the last sample, which ADR-028 §4's margin covers. If the store doesn't
-  answer at open, `dbClock` falls back to the local clock until the first
-  sample, and during a long outage it extrapolates from the last one;
-  `clock.ok` reports both. No issue tracks a refusal to decide before the
-  first sample.
-- **Admin records are not yet atomic with their change.** Refusals and the
-  tenant, host, undeploy, purge, OBO-root and volume-key records go
-  through the outbox (`Mgmt.audit`), so a failed chain append is retried,
-  but the admin change and its record are separate writes. Recorded as a
-  follow-up under F22; no issue tracks it yet.
-- **A stalled replica keeps its place behind `svc:tw-mgmt`** until it
-  resumes; callers must keep a timeout and retry (`mgmt/svcgate.go`).
-- **The migration lock is taken through the connection pool**
-  (`pg_advisory_lock` on `db.ExecContext`, `mgmt/sqlstore.go` `migrate`).
-  It works because migration runs on one goroutine; H01 records the latent
-  fragility (pin a connection). Not a bug today.
-- **Platform events** (clock skew, replica conflict, version skew) appear
-  in `/v1/status` and logs only; a push path is
-  [#903](https://github.com/rosskukulinski/tailworks/issues/903). The
-  FMEA's control-plane blackhole has no fault injection yet,
-  [#904](https://github.com/rosskukulinski/tailworks/issues/904).
-- **Every new piece of shared state has to be placed in decision 5 or 6.**
-  A per-process mutex is not a lock across replicas (H24 was that bug,
-  found after the loop). The check is `make e2e-multimgmt` (AGENTS.md:
-  anything in mgmt every replica runs), nightly.
-- **Lesson:** "stateless replicas" was true of the code's intent and false
-  of its memory. Every bug the loop found was a cache, a clock or a
-  mutex that one replica treated as the truth.
+- **Every new feature in `mgmt` has to fit the model.** A new background
+  loop either is safe to run on every replica (by (3)) or takes a store
+  lease (5); a new state change that needs a follow-up writes an intent
+  in its transaction (4); a new time decision uses `m.now()` (2). The
+  e2e-multimgmt suite catches a violation only if its workload exercises
+  the new path; review against this ADR is the first check.
+- **The store is a single point of failure and of contention.** All
+  coordination is store load: hot rows (a tenant's throttle, a workload's
+  lease row, a root object under a spawn storm) serialize every replica.
+  S6 and S9 pass, but lock hold times grow with store latency (H17's
+  effect was never isolated). A store outage stops every write and, after
+  30 s, every stateful workload (ADR-028 §3).
+- **Not every audited change is in its record's transaction yet.** Deny
+  records and the tenant, host, undeploy, purge, OBO-root and volume-key
+  records go through the outbox, but their admin state changes don't
+  commit in the same transaction (LEDGER F22 note).
+- **A stalled replica can't withdraw itself from the Service.** A
+  SIGSTOPped replica keeps its Service advertisement, so callers need
+  their own timeout and retry (LEDGER,
+  "Still open" item 2).
+- **Shared secrets and file custody.** A deployment that wants several
+  replicas must use shared custody (setec); file custody is refused rather
+  than silently diverging (6).
+- **Polling costs.** Each credential long-poll re-reads the object every
+  250 ms (F16). That is the price of (1) without invalidation.
+- **The re-derivation cost ADR-011 names still applies** to every new
+  state holder (locks, queues, cron, cluster mode); this ADR gives the
+  pattern, not the proof.
+- **Residual risks not yet tracked** (no issue yet): the admin records
+  above, and the migration lock. `migrate` takes and releases its
+  Postgres advisory lock through the connection pool (`mgmt/sqlstore.go`,
+  `pg_advisory_lock` on `db.ExecContext`). That works only because
+  migration runs on one goroutine, so the pool hands back the same
+  connection; pinning a connection (`db.Conn`) removes the fragility
+  (LEDGER, H01 note). Not a bug today.
+
+*Lesson:* every fix in F1–F22 turned an assumption that one process
+decides into a conditional write or an intent in the store. A design
+review of a new `mgmt` path should ask the same two questions first:
+which clock, and what decides a race.

@@ -1,29 +1,53 @@
 #!/bin/sh
 # Fail if any tracked or staged file contains something shaped like a
-# Tailscale key, or private workflow residue that doesn't belong in a public
-# repo: a real person's home directory, or notes addressed to the author.
+# credential (a Tailscale key, a private key, a GitHub, AWS, npm or Slack
+# token), or private workflow residue that doesn't belong in a public repo:
+# a real person's home directory, or notes addressed to the author.
+#
+# scripts/check-secrets-test.sh (make check-secrets-test) runs this script
+# against the fixtures in scripts/testdata/check-secrets/, one obviously fake
+# value per shape; that directory is the one place the shapes may appear.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 fail=0
+excl=':!scripts/check-secrets.sh :!scripts/testdata/check-secrets'
 
-if git grep -qE 'tskey-(auth|client|api)-[A-Za-z0-9]{8,}-[A-Za-z0-9]{20,}' -- . 2>/dev/null; then
-  echo "check-secrets: a tracked file contains a Tailscale key" >&2
-  fail=1
-fi
+# secret <what> <regex> [<allowed regex>]: flag tracked files with a line
+# matching <regex>, minus lines matching <allowed regex> (documented
+# placeholders). Prints file:line only, never the match itself.
+secret() {
+  # shellcheck disable=SC2086 # excl is a list of pathspecs
+  hits=$(git grep -n -E -e "$2" -- . $excl 2>/dev/null | { if [ -n "${3:-}" ]; then grep -vE "$3"; else cat; fi; } | cut -d: -f1,2)
+  if [ -n "$hits" ]; then
+    echo "check-secrets: a tracked file contains $1:" >&2
+    printf '%s\n' "$hits" | sed 's/^/  /' >&2
+    fail=1
+  fi
+}
+secret 'a Tailscale key' 'tskey-(auth|client|api)-[A-Za-z0-9]{8,}-[A-Za-z0-9]{20,}'
+secret 'a private key (PEM header)' '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+secret 'a GitHub token' 'gh[opsur]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}'
+# AWS's documented example key IDs end in EXAMPLE (SigV4 test vectors).
+secret 'an AWS access key ID' 'AKIA[0-9A-Z]{16}' 'AKIA[0-9A-Z]{9}EXAMPLE'
+secret 'an npm token' 'npm_[A-Za-z0-9]{36}'
+secret 'a Slack token' 'xox[baprs]-[A-Za-z0-9-]+'
 
 # Home directories: only placeholder users are allowed in examples.
 home_ok='^/(Users|home)/(me|u|x|you|user|USER|runner|node|alice|bob|example|\.nvm)$'
-bad_homes=$(git grep -h -oE '/(Users|home)/[A-Za-z0-9_.-]+' -- . ':!scripts/check-secrets.sh' 2>/dev/null |
+# shellcheck disable=SC2086
+bad_homes=$(git grep -h -oE '/(Users|home)/[A-Za-z0-9_.-]+' -- . $excl 2>/dev/null |
   sort -u | grep -vE "$home_ok")
 if [ -n "$bad_homes" ]; then
   echo "check-secrets: a tracked file names a real home directory (use /Users/me or ~):" >&2
   for h in $bad_homes; do
-    git grep -n -F "$h" -- . ':!scripts/check-secrets.sh' | sed 's/^/  /' >&2
+    # shellcheck disable=SC2086
+    git grep -n -F "$h" -- . $excl | sed 's/^/  /' >&2
   done
   fail=1
 fi
 
 # Notes from a private workflow that were never meant to be published.
-if git grep -n -iE 'push(ed)? only to private' -- . ':!scripts/check-secrets.sh' >&2; then
+# shellcheck disable=SC2086
+if git grep -n -iE 'push(ed)? only to private' -- . $excl >&2; then
   echo "check-secrets: private-workflow notes in a tracked file (above)" >&2
   fail=1
 fi

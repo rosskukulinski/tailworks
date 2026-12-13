@@ -25,9 +25,9 @@ var unreadableTw = []struct{ name, tw string }{
 }
 
 // TestBundleConfigNoFile (#1089): BundleConfig's error is errNoTwConfig
-// only for a bundle without a root tailworks.jsonc, which hostd doesn't
-// read either. A tailworks.jsonc that is there but can't be read, or a tar
-// hostd refuses, is another error.
+// only for a bundle with no tailworks.jsonc at its root, where hostd finds
+// no config either (one under app/ doesn't count). A tailworks.jsonc that
+// is there but can't be read, or a tar hostd refuses, is another error.
 func TestBundleConfigNoFile(t *testing.T) {
 	t.Parallel()
 	for name, b := range map[string][]byte{

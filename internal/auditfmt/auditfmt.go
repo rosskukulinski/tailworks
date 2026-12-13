@@ -20,7 +20,7 @@ func Describe(kind, objectID, actingFor, code string, d map[string]any, name fun
 	}
 	switch kind {
 	case "create":
-		return fmt.Sprintf("%s/%s tags %s for %s", d["namespace"], d["name"], compact(d["tags"]), orDash(actingFor))
+		return fmt.Sprintf("%v/%v tags %s for %s", d["namespace"], d["name"], compact(d["tags"]), orDash(actingFor))
 	case "spawn":
 		s := fmt.Sprintf("by %s for %s", name(d["parent"]), orDash(actingFor))
 		if d["lim"] != nil {

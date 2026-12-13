@@ -3048,6 +3048,9 @@ turn (canary first, then a soak): cordon, drain what can move, push the upgrade 
 (it downloads its tarball from `GET /v1/releases/{version}/artifacts/{name}`, installs it
 and restarts), wait for it to re-register at `to` and settle, uncordon. A failed gate
 pauses the run. Only one run may be active (`409 exists`). Audited `upgrade_start`.
+Hosts that run a release newer than `to` are skipped unless `downgrade` is set; a host
+refuses an order for an older release that isn't marked so (`downgrade_refused`), and the
+run pauses with its reason.
 
 **Request** `application/json`: `UpgradeRequest`
 
@@ -5827,6 +5830,7 @@ Enum: `tsnet`, `local-dev`
 | `actions` | array of `ReleaseNote` | no | Notes that need an operator action. |
 | `blockers` | array of string | yes | Why the run can't start; empty when it can. |
 | `breaking` | array of `ReleaseNote` | yes |  |
+| `downgrade` | boolean | no | The plan was asked for with `downgrade`: hosts newer than `to` have a step. |
 | `from` | object | yes |  |
 | `path` | array of string | no | Every release between the oldest running version and `to` that has a contract migration (each must be passed through). |
 | `steps` | array of `UpgradeStep` | yes |  |
@@ -5838,6 +5842,7 @@ Enum: `tsnet`, `local-dev`
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `canary` | string | no | The canary host (default: the first host in order). |
+| `downgrade` | boolean | no | Also install `to` on hosts that run a newer release (a fleet rollback; `tw upgrade fleet --downgrade`), and mark every push order as a downgrade. Without it such hosts are skipped, and tw-hostd refuses an order for a release older than the one it runs (`downgrade_refused`). mgmt itself is never downgraded by a run: `to` may not be older than this tw-mgmt. |
 | `dryRun` | boolean | no |  |
 | `hosts` | array of string | no | Upgrade only these hosts (default: every host below `to`). |
 | `settleSeconds` | integer | no | How long a host may take to re-register and settle (default 300). |
@@ -5850,6 +5855,7 @@ Enum: `tsnet`, `local-dev`
 |---|---|---|---|
 | `createdAt` | integer (int64) | yes |  |
 | `createdBy` | string | no |  |
+| `downgrade` | boolean | no | The run was started with `downgrade`; its push orders carry the mark. |
 | `id` | string | yes |  |
 | `plan` | `UpgradePlan` | no |  |
 | `reason` | string | no | Why the run is paused, failed or aborted. |

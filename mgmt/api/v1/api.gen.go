@@ -5034,7 +5034,10 @@ type UpgradePlan struct {
 	// Blockers Why the run can't start; empty when it can.
 	Blockers []string      `json:"blockers"`
 	Breaking []ReleaseNote `json:"breaking"`
-	From     struct {
+
+	// Downgrade The plan was asked for with `downgrade`: hosts newer than `to` have a step.
+	Downgrade *bool `json:"downgrade,omitempty"`
+	From      struct {
 		// Hosts Host ID to version.
 		Hosts map[string]string `json:"hosts"`
 		Mgmt  []string          `json:"mgmt"`
@@ -5051,7 +5054,10 @@ type UpgradePlan struct {
 type UpgradeRequest struct {
 	// Canary The canary host (default: the first host in order).
 	Canary *string `json:"canary,omitempty"`
-	DryRun *bool   `json:"dryRun,omitempty"`
+
+	// Downgrade Also install `to` on hosts that run a newer release (a fleet rollback; `tw upgrade fleet --downgrade`), and mark every push order as a downgrade. Without it such hosts are skipped, and tw-hostd refuses an order for a release older than the one it runs (`downgrade_refused`). mgmt itself is never downgraded by a run: `to` may not be older than this tw-mgmt.
+	Downgrade *bool `json:"downgrade,omitempty"`
+	DryRun    *bool `json:"dryRun,omitempty"`
 
 	// Hosts Upgrade only these hosts (default: every host below `to`).
 	Hosts *[]string `json:"hosts,omitempty"`
@@ -5068,8 +5074,11 @@ type UpgradeRequest struct {
 
 // UpgradeRun defines model for UpgradeRun.
 type UpgradeRun struct {
-	CreatedAt int64        `json:"createdAt"`
-	CreatedBy *string      `json:"createdBy,omitempty"`
+	CreatedAt int64   `json:"createdAt"`
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// Downgrade The run was started with `downgrade`; its push orders carry the mark.
+	Downgrade *bool        `json:"downgrade,omitempty"`
 	ID        string       `json:"id"`
 	Plan      *UpgradePlan `json:"plan,omitempty"`
 

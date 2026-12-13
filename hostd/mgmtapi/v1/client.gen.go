@@ -1219,8 +1219,9 @@ type AuditIngest struct {
 	// TSOriginal The record's own `ts`, when mgmt indexed the record at the edge
 	// of its window instead (`ts`): more than `mgmt.AuditTSPast`
 	// (60 s) behind the store clock, more than `mgmt.AuditTSFuture`
-	// (5 s) ahead of it, or not an RFC 3339 time (then `ts` is the
-	// store clock, and this is the value's first 64 characters).
+	// (5 s) ahead of it, or a `date-time` mgmt does not read, such as
+	// a leap second (then `ts` is the store clock, and this is the
+	// value's first 64 characters).
 	TSOriginal *string `json:"tsOriginal,omitempty"`
 }
 
@@ -3806,9 +3807,11 @@ type ClientInterface interface {
 	// assigned (`403 audit_object_foreign`). A record from a host that
 	// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 	// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-	// clock (or not a time), is stored all the same, with mgmt's note on
-	// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-	// of that window, and `raw` keeps the record as signed.
+	// clock (or a `date-time` mgmt does not read, such as a leap second),
+	// is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+	// #879): its indexed `ts` is then the edge of that window, and `raw`
+	// keeps the record as signed. A `ts` that is not a `date-time` at all
+	// fails the request schema: the batch is `400 bad_request`.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3831,9 +3834,11 @@ type ClientInterface interface {
 	// assigned (`403 audit_object_foreign`). A record from a host that
 	// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 	// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-	// clock (or not a time), is stored all the same, with mgmt's note on
-	// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-	// of that window, and `raw` keeps the record as signed.
+	// clock (or a `date-time` mgmt does not read, such as a leap second),
+	// is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+	// #879): its indexed `ts` is then the edge of that window, and `raw`
+	// keeps the record as signed. A `ts` that is not a `date-time` at all
+	// fails the request schema: the batch is `400 bad_request`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -4838,9 +4843,11 @@ type ClientInterface interface {
 // assigned (`403 audit_object_foreign`). A record from a host that
 // lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 // whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-// clock (or not a time), is stored all the same, with mgmt's note on
-// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-// of that window, and `raw` keeps the record as signed.
+// clock (or a `date-time` mgmt does not read, such as a leap second),
+// is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+// #879): its indexed `ts` is then the edge of that window, and `raw`
+// keeps the record as signed. A `ts` that is not a `date-time` at all
+// fails the request schema: the batch is `400 bad_request`.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4873,9 +4880,11 @@ func (c *Client) AppendAuditWithBody(ctx context.Context, contentType string, bo
 // assigned (`403 audit_object_foreign`). A record from a host that
 // lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 // whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-// clock (or not a time), is stored all the same, with mgmt's note on
-// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-// of that window, and `raw` keeps the record as signed.
+// clock (or a `date-time` mgmt does not read, such as a leap second),
+// is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+// #879): its indexed `ts` is then the edge of that window, and `raw`
+// keeps the record as signed. A `ts` that is not a `date-time` at all
+// fails the request schema: the batch is `400 bad_request`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -8791,9 +8800,11 @@ type ClientWithResponsesInterface interface {
 	// assigned (`403 audit_object_foreign`). A record from a host that
 	// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 	// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-	// clock (or not a time), is stored all the same, with mgmt's note on
-	// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-	// of that window, and `raw` keeps the record as signed.
+	// clock (or a `date-time` mgmt does not read, such as a leap second),
+	// is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+	// #879): its indexed `ts` is then the edge of that window, and `raw`
+	// keeps the record as signed. A `ts` that is not a `date-time` at all
+	// fails the request schema: the batch is `400 bad_request`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8816,9 +8827,11 @@ type ClientWithResponsesInterface interface {
 	// assigned (`403 audit_object_foreign`). A record from a host that
 	// lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 	// whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-	// clock (or not a time), is stored all the same, with mgmt's note on
-	// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-	// of that window, and `raw` keeps the record as signed.
+	// clock (or a `date-time` mgmt does not read, such as a leap second),
+	// is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+	// #879): its indexed `ts` is then the edge of that window, and `raw`
+	// keeps the record as signed. A `ts` that is not a `date-time` at all
+	// fails the request schema: the batch is `400 bad_request`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -13569,9 +13582,11 @@ func (r CreateVolumeKeyGrantResponse) ContentType() string {
 // assigned (`403 audit_object_foreign`). A record from a host that
 // lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 // whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-// clock (or not a time), is stored all the same, with mgmt's note on
-// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-// of that window, and `raw` keeps the record as signed.
+// clock (or a `date-time` mgmt does not read, such as a leap second),
+// is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+// #879): its indexed `ts` is then the edge of that window, and `raw`
+// keeps the record as signed. A `ts` that is not a `date-time` at all
+// fails the request schema: the batch is `400 bad_request`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13600,9 +13615,11 @@ func (c *ClientWithResponses) AppendAuditWithBodyWithResponse(ctx context.Contex
 // assigned (`403 audit_object_foreign`). A record from a host that
 // lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 // whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-// clock (or not a time), is stored all the same, with mgmt's note on
-// it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-// of that window, and `raw` keeps the record as signed.
+// clock (or a `date-time` mgmt does not read, such as a leap second),
+// is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+// #879): its indexed `ts` is then the edge of that window, and `raw`
+// keeps the record as signed. A `ts` that is not a `date-time` at all
+// fails the request schema: the batch is `400 bad_request`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

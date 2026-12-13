@@ -2953,9 +2953,11 @@ A host may append records only about workloads it has been
 assigned (`403 audit_object_foreign`). A record from a host that
 lost the workload more than `mgmt.AuditTSPast` (60 s) before, or
 whose `ts` is more than 60 s behind or 5 s ahead of mgmt's store
-clock (or not a time), is stored all the same, with mgmt's note on
-it (`AuditIngest`, issue #879): its indexed `ts` is then the edge
-of that window, and `raw` keeps the record as signed.
+clock (or a `date-time` mgmt does not read, such as a leap second),
+is stored all the same, with mgmt's note on it (`AuditIngest`, issue
+#879): its indexed `ts` is then the edge of that window, and `raw`
+keeps the record as signed. A `ts` that is not a `date-time` at all
+fails the request schema: the batch is `400 bad_request`.
 
 **Request** `application/json`: `AuditBatch`
 
@@ -3768,7 +3770,7 @@ it as `⚠` in the text view and as `ingest` with `--json`.
 | `assignedTo` | string | no | With `servedByStale`, the host assigned the workload now. Absent when it is undeployed. |
 | `servedByStale` | boolean | no | The host was no longer assigned the object's workload when the record arrived, and had not been for `mgmt.AuditTSPast` (60 s): the deploy that moved the workload elsewhere, or the undeploy that stopped it, is older than that. |
 | `tsClamp` | string: `past` \| `future` \| `invalid` | no | Why `ts` is not `tsOriginal`. |
-| `tsOriginal` | string | no | The record's own `ts`, when mgmt indexed the record at the edge of its window instead (`ts`): more than `mgmt.AuditTSPast` (60 s) behind the store clock, more than `mgmt.AuditTSFuture` (5 s) ahead of it, or not an RFC 3339 time (then `ts` is the store clock, and this is the value's first 64 characters). |
+| `tsOriginal` | string | no | The record's own `ts`, when mgmt indexed the record at the edge of its window instead (`ts`): more than `mgmt.AuditTSPast` (60 s) behind the store clock, more than `mgmt.AuditTSFuture` (5 s) ahead of it, or a `date-time` mgmt does not read, such as a leap second (then `ts` is the store clock, and this is the value's first 64 characters). |
 
 #### `AuditKind`
 

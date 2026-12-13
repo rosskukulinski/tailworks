@@ -203,9 +203,11 @@ func TestAPIAuditIngestStaleServedBy(t *testing.T) {
 
 // TestAPIAuditIngestClampsTS (issue #879): a host dates its own records.
 // Within [now − AuditTSPast, now + AuditTSFuture] of the store clock the
-// record is indexed at its own ts; outside, or when ts is not a time, it is
-// indexed at the window's edge (the store clock, when invalid) and mgmt
-// notes the host's value. raw keeps the record as signed either way.
+// record is indexed at its own ts; outside, or when ts is not a time mgmt
+// reads, it is indexed at the window's edge (the store clock, when invalid)
+// and mgmt notes the host's value. raw keeps the record as signed either
+// way. A ts that is not a date-time at all fails the spec's format, so the
+// request validator refuses its batch before the handler (#970).
 func TestAPIAuditIngestClampsTS(t *testing.T) {
 	t.Parallel()
 	e := newTestEnv(t)
@@ -215,9 +217,14 @@ func TestAPIAuditIngestClampsTS(t *testing.T) {
 	h1 := e.asHost("h1")
 	s1, pub1 := newHostAuditSigner(t)
 	h1.ok("PUT", "/v1/hosts/h1", map[string]any{"capacityNodes": 100, "tiers": []string{"process"}, "auditPubKey": pub1}, nil)
-	// One record's ts breaks the spec's date-time format on purpose.
-	e.expectSpecErr(func(err error) bool { return strings.Contains(err.Error(), "ts") })
 	rfc := func(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+	// A leap second is a date-time to the spec (RFC 3339 allows second 60)
+	// but not a time Go reads, so it passes the request validator and
+	// reaches the handler's "invalid" clamp, the second layer.
+	const leap = "2016-12-31T23:59:60Z"
+	if _, err := time.Parse(time.RFC3339Nano, leap); err == nil {
+		t.Fatalf("time.Parse(%q) succeeded: the invalid case needs a ts Go does not read", leap)
+	}
 	cases := []struct {
 		name   string
 		ts     any
@@ -229,7 +236,7 @@ func TestAPIAuditIngestClampsTS(t *testing.T) {
 		{"at the future edge", rfc(base.Add(AuditTSFuture)), rfc(base.Add(AuditTSFuture)), nil},
 		{"far in the past", rfc(base.Add(-time.Hour)), rfc(base.Add(-AuditTSPast)), &AuditIngest{TSOriginal: rfc(base.Add(-time.Hour)), TSClamp: TSClampPast}},
 		{"far in the future", rfc(base.Add(time.Hour)), rfc(base.Add(AuditTSFuture)), &AuditIngest{TSOriginal: rfc(base.Add(time.Hour)), TSClamp: TSClampFuture}},
-		{"not a time", "yesterday", rfc(base), &AuditIngest{TSOriginal: "yesterday", TSClamp: TSClampInvalid}},
+		{"not a time mgmt reads", leap, rfc(base), &AuditIngest{TSOriginal: leap, TSClamp: TSClampInvalid}},
 	}
 	recs := make([]map[string]any, 0, len(cases))
 	hashes := make([]string, len(cases))
@@ -262,6 +269,17 @@ func TestAPIAuditIngestClampsTS(t *testing.T) {
 	since := auditByHash(t, e.c, "chain=host:h1&since="+rfc(base.Add(-AuditTSPast)))
 	if _, ok := since[hashes[3]]; !ok {
 		t.Errorf("the clamped record is not found by since=%s", rfc(base.Add(-AuditTSPast)))
+	}
+	// Not a date-time at all: the spec's format refuses the batch (400
+	// bad_request naming the field, not the value) and nothing is stored.
+	// Last, as the refused record still moved the signer's chain on.
+	bad, badHash := s1.record("yesterday", "")
+	st, eb := direct(t, e, "h1", "POST", "/v1/audit", map[string]any{"records": []any{bad}})
+	if msg := fmt.Sprint(eb["message"]); st != 400 || eb["code"] != "bad_request" || !strings.Contains(msg, `"/records/0/ts"`) || strings.Contains(msg, "yesterday") {
+		t.Fatalf("ts not a date-time: %d %v", st, eb)
+	}
+	if _, ok := auditByHash(t, e.c, "chain=host:h1")[badHash]; ok {
+		t.Errorf("the refused record was stored")
 	}
 }
 

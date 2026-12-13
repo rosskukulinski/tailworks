@@ -1809,8 +1809,9 @@ type AuditIngest struct {
 	// TSOriginal The record's own `ts`, when mgmt indexed the record at the edge
 	// of its window instead (`ts`): more than `mgmt.AuditTSPast`
 	// (60 s) behind the store clock, more than `mgmt.AuditTSFuture`
-	// (5 s) ahead of it, or not an RFC 3339 time (then `ts` is the
-	// store clock, and this is the value's first 64 characters).
+	// (5 s) ahead of it, or a `date-time` mgmt does not read, such as
+	// a leap second (then `ts` is the store clock, and this is the
+	// value's first 64 characters).
 	TSOriginal *string `json:"tsOriginal,omitempty"`
 }
 

@@ -30,7 +30,10 @@ import (
 //     ("future") or not an RFC 3339 time ("invalid"), so the record is
 //     indexed at the edge of that window (AuditRecord.TS) instead, where
 //     cross-chain queries order and filter by ts. tsOriginal is what the
-//     host wrote (raw keeps it too).
+//     host wrote (raw keeps it too). A ts that is not a date-time at all
+//     fails the spec's format, so the request validator refuses its batch
+//     before IngestAudit (validate_requests.go, #970); "invalid" is then a
+//     date-time Go does not read (a leap second, a lowercase t or z).
 //
 // The note is mgmt's, like seq and chain: outside the hashed body, so the
 // chain verifies with or without it. Strict refusal is a decision for the

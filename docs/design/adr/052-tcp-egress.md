@@ -1,7 +1,11 @@
 # ADR-052: Raw TCP egress: `connect()` handlers on the platform's egress entrypoints, CONNECT tunnels to hostd authenticated in band, dialled with netd's `DialEgress`
 
 **Date:** 2026-11-23
-**Status:** Accepted (2026-11-23, issue #294; built on branch
+**Status:** Amended (2026-12-13, issue #914): raw TCP to the internet
+is opt-in per workload, and new internet flows are capped per workload
+(the amendment under Decision, which decides what the follow-up below
+deferred; built on branch `fix-egress-policy-914`).
+Accepted (2026-11-23, issue #294; built on branch
 `tcp-egress-294`). Implements RFC §4.8 ("stock `connect()` egresses as the
 workload node; `ctx.tailnet.connect()` egresses as the object") and §6.1
 (`ctx.tailnet.connect()`), with the differences below.
@@ -48,6 +52,49 @@ Option (c) of #294 (a different `globalOutbound` shape for sockets) isn't
 needed: (a) and (b) together do it.
 
 **Decision.**
+
+**Amendment (2026-12-13, issue #914, decided by the maintainer):** The
+follow-up below deferred a rate cap and a separate opt-in for raw TCP.
+Both are decided and built; the rest of this ADR is unchanged.
+
+- **Raw TCP to the internet is opt-in.** hostd dials a socket with
+  `DialEgressTCP` (point 3's `DialEgress`, marked as a socket), and on the
+  internet path netd also applies the workload's `tailnet.egress.tcp`:
+  absent, `false` or `[]` refuses with `tcp_egress_unavailable` (403);
+  `true` allows what `tailnet.egress.internet` allows; a list (point 6's
+  `host[:port]` syntax) allows only its entries, and the destination
+  must pass `tailnet.egress.internet` too. This covers stock `connect()`,
+  `ctx.tailnet.connect()` and a Node app's CONNECT to any port but 80 and
+  443; a CONNECT to 80 or 443 is the app's `fetch()` or `http(s)` (the
+  proxy can't tell them apart any other way) and stays on `DialEgress`.
+  Tailnet sockets are unchanged. Port 25 stays the follow-up's: only a
+  `tailnet.egress.internet` entry that names it opens it. An older hostd
+  ignores the key and allows every socket, so a bundle that sets it needs
+  the host feature `tcp-egress`.
+- **A cap on new internet flows per workload.** One token bucket per
+  workload, which every object of it draws on for each new internet flow
+  (a `fetch()` connection that isn't a reused one, a socket): 200 flows a
+  second sustained, bursts of 5× the rate, set per host with `tw-hostd
+  -internet-flow-rate` (-1: no cap). Over it netd refuses with
+  `internet_flow_limit` (429) before DNS and before any dial.
+- **The refusal and the roll-up**, the two designs the follow-up asked
+  for. `fetch()` and `ctx.tailnet.connect()` carry the typed code; stock
+  `connect()` sees "Network connection lost", as for every refusal
+  (spike 3), and `tw audit` has the code. hostd counts every refusal
+  (`tw.platform.host.egress_refused`), but a refused flood is one episode,
+  from the first refusal until the bucket is full again, or a minute for
+  a flood that goes on: netd logs its start and its end, and hostd writes
+  one `deny` record per episode with the count, the duration and the cap
+  (as public ingress rolls up a refused flood, C03), so the cap can't
+  grow the chain.
+
+Why: the drivers this ADR exists for reach databases on the tailnet,
+which need no setting, and an internet database is one key away; what
+stays on by default is ADR-049's `fetch()`. Tests:
+`netd.TestInternetEgressTCPOptIn`, `netd.TestFlowCapBucket`,
+`netd.TestFlowCapSweep`, `hostd.TestTCPEgressInternet`,
+`hostd.TestInternetFlowCap`, `bundle.TestTCPEgress`,
+`features.TestRequiredTCPEgress`.
 
 1. **Stock `connect()` goes through the egress entrypoints.** `Egress` (a
    facet's `globalOutbound`, props `{class, name}`) and `WorkloadEgress`
@@ -191,6 +238,9 @@ the control. **Also deferred: a separate opt-in for raw TCP.** HTTP(S) and
 TCP stay on by default together; the drivers this ADR exists for would
 otherwise need a setting before "hello world", which is what ADR-049
 removed for `fetch()`.
+
+Both deferred items were decided on 2026-12-13 (issue #914): see the
+amendment under Decision.
 
 **Tests.** `netd.TestInternetEgress` (`Port25Refused`,
 `SubmissionPortsProceed`, `Port25Override`: through netd's real dial path,

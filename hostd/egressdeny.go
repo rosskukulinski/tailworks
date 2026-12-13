@@ -17,6 +17,13 @@ import (
 // fetch() (HTTP ports) and raw TCP (everything else), which needs the
 // workload's tailnet.egress.tcp.
 
+// errStatus entries (http.go) for the egress codes of #914, for when one
+// reaches a hostd response (asAPIError) rather than netd's own.
+func init() {
+	errStatus[netd.CodeTCPEgressUnavailable] = 403
+	errStatus[netd.CodeInternetFlowLimit] = 429
+}
+
 // nodeHTTPPort reports whether a Node app's CONNECT to this port is its
 // HTTP(S) egress: Node's fetch() and http(s) under NODE_USE_ENV_PROXY
 // tunnel every request, even http://, so the proxy can't tell a request

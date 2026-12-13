@@ -212,11 +212,154 @@ func TestTCPEgress(t *testing.T) {
 }
 
 // TestTCPEgressInternet: connect() to an internet name takes the internet
-// path under tailnet.egress.internet, as fetch() does (ADR-049), with a
-// hermetic stand-in: tcp.example.com and other.example.com resolve to a
-// documentation address the dialer sends to a local TCP server.
+// path under tailnet.egress.internet, as fetch() does (ADR-049), and since
+// issue #914 only when the workload opts in with tailnet.egress.tcp
+// (ADR-052 amendment of 2026-12-13), with a hermetic stand-in:
+// tcp.example.com and other.example.com resolve to a documentation address
+// the dialer sends to a local TCP server.
 func TestTCPEgressInternet(t *testing.T) {
 	t.Parallel()
+	s := startTCPInternetSuite(t, 0)
+	e := s.e
+	// deploy runs the compat fixture as workload with egress as the
+	// members of its tailnet.egress ("" = absent).
+	deploy := func(t *testing.T, workload, egress string) hostd.ObjectStatus {
+		t.Helper()
+		files, err := hostdtest.Build(hostdtest.Fixture("compat"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if egress != "" {
+			egress = `, "egress": {` + egress + `}`
+		}
+		files["tailworks.jsonc"] = []byte(`{"name": "` + workload + `", "tailnet": {"tags": ["tag:ttest"]` + egress + `}}`)
+		wl := e.WaitActive(workload, e.DeployFiles(files, workload), 60*time.Second)
+		s.waitPeer(wl.IP)
+		return wl
+	}
+	dialPort := func(t *testing.T, wl hostd.ObjectStatus, host, port, via string) map[string]any {
+		t.Helper()
+		return s.tcpDial(t, wl, "/_tw/o/Facet/i1", host, port, via)
+	}
+	dial := func(t *testing.T, wl hostd.ObjectStatus, host string) map[string]any {
+		t.Helper()
+		return dialPort(t, wl, host, "5432", "tailnet")
+	}
+	// waitDeny waits for at least n deny records with code for dst.
+	waitDeny := func(t *testing.T, dst, code string, n int) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			got := 0
+			for _, rec := range e.Audit("").Items {
+				if rec.Kind == "deny" && rec.Dst == dst && rec.Code == code {
+					got++
+				}
+			}
+			if got >= n {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("want %d deny records with %s for %s, got %d", n, code, dst, got)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	// Raw TCP to the internet is off unless the workload opts in (#914):
+	// ctx.tailnet.connect() gets the typed code, stock connect() from the
+	// object and from the Worker fails opaquely, and each refusal is a
+	// deny record. tailnet.egress.internet alone (fetch()) doesn't open it.
+	t.Run("OffByDefault", func(t *testing.T) {
+		wl := deploy(t, "tcp-inet-default", "")
+		if r := dial(t, wl, "tcp.example.com"); r["ok"] != false || r["code"] != netd.CodeTCPEgressUnavailable {
+			t.Fatal(r)
+		}
+		if r := dialPort(t, wl, "tcp.example.com", "5432", "stock"); r["ok"] != false {
+			t.Fatal(r)
+		}
+		if r := s.tcpDial(t, wl, "", "tcp.example.com", "5432", "stock"); r["ok"] != false {
+			t.Fatalf("the Worker's stock connect(): %v", r)
+		}
+		waitDeny(t, "tcp.example.com:5432", netd.CodeTCPEgressUnavailable, 3)
+		wl = deploy(t, "tcp-inet-fetch-only", `"internet": true`)
+		if r := dial(t, wl, "tcp.example.com"); r["ok"] != false || r["code"] != netd.CodeTCPEgressUnavailable {
+			t.Fatalf("tailnet.egress.internet: true must not open raw TCP: %v", r)
+		}
+	})
+	t.Run("OptIn", func(t *testing.T) {
+		wl := deploy(t, "tcp-inet-on", `"tcp": true`)
+		if r := dial(t, wl, "tcp.example.com"); r["ok"] != true || r["read"] != "internet stand-in\nping\n" {
+			t.Fatal(r)
+		}
+		if r := dialPort(t, wl, "tcp.example.com", "5432", "stock"); r["ok"] != true {
+			t.Fatal(r)
+		}
+		if r := s.tcpDial(t, wl, "", "tcp.example.com", "5432", "stock"); r["ok"] != true {
+			t.Fatalf("the Worker's stock connect(): %v", r)
+		}
+	})
+	// The opt-in doesn't widen tailnet.egress.internet: false turns
+	// sockets off with fetch(), and a list limits both.
+	t.Run("OptOut", func(t *testing.T) {
+		wl := deploy(t, "tcp-inet-off", `"internet": false, "tcp": true`)
+		if r := dial(t, wl, "tcp.example.com"); r["ok"] != false || r["code"] != netd.CodeInternetEgressUnavailable {
+			t.Fatal(r)
+		}
+	})
+	t.Run("Allowlist", func(t *testing.T) {
+		wl := deploy(t, "tcp-inet-list", `"internet": ["tcp.example.com"], "tcp": true`)
+		if r := dial(t, wl, "tcp.example.com"); r["ok"] != true {
+			t.Fatal(r)
+		}
+		if r := dial(t, wl, "other.example.com"); r["ok"] != false || r["code"] != netd.CodeInternetEgressUnavailable {
+			t.Fatal(r)
+		}
+	})
+	// The list form limits sockets to its entries; fetch() keeps
+	// tailnet.egress.internet's default.
+	t.Run("TCPList", func(t *testing.T) {
+		wl := deploy(t, "tcp-inet-tcplist", `"tcp": ["tcp.example.com:5432"]`)
+		if r := dial(t, wl, "tcp.example.com"); r["ok"] != true {
+			t.Fatal(r)
+		}
+		if r := dial(t, wl, "other.example.com"); r["ok"] != false || r["code"] != netd.CodeTCPEgressUnavailable {
+			t.Fatal(r)
+		}
+	})
+	// The default port policy (ADR-052 follow-up, issue #339): port 25 is
+	// refused for ctx.tailnet.connect() (typed) and stock connect()
+	// (opaque, audited) even with the TCP opt-in, and allowed by a
+	// tailnet.egress.internet entry that names the port, which then covers
+	// that port only.
+	t.Run("Port25", func(t *testing.T) {
+		wl := deploy(t, "tcp-inet-smtp", `"tcp": true`)
+		if r := dialPort(t, wl, "tcp.example.com", "25", "tailnet"); r["ok"] != false || r["code"] != netd.CodeInternetPortRefused {
+			t.Fatal(r)
+		}
+		if r := dialPort(t, wl, "tcp.example.com", "25", "stock"); r["ok"] != false {
+			t.Fatal(r)
+		}
+		waitDeny(t, "tcp.example.com:25", netd.CodeInternetPortRefused, 2)
+		wl = deploy(t, "tcp-inet-smtp-ok", `"internet": ["tcp.example.com:25"], "tcp": true`)
+		if r := dialPort(t, wl, "tcp.example.com", "25", "tailnet"); r["ok"] != true || r["read"] != "internet stand-in\nping\n" {
+			t.Fatal(r)
+		}
+		if r := dialPort(t, wl, "tcp.example.com", "25", "stock"); r["ok"] != true {
+			t.Fatal(r)
+		}
+		if r := dial(t, wl, "tcp.example.com"); r["ok"] != false || r["code"] != netd.CodeInternetEgressUnavailable {
+			t.Fatalf("an entry that names :25 must not cover :5432: %v", r)
+		}
+	})
+}
+
+// startTCPInternetSuite starts a hostd suite whose Workers' internet path
+// is a hermetic stand-in: tcp.example.com and other.example.com resolve to
+// 203.0.113.7, whose ports 5432 and 25 reach a local TCP server that
+// greets ("internet stand-in") and echoes. flowRate is
+// hostd.Config.InternetFlowRate (0: netd's default).
+func startTCPInternetSuite(t *testing.T, flowRate int) *suite {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -251,97 +394,23 @@ func TestTCPEgressInternet(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", ln.Addr().String())
 		},
 	}
-	s := startSuiteCapsOpts(t, fakemgmt.Config{}, tailcfg.PeerCapMap{nettest.TestCap: []tailcfg.RawMessage{nettest.TestCapValue}}, func(o *hostdtest.Options) {
+	return startSuiteCapsOpts(t, fakemgmt.Config{}, tailcfg.PeerCapMap{nettest.TestCap: []tailcfg.RawMessage{nettest.TestCapValue}}, func(o *hostdtest.Options) {
 		o.WorkerInternet = inet
+		o.InternetFlowRate = flowRate
 	})
-	e := s.e
-	deploy := func(t *testing.T, workload, internet string) hostd.ObjectStatus {
-		t.Helper()
-		files, err := hostdtest.Build(hostdtest.Fixture("compat"), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		egress := ""
-		if internet != "" {
-			egress = `, "egress": {"internet": ` + internet + `}`
-		}
-		files["tailworks.jsonc"] = []byte(`{"name": "` + workload + `", "tailnet": {"tags": ["tag:ttest"]` + egress + `}}`)
-		wl := e.WaitActive(workload, e.DeployFiles(files, workload), 60*time.Second)
-		s.waitPeer(wl.IP)
-		return wl
+}
+
+// tcpDial asks the compat fixture at prefix ("" is the Worker,
+// "/_tw/o/Facet/i1" a facet object) to open a socket to host:port with
+// stock connect() (via "stock") or ctx.tailnet.connect() (via "tailnet"),
+// send "ping" and read the reply.
+func (s *suite) tcpDial(t *testing.T, wl hostd.ObjectStatus, prefix, host, port, via string) map[string]any {
+	t.Helper()
+	code, r := s.getJSON("http://" + wl.IP + prefix + "/connect?" + url.Values{"host": {host}, "port": {port}, "via": {via}}.Encode())
+	if code != 200 {
+		t.Fatalf("%d %v", code, r)
 	}
-	dialPort := func(t *testing.T, wl hostd.ObjectStatus, host, port, via string) map[string]any {
-		t.Helper()
-		code, r := s.getJSON("http://" + wl.IP + "/_tw/o/Facet/i1/connect?" + url.Values{"host": {host}, "port": {port}, "via": {via}}.Encode())
-		if code != 200 {
-			t.Fatalf("%d %v", code, r)
-		}
-		return r
-	}
-	dial := func(t *testing.T, wl hostd.ObjectStatus, host string) map[string]any {
-		t.Helper()
-		return dialPort(t, wl, host, "5432", "tailnet")
-	}
-	t.Run("OnByDefault", func(t *testing.T) {
-		wl := deploy(t, "tcp-inet-on", "")
-		if r := dial(t, wl, "tcp.example.com"); r["ok"] != true || r["read"] != "internet stand-in\nping\n" {
-			t.Fatal(r)
-		}
-	})
-	t.Run("OptOut", func(t *testing.T) {
-		wl := deploy(t, "tcp-inet-off", "false")
-		if r := dial(t, wl, "tcp.example.com"); r["ok"] != false || r["code"] != netd.CodeInternetEgressUnavailable {
-			t.Fatal(r)
-		}
-	})
-	t.Run("Allowlist", func(t *testing.T) {
-		wl := deploy(t, "tcp-inet-list", `["tcp.example.com"]`)
-		if r := dial(t, wl, "tcp.example.com"); r["ok"] != true {
-			t.Fatal(r)
-		}
-		if r := dial(t, wl, "other.example.com"); r["ok"] != false || r["code"] != netd.CodeInternetEgressUnavailable {
-			t.Fatal(r)
-		}
-	})
-	// The default port policy (ADR-052 follow-up, issue #339): port 25 is
-	// refused for ctx.tailnet.connect() (typed) and stock connect()
-	// (opaque, audited), and allowed by an entry that names the port, which
-	// then covers that port only.
-	t.Run("Port25", func(t *testing.T) {
-		wl := deploy(t, "tcp-inet-smtp", "")
-		if r := dialPort(t, wl, "tcp.example.com", "25", "tailnet"); r["ok"] != false || r["code"] != netd.CodeInternetPortRefused {
-			t.Fatal(r)
-		}
-		if r := dialPort(t, wl, "tcp.example.com", "25", "stock"); r["ok"] != false {
-			t.Fatal(r)
-		}
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			n := 0
-			for _, rec := range e.Audit("").Items {
-				if rec.Kind == "deny" && rec.Dst == "tcp.example.com:25" && rec.Code == netd.CodeInternetPortRefused {
-					n++
-				}
-			}
-			if n >= 2 {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("want two deny records with %s for tcp.example.com:25, got %d", netd.CodeInternetPortRefused, n)
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		wl = deploy(t, "tcp-inet-smtp-ok", `["tcp.example.com:25"]`)
-		if r := dialPort(t, wl, "tcp.example.com", "25", "tailnet"); r["ok"] != true || r["read"] != "internet stand-in\nping\n" {
-			t.Fatal(r)
-		}
-		if r := dialPort(t, wl, "tcp.example.com", "25", "stock"); r["ok"] != true {
-			t.Fatal(r)
-		}
-		if r := dial(t, wl, "tcp.example.com"); r["ok"] != false || r["code"] != netd.CodeInternetEgressUnavailable {
-			t.Fatalf("an entry that names :25 must not cover :5432: %v", r)
-		}
-	})
+	return r
 }
 
 // TestTCPEgressPostgres: postgres.js from a Worker and a facet object to a

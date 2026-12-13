@@ -74,6 +74,7 @@ schema. `tw init` writes this line for you:
 | `service` | `true`, `false` or `"svc:<name>"` | a Tailscale Service: a stable name and VIP in front of the workload ([services.md](services.md)). Default: `svc:<workload>` when `replicas` > 1 (not on Headscale), none otherwise; `false` opts out ([services.md](services.md#when-tailworks-adds-a-service-by-default)) |
 | `https` | boolean | also serve the workload on `https://<name>.<tailnet>.ts.net` with its ts.net certificate, so `request.url` is `https://` for requests that arrive that way; [below](#tailnethttps) |
 | `egress.internet` | `true`, `false` or `[host, "*.suffix", IP, CIDR]`, each with an optional `:port` | internet egress for Worker code and containers; [below](#tailnetegressinternet) |
+| `egress.tcp` | `true`, `false` or `[host, "*.suffix", IP, CIDR]`, each with an optional `:port` | raw TCP sockets to the internet (`connect()`, `node:net`); off unless set; [below](#tailnetegresstcp) |
 | `egress.via` | `"exit-node"` | require a host whose internet egress leaves through a tailnet exit node; [below](#tailnetegressvia) |
 | `spawn.maxLive` | integer | the most live sub-agents (`ctx.tailnet.spawn`) under one root object. Default and ceiling 64: a deployment may only lower it; a larger value is lowered to 64, and 0 or absent means 64 ([limits.md](limits.md#durable-objects)) |
 | `spawn.maxDepth` | integer | the deepest spawn chain. Default and ceiling 3: a deployment may only lower it; a larger value is lowered to 3, and 0 or absent means 3 |
@@ -84,7 +85,8 @@ schema. `tw init` writes this line for you:
 Whether outbound `fetch()` from the workload's Worker, Durable Objects and
 Node app may reach the public internet, and which hosts a container
 started with `enableInternet: true` may reach
-([containers.md](containers.md)). Tailnet egress is not affected.
+([containers.md](containers.md)). Tailnet egress is not affected. Raw TCP
+sockets to the internet also need [`egress.tcp`](#tailnetegresstcp).
 
 | value | Workers and Node apps | containers (`enableInternet: true`) |
 |---|---|---|
@@ -129,6 +131,67 @@ started with `enableInternet: true` may reach
   hosts too.
 - A host can send all of its internet egress through a tailnet exit node
   instead of its own network ([`egress.via`](#tailnetegressvia)).
+
+### `tailnet.egress.tcp`
+
+Whether the workload may open raw TCP sockets to the public internet:
+stock `connect()` (`cloudflare:sockets`) and `ctx.tailnet.connect()` from
+the Worker and its Durable Objects, and `node:net` (or `tls`) sockets
+from a Node app. **Off unless you set it.** `fetch()` is not affected
+(that is [`egress.internet`](#tailnetegressinternet)), and neither are
+sockets to tailnet peers, which your tailnet policy decides.
+
+| value | raw TCP sockets to the internet |
+|---|---|
+| absent, `false` or `[]` | none (`tcp_egress_unavailable`) |
+| `true` | any destination `egress.internet` allows |
+| `["db.example.com:5432", "*.redis.example.com", "203.0.113.0/24"]` | only these, and only where `egress.internet` allows them too |
+
+```jsonc
+{
+  "tailnet": {
+    "tags": ["tag:tw-wl-app"],
+    "egress": { "tcp": ["db.example.com:5432"] }
+  }
+}
+```
+
+- Why it is off by default: a socket speaks any protocol to any port, and
+  internet flows leave from the **host's own address**, which the
+  destination can't tell apart from the other workloads on that host
+  ([security-model.md](security-model.md#egress)). A database or cache on
+  your tailnet needs no setting: tailnet sockets leave as the workload's
+  or object's node, under your tailnet policy
+  ([recipes.md](recipes.md#connect-to-postgres-on-your-tailnet)).
+- `egress.tcp` narrows; it never widens. A socket must pass both
+  settings: `"internet": false` turns sockets off too, and an
+  `egress.internet` list limits sockets as it limits `fetch()`. The SSRF
+  guard applies as [above](#tailnetegressinternet).
+- A list entry has `egress.internet`'s syntax: an exact host name,
+  `*.suffix`, `*`, an IP or a CIDR, each with an optional `:port`. An
+  entry with a port covers that port only.
+- **TCP port 25 stays refused** (`internet_port_refused`) unless an
+  `egress.internet` entry names the destination with the port
+  (`"smtp.example.com:25"`). An `egress.tcp` entry doesn't open it.
+- A Node app's `fetch()` and `http(s)` requests reach the internet through
+  the host's egress proxy as CONNECT tunnels, so the host tells them from a
+  socket by the port: a tunnel to port 80 or 443 counts as HTTP(S) and
+  follows `egress.internet` alone; a tunnel to any other port is a socket
+  and needs `egress.tcp`.
+- A refused socket reaches stock `connect()` as "Network connection lost".
+  `ctx.tailnet.connect()` rejects with `tcp_egress_unavailable`
+  ([errors.md](errors.md#tcp_egress_unavailable)), and `tw audit` shows
+  every refusal as a `deny` record with the code.
+- Containers are not affected: a container started with
+  `enableInternet: true` reaches what `egress.internet` lists
+  ([containers.md](containers.md)).
+- New internet flows, sockets and `fetch()` connections together, are
+  capped per workload ([limits.md](limits.md#requests)).
+- A change takes effect when the deployment that makes it becomes active.
+  A bundle that sets the key, to any value, needs hosts that offer the
+  `tcp-egress` feature: an older host ignores the key and allows every
+  socket, so mgmt places such a bundle only on upgraded hosts
+  ([upgrading.md](upgrading.md)).
 
 ### `tailnet.egress.via`
 

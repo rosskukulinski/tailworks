@@ -328,6 +328,11 @@ func CanonicalPath(u *url.URL) (string, error) {
 	if hasControl(p) {
 		return "", errors.New("control characters (%00-%1F, %7F) are refused")
 	}
+	if strings.Contains(p, "//") {
+		// Checked before the trailing-slash trim below, which would turn
+		// "//" into "/" and let it through (FZ-08).
+		return "", errors.New("non-canonical path (doubled slashes)")
+	}
 	trimmed := p
 	if len(p) > 1 {
 		trimmed = strings.TrimSuffix(p, "/")

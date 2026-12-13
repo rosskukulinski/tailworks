@@ -587,11 +587,14 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 ### workerd_broken
 1 · cli. **When:** `tw up` found workerd, but `workerd --version` does not run (a missing glibc on Linux; an unsigned or quarantined binary on macOS). `tw up` checks this before it mints mgmt's node key, since the host agent could not start any workload. **Fix:** the fix line names the cause; `tw doctor` runs the full check. Reinstall tailworks (`install.sh`), or point `--workerd <path>` / `$TW_WORKERD` at a workerd that runs.
 
+### storage_purging
+409 · mgmt, cli. **When:** `tw deploy` of a workload whose Durable Object storage was just purged (`tw undeploy --purge-storage`), while a live host that ran it still hasn't deleted it. The deploy waits up to 20 s for it first, so the new deployment can't resume the storage being deleted. **Fix:** retry; the hosts delete it at their next heartbeat. `tw host ls` shows whether a host is up; if one stays unreachable, `tw host rm` it.
+
 ### workload_purging
 409 · mgmt, cli. **When:** `tw deploy` of a workload name that was just forgotten (`tw undeploy --forget`), while a live host that ran it still hasn't deleted its old Durable Object storage. The deploy waits up to 20 s for it first, so the new deployment can't start on the old storage. **Fix:** retry; the hosts purge it at their next heartbeat. `tw host ls` shows whether a host is up; if one stays unreachable, `tw host rm` it.
 
 ### workload_running
-409 · mgmt, cli. **When:** `DELETE /v1/tenants/{id}/workloads/{workload}` (forget) of a workload whose latest deployment is still running, or while a deploy of it holds its lease, or while a replica (`<workload>--r<n>`) or preview of it still runs: they run with its stores and secrets, which the forget deletes. **Fix:** `tw undeploy <workload> --forget` undeploys it first, then forgets it; undeploy a running replica or preview it names first.
+409 · mgmt, cli. **When:** `DELETE /v1/tenants/{id}/workloads/{workload}` (forget) of a workload whose latest deployment is still running, or while a deploy of it holds its lease, or while a replica (`<workload>--r<n>`) or preview of it still runs: they run with its stores and secrets, which the forget deletes. Also `DELETE /v1/tenants/{id}/workloads/{workload}/storage` (DO storage purge) while the workload runs, a deploy holds its lease, or a live object of it remains. **Fix:** `tw undeploy <workload> --forget` (or `--purge-storage`) undeploys it first, then forgets it (or purges its storage); undeploy a running replica or preview it names first.
 
 ### wrangler_required
 1 · cli. **When:** `tw deploy --wrangler` / `tw dev --wrangler` found no wrangler CLI (`$TW_WRANGLER`, the project's `node_modules/.bin/wrangler`, or `wrangler` on PATH). **Fix:** `npm install --save-dev wrangler`, or drop `--wrangler` to bundle with tailworks' built-in esbuild ([wrangler.md](wrangler.md)).

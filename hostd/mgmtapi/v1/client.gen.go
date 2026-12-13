@@ -127,6 +127,7 @@ const (
 	AuditKindUpgradeStep           AuditKind = "upgrade_step"
 	AuditKindVolumeKey             AuditKind = "volume_key"
 	AuditKindWorkloadForget        AuditKind = "workload_forget"
+	AuditKindWorkloadStoragePurge  AuditKind = "workload_storage_purge"
 )
 
 // Valid indicates whether the value is a known member of the AuditKind enum.
@@ -309,6 +310,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindVolumeKey:
 		return true
 	case AuditKindWorkloadForget:
+		return true
+	case AuditKindWorkloadStoragePurge:
 		return true
 	default:
 		return false
@@ -502,6 +505,7 @@ const (
 	ErrorCodeServiceNotFound         ErrorCode = "service_not_found"
 	ErrorCodeSharedOwnerTag          ErrorCode = "shared_owner_tag"
 	ErrorCodeSpawnBudgetExceeded     ErrorCode = "spawn_budget_exceeded"
+	ErrorCodeStoragePurging          ErrorCode = "storage_purging"
 	ErrorCodeStorageQuotaExceeded    ErrorCode = "storage_quota_exceeded"
 	ErrorCodeStoreConflict           ErrorCode = "store_conflict"
 	ErrorCodeStoreDegraded           ErrorCode = "store_degraded"
@@ -676,6 +680,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeSharedOwnerTag:
 		return true
 	case ErrorCodeSpawnBudgetExceeded:
+		return true
+	case ErrorCodeStoragePurging:
 		return true
 	case ErrorCodeStorageQuotaExceeded:
 		return true
@@ -1193,6 +1199,7 @@ type AuditBatch struct {
 // `deploy`,
 // `undeploy`,
 // `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
+// `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`),
 // `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
 // `create`,
 // `mint`,
@@ -1309,6 +1316,7 @@ type AuditRecord struct {
 	// `deploy`,
 	// `undeploy`,
 	// `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
+	// `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`),
 	// `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
 	// `create`,
 	// `mint`,
@@ -1567,6 +1575,13 @@ type DOReplication struct {
 //     too); the host restarts it once the bucket answers.
 type DOReplicationState string
 
+// DOStorageCopy A host's copy of a workload's Durable Object storage, last written at lease epoch `epoch` (its `do.epoch`).
+type DOStorageCopy struct {
+	Epoch    int64  `json:"epoch"`
+	TenantID string `json:"tenantID"`
+	Workload string `json:"workload"`
+}
+
 // DeploymentReport defines model for DeploymentReport.
 type DeploymentReport struct {
 	// CronLast The last minute (Unix ms, UTC) whose cron triggers this host evaluated for the workload. mgmt keeps the latest per workload and hands it to the next host in its assignment (`Assignment.cronLast`), so a minute that ran is not run again after a move (#600). Omitted when the workload has no cron triggers or none ran yet.
@@ -1679,8 +1694,9 @@ type Error struct {
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
-	// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+	// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 	// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
+	// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
 	// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -1789,8 +1805,9 @@ type Error struct {
 // | `identity_conflict` | 409 | object ID collision across identities |
 // | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 // | `superseded` | 409 | undeploy of a non-latest deployment |
-// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 // | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
+// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
 // | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 // | `host_holds_leases` | 409 | host delete without `drain` |
 // | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -1856,6 +1873,9 @@ type Host struct {
 	// DNSName `tw-host-<hostID>.<tailnet>`.
 	DNSName *string `json:"dnsName,omitempty"`
 
+	// Embedded The host agent runs inside the mgmt process (single-process `tw up`): it has no tsnet node of its own, so `nodeID` and `dnsName` are absent.
+	Embedded *bool `json:"embedded,omitempty"`
+
 	// Features Host features it offers (`kv`, `r2`, `d1`, `telemetry`, …); placement needs every one a bundle uses.
 	Features *[]string `json:"features,omitempty"`
 	HostID   string    `json:"hostID"`
@@ -1864,8 +1884,10 @@ type Host struct {
 	LastSeen int64 `json:"lastSeen"`
 
 	// Leases Namespace leases the host currently holds.
-	Leases    *[]Lease `json:"leases,omitempty"`
-	LiveNodes int      `json:"liveNodes"`
+	Leases *[]Lease `json:"leases,omitempty"`
+
+	// LiveNodes Ready objects on the host (workload and Durable Object nodes), from its last heartbeat.
+	LiveNodes int `json:"liveNodes"`
 
 	// NodeID Stable node ID of the host's `tag:tw-host` tsnet node (bound at registration).
 	NodeID *string `json:"nodeID,omitempty"`
@@ -1894,6 +1916,9 @@ type Host struct {
 
 	// Version The host's tw version, from its last registration (absent: a hostd from before version reporting, 0.1.x).
 	Version *string `json:"version,omitempty"`
+
+	// Workloads Active deployments on the host (`active`, `starting` or `crashloop`), from its last heartbeat.
+	Workloads *int `json:"workloads,omitempty"`
 }
 
 // HostCapacity The capacity vector a host registers (ADR-032 D9). `nodes` is
@@ -1980,8 +2005,16 @@ type HostStatus struct {
 	// or not, audited `container_reserve` with `adopted`), else ignored.
 	Containers  *[]RunningContainer `json:"containers,omitempty"`
 	Deployments *[]DeploymentReport `json:"deployments,omitempty"`
-	Leases      []Lease             `json:"leases"`
-	LiveNodes   int                 `json:"liveNodes"`
+
+	// DoStorage Issue #834: this host's copies of the Durable Object storage of
+	// workloads not assigned to it (sent every few minutes, not every
+	// heartbeat). mgmt answers with the stale ones (`staleDOStorage`).
+	DoStorage *[]DOStorageCopy `json:"doStorage,omitempty"`
+	Leases    []Lease          `json:"leases"`
+	LiveNodes int              `json:"liveNodes"`
+
+	// PurgedDOStorage Workloads (from `purgeDOStorage`) whose Durable Object storage this host has deleted.
+	PurgedDOStorage *[]WorkloadPurge `json:"purgedDOStorage,omitempty"`
 
 	// PurgedTenants Deleted tenants (from `purgeTenants`) whose local state this host has removed.
 	PurgedTenants *[]string `json:"purgedTenants,omitempty"`
@@ -1991,6 +2024,9 @@ type HostStatus struct {
 
 	// Usage Live usage against `HostCapacity`, reported with every heartbeat. `containers` is the running containers (a subset of `vms`).
 	Usage *HostUsage `json:"usage,omitempty"`
+
+	// Workloads Active deployments on this host (`active`, `starting` or `crashloop`); absent from a hostd that predates it, when mgmt counts them in `deployments`.
+	Workloads *int `json:"workloads,omitempty"`
 }
 
 // HostStatusEnum `pending`: created by `tw host add`, never registered. `live`: heartbeated within 10 s. `stale`: registered, no recent heartbeat. `draining`: being deleted.
@@ -2000,6 +2036,12 @@ type HostStatusEnum string
 type HostStatusResponse struct {
 	// AssignmentsChanged A hint to re-list assignments (set when a push could not be delivered).
 	AssignmentsChanged *bool `json:"assignmentsChanged,omitempty"`
+
+	// PurgeDOStorage Workloads (`tw undeploy --purge-storage`) whose Durable Object
+	// storage this host must delete (`do/`, `do.img`, `do.epoch`, and
+	// the workload's DO replication data in the bucket); repeated
+	// until the host reports them in `purgedDOStorage`.
+	PurgeDOStorage *[]WorkloadPurge `json:"purgeDOStorage,omitempty"`
 
 	// PurgeTenants Deleted tenants whose local state this host must remove
 	// (`tenants/<id>/`, R2 blobs); repeated until the host reports them
@@ -2017,6 +2059,12 @@ type HostStatusResponse struct {
 
 	// RevokeObjects Object IDs killed in the last 10 min in namespaces this host holds; kill idempotently.
 	RevokeObjects []string `json:"revokeObjects"`
+
+	// StaleDOStorage Of the copies the host reported in `doStorage`, the ones that can
+	// never be served again: the workload's lease went to another host
+	// after the copy's epoch (#565). The host deletes each one that is
+	// still not assigned to it and still at that epoch.
+	StaleDOStorage *[]DOStorageCopy `json:"staleDOStorage,omitempty"`
 }
 
 // HostTier What a host offers: the isolation tiers (`process`, `microvm`) and `containers` (ADR-032: it can run containers and code sandboxes, one microVM each, for images of its `arch`).
@@ -3016,8 +3064,9 @@ type TombstoneError struct {
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
-	// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+	// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 	// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
+	// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
 	// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |

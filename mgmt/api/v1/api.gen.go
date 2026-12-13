@@ -189,6 +189,7 @@ const (
 	AuditKindUpgradeStep           AuditKind = "upgrade_step"
 	AuditKindVolumeKey             AuditKind = "volume_key"
 	AuditKindWorkloadForget        AuditKind = "workload_forget"
+	AuditKindWorkloadStoragePurge  AuditKind = "workload_storage_purge"
 )
 
 // Valid indicates whether the value is a known member of the AuditKind enum.
@@ -371,6 +372,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindVolumeKey:
 		return true
 	case AuditKindWorkloadForget:
+		return true
+	case AuditKindWorkloadStoragePurge:
 		return true
 	default:
 		return false
@@ -564,6 +567,7 @@ const (
 	ErrorCodeServiceNotFound         ErrorCode = "service_not_found"
 	ErrorCodeSharedOwnerTag          ErrorCode = "shared_owner_tag"
 	ErrorCodeSpawnBudgetExceeded     ErrorCode = "spawn_budget_exceeded"
+	ErrorCodeStoragePurging          ErrorCode = "storage_purging"
 	ErrorCodeStorageQuotaExceeded    ErrorCode = "storage_quota_exceeded"
 	ErrorCodeStoreConflict           ErrorCode = "store_conflict"
 	ErrorCodeStoreDegraded           ErrorCode = "store_degraded"
@@ -738,6 +742,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeSharedOwnerTag:
 		return true
 	case ErrorCodeSpawnBudgetExceeded:
+		return true
+	case ErrorCodeStoragePurging:
 		return true
 	case ErrorCodeStorageQuotaExceeded:
 		return true
@@ -1762,6 +1768,7 @@ type AuditBatch struct {
 // `deploy`,
 // `undeploy`,
 // `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
+// `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`),
 // `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
 // `create`,
 // `mint`,
@@ -1891,6 +1898,7 @@ type AuditRecord struct {
 	// `deploy`,
 	// `undeploy`,
 	// `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
+	// `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`),
 	// `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
 	// `create`,
 	// `mint`,
@@ -2198,6 +2206,13 @@ type DOReplication struct {
 //     too); the host restarts it once the bucket answers.
 type DOReplicationState string
 
+// DOStorageCopy A host's copy of a workload's Durable Object storage, last written at lease epoch `epoch` (its `do.epoch`).
+type DOStorageCopy struct {
+	Epoch    int64  `json:"epoch"`
+	TenantID string `json:"tenantID"`
+	Workload string `json:"workload"`
+}
+
 // DegradedStores defines model for DegradedStores.
 type DegradedStores struct {
 	Items []Store `json:"items"`
@@ -2503,8 +2518,9 @@ type Error struct {
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
-	// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+	// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 	// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
+	// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
 	// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -2613,8 +2629,9 @@ type Error struct {
 // | `identity_conflict` | 409 | object ID collision across identities |
 // | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 // | `superseded` | 409 | undeploy of a non-latest deployment |
-// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 // | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
+// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
 // | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 // | `host_holds_leases` | 409 | host delete without `drain` |
 // | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -2688,6 +2705,9 @@ type Host struct {
 	// DNSName `tw-host-<hostID>.<tailnet>`.
 	DNSName *string `json:"dnsName,omitempty"`
 
+	// Embedded The host agent runs inside the mgmt process (single-process `tw up`): it has no tsnet node of its own, so `nodeID` and `dnsName` are absent.
+	Embedded *bool `json:"embedded,omitempty"`
+
 	// Features Host features it offers (`kv`, `r2`, `d1`, `telemetry`, …); placement needs every one a bundle uses.
 	Features *[]string `json:"features,omitempty"`
 	HostID   string    `json:"hostID"`
@@ -2696,8 +2716,10 @@ type Host struct {
 	LastSeen int64 `json:"lastSeen"`
 
 	// Leases Namespace leases the host currently holds.
-	Leases    *[]Lease `json:"leases,omitempty"`
-	LiveNodes int      `json:"liveNodes"`
+	Leases *[]Lease `json:"leases,omitempty"`
+
+	// LiveNodes Ready objects on the host (workload and Durable Object nodes), from its last heartbeat.
+	LiveNodes int `json:"liveNodes"`
 
 	// NodeID Stable node ID of the host's `tag:tw-host` tsnet node (bound at registration).
 	NodeID *string `json:"nodeID,omitempty"`
@@ -2726,6 +2748,9 @@ type Host struct {
 
 	// Version The host's tw version, from its last registration (absent: a hostd from before version reporting, 0.1.x).
 	Version *string `json:"version,omitempty"`
+
+	// Workloads Active deployments on the host (`active`, `starting` or `crashloop`), from its last heartbeat.
+	Workloads *int `json:"workloads,omitempty"`
 }
 
 // HostCapacity The capacity vector a host registers (ADR-032 D9). `nodes` is
@@ -2857,8 +2882,9 @@ type HostDrainResult struct {
 		// | `identity_conflict` | 409 | object ID collision across identities |
 		// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 		// | `superseded` | 409 | undeploy of a non-latest deployment |
-		// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+		// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 		// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
+		// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
 		// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 		// | `host_holds_leases` | 409 | host delete without `drain` |
 		// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -2995,8 +3021,16 @@ type HostStatus struct {
 	// or not, audited `container_reserve` with `adopted`), else ignored.
 	Containers  *[]RunningContainer `json:"containers,omitempty"`
 	Deployments *[]DeploymentReport `json:"deployments,omitempty"`
-	Leases      []Lease             `json:"leases"`
-	LiveNodes   int                 `json:"liveNodes"`
+
+	// DoStorage Issue #834: this host's copies of the Durable Object storage of
+	// workloads not assigned to it (sent every few minutes, not every
+	// heartbeat). mgmt answers with the stale ones (`staleDOStorage`).
+	DoStorage *[]DOStorageCopy `json:"doStorage,omitempty"`
+	Leases    []Lease          `json:"leases"`
+	LiveNodes int              `json:"liveNodes"`
+
+	// PurgedDOStorage Workloads (from `purgeDOStorage`) whose Durable Object storage this host has deleted.
+	PurgedDOStorage *[]WorkloadPurge `json:"purgedDOStorage,omitempty"`
 
 	// PurgedTenants Deleted tenants (from `purgeTenants`) whose local state this host has removed.
 	PurgedTenants *[]string `json:"purgedTenants,omitempty"`
@@ -3006,6 +3040,9 @@ type HostStatus struct {
 
 	// Usage Live usage against `HostCapacity`, reported with every heartbeat. `containers` is the running containers (a subset of `vms`).
 	Usage *HostUsage `json:"usage,omitempty"`
+
+	// Workloads Active deployments on this host (`active`, `starting` or `crashloop`); absent from a hostd that predates it, when mgmt counts them in `deployments`.
+	Workloads *int `json:"workloads,omitempty"`
 }
 
 // HostStatusEnum `pending`: created by `tw host add`, never registered. `live`: heartbeated within 10 s. `stale`: registered, no recent heartbeat. `draining`: being deleted.
@@ -3015,6 +3052,12 @@ type HostStatusEnum string
 type HostStatusResponse struct {
 	// AssignmentsChanged A hint to re-list assignments (set when a push could not be delivered).
 	AssignmentsChanged *bool `json:"assignmentsChanged,omitempty"`
+
+	// PurgeDOStorage Workloads (`tw undeploy --purge-storage`) whose Durable Object
+	// storage this host must delete (`do/`, `do.img`, `do.epoch`, and
+	// the workload's DO replication data in the bucket); repeated
+	// until the host reports them in `purgedDOStorage`.
+	PurgeDOStorage *[]WorkloadPurge `json:"purgeDOStorage,omitempty"`
 
 	// PurgeTenants Deleted tenants whose local state this host must remove
 	// (`tenants/<id>/`, R2 blobs); repeated until the host reports them
@@ -3032,6 +3075,12 @@ type HostStatusResponse struct {
 
 	// RevokeObjects Object IDs killed in the last 10 min in namespaces this host holds; kill idempotently.
 	RevokeObjects []string `json:"revokeObjects"`
+
+	// StaleDOStorage Of the copies the host reported in `doStorage`, the ones that can
+	// never be served again: the workload's lease went to another host
+	// after the copy's epoch (#565). The host deletes each one that is
+	// still not assigned to it and still at that epoch.
+	StaleDOStorage *[]DOStorageCopy `json:"staleDOStorage,omitempty"`
 }
 
 // HostTier What a host offers: the isolation tiers (`process`, `microvm`) and `containers` (ADR-032: it can run containers and code sandboxes, one microVM each, for images of its `arch`).
@@ -4860,8 +4909,9 @@ type TombstoneError struct {
 	// | `identity_conflict` | 409 | object ID collision across identities |
 	// | `namespace_ambiguous` | 409 | class declared by several workloads, `workload` missing |
 	// | `superseded` | 409 | undeploy of a non-latest deployment |
-	// | `workload_running` | 409 | forget of a workload whose latest deployment is still running (undeploy it first) |
+	// | `workload_running` | 409 | forget or DO storage purge of a workload whose latest deployment is still running (undeploy it first) |
 	// | `workload_purging` | 409 | deploy of a forgotten workload's name while a live host still deletes its old DO storage; retry |
+	// | `storage_purging` | 409 | deploy of a workload whose DO storage purge (`tw undeploy --purge-storage`) a live host hasn't done yet; retry |
 	// | `tenant_has_live_objects` | 409 | tenant delete without `force` |
 	// | `host_holds_leases` | 409 | host delete without `drain` |
 	// | `host_workloads_unmoved` | 409 | host delete with `drain`: a workload whose Durable Objects are replicated to a bucket couldn't move to another host on that bucket; nothing was removed |
@@ -5132,6 +5182,13 @@ type WorkloadPublicPatch struct {
 type WorkloadPurge struct {
 	TenantID string `json:"tenantID"`
 	Workload string `json:"workload"`
+}
+
+// WorkloadStoragePurged What `DELETE /v1/tenants/{id}/workloads/{workload}/storage` queued.
+type WorkloadStoragePurged struct {
+	// Hosts The hosts asked to delete the workload's DO storage (every host a deployment ran on).
+	Hosts    []string `json:"hosts"`
+	Workload string   `json:"workload"`
 }
 
 // Cursor defines model for cursor.
@@ -5675,6 +5732,11 @@ type ListWorkloadSecretsParams struct {
 type GetServiceBindingTargetParams struct {
 	// Epoch The namespace lease epoch the caller believes it holds. Fenced in the store (`409 lease_lost`).
 	Epoch Epoch `form:"epoch" json:"epoch"`
+}
+
+// PurgeWorkloadStorageParams defines parameters for PurgeWorkloadStorage.
+type PurgeWorkloadStorageParams struct {
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty"`
 }
 
 // ListWorkloadStoresParams defines parameters for ListWorkloadStores.
@@ -6286,6 +6348,9 @@ type ServerInterface interface {
 	// GetServiceBindingTarget Resolve a workload's service binding to its target's entry node
 	// (GET /v1/tenants/{id}/workloads/{workload}/service-bindings/{binding})
 	GetServiceBindingTarget(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, binding string, params GetServiceBindingTargetParams)
+	// PurgeWorkloadStorage Delete a stopped workload's Durable Object storage (`tw undeploy --purge-storage`)
+	// (DELETE /v1/tenants/{id}/workloads/{workload}/storage)
+	PurgeWorkloadStorage(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, params PurgeWorkloadStorageParams)
 	// ListWorkloadStores List a workload's stores
 	// (GET /v1/tenants/{id}/workloads/{workload}/stores)
 	ListWorkloadStores(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, params ListWorkloadStoresParams)
@@ -10171,6 +10236,57 @@ func (siw *ServerInterfaceWrapper) GetServiceBindingTarget(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// PurgeWorkloadStorage operation middleware
+func (siw *ServerInterfaceWrapper) PurgeWorkloadStorage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id TenantID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workload" -------------
+	var workload WorkloadName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workload", r.PathValue("workload"), &workload, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workload", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PurgeWorkloadStorageParams
+
+	// ------------- Optional query parameter "reason" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "reason", r.URL.Query(), &params.Reason, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "reason"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reason", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PurgeWorkloadStorage(w, r, id, workload, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWorkloadStores operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkloadStores(w http.ResponseWriter, r *http.Request) {
 
@@ -11661,6 +11777,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/usage", wrapper.GetTenantUsage)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/tenants/{id}/objects", wrapper.PurgeTenantObjects)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}", wrapper.ForgetWorkload)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/storage", wrapper.PurgeWorkloadStorage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/logs", wrapper.GetWorkloadLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/tenants/{id}/approvals", wrapper.ListApprovals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/tenants/{id}/workloads/{workload}/approvals/{workflow}/{instance}", wrapper.DecideApproval)
@@ -20201,6 +20318,102 @@ func (response GetServiceBindingTargetdefaultJSONResponse) VisitGetServiceBindin
 	return err
 }
 
+type PurgeWorkloadStorageRequestObject struct {
+	ID       TenantID     `json:"id"`
+	Workload WorkloadName `json:"workload"`
+	Params   PurgeWorkloadStorageParams
+}
+
+type PurgeWorkloadStorageResponseObject interface {
+	VisitPurgeWorkloadStorageResponse(w http.ResponseWriter) error
+}
+
+type PurgeWorkloadStorage200JSONResponse WorkloadStoragePurged
+
+func (response PurgeWorkloadStorage200JSONResponse) VisitPurgeWorkloadStorageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PurgeWorkloadStorage403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PurgeWorkloadStorage403JSONResponse) VisitPurgeWorkloadStorageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PurgeWorkloadStorage404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PurgeWorkloadStorage404JSONResponse) VisitPurgeWorkloadStorageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PurgeWorkloadStorage409JSONResponse struct{ ConflictJSONResponse }
+
+func (response PurgeWorkloadStorage409JSONResponse) VisitPurgeWorkloadStorageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PurgeWorkloadStoragedefaultJSONResponse struct {
+	Body       Error
+	Headers    ErrorResponseHeaders
+	StatusCode int
+}
+
+func (response PurgeWorkloadStoragedefaultJSONResponse) VisitPurgeWorkloadStorageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.TwError != nil {
+		w.Header().Set("Tw-Error", fmt.Sprint(*response.Headers.TwError))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListWorkloadStoresRequestObject struct {
 	ID       TenantID     `json:"id"`
 	Workload WorkloadName `json:"workload"`
@@ -23076,6 +23289,9 @@ type StrictServerInterface interface {
 	// GetServiceBindingTarget Resolve a workload's service binding to its target's entry node
 	// (GET /v1/tenants/{id}/workloads/{workload}/service-bindings/{binding})
 	GetServiceBindingTarget(ctx context.Context, request GetServiceBindingTargetRequestObject) (GetServiceBindingTargetResponseObject, error)
+	// PurgeWorkloadStorage Delete a stopped workload's Durable Object storage (`tw undeploy --purge-storage`)
+	// (DELETE /v1/tenants/{id}/workloads/{workload}/storage)
+	PurgeWorkloadStorage(ctx context.Context, request PurgeWorkloadStorageRequestObject) (PurgeWorkloadStorageResponseObject, error)
 	// ListWorkloadStores List a workload's stores
 	// (GET /v1/tenants/{id}/workloads/{workload}/stores)
 	ListWorkloadStores(ctx context.Context, request ListWorkloadStoresRequestObject) (ListWorkloadStoresResponseObject, error)
@@ -25665,6 +25881,34 @@ func (sh *strictHandler) GetServiceBindingTarget(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetServiceBindingTargetResponseObject); ok {
 		if err := validResponse.VisitGetServiceBindingTargetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PurgeWorkloadStorage operation middleware
+func (sh *strictHandler) PurgeWorkloadStorage(w http.ResponseWriter, r *http.Request, id TenantID, workload WorkloadName, params PurgeWorkloadStorageParams) {
+	var request PurgeWorkloadStorageRequestObject
+
+	request.ID = id
+	request.Workload = workload
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PurgeWorkloadStorage(ctx, request.(PurgeWorkloadStorageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PurgeWorkloadStorage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PurgeWorkloadStorageResponseObject); ok {
+		if err := validResponse.VisitPurgeWorkloadStorageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

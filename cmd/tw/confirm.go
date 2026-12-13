@@ -67,5 +67,6 @@ var destructiveCommands = [][]string{
 	{"restore", "backup-dir"},
 	{"tenant", "rm", "other.example.ts.net"},
 	{"undeploy", "app", "--forget"},
+	{"undeploy", "app", "--purge-storage"},
 	{"upgrade", "rollback", "--restore"},
 }

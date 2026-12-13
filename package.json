@@ -5,7 +5,7 @@
     "js/packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @tailworks/tailnet && npm run build -w @tailworks/mcp",
+    "build": "npm run build -w @tailworks/tailnet",
     "test": "npm run build && npm test --workspaces --if-present"
   },
   "devDependencies": {

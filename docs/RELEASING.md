@@ -242,7 +242,7 @@ scripts/release-notes.sh v0.1.0 v0.2.0
    `curl -fsSLO https://raw.githubusercontent.com/rosskukulinski/tailworks/master/scripts/get.sh && sh get.sh && ~/.tailworks/bin/tw doctor`.
 8. **Publish npm.** Publishing the GitHub release starts
    `.github/workflows/npm-publish.yml`. It runs `scripts/npm-publish.sh`
-   from the tag, which publishes `@tailworks/tailnet`, `@tailworks/node`, `@tailworks/mcp`
+   from the tag, which publishes `@tailworks/tailnet`, `@tailworks/node`
    and `create-tailworks` at the release's version (a prerelease goes to the
    `next` dist-tag), with provenance. It then publishes the tw CLI (issue
    #240):
@@ -302,7 +302,7 @@ scripts/release-notes.sh v0.1.0 v0.2.0
      `tw init && npm install && npx tsc --noEmit`, with `@tailworks/*` from
      `npm pack` tarballs).
    - Trusted publishing setup (each package: `@tailworks/tailnet`,
-     `@tailworks/node`, `@tailworks/mcp`, `create-tailworks`, `tailworks`,
+     `@tailworks/node`, `create-tailworks`, `tailworks`,
      `@tailworks/cli-darwin-arm64`, `@tailworks/cli-linux-arm64`,
      `@tailworks/cli-linux-amd64`, `@tailworks/vm-darwin-arm64`,
      `@tailworks/vm-linux-arm64`, `@tailworks/vm-linux-amd64`). npm adds a

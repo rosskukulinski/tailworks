@@ -405,6 +405,10 @@ type Host struct {
 
 	// workloadpurge.go: forgotten workloads' local state.
 	workloadPurge workloadPurgeState
+
+	// dostoragepurge.go, dostoragegc.go: DO storage purges and stale copies (#834).
+	doStoragePurge doStoragePurgeState
+	doStorageGC    doStorageGCState
 }
 
 // DefaultFenceAfter rides out typical mgmt restarts and database failovers;
@@ -768,19 +772,23 @@ func (h *Host) heartbeat(ctx context.Context) error {
 	}
 	h.purgeTenants(resp.PurgeTenants) // tenantpurge.go
 	h.purgeWorkloads(resp.PurgeWorkloads)
+	h.purgeDOStorage(resp.PurgeDOStorage)       // dostoragepurge.go (#834)
+	h.deleteStaleDOStorage(resp.StaleDOStorage) // dostoragegc.go (#834)
 	if len(resp.Revoke) > 0 {
 		h.revoke(resp.Revoke)
 	}
 	return nil
 }
 
-// heartbeatRequest is the heartbeat body: usage, live nodes, deployment
+// heartbeatRequest is the heartbeat body: usage, live nodes, workloads, deployment
 // statuses and the leases of the live deployments.
 func (h *Host) heartbeatRequest() mgmtapi.HeartbeatRequest {
 	usage := h.usage()
 	req := mgmtapi.HeartbeatRequest{Leases: []mgmtapi.Lease{}, Usage: &usage, Containers: h.containers.running()}
 	req.PurgedTenants = h.tenantPurge.done() // tenantpurge.go
 	req.PurgedWorkloads = h.workloadPurge.done()
+	req.PurgedDOStorage = h.doStoragePurge.done() // dostoragepurge.go (#834)
+	req.DOStorage = h.doStorageReport()           // dostoragegc.go (#834)
 	h.mu.Lock()
 	for _, o := range h.objects {
 		if o.Status == statusReady {
@@ -804,6 +812,7 @@ func (h *Host) heartbeatRequest() mgmtapi.HeartbeatRequest {
 		}
 		req.Deployments = append(req.Deployments, st)
 		if liveStatus(st.Status) { // restart.go: a crash-looping workload keeps its lease
+			req.Workloads++
 			req.Leases = append(req.Leases, mgmtapi.Lease{Namespace: w.lease(), Epoch: w.epochNow()})
 		}
 	}
@@ -914,6 +923,8 @@ func (h *Host) syncAssignments(ctx context.Context) error {
 		}
 	}
 	h.setStatusUnassigned(want) // statusunassigned.go (#835)
+	// dostoragegc.go (#834)
+	h.doStorageGC.setAssigned(want)
 	h.mu.Lock()
 	var gone []*workload
 	for k, w := range h.workloads {

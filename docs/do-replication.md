@@ -261,7 +261,11 @@ Other things to know:
   talks to the host agent's proxy over loopback.
 - **On the host.** Each host still keeps a local copy of the objects it
   runs, in its data directory, as without a bucket. Use disk encryption
-  there.
+  there. Once the workload's lease has moved to another host, the old
+  host deletes its copy within minutes (it is only a cache; the bucket is
+  not touched). `tw undeploy --purge-storage` deletes every host's copy
+  and the workload's data in the bucket
+  ([#834](https://github.com/rosskukulinski/tailworks/issues/834)).
 
 ## How the bucket is kept safe
 

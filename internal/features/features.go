@@ -25,6 +25,13 @@ const (
 	// router Worker (ADR-050). An older hostd would load the
 	// bundle's assets/ files as modules, or not serve them.
 	Assets = "assets"
+	// DOStoragePurge is a hostd that deletes a workload's Durable Object
+	// storage when the heartbeat reply lists it (purgeDOStorage, `tw
+	// undeploy --purge-storage`, issue #834), and stale copies mgmt names
+	// (staleDOStorage). mgmt holds a deploy of a workload whose purge is
+	// pending only for such hosts; an older host ignores both lists.
+	// Placement doesn't gate on it.
+	DOStoragePurge = "do-storage-purge"
 	// ExperimentalFlags is a host that allows compatibility flags workerd
 	// marks experimental (tw-hostd -allow-experimental-flags, #337). A
 	// bundle that lists one (internal/compatflags) needs it; every other
@@ -83,6 +90,7 @@ const (
 func Host() []string {
 	out := []string{
 		Assets,
+		DOStoragePurge,
 		InternetPorts,
 		Queues,
 		ServiceBindings,

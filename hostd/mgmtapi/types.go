@@ -199,6 +199,10 @@ type DOReplication struct {
 type HeartbeatRequest struct {
 	LiveNodes int     `json:"liveNodes"`
 	Leases    []Lease `json:"leases"`
+
+	// Workloads is the host's active deployments (`tw host ls` WORKLOADS,
+	// #837); LiveNodes counts its ready objects.
+	Workloads int `json:"workloads"`
 	// Deployments (v0.1, optional) reports per-deployment status.
 	Deployments []DeploymentStatus `json:"deployments,omitempty"`
 	// Usage is live usage against the registered capacity.
@@ -215,6 +219,22 @@ type HeartbeatRequest struct {
 	// PurgedWorkloads are forgotten workloads (from PurgeWorkloads) whose
 	// local state this host has removed.
 	PurgedWorkloads []WorkloadPurge `json:"purgedWorkloads,omitempty"`
+
+	// PurgedDOStorage are workloads (from PurgeDOStorage) whose DO
+	// storage this host has deleted (issue #834).
+	PurgedDOStorage []WorkloadPurge `json:"purgedDOStorage,omitempty"`
+
+	// DOStorage are this host's copies of DO storage of workloads not
+	// assigned to it, sent every few minutes (hostd/dostoragegc.go).
+	DOStorage []DOStorageCopy `json:"doStorage,omitempty"`
+}
+
+// DOStorageCopy is a host's copy of a workload's DO storage, last written
+// at lease epoch Epoch (its do.epoch).
+type DOStorageCopy struct {
+	TenantID string `json:"tenantID"`
+	Workload string `json:"workload"`
+	Epoch    int64  `json:"epoch"`
 }
 
 // WorkloadPurge is a forgotten workload (`tw undeploy --forget`) whose
@@ -248,6 +268,14 @@ type HeartbeatResponse struct {
 	// (tenants/<tenant>/workloads/<workload>/, DO replication data in the
 	// bucket) this host must remove; repeated until reported purged.
 	PurgeWorkloads []WorkloadPurge `json:"purgeWorkloads,omitempty"`
+
+	// PurgeDOStorage are workloads whose DO storage this host must delete
+	// (`tw undeploy --purge-storage`, issue #834); repeated until reported.
+	PurgeDOStorage []WorkloadPurge `json:"purgeDOStorage,omitempty"`
+
+	// StaleDOStorage are the reported DOStorage copies that can never be
+	// served again (the lease went to another host after their epoch).
+	StaleDOStorage []DOStorageCopy `json:"staleDOStorage,omitempty"`
 }
 
 type DeployRequest struct {

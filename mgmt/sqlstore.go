@@ -937,16 +937,16 @@ func (s *SQLStore) ListTenants(ctx context.Context, pg Page) ([]Tenant, error) {
 // ---- hosts ----
 
 const hostCols = "id, capacity, tiers, node_id, audit_pubkey, live_nodes, last_seen, pool, push_port, created_at, updated_at, push_target, arch, capacity_vec, usage_vec, reg_secret_hash, " +
-	"version, os, protocols, features, cordoned_at, cordoned_by"
+	"version, os, protocols, features, cordoned_at, cordoned_by, workloads"
 
 func scanHost(sc interface{ Scan(...any) error }) (Host, error) {
 	var h Host
-	var capacity, live int64
+	var capacity, live, workloads int64
 	var tiers, capVec, usageVec, protocols, features string
 	var port int64
 	err := sc.Scan(&h.ID, &capacity, &tiers, &h.NodeID, &h.AuditPubKey, &live, &h.LastSeen, &h.Pool, &port, &h.CreatedAt, &h.UpdatedAt, &h.PushTarget,
 		&h.Arch, &capVec, &usageVec, &h.RegistrationSecretHash,
-		&h.Version, &h.OS, &protocols, &features, &h.CordonedAt, &h.CordonedBy)
+		&h.Version, &h.OS, &protocols, &features, &h.CordonedAt, &h.CordonedBy, &workloads)
 	if protocols != "" {
 		json.Unmarshal([]byte(protocols), &h.Protocols)
 	}
@@ -957,6 +957,7 @@ func scanHost(sc interface{ Scan(...any) error }) (Host, error) {
 		return h, ErrNotFound
 	}
 	h.CapacityNodes, h.LiveNodes, h.PushPort = int(capacity), int(live), int(port)
+	h.Workloads = int(workloads)
 	if h.UpdatedAt == 0 {
 		h.UpdatedAt = h.LastSeen
 	}
@@ -991,14 +992,14 @@ func (s *SQLStore) UpsertHost(ctx context.Context, h Host) error {
 	// usage_vec is the heartbeat's (TouchHost), kept across re-registration.
 	// cordoned_at/cordoned_by belong to SetHostCordon: a re-registration
 	// keeps them.
-	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO hosts (`+hostCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO hosts (`+hostCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT (id) DO UPDATE SET capacity=excluded.capacity, tiers=excluded.tiers, node_id=excluded.node_id,
 		audit_pubkey=excluded.audit_pubkey, last_seen=excluded.last_seen, pool=excluded.pool, push_port=excluded.push_port, updated_at=excluded.updated_at,
 		push_target=excluded.push_target, arch=excluded.arch, capacity_vec=excluded.capacity_vec, reg_secret_hash=excluded.reg_secret_hash,
 		version=excluded.version, os=excluded.os, protocols=excluded.protocols, features=excluded.features`),
 		h.ID, h.CapacityNodes, jsonStr(h.Tiers), h.NodeID, h.AuditPubKey, h.LiveNodes, h.LastSeen, h.Pool, h.PushPort, h.CreatedAt, h.UpdatedAt, h.PushTarget,
 		h.Arch, vecStr(h.Capacity), vecStr(h.Usage), h.RegistrationSecretHash,
-		h.Version, h.OS, optJSON(h.Protocols), optJSON(h.Features), h.CordonedAt, h.CordonedBy)
+		h.Version, h.OS, optJSON(h.Protocols), optJSON(h.Features), h.CordonedAt, h.CordonedBy, h.Workloads)
 	return err
 }
 
@@ -1073,10 +1074,10 @@ func (s *SQLStore) ListHosts(ctx context.Context, pg Page) ([]Host, error) {
 	return out, rows.Err()
 }
 
-func (s *SQLStore) TouchHost(ctx context.Context, id string, liveNodes int, usage *HostUsage, now time.Time) error {
-	q, args := "UPDATE hosts SET live_nodes=?, last_seen=? WHERE id=?", []any{liveNodes, now.UnixMilli(), id}
+func (s *SQLStore) TouchHost(ctx context.Context, id string, liveNodes, workloads int, usage *HostUsage, now time.Time) error {
+	q, args := "UPDATE hosts SET live_nodes=?, workloads=?, last_seen=? WHERE id=?", []any{liveNodes, workloads, now.UnixMilli(), id}
 	if usage != nil {
-		q, args = "UPDATE hosts SET live_nodes=?, last_seen=?, usage_vec=? WHERE id=?", []any{liveNodes, now.UnixMilli(), jsonStr(usage), id}
+		q, args = "UPDATE hosts SET live_nodes=?, workloads=?, last_seen=?, usage_vec=? WHERE id=?", []any{liveNodes, workloads, now.UnixMilli(), jsonStr(usage), id}
 	}
 	r, err := s.db.ExecContext(ctx, s.q(q), args...)
 	if err != nil {

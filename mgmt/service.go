@@ -652,6 +652,14 @@ type HeartbeatResponse struct {
 	// PurgeWorkloads are forgotten workloads whose local state this host
 	// must remove (workloadforget.go); listed until the host reports them.
 	PurgeWorkloads []workloadPurge `json:"purgeWorkloads,omitempty"`
+
+	// PurgeDOStorage are workloads whose DO storage this host must delete
+	// (dostoragepurge.go); listed until the host reports them done.
+	PurgeDOStorage []workloadPurge `json:"purgeDOStorage,omitempty"`
+
+	// StaleDOStorage are the reported DO storage copies that can never be
+	// served again (dostoragepurge.go): the host deletes them.
+	StaleDOStorage []doStorageCopy `json:"staleDOStorage,omitempty"`
 }
 
 func (m *Mgmt) Heartbeat(ctx context.Context, hostID string, liveNodes int, leases []HeartbeatLease, deps ...DeploymentStatus) (HeartbeatResponse, error) {
@@ -663,6 +671,10 @@ type HostReport struct {
 	LiveNodes   int                `json:"liveNodes"`
 	Leases      []HeartbeatLease   `json:"leases"`
 	Deployments []DeploymentStatus `json:"deployments"`
+
+	// Workloads is the host's active deployments (#837); nil (a hostd
+	// from before it reported them) counts the live Deployments.
+	Workloads *int `json:"workloads"`
 	// Usage is the live capacity usage (nil: not reported). Containers are
 	// the running containers; nil (not reported) skips the reconciliation,
 	// an empty list means none run.
@@ -676,6 +688,14 @@ type HostReport struct {
 	// PurgedWorkloads are the forgotten workloads whose local state this
 	// host removed (the heartbeat reply's PurgeWorkloads; workloadforget.go).
 	PurgedWorkloads []workloadPurge `json:"purgedWorkloads"`
+
+	// PurgedDOStorage are the workloads whose DO storage this host deleted
+	// (the heartbeat reply's PurgeDOStorage; dostoragepurge.go).
+	PurgedDOStorage []workloadPurge `json:"purgedDOStorage"`
+
+	// DOStorage are this host's copies of DO storage of workloads not
+	// assigned to it (dostoragepurge.go); nil: not reported this time.
+	DOStorage []doStorageCopy `json:"doStorage"`
 }
 
 // ReportHostStatus is a heartbeat: host liveness and usage, lease renewals,
@@ -690,7 +710,7 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 		}
 	}
 	now := m.now()
-	if err := m.store.TouchHost(ctx, hostID, liveNodes, rep.Usage, now); err != nil {
+	if err := m.store.TouchHost(ctx, hostID, liveNodes, rep.workloads(), rep.Usage, now); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return HeartbeatResponse{}, errf(404, "host_not_registered", "host %s is not registered", hostID)
 		}
@@ -714,6 +734,9 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 	resp.PurgeTenants = m.tenantPurgesFor(ctx, hostID, rep.PurgedTenants) // tenantpurge.go
 
 	resp.PurgeWorkloads = m.workloadPurgesFor(ctx, hostID, rep.PurgedWorkloads) // workloadforget.go
+
+	resp.PurgeDOStorage = m.doStoragePurgesFor(ctx, hostID, rep.PurgedDOStorage) // dostoragepurge.go (#834)
+	resp.StaleDOStorage = m.staleDOStorageFor(ctx, hostID, rep.DOStorage)
 	return resp, nil
 }
 
@@ -1004,6 +1027,9 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 		return resp, err
 	}
 	if err := m.awaitWorkloadPurges(ctx, t.ID, r.Workload); err != nil { // workloadforget.go (#840)
+		return resp, err
+	}
+	if err := m.awaitDOStoragePurges(ctx, t.ID, r.Workload); err != nil { // dostoragepurge.go (#834)
 		return resp, err
 	}
 	fence := true // no bundle (namespaces given directly): assume stateful

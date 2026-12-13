@@ -22,9 +22,9 @@ var deliveryCodes = map[string]bool{
 	"upstream_unavailable": true,
 }
 
-// deliveryError is the error a decision on a answers when the workload's
-// runtime didn't take it: inst.admin answered status (0: no answer) and
-// body. The runtime is the workload's, and a microVM guest's is the
+// deliveryError is the error a decision on approval a answers when the
+// workload's runtime didn't take it: inst.admin answered status (0: no
+// answer) and body. The runtime is the workload's, and a microVM guest's is the
 // tenant's to control, so it doesn't pick the code of hostd's answer, on
 // the workload's node (POST /_tw/approvals/…) or to mgmt (POST
 // /v1/approvals/decide). A code in deliveryCodes passes with the runtime's

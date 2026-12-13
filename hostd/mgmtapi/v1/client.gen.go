@@ -78,6 +78,7 @@ const (
 	AuditKindObjectUpdate          AuditKind = "object_update"
 	AuditKindOboRoot               AuditKind = "obo_root"
 	AuditKindPolicyApply           AuditKind = "policy_apply"
+	AuditKindPolicyRemove          AuditKind = "policy_remove"
 	AuditKindPreflight             AuditKind = "preflight"
 	AuditKindPrincipal             AuditKind = "principal"
 	AuditKindPublicNameClaim       AuditKind = "public_name_claim"
@@ -211,6 +212,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindOboRoot:
 		return true
 	case AuditKindPolicyApply:
+		return true
+	case AuditKindPolicyRemove:
 		return true
 	case AuditKindPreflight:
 		return true
@@ -1234,6 +1237,7 @@ type AuditBatch struct {
 // `reap`,
 // `preflight` (optional; dryRun deploys),
 // `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
+// `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
 // `host_add`,
 // `credential`,
 // `obo_root`,
@@ -1350,6 +1354,7 @@ type AuditRecord struct {
 	// `reap`,
 	// `preflight` (optional; dryRun deploys),
 	// `policy_apply` (`tw policy --apply`: the additions written to the tailnet policy and both ETags, or why nothing was written),
+	// `policy_remove` (`tw undeploy --forget`: the entries tailworks wrote for the workload removed from the tailnet policy and both ETags, or why nothing was removed),
 	// `host_add`,
 	// `credential`,
 	// `obo_root`,

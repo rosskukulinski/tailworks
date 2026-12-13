@@ -47,6 +47,11 @@ type kvResult struct {
 	Key        *mgmt.KVKey       `json:"key,omitempty"`
 	Keys       *[]mgmt.KVKey     `json:"keys,omitempty"` // key list: always present
 	Value      *mgmt.KVValue     `json:"value,omitempty"`
+
+	// Unreadable (key list): journal entries left out of the list because
+	// KV can't name them (a key or metadata KV refuses; issue #998). 0 is
+	// omitted.
+	Unreadable int `json:"unreadable,omitempty"`
 }
 
 // kvUsageLine is tw kv's usage line (the commands table's).
@@ -304,6 +309,7 @@ func cmdKV(args []string) error {
 				return err
 			}
 			keys = append(keys, p.Keys...)
+			res.Unreadable = p.Unreadable // the whole namespace's count, the same on every page
 			if p.ListComplete {
 				break
 			}
@@ -312,9 +318,9 @@ func cmdKV(args []string) error {
 		emit(f, res, func() {
 			if len(keys) == 0 {
 				fmt.Printf("no keys in KV namespace %s of workload %s\n", ns, workload)
-				return
+			} else {
+				fmt.Printf("%-40s %-20s %s\n", "KEY", "EXPIRES", "METADATA")
 			}
-			fmt.Printf("%-40s %-20s %s\n", "KEY", "EXPIRES", "METADATA")
 			for _, k := range keys {
 				exp := "-"
 				if k.Expiration != 0 {
@@ -325,6 +331,13 @@ func cmdKV(args []string) error {
 					meta = tsafe(string(k.Metadata))
 				}
 				fmt.Printf("%-40s %-20s %s\n", strconv.Quote(k.Name), exp, meta)
+			}
+			if res.Unreadable > 0 {
+				word := "entries"
+				if res.Unreadable == 1 {
+					word = "entry"
+				}
+				fmt.Printf("  %d unreadable %s left out (journal entries whose key or metadata KV refuses; nothing that writes through KV makes one)\n", res.Unreadable, word)
 			}
 		})
 	}

@@ -1,8 +1,11 @@
-# ADR-044: Platform-owned SQLite Durable Objects with a fenced journal in mgmt back storage bindings
+# ADR-044: Platform-owned SQLite Durable Objects with a fenced journal in mgmt back storage bindings: the bucketless mode (with a DO bucket, ADR-060 applies)
 
 **Date:** 2026-11-15
-**Status:** Accepted (2026-11-16, built and shipped in v0.2.0: KV, D1 and R2
-run on it, ADR-036 to ADR-038; results in `status/platform-stores.md`).
+**Status:** Amended (2026-12-13, issue #915): the decision line says what
+this is, the **bucketless mode**; with a DO bucket
+[ADR-060](060-platform-stores-off-mgmt.md) applies (the amendment under
+Decision). Accepted 2026-11-16, built and shipped in v0.2.0: KV, D1 and R2
+run on it, ADR-036 to ADR-038; results in `status/platform-stores.md`.
 Drafted as `ADR-platform-stores`.
 
 **Amended by [ADR-060](060-platform-stores-off-mgmt.md)** (2026-12-10): in a
@@ -54,6 +57,16 @@ bucket this ADR applies unchanged.
    mgmt.** (Chosen.)
 
 **Decision.**
+
+**Amendment (2026-12-13, issue #915, decided by the maintainer):** The
+decision below is the **bucketless mode**. It holds for every store on an
+install without a DO bucket, and with one for the stores ADR-060 keeps in
+the journal: replica groups, microVM-tier workloads, and stores pinned
+there by `tw store rejournal` (ADR-060 REC.10, I.16). With a DO bucket, a
+workload's KV namespaces, D1 databases and R2 indexes live in its
+replicated DO storage and mgmt's journal leaves their path
+([ADR-060](060-platform-stores-off-mgmt.md), built 2026-12-11). The
+title and the index row say so; the text below is unchanged.
 
 1. **One platform-owned SQLite Durable Object per store.** The platform
    worker (trusted; tenant code never runs there) gets one DO class,

@@ -103,8 +103,12 @@ export interface VerifyOptions {
   now?: number;
 }
 
-/** verifyCaller checks a header value and returns its claims, or throws CallerError. */
-export function verifyCaller(header: string | null | undefined, opts: VerifyOptions = {}): CallerClaims {
+// verifySigned checks a header's signature and age and returns its claims.
+// check runs before the replay check, so a header the caller rejects for
+// its shape isn't remembered.
+function verifySigned<T extends { v: number; iat: number; nonce?: string }>(
+  header: string | null | undefined, opts: VerifyOptions, check: (claims: T) => boolean,
+): T {
   if (!header) throw new CallerError("missing " + CALLER_HEADER + " (not called over the tailnet via tw)");
   const parts = header.split(".");
   if (parts.length !== 3 || parts[0] !== "v1") throw new CallerError("malformed " + CALLER_HEADER);
@@ -112,7 +116,7 @@ export function verifyCaller(header: string | null | undefined, opts: VerifyOpti
   const want = Buffer.from(sign(keyBytes(opts.key), payload));
   const got = Buffer.from(sig);
   if (want.length !== got.length || !timingSafeEqual(want, got)) throw new CallerError("invalid " + CALLER_HEADER + " signature");
-  let claims: CallerClaims;
+  let claims: T;
   try {
     claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
   } catch {
@@ -122,9 +126,55 @@ export function verifyCaller(header: string | null | undefined, opts: VerifyOpti
   const maxSkew = opts.maxSkewMs ?? DEFAULT_MAX_SKEW_MS;
   const skew = Math.abs(now - claims.iat);
   if (!(skew <= maxSkew)) throw new CallerError(CALLER_HEADER + " expired");
-  if (claims.v !== 1 || !claims.caller?.nodeId) throw new CallerError("malformed " + CALLER_HEADER + " claims");
+  if (claims.v !== 1 || !check(claims)) throw new CallerError("malformed " + CALLER_HEADER + " claims");
   if (claims.nonce !== undefined && !rememberNonce(sig, now, maxSkew)) throw new CallerError(CALLER_HEADER + " replayed");
   return claims;
+}
+
+/**
+ * verifyCaller checks a header value and returns its claims, or throws
+ * CallerError. A cron run's header has no caller and is refused here: use
+ * verifyCron / getCron for those.
+ */
+export function verifyCaller(header: string | null | undefined, opts: VerifyOptions = {}): CallerClaims {
+  return verifySigned<CallerClaims>(header, opts, (c) => !!c.caller?.nodeId);
+}
+
+/** The signed payload of a cron run's x-tw-caller (tailworks.jsonc node.crons). */
+export interface CronClaims {
+  v: 1;
+  kind: "cron";
+  workload: string;
+  traceId: string;
+  iat: number;
+  nonce?: string;
+  cron: {
+    /** The schedule as written in node.crons. */
+    schedule: string;
+    /** The path hostd called (node.crons path, with its query string). */
+    path: string;
+    /** The scheduled minute, epoch ms (like scheduled()'s controller.scheduledTime). */
+    scheduledTime: number;
+  };
+}
+
+/** verifyCron checks a cron run's header and returns its claims, or throws CallerError. */
+export function verifyCron(header: string | null | undefined, opts: VerifyOptions = {}): CronClaims {
+  return verifySigned<CronClaims>(header, opts, (c) => c.kind === "cron" && typeof c.cron?.schedule === "string");
+}
+
+/**
+ * getCron returns the cron run a request is, or null when it is anything
+ * else (a tailnet caller, a forged or replayed header). A node.crons path is
+ * an ordinary route, so a tailnet caller can reach it too: check getCron
+ * before doing the scheduled work.
+ */
+export function getCron(req: AnyRequest, opts?: VerifyOptions): CronClaims["cron"] | null {
+  try {
+    return verifyCron(headerOf(req), opts).cron;
+  } catch {
+    return null;
+  }
 }
 
 // Replay cache (RT-05): a signature is accepted once within the skew window.

@@ -70,6 +70,13 @@ operations are on mgmt's REST API (`GET …/stores/kv/{name}/keys`,
 write is in the audit trail (`tw audit --all`) with the namespace and who
 made it, but not the key.
 
+`tw kv key ls` ends with `n unreadable entries left out` when the
+namespace's journal holds entries that are not KV entries a reader can
+name (a key or metadata KV refuses). Nothing that writes through KV makes
+one, and hostd and mgmt refuse them at the journal; the good keys stay
+readable and writable. The API's key list has the same count as
+`unreadable`.
+
 ## Where the data is, and what that means
 
 Each namespace is served by a platform-owned SQLite Durable Object on the

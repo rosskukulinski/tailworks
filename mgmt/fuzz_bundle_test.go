@@ -15,15 +15,17 @@ package mgmt_test
 //     JSONC parser (hujson), so mgmt is never the stricter one;
 //   - mgmt reads the same files out of the tar as hostd does (FuzzBundleTar).
 //
-// Known today and gated here (logged by default, fatal with TW_FUZZ_STRICT=1):
+// Fixed, and pinned by FuzzBundleTar's seeds (testdata/fuzz/FuzzBundleTar):
 //
-//   - #1005: mgmt reads tailworks.jsonc and wrangler.jsonc by base name, the
+//   - #1005: mgmt read tailworks.jsonc and wrangler.jsonc by base name, the
 //     shallowest copy anywhere in the tar, while hostd reads only the root
-//     entry; and mgmt reads a config out of a tar hostd's Unpack refuses
-//     (an entry whose path escapes, a symlink).
-//   - #1006: mgmt gunzips a bundle (the API allows "optionally gzipped"),
-//     hostd's Unpack doesn't, so the deploy is accepted and fails on every
-//     host. The seeds in testdata/fuzz/FuzzBundleTar reproduce all three.
+//     entry; and it read a config out of a tar hostd's Unpack refuses (an
+//     entry whose path escapes, a symlink). mgmt now reads the tar through
+//     hostd's UnpackSelect.
+//   - #1006: mgmt gunzipped a bundle (the API said "optionally gzipped"),
+//     hostd's Unpack didn't, so the deploy was accepted and failed on every
+//     host. A bundle is a plain tar everywhere now; a gzipped one is refused
+//     at deploy with bad_bundle.
 
 import (
 	"archive/tar"
@@ -31,7 +33,6 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
-	"os"
 	"reflect"
 	"slices"
 	"sort"
@@ -43,18 +44,6 @@ import (
 	"github.com/rosskukulinski/tailworks/internal/queuecfg"
 	"github.com/rosskukulinski/tailworks/mgmt"
 )
-
-// strictf reports an oracle miss that is a known, filed finding: a log
-// line by default, so `make test` stays green while the issue is open, and
-// a failure with TW_FUZZ_STRICT=1 (the nightly fuzz run), so the gate can't
-// rot. Fixing the finding drops the gate.
-func strictf(t *testing.T, format string, args ...any) {
-	t.Helper()
-	if os.Getenv("TW_FUZZ_STRICT") != "" {
-		t.Fatalf(format, args...)
-	}
-	t.Logf(format, args...)
-}
 
 // FuzzBundleReaders: every mgmt reader on a bundle built from a fuzzed
 // wrangler.jsonc and tailworks.jsonc; on a bundle hostd accepts, mgmt reads
@@ -258,6 +247,10 @@ func (r readers) configFound() bool {
 	return !r.cfgErr || len(r.crons) > 0 || len(r.ctrs) > 0 || r.queues != nil
 }
 
+// refused is what every reader makes of a bundle hostd's Unpack refuses:
+// an error each, and stateful for want of knowing better.
+var refused = readers{cfgErr: true, stateful: true, why: "bundle unreadable", cronsErr: true, ctrsErr: true, queuesErr: true}
+
 func gzipped(b []byte) []byte {
 	var buf bytes.Buffer
 	w := gzip.NewWriter(&buf)
@@ -285,17 +278,18 @@ func packTar(entries []tar.Header, data map[string][]byte) []byte {
 	return buf.Bytes()
 }
 
-// FuzzBundleTar: the tar and gzip layer. Every reader survives any bytes;
-// a gzipped bundle reads as its plain form; and on a tar hostd accepts,
-// mgmt reads exactly the root-level config files hostd's Parse reads, while
-// on a tar hostd refuses, mgmt reads no config at all (#1005, #1006).
+// FuzzBundleTar: the tar layer. Every reader survives any bytes; a gzipped
+// bundle is refused by every reader, as hostd's Unpack refuses it (#1006);
+// and on a tar hostd accepts, mgmt reads exactly the root-level config
+// files hostd's Parse reads, while on a tar hostd refuses, mgmt reads no
+// config at all (#1005).
 func FuzzBundleTar(f *testing.F) {
 	wr := []byte(`{"name":"w","main":"index.js","triggers":{"crons":["0 * * * *"]}}`)
 	tc := []byte(`{"tier":"microvm","tailnet":{"tags":["tag:app"]}}`)
 	plain := map[string][]byte{"wrangler.jsonc": wr, "tailworks.jsonc": tc, "index.js": []byte("export default {}")}
 	pb, _ := bundle.Pack(plain)
 	f.Add(pb)
-	f.Add(gzipped(pb)) // mgmt reads it, hostd's Unpack doesn't (#1006)
+	f.Add(gzipped(pb)) // refused whole, by mgmt as by hostd's Unpack (#1006)
 	// A nested copy: hostd ignores app/tailworks.jsonc, mgmt reads it (#1005).
 	f.Add(packTar([]tar.Header{{Name: "app/", Typeflag: tar.TypeDir}, {Name: "app/tailworks.jsonc", Typeflag: tar.TypeReg}, {Name: "app/wrangler.jsonc", Typeflag: tar.TypeReg}, {Name: "index.js", Typeflag: tar.TypeReg}},
 		map[string][]byte{"app/tailworks.jsonc": tc, "app/wrangler.jsonc": wr, "index.js": []byte("x")}))
@@ -313,19 +307,15 @@ func FuzzBundleTar(f *testing.F) {
 	f.Add(bytes.Repeat([]byte{0}, 1024))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r := readAll(b)
-		if !(len(b) > 2 && b[0] == 0x1f && b[1] == 0x8b) {
-			if gz := readAll(gzipped(b)); !reflect.DeepEqual(r, gz) {
-				t.Fatalf("a gzipped bundle reads differently from the plain one:\n%+v\n%+v", r, gz)
-			}
+		// A bundle is a plain tar (#1006): gzipped, whatever it holds, it is
+		// refused whole, by every reader.
+		if gz := readAll(gzipped(b)); !reflect.DeepEqual(gz, refused) {
+			t.Fatalf("a gzipped bundle is not refused by every reader:\n%+v", gz)
 		}
 		files, uerr := bundle.Unpack(b)
 		if uerr != nil {
 			if r.configFound() {
-				issue := "#1005"
-				if len(b) > 2 && b[0] == 0x1f && b[1] == 0x8b {
-					issue = "#1006, gzip"
-				}
-				strictf(t, "hostd's Unpack refuses this tar (%v) but mgmt reads a config out of it (%s): config err %v, crons %q, containers %d, queues %v", uerr, issue, r.cfgErr, r.crons, len(r.ctrs), r.queues)
+				t.Fatalf("hostd's Unpack refuses this tar (%v) but mgmt reads a config out of it: config err %v, crons %q, containers %d, queues %v", uerr, r.cfgErr, r.crons, len(r.ctrs), r.queues)
 			}
 			return
 		}
@@ -346,7 +336,7 @@ func FuzzBundleTar(f *testing.F) {
 				names = append(names, n)
 			}
 			sort.Strings(names)
-			strictf(t, "mgmt reads other files than hostd from this tar (#1005): entries %q\nmgmt saw:   %+v\nroot files: %+v", names, r, want)
+			t.Fatalf("mgmt reads other files than hostd from this tar: entries %q\nmgmt saw:   %+v\nroot files: %+v", names, r, want)
 		}
 	})
 }

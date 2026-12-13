@@ -4,10 +4,11 @@ package kvwire_test
 // entries hostd/gen/js/kv.js writes to a platform store on behalf of
 // tenant code, and mgmt's admin KV view and `tw kv` read back
 // (THREAT-MODEL.md B1/B2). Oracles: Decode never panics and is a left
-// inverse of Encode for every header the checks accept; what Decode
+// inverse of Encode for every header the checks accept; what CheckEntry
 // accepts is what the writer was allowed to write (CheckKey,
-// CheckMetadata) and re-encodes to the same entry; Fold agrees with a
-// reference replay of the same records; Page is sorted, inside its prefix
+// CheckMetadata) and re-encodes to the same entry, and Fold leaves out,
+// counted, what it refuses (issue #998); Fold agrees with a reference
+// replay of the same records; Page is sorted, inside its prefix
 // and after its cursor, bounded by its limit, and its cursors walk the
 // keys without overlap or gap.
 
@@ -26,7 +27,8 @@ import (
 
 // miss reports an oracle miss. By default it only logs, so the seed run
 // (`make test`) stays green while a finding is open; TW_FUZZ_STRICT=1
-// makes it fatal (security/audit-2026-12/fuzzing.md §2.4).
+// makes it fatal (security/audit-2026-12/fuzzing.md §2.4). The oracles of
+// a fixed finding (#998) fail outright instead.
 func miss(t *testing.T, format string, args ...any) {
 	t.Helper()
 	if os.Getenv("TW_FUZZ_STRICT") != "" {
@@ -36,19 +38,21 @@ func miss(t *testing.T, format string, args ...any) {
 }
 
 // FuzzDecode: Decode never panics; an entry it accepts has the v1 layout
-// (version byte, big-endian header length, header, value), re-encodes to
-// an entry that decodes to the same header and value, and carries a key
-// and metadata the writer was allowed to write (CheckKey, CheckMetadata:
-// kv.js and mgmt check both before they encode). Fold refuses exactly the
-// entries Decode refuses.
+// (version byte, big-endian header length, header, value) and re-encodes
+// to an entry that decodes to the same header and value. Fold fails on
+// exactly the entries Decode fails on, and CheckEntry fails with Decode's
+// error. The writer's checks (CheckKey, CheckMetadata: kv.js and mgmt
+// check both before they encode) are applied by CheckEntry and Fold, not
+// Decode (issue #998, fixed): an entry whose key or metadata they refuse
+// decodes, fails CheckEntry with an error naming the part, and folds to no
+// item, counted as unreadable; every other entry folds to its item (a
+// delete, or a key expired at the fold's clock, to none). Those checks
+// fail outright: the saved input under testdata/fuzz/FuzzDecode (a header
+// with no "k") and the three seeds after the delete below are the
+// regression corpus of #998.
 //
-// Finding (issue #998): Decode applies none of the writer's checks, so an
-// entry with an empty key ({"k":""}, or no "k" at all), ".", "..", a key
-// over MaxKeyBytes or metadata that is not JSON folds into a live item
-// that the listing reports but get/delete can never name. The saved input
-// under testdata/fuzz/FuzzDecode (a header with no "k") and the three
-// seeds after the delete below reproduce it; the two checks log the miss
-// until #998 is decided, then follow the decision.
+// A delete carrying value bytes is refused nowhere (Encode writes one when
+// asked): Fold applies the delete and ignores the bytes.
 func FuzzDecode(f *testing.F) {
 	f.Add(kvwire.Encode(kvwire.Header{Key: "k", Expiration: 7, Metadata: `{"a":1}`}, []byte("v")))
 	f.Add(kvwire.Encode(kvwire.Header{Key: "gone", Delete: true}, nil))
@@ -67,11 +71,15 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte("\x01\x00\x00\x00\x16{\"k\":\"k\",\"k\":\"other\"}v"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		e, err := kvwire.Decode(b)
-		_, ferr := kvwire.Fold([][]byte{b}, 0)
+		cerr := kvwire.CheckEntry(b)
+		items, unreadable, ferr := kvwire.Fold([][]byte{b}, 0)
 		if (err == nil) != (ferr == nil) {
 			miss(t, "Decode(%x) = %v but Fold of the same entry = %v", b, err, ferr)
 		}
 		if err != nil {
+			if cerr == nil || cerr.Error() != err.Error() {
+				t.Fatalf("Decode(%x) = %v but CheckEntry = %v", b, err, cerr)
+			}
 			return
 		}
 		// Layout.
@@ -89,15 +97,34 @@ func FuzzDecode(f *testing.F) {
 		} else if again.Header != e.Header || !bytes.Equal(again.Value, e.Value) {
 			miss(t, "Decode(Encode(Decode(%x))) = %+v %x, want %+v %x", b, again.Header, again.Value, e.Header, e.Value)
 		}
-		// The writer's checks.
-		if err := kvwire.CheckKey(e.Key); err != nil {
-			miss(t, "Decode accepted an entry whose key fails CheckKey: %v (header %s)", err, b[5:5+n])
+		// The writer's checks (#998): CheckEntry agrees with CheckKey and
+		// CheckMetadata on the decoded header, and Fold with CheckEntry.
+		kerr, merr := kvwire.CheckKey(e.Key), kvwire.CheckMetadata(e.Metadata)
+		switch {
+		case kerr != nil && (cerr == nil || !strings.HasPrefix(cerr.Error(), "kvwire: key: ")):
+			t.Fatalf("CheckEntry(%x) = %v, want the key error %v (header %s)", b, cerr, kerr, b[5:5+n])
+		case kerr == nil && merr != nil && (cerr == nil || !strings.HasPrefix(cerr.Error(), "kvwire: metadata: ")):
+			t.Fatalf("CheckEntry(%x) = %v, want the metadata error %v (header %s)", b, cerr, merr, b[5:5+n])
+		case kerr == nil && merr == nil && cerr != nil:
+			t.Fatalf("CheckEntry(%x) = %v for a key and metadata the writer may write (header %s)", b, cerr, b[5:5+n])
 		}
-		if err := kvwire.CheckMetadata(e.Metadata); err != nil {
-			miss(t, "Decode accepted an entry whose metadata fails CheckMetadata: %v (header %s)", err, b[5:5+n])
+		if cerr != nil {
+			if len(items) != 0 || unreadable != 1 {
+				t.Fatalf("Fold(%x) = %v with %d unreadable, want no item and 1 for an entry the writer's checks refuse (%v)", b, items, unreadable, cerr)
+			}
+			return
 		}
-		if e.Delete && len(e.Value) > 0 {
-			miss(t, "Decode accepted a delete carrying %d value bytes", len(e.Value))
+		if unreadable != 0 {
+			t.Fatalf("Fold(%x) counted %d unreadable entries for an entry CheckEntry accepts", b, unreadable)
+		}
+		if expired := e.Expiration != 0 && e.Expiration <= 0; e.Delete || expired { // folded at now = 0
+			if len(items) != 0 {
+				t.Fatalf("Fold(%x) = %v, want nothing for a delete or an expired key", b, items)
+			}
+			return
+		}
+		if it, ok := items[e.Key]; !ok || len(items) != 1 || it.Key != e.Key || !bytes.Equal(it.Value, e.Value) || it.Expiration != e.Expiration || it.Metadata != e.Metadata {
+			t.Fatalf("Fold(%x) = %v, want the item %+v", b, items, e)
 		}
 	})
 }
@@ -229,8 +256,10 @@ func fuzzRaw(recs ...fuzzRecord) []byte {
 
 // FuzzFoldPage: a journal of well-formed entries (the records rendered
 // through Encode) folds without error to what a reference replay says:
-// the last put of a key wins, a delete removes it, and a key expired at
-// now is left out. Page over the fold is sorted by bytes, holds only keys
+// the last put of a key wins, a delete removes it, a key expired at now
+// is left out, and an entry whose key the writer's checks refuse ("",
+// "." and "..", which fuzzAlphabet spells) is left out and counted, put
+// or delete (#998). Page over the fold is sorted by bytes, holds only keys
 // under prefix and after cursor, at most limit (MaxListKeys when limit is
 // out of range), and the cursors from "" walk every such key exactly once;
 // next is "" only on the last page.
@@ -247,13 +276,21 @@ func FuzzFoldPage(f *testing.F) {
 		recs := fuzzRecords(raw)
 		entries := make([][]byte, 0, len(recs))
 		ref := map[string]kvwire.Item{}
+		refUnreadable := 0
 		for _, r := range recs {
 			if r.del {
 				entries = append(entries, kvwire.Encode(kvwire.Header{Key: r.key, Delete: true}, nil))
+			} else {
+				entries = append(entries, kvwire.Encode(kvwire.Header{Key: r.key, Expiration: r.exp}, r.value))
+			}
+			if kvwire.CheckKey(r.key) != nil {
+				refUnreadable++ // "", "." or "..": left out, put or delete (#998)
+				continue
+			}
+			if r.del {
 				delete(ref, r.key)
 				continue
 			}
-			entries = append(entries, kvwire.Encode(kvwire.Header{Key: r.key, Expiration: r.exp}, r.value))
 			ref[r.key] = kvwire.Item{Key: r.key, Value: r.value, Expiration: r.exp}
 		}
 		for k, it := range ref {
@@ -261,10 +298,13 @@ func FuzzFoldPage(f *testing.F) {
 				delete(ref, k)
 			}
 		}
-		items, err := kvwire.Fold(entries, fuzzNow)
+		items, unreadable, err := kvwire.Fold(entries, fuzzNow)
 		if err != nil {
 			miss(t, "Fold of %d well-formed entries: %v", len(entries), err)
 			return
+		}
+		if unreadable != refUnreadable {
+			t.Fatalf("Fold counted %d unreadable entries, reference %d (#998)", unreadable, refUnreadable)
 		}
 		if len(items) != len(ref) {
 			miss(t, "Fold kept %d keys, reference %d", len(items), len(ref))

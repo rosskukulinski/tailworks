@@ -208,6 +208,17 @@ instance waits for several approvals and the decision names no
 `502 host_unavailable`, naming the host's status and code but not its
 text (`mgmt:TestDecideApprovalHostCodes`).
 
+The host delivers a decision to the Workflow through tailworks' runtime
+inside the workload (for a microVM, inside the guest), and treats its
+answer as the workload's: the runtime doesn't pick the code a decision
+gets either, on the app's page (`/_tw/approvals`) or through mgmt. When
+it doesn't take the decision, its `unknown_object` (no such Workflow
+instance), `bad_request` (the Workflow engine refused the event) or
+`upstream_unavailable` is passed on with its message. Any other answer
+is `503 upstream_unavailable` naming the runtime's status and code but
+not its text, and the host's log keeps what it said
+(`hostd:TestApprovalDeliveryCodes`). The approval stays pending.
+
 The Workflow can add its own rules on top, on tailworks' verified identity. The
 template refuses an approval by the person who asked for the refund:
 

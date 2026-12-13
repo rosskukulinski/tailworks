@@ -3,6 +3,7 @@ package hostd
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +15,7 @@ import (
 func approvalsHost(t *testing.T, dir string) (*Host, *instance) {
 	t.Helper()
 	_, key, _ := ed25519.GenerateKey(nil)
-	h := &Host{cfg: Config{DataDir: dir}, audit: newAuditLog(key), workloads: map[string]*workload{}}
+	h := &Host{cfg: Config{DataDir: dir}, audit: newAuditLog(key), workloads: map[string]*workload{}, log: slog.New(slog.DiscardHandler)}
 	wl := &workload{h: h, tenantID: "tn_a", name: "refunds"}
 	h.workloads["tn_a/refunds"] = wl
 	app := &bundle.App{Workflows: []bundle.Workflow{{Name: "refund", Binding: "REFUND", Class: "RefundWorkflow"}}}

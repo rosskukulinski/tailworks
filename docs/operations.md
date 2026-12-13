@@ -366,7 +366,8 @@ reason; fix it, then `tw upgrade fleet resume`, or
 lists each blocker with its fix. On a `tw up` machine, an upgrade that
 rolled itself back says so with
 [`upgrade_failed`](errors.md#upgrade_failed), and
-`tw logs --component mgmt` has why the new release wasn't healthy. The
+`tw logs --component mgmt` has why the new release wasn't healthy
+(`tw logs --component hostd` on a host joined with `tw up --join`). The
 run's steps and gates: [upgrading.md](upgrading.md#a-fleet-tw-mgmt-replicas-and-remote-hosts).
 
 ## `tw doctor` warns about disk, stores, the DO bucket or workerd's age

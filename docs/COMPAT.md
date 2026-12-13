@@ -189,13 +189,13 @@ Pinned versions (root `package.json`, exact):
 |---|---|---|
 | workerd | 1.20261121.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
 | `agents` (Cloudflare Agents SDK) | 0.35.0 | runs on the pinned workerd unmodified. `agents/harness/pi` needs 0.34.0 or later. From 0.35.0, `addMcpServer` refuses an IP literal in a private range, which includes every tailnet IP: name the server instead (see below) |
-| `@cloudflare/ai-chat` | 0.12.3 | `AIChatAgent` (`chat-agent` template) |
-| `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.6.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.34 wants `~1.6.0` |
+| `@cloudflare/ai-chat` | 0.12.4 | `AIChatAgent` (`chat-agent` template) |
+| `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.8.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.35 wants `~1.8.0` |
 | `@modelcontextprotocol/server` / `client` | 2.4.0 | MCP SDK v2 (agents' peers; `createMcpHandler`, `addMcpServer`) |
 | `@modelcontextprotocol/sdk` | 1.32.2 | v1, only for agents' deprecated `McpAgent` (not used) |
-| `ai` (Vercel AI SDK) | 7.0.177 | `ToolLoopAgent`, `ai/test` `MockLanguageModelV4` |
-| `@ai-sdk/provider` / `provider-utils` | 4.0.39 / 5.0.82 | |
-| `@ai-sdk/mcp` | 2.0.101 | HTTP transport only |
+| `ai` (Vercel AI SDK) | 7.1.1 | `ToolLoopAgent`, `ai/test` `MockLanguageModelV4` |
+| `@ai-sdk/provider` / `provider-utils` | 4.0.40 / 5.0.88 | |
+| `@ai-sdk/mcp` | 2.0.110 | HTTP transport only |
 | `mcp-handler` (Vercel) | 2.4.0 | MCP SDK v2, 2026-07-28 spec |
 | `zod` | 4.6.7 | |
 | `@cloudflare/workers-oauth-provider` | 1.2.4 | `OAUTH_KV` on tailworks' KV binding (`TestOAuthProviderKV`) |
@@ -698,9 +698,9 @@ The microVM tier is the strongest boundary.
 | Thing | Version | Status on the Node runtime |
 |---|---|---|
 | Node.js | 25.1 (macOS), 24.x (Lima) | ✅ (needs ≥ 24 for `NODE_USE_ENV_PROXY`) |
-| `workflow` (Vercel Workflow SDK) | 5.6.1 | ✅ `"use workflow"`, steps, `sleep`, `createHook`/`resumeHook`, kill/resume |
-| `@workflow/world-local` | 5.4.1 | ✅ (single process per data dir) |
+| `workflow` (Vercel Workflow SDK) | 5.9.0 | ✅ `"use workflow"`, steps, `sleep`, `createHook`/`resumeHook`, kill/resume |
+| `@workflow/world-local` | 5.6.2 | ✅ (single process per data dir) |
 | `@workflow/world-postgres` | 5.1.1 | not tested (follow-up) |
-| `@ai-sdk/workflow` `WorkflowAgent` | 2.0.109 (`ai` 7.0.177) | ✅ `generate()` with tools as steps, mock `LanguageModelV4` |
+| `@ai-sdk/workflow` `WorkflowAgent` | 2.0.123 (`ai` 7.1.1) | ✅ `generate()` with tools as steps, mock `LanguageModelV4` |
 | `undici` | 8.12.4 | ✅ via `dispatcher(undici)` / `installGlobalDispatcher(undici)`; ⚠ importing it disables env proxies |
 | Node built-in `fetch` / `http` with env proxies | Node 25 | ✅ (CONNECT / absolute form) |

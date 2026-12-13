@@ -195,6 +195,11 @@ goes red, fixing it comes before landing anything else.
    - New error code: add it to `docs/errors.md` with "When" and "Fix".
    - Template or binding change: run `tw types` and commit the template's
      `worker-configuration.d.ts`.
+   - Template dependency pins (`js/packages/create-tailworks/templates/*/package.json`)
+     follow the root `package-lock.json` (and `e2e/node`'s for the Node-tier
+     template's own deps), which is what the release vendors. Don't choose
+     them by hand: when you bump a root dependency, set the templates' pin to
+     the locked version in the same PR (`TestTemplatePinsFollowLockfile`).
 4. **Status:** update `status/<branch>.md` (rule 1) with the commands you
    ran and their results.
 5. **PR body:** what changed and why, and a **Tests** section listing the

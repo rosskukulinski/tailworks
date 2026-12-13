@@ -733,7 +733,15 @@ paths:
         admin does not let anyone approve: the grant does. The operator
         console and the local socket have no personal identity, so they
         get `403 no_identity`; use `tw link` from your own machine.
-        `409 approval_not_pending` when nothing waits for this decision.
+        `409 approval_not_pending` when nothing waits for this decision,
+        `400 bad_request` when the instance waits for several and the
+        request names no `step`, `503 upstream_unavailable` when the host
+        has no running instance of the workload to deliver it to (the
+        approval stays pending). Those, `cap_missing` and `no_identity` are
+        the host's answers mgmt passes on (its `unknown_object` as
+        `404 not_found`); any other answer from the host is
+        `502 host_unavailable`, its message naming the host's status and
+        code.
       x-tw-role: admin|approver
       x-tw-audit: true
       requestBody:
@@ -752,6 +760,18 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "502": { $ref: "#/components/responses/HostUnavailable" }
+        "503":
+          description: The host running the Workflow has no running instance of the workload to deliver the decision to, or could not deliver it (`upstream_unavailable`); the approval stays pending. Or mgmt's store is unavailable (`store_unavailable`, with `Retry-After`).
+          headers:
+            Tw-Error: { schema: { type: string, enum: [upstream_unavailable, store_unavailable] } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                code: upstream_unavailable
+                message: "workload refunds has no running instance"
+                doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#upstream_unavailable
+                trace_id: 7f3a…
         default: { $ref: "#/components/responses/Error" }
 
   /v1/tenants/{id}/notifications:
@@ -4946,7 +4966,7 @@ components:
             doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#precondition_failed
             trace_id: 7f3a…
     HostUnavailable:
-      description: "mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address."
+      description: "mgmt proxies this call to the host holding the workload's lease (logs, D1, approvals), and that host did not answer (`host_unavailable`): it is down, unreachable, or registered no push address. For a decision, also when the host answered an error mgmt doesn't pass on; the message names its status and code."
       headers:
         Tw-Error: { schema: { type: string, const: host_unavailable } }
       content:
@@ -5080,7 +5100,8 @@ components:
         | `registry_unavailable` | 409 | this tw-mgmt serves no OCI registry (`-registry-dir off`) |
         | `mirror_disabled` | 409 | this tw-mgmt does not mirror external images (`-no-mirror`) |
         | `bootstrap_failed` | 502 | control plane refused the mint |
-        | `host_unavailable` | 502 | the host holding the workload's lease did not answer mgmt (logs, approvals) |
+        | `host_unavailable` | 502 | the host holding the workload's lease did not answer mgmt (logs, approvals), or answered a decision with an error outside its approval codes (the message names its status and code) |
+        | `upstream_unavailable` | 503 | the host running the Workflow has no running instance of the workload to deliver a decision to, or could not deliver it (approvals) |
         | `host_token_unconfigured` | 503 | local-dev mgmt without a token (fail closed) |
         | `identity_pending` | 503 | mint still queued (`Retry-After: 1`) |
         | `no_host` | 503 | no live host for the deployment (in the tenant's pool, offering its tier, and `containers` for the image's `arch` when it declares containers, with a free node and, for the microVM tier or containers, a free VM in its capacity vector) |
@@ -5172,6 +5193,7 @@ components:
         - rate_limited
         - bootstrap_failed
         - host_unavailable
+        - upstream_unavailable
         - host_token_unconfigured
         - identity_pending
         - no_host

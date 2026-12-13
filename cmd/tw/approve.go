@@ -149,8 +149,9 @@ func approveList(f *flags, tenantRef string, pos []string, all bool) error {
 					}
 				}
 				// Instance IDs, step names and params are tenant code's (and
-				// may come from an internet request): escaped.
-				fmt.Printf("%-16s %-16s %-28s %-20s %-8s %-9s %s\n", tsafe(a.Workload), tsafe(a.Workflow), tsafe(a.Instance), tsafe(a.Step), shortAge(time.Since(a.RequestedAt)), a.Status, tsafe(extra))
+				// may come from an internet request): escaped. So is the
+				// status, which the host answers (#1096).
+				fmt.Printf("%-16s %-16s %-28s %-20s %-8s %-9s %s\n", tsafe(a.Workload), tsafe(a.Workflow), tsafe(a.Instance), tsafe(a.Step), shortAge(time.Since(a.RequestedAt)), tsafe(string(a.Status)), tsafe(extra))
 			}
 		}
 		if out.Unreachable != nil && len(*out.Unreachable) > 0 {
@@ -251,7 +252,7 @@ func cmdApprove(args []string) error {
 		if a.Approver != nil {
 			by = " as " + approverString(*a.Approver)
 		}
-		fmt.Printf("✓ %s %s/%s/%s (step %s)%s\n", a.Status, tsafe(a.Workload), tsafe(a.Workflow), tsafe(a.Instance), tsafe(a.Step), tsafe(by))
+		fmt.Printf("✓ %s %s/%s/%s (step %s)%s\n", tsafe(string(a.Status)), tsafe(a.Workload), tsafe(a.Workflow), tsafe(a.Instance), tsafe(a.Step), tsafe(by))
 	})
 	return nil
 }

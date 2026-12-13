@@ -82,8 +82,14 @@ func (m *Mgmt) hostDo(ctx context.Context, hostID, method, path string, body []b
 	return resp, err
 }
 
-// hostError turns a hostd error body into an API error.
-func hostError(resp *http.Response) *Error {
+// hostError turns the error a host answered to a decision (hostd's POST
+// /v1/approvals/decide) into mgmt's. Only the codes hostd's decision path
+// answers pass, each at its own status and with the host's message (tw
+// prints it escaped): neither the host nor the workload behind it picks
+// /v1's code or status. Any other answer is 502 host_unavailable naming
+// the host's status and code, so /v1 never answers a code outside
+// ErrorCode (#1096).
+func hostError(host string, resp *http.Response) *Error {
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	var e struct {
 		Code    string         `json:"code"`
@@ -92,24 +98,25 @@ func hostError(resp *http.Response) *Error {
 		Snippet string         `json:"snippet"`
 	}
 	json.Unmarshal(b, &e)
-	status := resp.StatusCode
 	switch e.Code {
-	case "cap_missing", "no_identity":
-		status = 403
+	case "bad_request": // the instance waits for several approvals: name the step
+		return errf(400, "bad_request", "%s", e.Message)
+	case "cap_missing":
+		out := errf(403, "cap_missing", "%s", e.Message)
+		out.Missing, out.Snippet = e.Missing, e.Snippet
+		return out
+	case "no_identity":
+		return errf(403, "no_identity", "%s", e.Message)
+	case "unknown_object": // the workload, or the Workflow instance, is not on this host
+		return errf(404, "not_found", "%s", e.Message)
 	case "approval_not_pending":
-		status = 409
-	case "unknown_object":
-		e.Code, status = "not_found", 404
+		return errf(409, "approval_not_pending", "%s", e.Message)
+	case "upstream_unavailable": // the workload has no running instance there
+		return errf(503, "upstream_unavailable", "%s", e.Message)
 	case "":
-		e.Code, e.Message, status = "host_unavailable", "host answered "+resp.Status, 502
-	default:
-		if status < 400 {
-			status = 502
-		}
+		return errf(502, "host_unavailable", "host %s answered %d %s", host, resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
-	out := errf(status, e.Code, "%s", e.Message)
-	out.Missing, out.Snippet = e.Missing, e.Snippet
-	return out
+	return errf(502, "host_unavailable", "host %s answered %d %s", host, resp.StatusCode, printable(e.Code, 64)) // upgrades_downgrade.go
 }
 
 // ListApprovals merges the tenant's approvals from every live host.
@@ -204,7 +211,7 @@ func (m *Mgmt) DecideApproval(ctx context.Context, p Principal, tenantID, worklo
 			continue
 		}
 		if resp.StatusCode != 200 {
-			e := hostError(resp)
+			e := hostError(src.host, resp)
 			resp.Body.Close()
 			last = e
 			if e.Code == "approval_not_pending" || e.Code == "not_found" {

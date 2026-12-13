@@ -42,13 +42,9 @@ func TestRealServiceHTTPS(t *testing.T) {
 	if keyFile == "" || tailnet == "" {
 		t.Skip("TW_E2E_API_KEY_FILE / TW_E2E_TAILNET not set")
 	}
-	// TW_E2E_SKIP_SVC_HTTPS: release.yml sets it while the Service name's
-	// Let's Encrypt limit (5 certificates a week for one name) blocks this
-	// test (#831, #853).
-	if os.Getenv("TW_E2E_SKIP_SVC_HTTPS") != "" {
-		t.Skip("TW_E2E_SKIP_SVC_HTTPS set: Let's Encrypt limit for the Service name (#853)")
-	}
-	if !allowedTailnets[tailnet] {
+	// Only the weekly certificate run gets certificates (#853, #1060).
+	acmecache.SkipWithoutCerts(t)
+	if !allowedTailnets[tailnet] && !acmecache.CertTailnet(tailnet) {
 		t.Fatalf("refusing to run against tailnet %q", tailnet)
 	}
 	apiKey, err := tsapi.LoadEnvFile(keyFile, "TS_API_KEY")

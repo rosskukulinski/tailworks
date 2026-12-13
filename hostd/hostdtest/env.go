@@ -61,6 +61,8 @@ type Options struct {
 	// WorkerInternet is passed to hostd (nil: Workers have no internet
 	// path, so tests never reach the real internet).
 	WorkerInternet *hostd.ContainerInternet
+	// InternetFlowRate is hostd.Config.InternetFlowRate (0: netd's default).
+	InternetFlowRate int
 
 	// FenceAfter is passed to hostd (0: its default).
 	FenceAfter time.Duration
@@ -218,8 +220,9 @@ func hostConfig(o Options, dir, wd string, log *slog.Logger, hc *mgmtapi.Client)
 		Containers: o.Containers, Images: o.Images, ContainerIdle: o.ContainerIdle, ContainerGrace: o.ContainerGrace,
 		ContainerCapacity: o.ContainerCapacity, ContainerQuota: o.ContainerQuota, ContainerMaxLife: o.ContainerMaxLife,
 		ContainerInternet: o.ContainerInternet, FenceAfter: o.FenceAfter, WorkerInternet: o.WorkerInternet,
-		PublicListen: o.PublicListen,
-		CronTimeout:  o.CronTimeout, CronClock: o.CronClock,
+		InternetFlowRate: o.InternetFlowRate,
+		PublicListen:     o.PublicListen,
+		CronTimeout:      o.CronTimeout, CronClock: o.CronClock,
 		Telemetry: o.Telemetry,
 		R2:        o.R2,
 		R2GC:      testR2GC(o.R2GC),

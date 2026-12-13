@@ -614,6 +614,9 @@ func (rt *Runtime) Close() error {
 // request it before the first `tw link`, whose TLS handshake would time
 // out.
 func prefetchCert(ctx context.Context, ts *tsnet.Server, dnsName string, log *slog.Logger) {
+	if acmecache.SkipPrefetch(log) { // test builds without TW_TEST_ACME=1 (#1060)
+		return
+	}
 	lc, err := ts.LocalClient()
 	if err != nil || dnsName == "" {
 		return

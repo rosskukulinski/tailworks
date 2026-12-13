@@ -55,12 +55,15 @@ func (h *Host) internetConfig() *netd.InternetConfig {
 		HostAddrs: wi.HostAddrs,
 		Policy:    h.internetPolicy,
 		OnFlow:    netd.FirstFlowOnly(h.auditInternetFlow),
+		FlowRate:  float64(h.cfg.InternetFlowRate), // 0: netd's default; < 0: no cap (#914)
+		OnFlowCap: h.auditFlowCap,                  // egressdeny.go: one deny record per episode
 	}
 }
 
-// internetPolicy is the active deployment's tailnet.egress.internet for
-// the workload that netd object id belongs to. An object hostd doesn't
-// know is refused (fail closed).
+// internetPolicy is the active deployment's tailnet.egress.internet and
+// tailnet.egress.tcp for the workload that netd object id belongs to, and
+// the workload as the flow cap's bucket. An object hostd doesn't know is
+// refused (fail closed).
 func (h *Host) internetPolicy(netdID string) netd.InternetPolicy {
 	h.mu.Lock()
 	o := h.byNetd[netdID]
@@ -78,7 +81,13 @@ func (h *Host) internetPolicy(netdID string) netd.InternetPolicy {
 	if app == nil {
 		return netd.InternetPolicy{Off: true}
 	}
-	return netd.InternetPolicy{Off: app.Internet.WorkerOff(), Allow: app.Internet.WorkerAllow()}
+	return netd.InternetPolicy{
+		Off:      app.Internet.WorkerOff(),
+		Allow:    app.Internet.WorkerAllow(),
+		TCP:      app.TCP.On(),
+		TCPAllow: app.TCP.Allow(),
+		FlowKey:  o.TenantID + "/" + o.Workload,
+	}
 }
 
 // auditInternetFlow records the first internet flow per object and

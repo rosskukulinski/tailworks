@@ -230,3 +230,61 @@ these rules, and new ones must too:
    `-tags twtestacme`); a test that starts its own tsnet node calls
    `acmecache.LinkFrom(acmecache.TestCache(), dir)` before the node starts
    (`internal/acmecache`). `TW_TEST_ACME_CACHE=` (empty) turns it off.
+6. **Get no certificates unless you ask (`TW_TEST_ACME=1`).** Let's
+   Encrypt allows 50 new certificates per registered domain per week, and
+   ts.net is a public suffix, so each tailnet is its own registered domain.
+   Test runs that each got certificates for new node names used up tailnet
+   1's week, and every later certificate request hung (#1060). So a test
+   build (`-tags twtestacme`, as `e2e/cliflow` builds) doesn't prefetch any
+   certificate (mgmt's own node, public and `tailnet.https` nodes) unless
+   `TW_TEST_ACME=1`, and the tests that need a certificate skip without it
+   (`acmecache.SkipWithoutCerts`): `TestE2EPublic`, `TestRealServiceHTTPS`,
+   the `https` subtest of `TestE2EService`, and the e2e-compat projects
+   with `tailnet.https`. `e2e-oauth` then links over `http://` and notes
+   that it didn't check https. A production build never reads the
+   variable. Only `.github/workflows/letsencrypt.yml` sets it, once a
+   week, against tailnet 3 (below). Don't set it for a run on tailnet 1.
+
+## The certificate tailnet (tailnet 3)
+
+The suites that need certificates run on a tailnet of their own, so their
+certificates count against a budget nothing else uses (#1060):
+`letsencrypt.yml` runs `e2e-public`, `e2e-svc` and e2e-compat's
+`tailnet.https` projects there every Monday, and by hand
+(`gh workflow run letsencrypt.yml`). Those Makefile targets take the
+tailnet and key file from `CERT_TAILNET` and `CERT_API_KEY_FILE` (tailnet
+1's by default), and a suite allows tailnet 3 next to its own allow list
+only when `TW_TEST_ACME=1` and `TW_E2E_TAILNET3` names it
+(`acmecache.CertTailnet`).
+
+Setting it up:
+
+- A tailnet used by nothing else, with MagicDNS and HTTPS certificates
+  turned on (admin console → DNS).
+- Its policy: start from a copy of tailnet 1's, which has the entries these
+  suites expect and never write: the OAuth scenario's tags and grants
+  (`cliflow.Policy`), e2e-svc's (`tag:tw-wl-svc`, the `svc:ttest-svc-hello`
+  autoApprover and grants, `e2e/svc/svc_test.go` and `replicas_test.go`)
+  and `TestRealService`'s (`svc:ttest-tssvc`, `internal/tssvc/real_test.go`).
+  The suites add the rest themselves, as additions only: `e2e-public` the
+  `tag:tw-public` tagOwner and its `funnel` nodeAttr (so Funnel needs no
+  other policy entry), e2e-compat the `tag:tw-wl-compat` tagOwner and
+  grant, and `TestRealServiceHTTPS` its `tcp:443` grant.
+- An API key of an admin of tailnet 3 (the suites create an OAuth client,
+  mint auth keys, write the policy and delete their devices).
+- For CI, in the `release` environment: the secrets `TW_E2E_TAILNET3` (the
+  tailnet name) and `TW_E2E_TAILNET3_API_KEY`
+  (`scripts/ci-ts-creds-tailnet3.sh` writes the key file).
+- For a local run, the key in
+  `~/.config/tailnet-agents-design/tailnet3_api.env` (`TS_API_KEY=…`), then:
+
+  ```sh
+  T3=<tailnet 3>.ts.net
+  TW_TEST_ACME=1 TW_E2E_TAILNET3=$T3 make e2e-public CERT_TAILNET=$T3 \
+    CERT_API_KEY_FILE=$HOME/.config/tailnet-agents-design/tailnet3_api.env
+  ```
+
+The shared ACME cache (rule 5) still applies. It isn't kept per tailnet,
+and needn't be: certificates are stored under their full name
+(`<node>.<tailnet>.ts.net`), so two tailnets never share one, and Let's
+Encrypt counts certificates per domain, not per account.

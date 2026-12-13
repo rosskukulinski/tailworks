@@ -285,7 +285,10 @@ Things to know:
 - A database on the internet needs TLS, which stock `connect()` can't do
   here (`secureTransport` fails). `ctx.tailnet.connect({ hostname, port },
   { tls: "netd" })` returns a socket whose TLS the host does. Use it with a
-  driver that lets you supply the socket.
+  driver that lets you supply the socket. Sockets to the internet are off
+  until the workload opts in: `"tailnet": {"egress": {"tcp":
+  ["db.example.com:5432"]}}` in tailworks.jsonc
+  ([tailworks-jsonc.md](tailworks-jsonc.md#tailnetegresstcp)).
 - Each flow is an audit record and a trace span. Keep connections few:
   `max: 1` per request as above, or hold one in a Durable Object.
 - `make e2e-pg-socket` runs the same driver code against Postgres 17, from

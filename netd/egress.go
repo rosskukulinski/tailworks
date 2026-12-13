@@ -198,7 +198,7 @@ func (o *Object) resolveEgress(ctx context.Context, hostport, scheme string) (ne
 		return netip.AddrPort{}, nil, e
 	}
 	internet := func(host string, port uint64, literal bool) (netip.AddrPort, *internetDst, *Error) {
-		d, e := o.internetRoute(host, uint16(port), literal)
+		d, e := o.internetRoute(ctx, host, uint16(port), literal)
 		return netip.AddrPort{}, d, e
 	}
 	host, portStr, err := net.SplitHostPort(hostport)

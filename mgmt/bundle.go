@@ -217,11 +217,16 @@ func BundleStateful(bundle []byte) (stateful bool, reason string) {
 // BundleCrons returns the bundle's cron triggers (wrangler.jsonc or
 // wrangler.json "triggers": {"crons": [...]}), validated: at most
 // cron.MaxTriggers, no duplicates, each a valid expression. A bundle with no
-// wrangler config, or no triggers, has none. Hosts re-validate on deploy.
+// wrangler config, or no triggers, has none. A Node-runtime bundle's are its
+// tailworks.jsonc node.crons schedules (nodecron.go). Hosts re-validate on
+// deploy.
 func BundleCrons(bundle []byte) ([]string, error) {
-	files, err := bundleFiles(bundle, "wrangler.jsonc", "wrangler.json")
+	files, err := bundleFiles(bundle, "tailworks.jsonc", "wrangler.jsonc", "wrangler.json")
 	if err != nil {
 		return nil, err
+	}
+	if crons, ok, err := bundleNodeCrons(files); ok {
+		return crons, err
 	}
 	for _, f := range []string{"wrangler.jsonc", "wrangler.json"} {
 		b, ok := files[f]

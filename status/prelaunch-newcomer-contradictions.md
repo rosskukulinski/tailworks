@@ -29,6 +29,12 @@ Every row of #864's table:
   stale anchor (`#tws-mcp-server`); fixed. `docs/COMPAT.md`'s `tw-mcp` row
   still links `agents.md#tws-mcp-server` (left for the anchors work, to keep
   the COMPAT edit to one line).
+- Two more contradictions found while writing the FAQ (#857):
+  `docs/tailworks-jsonc.md` said the caller grant is Tailscale-only, but
+  `mgmt/callergrant.go` writes it on Headscale too
+  (`TestCallerGrantRule/Headscale_accepts_autogroup:member`), as
+  headscale.md says; `docs/wrangler.md` listed TCP `connect()` as missing,
+  but COMPAT.md and the README list it as working.
 
 ## Tests
 

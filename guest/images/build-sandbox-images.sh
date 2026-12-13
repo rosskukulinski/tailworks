@@ -14,7 +14,8 @@
 #     below, cloned fresh into a temp dir and treated as data: only its
 #     Dockerfiles run, inside BuildKit;
 #   - docker.io/library/debian:trixie (the stand-in for Cloudflare's
-#     non-public cloudflare/debian-trixie base) and alpine:3.23.
+#     non-public cloudflare/debian-trixie base; digest-pinned in
+#     Dockerfile.debian-trixie-python, watched by Dependabot) and alpine:3.23.
 #
 # Outputs (tw.local/... names are what DefaultAliases point at):
 #   tw.local/cloudflare-sandbox:0.12.14-arm64   packages/sandbox/Dockerfile, target "default"
@@ -120,9 +121,14 @@ else
   build tw.local/cloudflare-sandbox:1.0.0-$ARCH "$WORK/v100" -f "$WORK/v100/images/sandbox-tools/Dockerfile" --target image $(notice 1.0.0)
   # shellcheck disable=SC2046
   build tw.local/cloudflare-sandbox:1.0.1-$ARCH "$WORK/v101" -f "$WORK/v101/images/sandbox-tools/Dockerfile" --target image $(notice 1.0.1)
-  # The raw ctx.container flow's image.
+  # The raw ctx.container flow's image. Its shim donor (FROM
+  # docker.io/cloudflare/sandbox:1.0.1@sha256:…, digest-pinned in the
+  # Dockerfile, #890) is aliased to the arm64 rebuild by the ref as written
+  # there, so the pin lives in the Dockerfile only.
+  donor=$(sed -n 's/^FROM \(docker\.io\/cloudflare\/sandbox:1\.0\.1[^ ]*\) AS sandbox-tools$/\1/p' "$HERE/Dockerfile.debian-trixie-python")
+  [ -n "$donor" ] || { echo "Dockerfile.debian-trixie-python: no 'FROM docker.io/cloudflare/sandbox:1.0.1… AS sandbox-tools' line to alias" >&2; exit 1; }
   build tw.local/debian-trixie-python:1 "$HERE" -f "$HERE/Dockerfile.debian-trixie-python" \
-    --build-context "docker.io/cloudflare/sandbox:1.0.1=docker-image://tw.local/cloudflare-sandbox:1.0.1-$ARCH"
+    --build-context "$donor=docker-image://tw.local/cloudflare-sandbox:1.0.1-$ARCH"
   # The acceptance apps' own Dockerfiles, unmodified: the alias map applied
   # as BuildKit named contexts (FROM <ref> resolves to the rebuild).
   build tw.local/e2e/sandbox-minimal-v0:1 "$WORK/v0ex/examples/minimal" \

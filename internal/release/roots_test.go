@@ -26,7 +26,7 @@ func TestTemplateRoots(t *testing.T) {
 		t.Fatalf("template-roots: %v\n%s", err, out)
 	}
 	roots := strings.Fields(string(out))
-	for _, want := range []string{"@tailworks/tailnet", "@tailworks/mcp", "@tailworks/node", "agents", "ai", "zod", "@modelcontextprotocol/server"} {
+	for _, want := range []string{"@tailworks/tailnet", "@tailworks/node", "agents", "ai", "zod", "@modelcontextprotocol/server"} {
 		if !slices.Contains(roots, want) {
 			t.Errorf("roots lack %s: %v", want, roots)
 		}

@@ -209,6 +209,7 @@ type host struct {
 	created     time.Time
 	lastSeen    time.Time
 	liveNodes   int
+	workloads   int // the last heartbeat's active deployments (#837)
 	usage       *mgmtapi.HostUsage
 	running     []mgmtapi.RunningContainer // the last heartbeat's containers
 	leases      []mgmtapi.Lease
@@ -449,7 +450,7 @@ func (s *Server) hostView(h *host) map[string]any {
 		tiers = []string{} // the spec's Host.tiers is an array, never null (TestRouteDrift)
 	}
 	v := map[string]any{"hostID": h.HostID, "status": st, "capacityNodes": h.CapacityNodes, "tiers": tiers,
-		"liveNodes": h.liveNodes, "lastSeen": ms(h.lastSeen), "createdAt": ms(h.created), "updatedAt": ms(h.lastSeen)}
+		"liveNodes": h.liveNodes, "workloads": h.workloads, "lastSeen": ms(h.lastSeen), "createdAt": ms(h.created), "updatedAt": ms(h.lastSeen)}
 	if h.AuditPubKey != "" {
 		v["auditPubKey"] = h.AuditPubKey
 	}
@@ -525,6 +526,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	h.lastSeen, h.liveNodes, h.leases = time.Now(), req.LiveNodes, req.Leases
 	h.usage, h.running = req.Usage, req.Containers
+	h.workloads = req.Workloads
 	for _, d := range req.Deployments {
 		h.deployments[d.DeploymentID] = d
 		if dep := s.deployments[d.DeploymentID]; dep != nil && !dep.superseded {

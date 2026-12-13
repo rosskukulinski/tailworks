@@ -266,6 +266,11 @@ func cmdHostLs(args []string) error {
 		DNSName   string   `json:"dnsName"`
 		LiveNodes int      `json:"liveNodes"`
 		LastSeen  int64    `json:"lastSeen"`
+
+		// Embedded: the host runs inside the mgmt process, with no node
+		// of its own (#836). Workloads: its active deployments (#837).
+		Embedded  bool `json:"embedded"`
+		Workloads int  `json:"workloads"`
 		Leases    []struct {
 			Namespace string `json:"namespace"`
 			Epoch     int64  `json:"epoch"`
@@ -285,7 +290,7 @@ func cmdHostLs(args []string) error {
 		}
 	}
 	emit(f, hosts, func() {
-		fmt.Printf("  %-16s %-8s %-26s %-6s %-36s %-6s %-10s %s\n", "HOST", "STATUS", "OFFERS", "ARCH", "NODE", "LIVE", "SEEN", "LEASES")
+		fmt.Printf("  %-16s %-8s %-26s %-6s %-36s %-9s %-10s %s\n", "HOST", "STATUS", "OFFERS", "ARCH", "NODE", "WORKLOADS", "SEEN", "LEASES")
 		for _, h := range hosts {
 			seen := "never"
 			if h.LastSeen > 0 {
@@ -299,7 +304,11 @@ func cmdHostLs(args []string) error {
 			if arch == "" {
 				arch = "-"
 			}
-			fmt.Printf("  %-16s %-8s %-26s %-6s %-36s %-6d %-10s %s\n", tsafe(h.HostID), tsafe(h.Status), tsafe(strings.Join(h.Tiers, ",")), tsafe(arch), tsafe(h.DNSName), h.LiveNodes, seen, tsafe(strings.Join(ls, " ")))
+			node := tsafe(h.DNSName)
+			if h.Embedded {
+				node = "(embedded in mgmt)"
+			}
+			fmt.Printf("  %-16s %-8s %-26s %-6s %-36s %-9d %-10s %s\n", tsafe(h.HostID), tsafe(h.Status), tsafe(strings.Join(h.Tiers, ",")), tsafe(arch), node, h.Workloads, seen, tsafe(strings.Join(ls, " ")))
 		}
 	})
 	return nil

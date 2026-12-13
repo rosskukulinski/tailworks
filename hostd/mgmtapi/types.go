@@ -199,6 +199,10 @@ type DOReplication struct {
 type HeartbeatRequest struct {
 	LiveNodes int     `json:"liveNodes"`
 	Leases    []Lease `json:"leases"`
+
+	// Workloads is the host's active deployments (`tw host ls` WORKLOADS,
+	// #837); LiveNodes counts its ready objects.
+	Workloads int `json:"workloads"`
 	// Deployments (v0.1, optional) reports per-deployment status.
 	Deployments []DeploymentStatus `json:"deployments,omitempty"`
 	// Usage is live usage against the registered capacity.

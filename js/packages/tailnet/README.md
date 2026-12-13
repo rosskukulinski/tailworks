@@ -50,7 +50,8 @@ export default {
     [docs/mcp-public.md](https://github.com/rosskukulinski/tailworks/blob/master/docs/mcp-public.md).
 
   `tw init my-mcp --template mcp` creates a working server. These used to
-  be the `@tailworks/mcp` package, which is now a deprecated re-export.
+  be the `@tailworks/mcp` package, which is retired: import from
+  `@tailworks/tailnet/mcp` (and `@tailworks/tailnet/mcp/budget-do`) instead.
 - `@tailworks/tailnet/testing`: `withCaller` and a fake `ctx.tailnet` for
   unit tests; `@tailworks/tailnet/testing/dev`: black-box tests against
   `tw dev`. `testing/dev` only drives the `tw dev` process, so it works for

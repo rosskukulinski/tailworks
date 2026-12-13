@@ -1,7 +1,7 @@
 #!/bin/sh
 # npm-publish.sh <version> [--dry-run] [--cli-dist <dir>]: publish tailworks'
-# npm packages (@tailworks/tailnet, @tailworks/node, @tailworks/mcp,
-# create-tailworks, and the tw CLI: @tailworks/cli-<os>-<arch>, its opt-in
+# npm packages (@tailworks/tailnet, @tailworks/node, create-tailworks,
+# and the tw CLI: @tailworks/cli-<os>-<arch>, its opt-in
 # microVM guest @tailworks/vm-<os>-<arch>, and tailworks) at <version>, from a checkout of the release tag (ADR-041 §9;
 # docs/RELEASING.md "Publish npm").
 #
@@ -17,7 +17,7 @@
 #   - Checks every package and template is at <version> first
 #     (scripts/npm-versions.mjs), so a release never publishes a mix.
 #   - Builds each package (its prepack runs tsc for dist/ and the .d.ts).
-#   - Publishes in dependency order (@tailworks/mcp, a deprecated re-export, depends on @tailworks/tailnet), and
+#   - Publishes in dependency order, and
 #     skips a package already on the registry at <version>, so a re-run after
 #     a partial failure finishes the job.
 #   - A prerelease (0.3.0-rc.1) goes to the "next" dist-tag, not "latest".
@@ -53,7 +53,7 @@ TAG=latest
 case "$V" in *-*) TAG=next ;; esac
 
 # Workspace directory → package name, in publish order.
-for ws in tailnet node mcp create-tailworks; do
+for ws in tailnet node create-tailworks; do
 	name=$(node -p "require('./js/packages/$ws/package.json').name")
 	if [ -z "$DRY" ] && [ "$(npm view "$name@$V" version 2>/dev/null || true)" = "$V" ]; then
 		echo "npm-publish: $name@$V is already published; skipping"

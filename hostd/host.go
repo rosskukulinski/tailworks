@@ -780,7 +780,7 @@ func (h *Host) heartbeat(ctx context.Context) error {
 	return nil
 }
 
-// heartbeatRequest is the heartbeat body: usage, live nodes, deployment
+// heartbeatRequest is the heartbeat body: usage, live nodes, workloads, deployment
 // statuses and the leases of the live deployments.
 func (h *Host) heartbeatRequest() mgmtapi.HeartbeatRequest {
 	usage := h.usage()
@@ -812,6 +812,7 @@ func (h *Host) heartbeatRequest() mgmtapi.HeartbeatRequest {
 		}
 		req.Deployments = append(req.Deployments, st)
 		if liveStatus(st.Status) { // restart.go: a crash-looping workload keeps its lease
+			req.Workloads++
 			req.Leases = append(req.Leases, mgmtapi.Lease{Namespace: w.lease(), Epoch: w.epochNow()})
 		}
 	}

@@ -671,6 +671,10 @@ type HostReport struct {
 	LiveNodes   int                `json:"liveNodes"`
 	Leases      []HeartbeatLease   `json:"leases"`
 	Deployments []DeploymentStatus `json:"deployments"`
+
+	// Workloads is the host's active deployments (#837); nil (a hostd
+	// from before it reported them) counts the live Deployments.
+	Workloads *int `json:"workloads"`
 	// Usage is the live capacity usage (nil: not reported). Containers are
 	// the running containers; nil (not reported) skips the reconciliation,
 	// an empty list means none run.
@@ -706,7 +710,7 @@ func (m *Mgmt) ReportHostStatus(ctx context.Context, hostID string, rep HostRepo
 		}
 	}
 	now := m.now()
-	if err := m.store.TouchHost(ctx, hostID, liveNodes, rep.Usage, now); err != nil {
+	if err := m.store.TouchHost(ctx, hostID, liveNodes, rep.workloads(), rep.Usage, now); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return HeartbeatResponse{}, errf(404, "host_not_registered", "host %s is not registered", hostID)
 		}

@@ -4290,11 +4290,12 @@ Enum: `bad_request`, `bad_cursor`, `bad_bundle`, `bad_object_name`, `reserved_ta
 | `cordonedBy` | string | no |  |
 | `createdAt` | integer (int64) | yes |  |
 | `dnsName` | string | no | `tw-host-<hostID>.<tailnet>`. |
+| `embedded` | boolean | no | The host agent runs inside the mgmt process (single-process `tw up`): it has no tsnet node of its own, so `nodeID` and `dnsName` are absent. |
 | `features` | array of string | no | Host features it offers (`kv`, `r2`, `d1`, `telemetry`, …); placement needs every one a bundle uses. |
 | `hostID` | string | yes |  |
 | `lastSeen` | integer (int64) | yes | unix ms of the last heartbeat |
 | `leases` | array of `Lease` | no | Namespace leases the host currently holds. |
-| `liveNodes` | integer | yes |  |
+| `liveNodes` | integer | yes | Ready objects on the host (workload and Durable Object nodes), from its last heartbeat. |
 | `nodeID` | string | no | Stable node ID of the host's `tag:tw-host` tsnet node (bound at registration). |
 | `os` | string | no |  |
 | `pool` | string | no |  |
@@ -4306,6 +4307,7 @@ Enum: `bad_request`, `bad_cursor`, `bad_bundle`, `bad_object_name`, `reserved_ta
 | `updatedAt` | integer (int64) | yes |  |
 | `usage` | `HostUsage` | no | Live usage against `HostCapacity`, reported with every heartbeat. `containers` is the running containers (a subset of `vms`). |
 | `version` | string | no | The host's tw version, from its last registration (absent: a hostd from before version reporting, 0.1.x). |
+| `workloads` | integer | no | Active deployments on the host (`active`, `starting` or `crashloop`), from its last heartbeat. |
 
 #### `HostCapacity`
 
@@ -4446,6 +4448,7 @@ The heartbeat body.
 | `purgedTenants` | array of string | no | Deleted tenants (from `purgeTenants`) whose local state this host has removed. |
 | `purgedWorkloads` | array of `WorkloadPurge` | no | Forgotten workloads (from `purgeWorkloads`) whose local state this host has removed. |
 | `usage` | `HostUsage` | no | Live usage against `HostCapacity`, reported with every heartbeat. `containers` is the running containers (a subset of `vms`). |
+| `workloads` | integer | no | Active deployments on this host (`active`, `starting` or `crashloop`); absent from a hostd that predates it, when mgmt counts them in `deployments`. |
 
 #### `HostStatusEnum`
 

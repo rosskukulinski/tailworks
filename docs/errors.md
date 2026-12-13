@@ -79,6 +79,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### bad_request
 400 · netd, mgmt, hostd, cli. **When:** a malformed body, parameter, filter or command line (the CLI uses it for every usage error: missing argument, unknown template, unreadable key file, bad `tailworks.jsonc`). From mgmt, also any `/v1` or `/mcp` request outside its operation in `api/openapi.yaml`: a path or query parameter outside its pattern, enum or bounds, a missing body, a body field that is missing, unknown (names match exactly, letter case included) or out of range, or a body over the limit. **Fix:** the detail says what was wrong, naming the parameter or the body path (`request body at "/tiers": …`); `tw <command> --help` lists the flags.
 
+### bad_secret_name
+Fails the deploy · hostd. **When:** a `"runtime": "node"` workload has a secret named like an environment variable tailworks sets for it (`PATH`, `HOME`, `TMPDIR`, `NODE_ENV`, `NODE_USE_ENV_PROXY`, `PORT`, `HOST` or a proxy variable), or a secret with the reserved `TW_` or `__TW` prefix reached the host (mgmt refuses those names at `tw secret put`). The host fails the deployment before anything starts: `tw deploy` says `deploy_failed` with this code in its detail, and `tw ls` shows it. **Fix:** rename the secret (`tw secret rm <NAME>`, then `tw secret put <NEW_NAME>`), read the new name in the app, and redeploy ([secrets.md](secrets.md)).
+
 ### binding_forbidden
 403 · hostd. **When:** a request named a service binding entrypoint or RPC method (the `Tailworks-Binding` header) but did not come from a tailworks workload or object of the target's tenant (its node has no certificate from the tenant), or it reached an object's node or a public route rather than a workload's entry node. Plain requests are not affected. **Fix:** call named entrypoints and RPC methods through a wrangler `services` binding of a workload in the same tenant ([wrangler.md](wrangler.md#service-bindings)); from anywhere else, call the target's default `fetch()` over the tailnet.
 
@@ -103,11 +106,26 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### cap_missing
 403 · netd (SDK `@tailworks/tailnet/mcp`), mgmt (`/mcp`, approvals), hostd, cli. **When:** the caller's app capability lacks the tool (or the capability itself) the MCP server requires. From tailworks' own MCP server: a `deploy`, `kill` or `undeploy` call without a `github.com/rosskukulinski/tailworks/cap/mcp` grant naming the tool, or, on the tailworks host, a `tw mcp` bridge started without `--allow <tool>`. **Fix:** add the `app` capability with the tool to the grant from the caller's tag to the server's tag (the error's `snippet` has it); for tailworks' MCP server, ask the tailnet admin, don't work around it. For approvals: the approver's `github.com/rosskukulinski/tailworks/cap/approve` grants do not cover the workload, Workflow, step, decision or a param limit (`missing` says which); grant it to the approver on the workload's tag (the app's page, `/_tw/approvals`) and on `tag:tw-mgmt` (`tw approve`, the admin UI) ([approvals](approvals.md)).
 
+### capacity_exhausted
+503 · hostd. **When:** a container (`ctx.container.start()`) doesn't fit what is left of its host's capacity: VMs, guest memory, vCPUs (with overcommit) or scratch disk, which containers share with microVM objects, or the operator's container bounds (`tw-hostd -container-max`, `-container-mem-mib`, `-container-vcpu`). The message and `missing: {capacity, limit, used, requested}` name the dimension. A container runs on its Durable Object's host, so it never spills to another. `start()` returns at once; `monitor()` and `exec()` reject with this code. **Fix:** destroy containers the host no longer needs, or use a smaller `instance_type`; if you run the host, raise its container bounds or give it more memory or CPUs ([containers.md](containers.md)).
+
 ### confirmation_required
 1 · cli. **When:** a command that asks first had no terminal to ask on (a coding agent, a script, or `--json`), so it did nothing. These commands ask first: `tw agent setup` and `tw agent remove` (they would write or delete files), `tw upgrade`, `tw upgrade fleet` and `tw upgrade rollback`, `--apply-policy` on `tw up`, `tw tenant add` and `tw deploy`, `tw policy --apply`, and every command that deletes data or a tenant's resources: `tw d1 rm`, `tw kv namespace rm`, `tw queues rm`, `tw queues purge`, `tw r2 bucket rm`, `tw tenant rm`, `tw host rm`, `tw restore`, `tw upgrade rollback` when it restores the store, and `tw uninstall`. **Fix:** run it in a terminal and answer the prompt (a delete asks you to type the name), or add `--yes`. An agent should tell the user what will be lost (and show `--dry-run` where there is one) and add `--yes` only after the user agreed to that action. A bare `--yes` never writes the tailnet policy: that takes `--apply-policy --yes`.
 
+### container_not_running
+409 · hostd. **When:** `exec()`, `getTcpPort(port).fetch()`, `signal()` or another `ctx.container` call for a container that isn't running: it was never started, it exited or was destroyed (also while it was starting), or the host stopped it (inactivity timeout, maximum lifetime). The Worker gets the message `@cloudflare/containers` expects ("the container is not running, consider calling start()"), and `ctx.container.running` turns `false`. **Fix:** `start()` it again; `monitor()` settles when a container stops ([containers.md](containers.md#lifetime)).
+
 ### container_quota_exceeded
 429 · mgmt, hostd. **When:** starting a container (`ctx.container.start()`) would take the tenant past `maxContainers`, `maxContainerMemMiB` or `maxContainerVCPU` (10, 16384 and 8 by default), or its class past the `max_instances` of the app's `containers` config (`missing: {quota, limit, used, requested}`). Containers don't count against `maxObjects`. **Fix:** stop containers the tenant no longer needs, or raise the quota: `tw tenant set <tenant> --max-containers N` (`--max-container-mem-mib`, `--max-container-vcpu`), or the class's `max_instances` and redeploy ([containers.md](containers.md)).
+
+### container_running
+409 · hostd. **When:** `ctx.container.start()` for a container that is already running or still starting, including two starts that raced. **Fix:** check `ctx.container.running` before `start()`; to start over, `await ctx.container.destroy()` first ([containers.md](containers.md#use-it)).
+
+### container_start_failed
+502 · hostd. **When:** the host could not boot the container's VM or set up its egress proxy; the message has the cause. `start()` returns at once, so `monitor()` and `exec()` reject with this code, and `ctx.container.running` turns `false`. **Fix:** read the message and the host's log (`tw logs --component hostd` on the host); `tw doctor` there checks what containers need ([containers.md](containers.md#hosts-that-offer-containers)).
+
+### create_not_admitted
+403 · hostd, platform (SDK). **When:** code reached a Durable Object name that doesn't exist yet, and nothing admitted its creation: a raw or cached binding (the `env` imported from `cloudflare:workers` outside a ticketed request, cron run, queue batch or service binding call; an `env` saved in a global from an earlier request; the platform binding `__TW`), or `ctx.tailnet.spawn()` from the Worker without the request's create ticket. Existing objects are still reachable that way. **Fix:** create objects through the `env` tailworks hands your handler (or an object's own `env`) while the request is handled, and don't keep `env` in a global ([create-admission.md](create-admission.md)).
 
 ### credential_file_insecure
 403 · cli. **When:** a credential file (`tw tenant add --oauth-client-file`, `--api-key-file`, `--db-file`) is readable by other users, or is owned by another user. (`tw up` tightens its own OAuth client file to 0600 instead.) **Fix:** `chmod 600 <file>` then run the command again.
@@ -163,6 +181,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### egress_unenforced
 409 · hostd. **When:** a `"runtime": "node"` deployment on a host with no process sandbox that already serves other tenants: the Node runtime's egress proxy is cooperative there, which would be a cross-tenant SSRF vector. **Fix:** use the workerd runtime, a single-tenant host, Linux with Landlock, or (tenants not isolated) `tw up --insecure-shared-host`.
 
+### exec_failed
+502 · hostd. **When:** `ctx.container.exec()` could not start the command in the container (the message has the guest's reason, such as `executable file not found in $PATH`), or writing its stdin failed (the process exited or closed it). **Fix:** check that `argv[0]` exists in the image (there is no shell: run `["sh", "-c", …]` for one), and the `cwd` and `user`; for stdin, check that the process still reads it ([containers.md](containers.md#use-it)).
+
 ### exists
 409 · mgmt, cli. **When:** create of an ID that already exists (`tw host add <id>` for a known host). **Fix:** `tw host rm <id> --force`, then add again; or pick another ID.
 
@@ -183,6 +204,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### funnel_required
 412 · cli. **When:** `tw deploy` of an app with tailworks.jsonc `"public"` routes, and the tenant policy has no `funnel` node attribute for `tag:tw-public` (ADR-029). **Fix:** add the printed `nodeAttrs` entry for `tag:tw-public` (never `tag:tw-mgmt`) and deploy again.
+
+### header_too_large
+431 · netd. **When:** a public (Funnel) request's headers are over the workload's `public.limits.maxHeaderBytes` (32 KiB by default, at most 64 KiB); it never reaches your code. **Fix:** raise `maxHeaderBytes` in `public.limits` and redeploy, or send fewer or smaller headers (large cookies are the usual cause) ([public-ingress.md](public-ingress.md#limits)).
 
 ### helper_failed
 500 · cli. **When:** `tw host setup --microvm` installed `tw-vmhelper.service` but it did not come up. **Fix:** `journalctl -u tw-vmhelper`.
@@ -209,7 +233,7 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 503 · mgmt. **When:** mgmt in local-dev mode was started without a host token; it fails closed. **Fix:** `tw down`, then `tw up` (or `tw up --local-dev`) again.
 
 ### host_unavailable
-503 · cli. **When:** tw-hostd is not answering, or did not register with tw-mgmt after `tw up`. From a linked machine (`tw logs`), mgmt could not reach the workload's host on its push port. **Fix:** `tw logs --component hostd`. From a linked machine: check the policy grant `tag:tw-mgmt` → `tag:tw-host` `tcp:7474`, and that the host is up.
+502 · mgmt, cli. **When:** tw-hostd is not answering, or did not register with tw-mgmt after `tw up`. From a linked machine (`tw logs`, `tw d1`, `tw kv`, `tw r2`, `tw approve` or the admin UI's approvals), mgmt could not reach the host holding the workload's lease on its push port. Or that host answered a decision (`tw approve`) with an error outside the approval codes mgmt passes on ([approvals.md](approvals.md)): the message names the host, its status and its code (`host h1 answered 418 teapot_error`), never the host's own text. **Fix:** `tw logs --component hostd`. From a linked machine: check the policy grant `tag:tw-mgmt` → `tag:tw-host` `tcp:7474`, and that the host is up. For a code mgmt didn't pass on, compare the host's version with mgmt's (`tw host ls`) and read the host's log.
 
 ### host_workloads_unmoved
 409 · mgmt, cli. **When:** `tw host rm <id> --force` on a host that runs a workload whose Durable Objects are replicated to a bucket ([do-replication.md](do-replication.md)), and the workload couldn't move to another live host on that bucket, the way `tw host drain` would move it. Nothing was removed and the host stays cordoned. **Fix:** the message says why (often no other host has the same `-do-bucket`, or the silent host's lease hasn't expired yet). Add a host on the same bucket, or wait for the lease and retry. Or `tw undeploy` the workload: its objects stay in the bucket, and the next deploy on a host with that bucket gets them back.
@@ -324,7 +348,7 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 1 · cli. **When:** `/dev/kvm` does not exist, so this machine cannot run microVMs. **Fix:** bare metal or a VM with nested virtualization; the process tier works without it.
 
 ### no_logs
-404 · cli. **When:** `tw logs` found no log file for that component or workload. **Fix:** `tw ls`; logs live on the host that runs `tw up`.
+404 · mgmt, hostd, cli. **When:** `tw logs` found no log file for that component or workload; from a linked machine, the host holding the workload has no log or request records for it yet (nothing logged or served since it started there). **Fix:** `tw ls`; logs live on the host that runs `tw up`. For a workload that just started or moved, retry once it has served a request.
 
 ### no_rollback_target
 409 · mgmt, cli. **When:** `tw rollback <workload>` found no earlier deployment that ran (the host reported it `active` and it did not fail) with a bundle different from the current one; or the deployment named is the current one, or was deployed without a bundle. **Fix:** `tw deployments <workload>`, then `tw rollback <workload> <deployment>` to pick one.
@@ -347,6 +371,12 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### not_installed
 1 · cli. **When:** workerd, or create-tailworks (bundler and templates), is not where tailworks expects it. **Fix:** install from a release tarball (`install.sh`); in a checkout `make deps`, or `--workerd <path>` / `$TW_WORKERD`, `$TW_CREATE_TAILWORKS`.
 
+### not_listening
+502 · hostd. **When:** `ctx.container.getTcpPort(port).fetch()` reached a running container, but nothing listens on that port yet. The Worker gets the message `@cloudflare/containers` expects ("the container is not listening"), followed by the cause. **Fix:** retry once the process in the container has bound the port, and have it listen on `0.0.0.0`, not `127.0.0.1` ([containers.md](containers.md#use-it)).
+
+### not_public
+404 · netd, platform. **When:** a public (Funnel) request for a path that isn't in the workload's `public.routes`; it never reaches your code. That includes every path that is only for the tailnet. **Fix:** add the path, or a pattern such as `/api/*`, to `public.routes` in `tailworks.jsonc` and redeploy; `/_tw` is never public ([public-ingress.md](public-ingress.md#opting-in)).
+
 ### not_running
 409 · cli. **When:** tailworks is set up in this state dir but its supervisor is not running. **Fix:** `tw up` (or `systemctl --user start tw`).
 
@@ -367,6 +397,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### object_quota_exceeded
 429 · mgmt. **When:** the tenant's `maxObjects` is reached. **Fix:** `tw tenant set <tenant> --max-objects N`, or kill idle objects.
+
+### payload_too_large
+413 · netd. **When:** a public (Funnel) request's body is over the workload's `public.limits.maxBodyBytes` (1 MiB by default, at most 32 MiB); it never reaches your code. **Fix:** raise `maxBodyBytes` in `public.limits` and redeploy, or send smaller bodies ([public-ingress.md](public-ingress.md#limits)).
 
 ### peer_not_visible
 403 · netd. **When:** the destination is a tailnet name or address that is not in this node's netmap: a grant is missing, or the name does not exist (also how one tenant's objects see another tenant's nodes), or, for an object on the same host, that object's packet filter does not accept this caller. A tailnet name is never looked up in host DNS. An internet name goes out the internet path instead ([`internet_egress_unavailable`](#internet_egress_unavailable) when that is off). **Fix:** add a grant from the object's tag to the destination's tag (`tw deploy` prints it), or check the name.
@@ -408,6 +441,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### profile_unsupported
 400 · mgmt, cli. **When:** the tenant's control-plane profile can't serve what was asked. On the Headscale profile (ADR-015): `tailnet.service` (Headscale has no Tailscale Services), public routes or `publicIngress: allow` (no Funnel), or an OAuth client (`--oauth-client-file`: Headscale mints with its API key). **Fix:** remove `tailnet.service` and reach the workload at its own workload node's MagicDNS name; serve public traffic some other way. See [docs/headscale.md](headscale.md).
 
+### public_create_denied
+403 · hostd, platform (SDK). **When:** a public (Funnel) request reached a Durable Object that doesn't exist, and its class doesn't set `"public": {"create": true, "maxObjects": N}`, or the creation would pass `maxObjects` or the tenant's 20 public creations a minute. `ctx.tailnet.spawn()` and `newUniqueId()` in a public request get it too. Nothing is created. **Fix:** have tailnet traffic create the objects public requests reach, or set `public.create` and `maxObjects` on the class ([public-ingress.md](public-ingress.md#objects-and-spawn-amplification)).
+
 ### public_ingress_not_allowed
 403 · mgmt, cli. **When:** a deploy (or `--dry-run`) declares `"public"` routes in `tailworks.jsonc`, and the tenant's public ingress gate is not `allow` (`missing: {publicIngress: allow}`); or, after the gate was switched to `deny`, the workload's host asks for its public node. **Fix:** an operator allows it with `tw tenant set <tenant> --public-ingress allow`; or remove `"public"` from `tailworks.jsonc` ([public-ingress](public-ingress.md#the-tenant-gate)).
 
@@ -417,6 +453,12 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### public_name_owned
 409 · mgmt, cli. **When:** a deploy (or `--dry-run`) declares `"public"` routes under a workload name that another tenant on the same tailnet owns as its public name. The first tenant to deploy public routes under a name keeps `https://<name>.<tailnet>.ts.net/` across undeploys, until it releases the name, so its public traffic (webhooks, OAuth callbacks) can't move to someone else. **Fix:** deploy under another workload name, or ask the operator to have the owning tenant release the name (`tw expose release <name> --tenant <owner>`; `tw expose names --tenant <owner>` lists its names) ([public-ingress](public-ingress.md#name-ownership)).
 
+### public_name_taken
+409 · hostd. **When:** the workload's public node joined the tailnet under a de-duplicated MagicDNS name (`<workload>-1`), because another device already uses `<workload>`. tailworks never publishes a different URL: the public listener stays closed, the host logs it, and a `deny` audit record carries this code. It is not an HTTP answer. **Fix:** delete the other device, or rename the workload ([public-ingress.md](public-ingress.md#deploying)).
+
+### public_request
+403 · hostd, platform, SDK. **When:** code that needs a tailnet caller ran for a public (Funnel) request: `getCaller(req)`, `principalKey`, `kill()`, or the caller and grant helpers of `@tailworks/tailnet/mcp` for a public OAuth caller; or a public request reached something other than its workload's entry point (`/_tw/approvals`, an object's own address). A public request has no tailnet identity, so these fail closed. **Fix:** branch on `getRequester(req)` (`who.kind === "public"`) and authorize public callers your own way; approvals come from the tailnet ([public-ingress.md](public-ingress.md#what-your-code-sees)).
+
 ### public_unreachable
 1 · cli. **When:** `tw deploy --wait-public` waited for the workload's public URL and it didn't answer from the public internet in time. The deploy itself succeeded. **Fix:** a new public name's certificate and DNS can take minutes; retry with a longer `--wait-public`, check the tailnet has HTTPS certificates on, and see [docs/public-ingress.md](public-ingress.md).
 
@@ -425,6 +467,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 
 ### python_unavailable
 503 · hostd. **When:** a Python Worker's deployment, when the host can't provide the pinned Pyodide bundles: fetching one failed (an offline host, or no route to `pyodide-capnp-bin.edgeworker.net`), or a fetched bundle's SHA-256 didn't match its pin. **Fix:** give the host internet access for the first Python deployment, or copy the bundles into its `-pyodide-dir` (default `<data-dir>/pyodide`), see [python.md](python.md#offline-hosts); a digest mismatch means the download was corrupted or the file changed upstream: retry, and report it if it persists.
+
+### quota_unavailable
+503 · hostd. **When:** a container start needs a reservation against the tenant's container quotas in mgmt, and mgmt didn't answer: containers fail closed while mgmt is unreachable. Only a restart within a reservation the host already holds goes ahead. **Fix:** retry once the host reaches mgmt again; `tw host ls` shows whether mgmt still hears from it ([containers.md](containers.md)).
 
 ### r2_backend_unavailable
 503 · hostd. **When:** the host's R2 backend (its `-r2-backend` directory or S3-compatible service) failed a read, write or delete of an R2 object's bytes. In app code it surfaces as an R2 error (code 10001) whose message starts `tw r2: r2_backend_unavailable:`. **Fix:** the host's operator checks the backend (`tw logs --component hostd`): disk space, the S3 endpoint, its credentials. Retry the call.
@@ -436,7 +481,7 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 400 · hostd. **When:** an R2 object or part over 5 GiB − 5 MiB. Surfaces as R2's "exceeds the maximum allowed object size" (code 100100). **Fix:** use a multipart upload, parts up to that size each.
 
 ### rate_limited
-429 · mgmt. **When:** a tailnet caller of the mgmt API is over its request rate (each WhoIs node has its own token bucket; hosts get a larger one), or mgmt is already serving its maximum of concurrent requests from non-host callers, or the caller already has its share of them in flight. `Retry-After` says when to retry. mgmt's own node and the local socket are never limited. **Fix:** retry after `Retry-After` and slow the client down; the operator raises or turns off the limits with `tw-mgmt -api-rps`, `-api-host-rps`, `-api-inflight`, `-api-inflight-per-caller` ([limits.md](limits.md#management-api)).
+429 · mgmt, netd. **When:** a tailnet caller of the mgmt API is over its request rate (each WhoIs node has its own token bucket; hosts get a larger one), or mgmt is already serving its maximum of concurrent requests from non-host callers, or the caller already has its share of them in flight. From netd: a public (Funnel) request over the workload's `rps`/`burst`, or from a client address over its `ipRps`/`ipBurst` (`public.limits`). `Retry-After` says when to retry. mgmt's own node and the local socket are never limited. **Fix:** retry after `Retry-After` and slow the client down; the operator raises or turns off the limits with `tw-mgmt -api-rps`, `-api-host-rps`, `-api-inflight`, `-api-inflight-per-caller` ([limits.md](limits.md#management-api)). For public ingress, raise `public.limits` up to their ceilings ([public-ingress.md](public-ingress.md#limits)).
 
 ### registry_unavailable
 409 · mgmt. **When:** this tw-mgmt serves no OCI registry (it was started with `-registry-dir off`): `tw image public add` is refused, and every request to the registry at `/v2/` (`tw deploy` pushing an app's container images, a host pulling them) gets `404 registry_unavailable`. **Fix:** restart tw-mgmt without `-registry-dir off`; by default the registry lives in `<state-dir>/registry`, and replicas serving it must share the directory ([containers.md](containers.md#images-build-registry-pinning-host-pull-adr-032-d3)).
@@ -459,6 +504,9 @@ Thrown in the Worker · platform. **When:** app code sent an event of type `appr
 ### replica_conflict
 409 · mgmt, cli. **When:** a deploy names a workload in a way that clashes with replica names (`tailworks.jsonc` `"replicas"`: replica *n* of `web` is the workload `web--r<n>`). One of: the name is a live replica (`web--r2`); a replica the deploy would create has the name of a separate workload; or a workload that is not a replica is being given a name ending in `--r<n>` with n ≥ 2 (also as a preview: `--preview-alias pr7--r2`). Those names belong to replicas: a replica shares its workload's stores, secrets and R2 objects, and tailworks tells one by its name. **Fix:** deploy the workload itself (`web`), not its replica; rename the workload or pick another `--preview-alias`; or undeploy the workload that holds the replica's name. A workload deployed under such a name by a release before this rule keeps deploying until it is undeployed; rename it when you can ([services.md](services.md#replicas-one-stateless-workload-on-several-hosts)).
 
+### request_timeout
+504 · netd. **When:** your code took longer than the workload's `public.limits.timeoutSeconds` (30 s by default, at most 300 s) to answer a public (Funnel) request. Upgraded (WebSocket) connections have `upgradeLifetimeSeconds` instead. **Fix:** answer sooner and finish long work in the background (a Workflow or a queue), or raise `timeoutSeconds` and redeploy ([public-ingress.md](public-ingress.md#limits)).
+
 ### reserved_tag
 400 · mgmt. **When:** a bundle or namespace asks for one of tailworks' own tags (`tag:tw`, `tag:tw-mgmt`, `tag:tw-host`). **Fix:** use your app's tags (`tag:tw-wl-<name>`, class tags) in `tailworks.jsonc`.
 
@@ -473,6 +521,9 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 
 ### sandbox_unavailable
 409 · hostd, cli. **When:** a second tenant's process-tier workload on a host that must not be shared: no process sandbox (Linux without Landlock, or `-sandbox none`), or the tailworks user can reach a container engine socket, is in the docker/podman/lxd/incus group, or can reach the system tailscaled while a workload could use it. **Fix:** run tailworks as a dedicated user without those sockets and groups, enable Landlock, use TCP listen mode for Node apps, deploy with `"tier": "microvm"`; or (tenants NOT isolated) `tw up --insecure-shared-host`.
+
+### secrets_unsupported_tier
+Fails the deploy · hostd. **When:** a `"tier": "microvm"` deployment of a workload that has secrets: the microVM tier doesn't support secrets yet. The message names them; `tw deploy` says `deploy_failed` with this code in its detail. **Fix:** deploy the workload with `"tier": "process"` in `tailworks.jsonc`, or remove its secrets (`tw secret rm <NAME>`) ([secrets.md](secrets.md#not-supported-yet)).
 
 ### service_api_failed
 502 · mgmt, cli. **When:** a deploy needs a Tailscale Service (`tailnet.service`, or replicas, which get one by default) and mgmt can't read or create its definition: the tenant has no Tailscale API credential mgmt can use, the API refused it (an OAuth client without the Services write scope), or the call failed. Nothing is deployed. **Fix:** give the tenant's OAuth client **Services › Write** ([INSTALL.md](INSTALL.md)), or create the Service in the admin console; replicas deploy without one with `"tailnet": { "service": false }` ([services.md](services.md)).
@@ -622,6 +673,9 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 ### upgrade_failed
 1 · cli. **When:** `tw upgrade` on a `tw up` machine failed at a step the message names: the store backup, `tw down`, `install.sh` (the old release is still installed), or the health check of the new release. Or `tw upgrade rollback` failed at a step: the copy of the current state it keeps first, the restore, `install.sh --rollback`, or the health check of the previous release. **Fix:** if the message says it rolled back (the old release runs with the store restored), `tw logs --component mgmt` shows why the new release failed. If it did not roll back (`--no-rollback`, or a contract migration ran): `tw logs --component mgmt` and `tw doctor`; to go back, `tw upgrade rollback <backup> --yes` with the backup the message names ([upgrading.md](upgrading.md#roll-back)). If the automatic rollback failed too, the message says which applies: `tw upgrade rollback <backup> --yes` while the failed release is still installed, else `tw down`, `tw restore <backup> --yes`, `tw up`. A failed `tw upgrade rollback` names the state it kept first: `tw restore <it> --yes` puts that back (on a joined host, its `tw.json` is copied back by hand, after `tw restore <it> --yes` when it holds the host's Durable Object storage and R2 bytes; the message names the commands). On a host joined with `tw up --join` there is no store: the backup and the rollback are `tw.json`'s, the log is `tw logs --component hostd`, and after a rollback that put the release back but didn't restart it, `tw up` is all that's left.
 
+### upgrade_not_allowed
+403 · netd. **When:** a public (Funnel) request asked to upgrade the connection (a WebSocket: both `Connection: upgrade` and an `Upgrade` header) on a route that isn't in the workload's `public.upgrade`. **Fix:** add the route to `public.upgrade` in `tailworks.jsonc` and redeploy ([public-ingress.md](public-ingress.md#opting-in)).
+
 ### upgrade_paused
 409 · cli. **When:** `tw upgrade fleet` was following a fleet upgrade run that paused: a step failed (the reason is in the message) or someone ran `tw upgrade fleet pause`. **Fix:** fix the cause, then `tw upgrade fleet resume <run>`, or `tw upgrade fleet abort <run>`.
 
@@ -630,7 +684,7 @@ Thrown in the Worker · platform. **When:** a service binding RPC call (`env.<bi
 409 · mgmt, cli. **When:** `tw upgrade fleet pause|resume|abort` on a run that isn't running (pause), paused (resume) or active (abort). **Fix:** `tw upgrade fleet status` shows the run's state.
 
 ### upstream_unavailable
-503 · netd, hostd. **When:** the platform upstream (workerd or node behind netd) is not answering; or the host has had no successful heartbeat to mgmt within the fence window (30 s) after a stall or a cut-off, so a workload with Durable Objects refuses requests and egress until mgmt confirms its lease ([locks.md](locks.md)). **Fix:** it is restarting or crashed; `tw logs <workload>`. After a stall, retry: the host serves again after its next heartbeat, or the workload has moved to another host. A public (Funnel) client gets this code with a fixed detail that names nothing on the host (no socket path, workload name or stall reason); the cause is in the host's own log (tw-hostd).
+503 · netd, hostd, mgmt. **When:** the platform upstream (workerd or node behind netd) is not answering; or the host has had no successful heartbeat to mgmt within the fence window (30 s) after a stall or a cut-off, so a workload with Durable Objects refuses requests and egress until mgmt confirms its lease ([locks.md](locks.md)); or a decision (`tw approve`, the admin UI) reached the host running the Workflow, but the workload has no running instance there (`workload <name> has no running instance`) or the host could not deliver it (`approval delivery: …`). The approval stays pending. **Fix:** it is restarting or crashed; `tw logs <workload>`. After a stall, retry: the host serves again after its next heartbeat, or the workload has moved to another host. For a decision, retry once `tw ls` shows the workload running. A public (Funnel) client gets this code with a fixed detail that names nothing on the host (no socket path, workload name or stall reason); the cause is in the host's own log (tw-hostd).
 
 ### usermod_failed
 1 · cli. **When:** `tw host setup --microvm` could not add the user to the `kvm` group. **Fix:** `sudo usermod -aG kvm <user>` and log in again.

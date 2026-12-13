@@ -560,6 +560,7 @@ const (
 	ErrorCodeUnknownWorkload         ErrorCode = "unknown_workload"
 	ErrorCodeUpgradeBlocked          ErrorCode = "upgrade_blocked"
 	ErrorCodeUpgradeState            ErrorCode = "upgrade_state"
+	ErrorCodeUpstreamUnavailable     ErrorCode = "upstream_unavailable"
 	ErrorCodeVersionSkew             ErrorCode = "version_skew"
 	ErrorCodeWorkloadPurging         ErrorCode = "workload_purging"
 	ErrorCodeWorkloadRunning         ErrorCode = "workload_running"
@@ -765,6 +766,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeUpgradeBlocked:
 		return true
 	case ErrorCodeUpgradeState:
+		return true
+	case ErrorCodeUpstreamUnavailable:
 		return true
 	case ErrorCodeVersionSkew:
 		return true
@@ -1807,7 +1810,8 @@ type Error struct {
 	// | `registry_unavailable` | 409 | this tw-mgmt serves no OCI registry (`-registry-dir off`) |
 	// | `mirror_disabled` | 409 | this tw-mgmt does not mirror external images (`-no-mirror`) |
 	// | `bootstrap_failed` | 502 | control plane refused the mint |
-	// | `host_unavailable` | 502 | the host holding the workload's lease did not answer mgmt (logs, approvals) |
+	// | `host_unavailable` | 502 | the host holding the workload's lease did not answer mgmt (logs, approvals), or answered a decision with an error outside its approval codes (the message names its status and code) |
+	// | `upstream_unavailable` | 503 | the host running the Workflow has no running instance of the workload to deliver a decision to, or could not deliver it (approvals) |
 	// | `host_token_unconfigured` | 503 | local-dev mgmt without a token (fail closed) |
 	// | `identity_pending` | 503 | mint still queued (`Retry-After: 1`) |
 	// | `no_host` | 503 | no live host for the deployment (in the tenant's pool, offering its tier, and `containers` for the image's `arch` when it declares containers, with a free node and, for the microVM tier or containers, a free VM in its capacity vector) |
@@ -1925,7 +1929,8 @@ type Error struct {
 // | `registry_unavailable` | 409 | this tw-mgmt serves no OCI registry (`-registry-dir off`) |
 // | `mirror_disabled` | 409 | this tw-mgmt does not mirror external images (`-no-mirror`) |
 // | `bootstrap_failed` | 502 | control plane refused the mint |
-// | `host_unavailable` | 502 | the host holding the workload's lease did not answer mgmt (logs, approvals) |
+// | `host_unavailable` | 502 | the host holding the workload's lease did not answer mgmt (logs, approvals), or answered a decision with an error outside its approval codes (the message names its status and code) |
+// | `upstream_unavailable` | 503 | the host running the Workflow has no running instance of the workload to deliver a decision to, or could not deliver it (approvals) |
 // | `host_token_unconfigured` | 503 | local-dev mgmt without a token (fail closed) |
 // | `identity_pending` | 503 | mint still queued (`Retry-After: 1`) |
 // | `no_host` | 503 | no live host for the deployment (in the tenant's pool, offering its tier, and `containers` for the image's `arch` when it declares containers, with a free node and, for the microVM tier or containers, a free VM in its capacity vector) |
@@ -3200,7 +3205,8 @@ type TombstoneError struct {
 	// | `registry_unavailable` | 409 | this tw-mgmt serves no OCI registry (`-registry-dir off`) |
 	// | `mirror_disabled` | 409 | this tw-mgmt does not mirror external images (`-no-mirror`) |
 	// | `bootstrap_failed` | 502 | control plane refused the mint |
-	// | `host_unavailable` | 502 | the host holding the workload's lease did not answer mgmt (logs, approvals) |
+	// | `host_unavailable` | 502 | the host holding the workload's lease did not answer mgmt (logs, approvals), or answered a decision with an error outside its approval codes (the message names its status and code) |
+	// | `upstream_unavailable` | 503 | the host running the Workflow has no running instance of the workload to deliver a decision to, or could not deliver it (approvals) |
 	// | `host_token_unconfigured` | 503 | local-dev mgmt without a token (fail closed) |
 	// | `identity_pending` | 503 | mint still queued (`Retry-After: 1`) |
 	// | `no_host` | 503 | no live host for the deployment (in the tenant's pool, offering its tier, and `containers` for the image's `arch` when it declares containers, with a free node and, for the microVM tier or containers, a free VM in its capacity vector) |

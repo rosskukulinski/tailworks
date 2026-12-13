@@ -376,9 +376,12 @@ moved when the PR was opened), 2026-12-13, macOS arm64, Go 1.27.5. Each
   ok  	github.com/rosskukulinski/tailworks/mgmt	167.398s
   ```
 
-Not run: the other suites in AGENTS.md's table don't apply (no mgmt store
-or migration, placement, workerd, locks, Queues, observability, templates,
-wrangler, compat, install, npm CLI or demo change). No suite restores a
+Not run: `make test-pg` locally (needs Docker): `mgmt/migrations.go`
+changed, but only on the SQLite path (`CheckSchema` skips the new stat
+for a Postgres DSN), and CI runs `test-pg` on the PR. The other suites in
+AGENTS.md's table don't apply (no store schema or migration, placement,
+workerd, locks, Queues, observability, templates, wrangler, compat,
+install, npm CLI or demo change). No suite restores a
 joined host's backup on a live joined host; `TestBackupRestoreJoinedHost`
 covers the command on a joined state dir.
 

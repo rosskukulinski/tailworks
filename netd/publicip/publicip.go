@@ -30,6 +30,8 @@ var blockedNets = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("2002::/16"), // 6to4 embeds IPv4
 	netip.MustParsePrefix("2001::/32"), // Teredo
+	// Cloud metadata on public addresses, which no RFC range covers.
+	netip.MustParsePrefix("168.63.129.16/32"), // Azure's wire server
 }
 
 // Blocked returns why a may not be dialled by internet egress, or "" for
@@ -111,6 +113,8 @@ type netEntry struct {
 // blanks are skipped). An entry whose ":port" isn't 1..65535 is kept
 // whole as a name, which matches nothing: the list form has always been
 // lenient, and a bad entry allows nothing rather than failing the deploy.
+// An IPv6 literal with a zone ("fe80::1%eth0") is skipped: it allows
+// nothing (EntryPortOK refuses it at deploy).
 func ParseAllowlist(entries []string) Allowlist {
 	var l Allowlist
 	for _, a := range entries {
@@ -123,6 +127,9 @@ func ParseAllowlist(entries []string) Allowlist {
 		if pf, err := netip.ParsePrefix(a); err == nil {
 			l.nets = append(l.nets, netEntry{net: pf.Masked(), port: port})
 		} else if ip, err := netip.ParseAddr(a); err == nil {
+			if ip.Zone() != "" {
+				continue
+			}
 			l.nets = append(l.nets, netEntry{net: netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen()), port: port})
 		} else {
 			l.hosts = append(l.hosts, hostEntry{pattern: a, port: port})

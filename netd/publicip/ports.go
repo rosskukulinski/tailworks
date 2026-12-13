@@ -67,11 +67,17 @@ func SplitEntryPort(entry string) (string, uint16) {
 }
 
 // EntryPortOK reports whether entry's ":port" suffix, if it has one, is a
-// port (1..65535). It is for validation at deploy; ParseAllowlist itself
-// keeps a bad entry as a name that matches nothing.
+// port (1..65535), and that entry is not an IPv6 literal with a zone
+// ("fe80::1%eth0", which ParseAllowlist skips). It is for validation at
+// deploy; ParseAllowlist itself keeps a bad port as a name that matches
+// nothing.
 func EntryPortOK(entry string) bool {
 	entry = strings.ToLower(strings.TrimSpace(entry))
-	if _, port := SplitEntryPort(entry); port != 0 {
+	host, port := SplitEntryPort(entry)
+	if ip, err := netip.ParseAddr(strings.TrimSuffix(host, ".")); err == nil && ip.Zone() != "" {
+		return false
+	}
+	if port != 0 {
 		return true
 	}
 	// Nothing was split off: is there a suffix that was meant as a port?

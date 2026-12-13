@@ -38,6 +38,7 @@ func TestEntryPortOK(t *testing.T) {
 		"2001:db8::1": true, "2001:db8::25": true, "2001:db8::/32:25": true, "203.0.113.0/24:25": true,
 		"smtp.example.com:abc": false, "smtp.example.com:0": false, "smtp.example.com:70000": false,
 		"[2001:db8::1]:x": false, "[2001:db8::1": false, "2001:db8::/32:x": false,
+		"fe80::1%eth0": false, "[fe80::1%eth0]:25": false, "0:100::1%0": false, // IPv6 zones
 	} {
 		if got := EntryPortOK(entry); got != want {
 			t.Errorf("EntryPortOK(%q) = %v, want %v", entry, got, want)

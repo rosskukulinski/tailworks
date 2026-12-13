@@ -8,7 +8,6 @@ package publicip_test
 
 import (
 	"net/netip"
-	"os"
 	"strings"
 	"testing"
 
@@ -25,19 +24,14 @@ var mustBlock = func() []netip.Prefix {
 		"198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
 		"::/128", "::1/128", "::/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/32", "2002::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
 		"fd7a:115c:a1e0::/48",
-		// Cloud metadata: AWS/GCP/Azure IMDS (link-local), AWS IMDS over IPv6 and Alibaba (CGNAT).
-		"169.254.169.254/32", "169.254.170.2/32", "fd00:ec2::254/128", "100.100.100.200/32",
+		// Cloud metadata: AWS/GCP/Azure IMDS (link-local), AWS IMDS over IPv6, Alibaba (CGNAT)
+		// and Azure's wire server (a public address).
+		"169.254.169.254/32", "169.254.170.2/32", "fd00:ec2::254/128", "100.100.100.200/32", "168.63.129.16/32",
 	} {
 		out = append(out, netip.MustParsePrefix(s))
 	}
 	return out
 }()
-
-// knownGaps are destinations the reference refuses and Blocked allows today
-// (ws-fuzzing FZ-01): Azure's wire server 168.63.129.16 is a public address,
-// so no RFC-range rule catches it. They are checked apart from mustBlock so
-// the seed run stays green until the classifier lists them; a hit is logged.
-var knownGaps = []netip.Prefix{netip.MustParsePrefix("168.63.129.16/32")}
 
 func referenceBlocked(a netip.Addr) bool {
 	a = a.Unmap()
@@ -73,17 +67,6 @@ func FuzzBlocked(f *testing.F) {
 			return
 		}
 		got := publicip.Blocked(a)
-		if got == "" {
-			for _, p := range knownGaps {
-				if p.Contains(a.Unmap()) {
-					if os.Getenv("TW_FUZZ_STRICT") != "" {
-						t.Fatalf("Blocked(%s) = allowed; the reference table refuses it (FZ-01)", a)
-					}
-					t.Logf("known gap (FZ-01): Blocked(%s) = allowed", a)
-					return
-				}
-			}
-		}
 		if referenceBlocked(a) && got == "" {
 			t.Fatalf("Blocked(%s) = allowed; the reference table refuses it", a)
 		}
@@ -136,15 +119,16 @@ func FuzzAllowlistEntry(f *testing.F) {
 		if pf, err := netip.ParsePrefix(host); err == nil {
 			probe = pf.Addr().String()
 		} else if ip, err := netip.ParseAddr(host); err == nil {
-			if ip.Zone() != "" && os.Getenv("TW_FUZZ_STRICT") != "" && publicip.EntryPortOK(entry) {
-				t.Fatalf("a zoned IPv6 literal %q passes the deploy-time entry check (FZ-10)", entry)
-			}
 			if ip.Zone() != "" {
-				// A zoned literal ("fe80::1%eth0"): ParseAllowlist stores it
-				// without the zone (netip.PrefixFrom drops it) and a zoned
-				// destination never matches a prefix, so the unzoned address
-				// is what the entry allows (ws-fuzzing FZ-10, Info).
-				ip = netip.AddrFrom16(ip.As16())
+				// A zoned literal ("fe80::1%eth0") is refused at deploy and
+				// allows nothing (FZ-10).
+				if publicip.EntryPortOK(entry) {
+					t.Fatalf("a zoned IPv6 literal %q passes the deploy-time entry check", entry)
+				}
+				if u := ip.WithZone("").Unmap().String(); l.Allows(u) || l.Allows(ip.String()) {
+					t.Fatalf("a zoned IPv6 literal %q allows %s", entry, u)
+				}
+				return
 			}
 			probe = ip.Unmap().String()
 		} else if host == "*" {

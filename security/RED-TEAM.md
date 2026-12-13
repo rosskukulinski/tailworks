@@ -1106,3 +1106,46 @@ shared-host checks are unchanged; the connection caps and deadlines of
 | ID | Verdict | Evidence |
 |----|------|------|
 | H-vmhelper-tenant-reach | **Fixed** | `helper.TestServeConnRefusesSandboxedPeer` and `helper.TestServeConnRefusesBeforeRead` (the refusal arrives before the client sends anything and the helper hangs up; the client reports the refusal; the sandbox check does not run for a uid that is not allowed; an allowed, unsandboxed peer still pings), `procsb.TestConfined` (an unsandboxed process is not confined, an unknown pid is, a child under the launcher is, and `Sandboxed` agrees). Linux only; run in the Lima VM (kernel 6.8, Landlock ABI 4). |
+# Note 2026-12-12: H-release-artifact-path fixed (audit-2026-12)
+
+This note records the Critical finding of the December 2026 audit's
+control-plane pass (`security/audit-2026-12/security-mgmt.md`, where it is
+listed only as withheld). It is written down now that the fix is in.
+
+**Finding (Critical; hostile host, B4; and admin → filesystem).**
+`GET /v1/releases/{version}/artifacts/{name}` (role `admin|host`) and its
+`PUT` (admin) joined both path parameters onto the release directory and
+opened the result (`mgmt/v1_upgrades.go`; `releaseDir` in
+`mgmt/upgrades.go`). The spec gives each parameter a pattern, but the
+generated server binds the unescaped path value and calls the handler, and
+nothing enforces a spec pattern at runtime. `http.ServeMux` cleans a
+literal `..` segment; a percent-encoded separator inside one segment
+survives to `r.PathValue`. So a registered host could read any file
+tw-mgmt's user can read, its state directory included (custody key,
+database, node state), and an admin could write a file anywhere tw-mgmt
+can. Measured before the fix on the real router
+(`TestReleaseArtifactPathConfined`): three host GETs returned a canary two
+levels above the release directory, and three admin PUTs wrote outside it.
+
+**Fix.** Both parameters are checked in mgmt against the spec's patterns
+(`mgmt/release_paths.go`; the name pattern is the one hostd already held
+in `hostd/upgrade.go`, so no working flow changes). A mismatch is `400
+bad_request` and an audit `deny` with code `release_artifact_path` and the
+caller, so a probe shows in `tw audit`. `releaseDir` returns "" for a
+malformed version, which confines every caller (`artifactNames`,
+`artifactSum`, the upgrade planner). Both handlers then open the file
+through an `os.Root` on the release's directory, and the upload's
+temporary file and rename go through the same root: the check is the fix,
+the root holds if a pattern is ever loosened.
+
+| ID | Verdict | Evidence |
+|----|------|------|
+| H-release-artifact-path | **Fixed** | `mgmt.TestReleaseArtifactPathConfined`: through the real router, as a host and as an admin, ten version/name pairs that would leave the release directory are each refused 400 and audited; the canary two levels up is never returned; nothing is written outside the release's directory and no upload is left behind; the well-formed upload and download still work. `mgmt.TestReleaseArtifactPatterns`: the table for both patterns, and a check that each pattern string is in `api/openapi.yaml`, so the spec and the runtime can't drift. `mgmt.TestReleaseArtifacts` (unchanged) still passes. |
+
+Not changed: the spec itself (the patterns were right; they were not
+enforced). Every other `/v1` path or query parameter with a `pattern` is
+still unenforced at runtime. A request validator at the router (the test
+suite already runs one, `mgmt/api/v1/validate.go`, against every request)
+would make this class of bug impossible rather than fixed one route at a
+time; that is a follow-up to file, with its cost on the hot paths measured
+first.

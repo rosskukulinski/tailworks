@@ -131,11 +131,11 @@ func cmdTelemetry(args []string) error {
 			if sub == "set" {
 				fmt.Printf("✓ OTLP export set for tenant %s (hosts pick it up within a minute)\n", tn.Tailnet)
 			}
-			fmt.Printf("  endpoint  %s\n  signals   %s\n", v.OTLP.Endpoint, strings.Join(v.OTLP.Signals, ", "))
+			fmt.Printf("  endpoint  %s\n  signals   %s\n", tsafe(v.OTLP.Endpoint), tsafe(strings.Join(v.OTLP.Signals, ", ")))
 			if len(v.OTLP.HeaderNames) > 0 {
-				fmt.Printf("  headers   %s (values are never shown)\n", strings.Join(v.OTLP.HeaderNames, ", "))
+				fmt.Printf("  headers   %s (values are never shown)\n", tsafe(strings.Join(v.OTLP.HeaderNames, ", ")))
 			}
-			fmt.Printf("  each workload exports from its own tailnet node: the policy must let it reach %s\n", hostOfURL(v.OTLP.Endpoint))
+			fmt.Printf("  each workload exports from its own tailnet node: the policy must let it reach %s\n", tsafe(hostOfURL(v.OTLP.Endpoint)))
 		}
 	})
 	return nil

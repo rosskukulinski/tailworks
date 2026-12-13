@@ -148,13 +148,15 @@ are open again, and `tw status` reports Node egress as `unenforced`.
 The [V8 sandbox](https://v8.dev/blog/sandbox) is a compile-time V8 feature
 (`v8_enable_sandbox`) that keeps a memory-corruption bug in V8 from reaching
 memory outside the JavaScript heap. **The workerd builds tailworks ships do
-not have it**: the npm `workerd` 1.20261121.1 binaries for macOS arm64
+not have it**: the npm `workerd` 1.20261208.1 binaries for macOS arm64
 (`@cloudflare/workerd-darwin-arm64`), Linux amd64 (`workerd-linux-64`) and
-Linux arm64 (`workerd-linux-arm64`), all carrying V8 15.8.62.5. The microVM
-guest runs the same Linux binary. Checked 2026-11-24 (issue #338):
+Linux arm64 (`workerd-linux-arm64`), all carrying V8 15.9.128.39. The microVM
+guest runs the same Linux binary. First checked 2026-11-24 on
+the previous pin (V8 15.8, issue #338); checked again 2026-12-12 on
+1.20261208.1:
 
 - **How it is built.** workerd builds V8 with Bazel, and V8's Bazel build
-  on the 15.8 branch hardcodes `sandbox = false` in the build
+  on the 15.8 and 15.9 branches hardcodes `sandbox = false` in the build
   configuration it embeds (`bazel/defs.bzl`) and lists `v8_enable_sandbox`
   among the GN flags the Bazel build doesn't support (`BUILD.bazel`).
   workerd's own source says the same (`src/workerd/jsg/jsg.c++`: "We do not
@@ -163,7 +165,9 @@ guest runs the same Linux binary. Checked 2026-11-24 (issue #338):
   single 4 GiB region (V8's pointer-compression cage) and nothing near the
   1 TiB the sandbox reserves at startup. macOS arm64: `vmmap <pid>` of the
   pinned binary. Linux amd64: `/proc/<pid>/maps` of the `workerd-linux-64`
-  binary from npm, run on an amd64 VM. Same result on both.
+  binary from npm, run on an amd64 VM (the previous pin). Linux arm64:
+  `/proc/<pid>/maps` of the `workerd-linux-arm64` binary, run in a Lima VM
+  (1.20261208.1). Same result on each.
 - **Not evidence**, so the next person doesn't repeat the detour: the
   binaries contain the flag names `sandbox_testing` and `sandbox_fuzzing`
   and the text "V8 sandbox violation detected", but V8 defines those flags
@@ -317,9 +321,10 @@ put them on the microVM tier or on separate hosts.
 
 mgmt protects itself from its tailnet callers: each WhoIs node has its
 own request-rate bucket (hosts a larger one), and non-host callers share a
-bounded number of in-flight requests, so neither a script nor a flood
-from one admin's machine can starve the hosts' heartbeats. Over either
-limit is `429 rate_limited` ([limits.md](limits.md#management-api)).
+bounded number of in-flight requests, each caller at most a share of them,
+so neither a script nor a flood from one admin's machine can starve the
+hosts' heartbeats or crowd the other callers out. Over any of these limits
+is `429 rate_limited` ([limits.md](limits.md#management-api)).
 
 ## Egress
 

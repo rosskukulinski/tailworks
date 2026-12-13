@@ -25,6 +25,28 @@ func TestShowAndSearch(t *testing.T) {
 	if s, ok := Show("../README.md#quick-start"); !ok || !strings.Contains(s, "tw deploy") {
 		t.Fatalf("Show(../README.md#quick-start…) = %q, %v", s, ok)
 	}
+	// Aliases (issue #871), case-insensitive.
+	readme, _ := Read("../README.md")
+	docsMap, _ := Read("README.md")
+	quick, _ := Show("../README.md#quick-start")
+	for ref, want := range map[string]string{
+		"README":      readme,
+		"readme":      readme,
+		"quick-start": quick,
+		"QuickStart":  quick,
+		"docs-map":    docsMap,
+		"map":         docsMap,
+	} {
+		if got, ok := Show(ref); !ok || got != want {
+			t.Errorf("Show(%s) = %.40q…, %v; want %.40q…", ref, got, ok, want)
+		}
+	}
+	if s, ok := Show("README.md"); !ok || !strings.HasPrefix(s, "# tw docs map\n\n"+docsMapHint+"\n") {
+		t.Errorf("Show(README.md) = %.120q, %v; want the docs map with the README hint", s, ok)
+	}
+	if s, ok := Show("readme#quick-start"); !ok || s != quick {
+		t.Errorf("Show(readme#quick-start) = %.40q, %v", s, ok)
+	}
 	if _, ok := Show("../go.mod"); ok {
 		t.Fatal("Show read a repo-root file that isn't a doc")
 	}

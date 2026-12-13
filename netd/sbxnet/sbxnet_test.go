@@ -208,6 +208,29 @@ func TestInterceptPortAndIP(t *testing.T) {
 	}
 }
 
+// TestInterceptHostName: a host Lookup would refuse fails at registration
+// instead of registering an intercept the container can never reach
+// (FZ-09), and trailing dots are trimmed so the name still resolves.
+func TestInterceptHostName(t *testing.T) {
+	p, _ := New(Config{})
+	for _, addr := range []string{"..", `a\b`, "x..y", ".a", "a.*.b", "a b", "a/b", "a:b:c", "ä.example"} {
+		if _, err := p.Intercept("http", addr); err == nil {
+			t.Errorf("Intercept(http, %q) accepted", addr)
+		}
+	}
+	if got := p.Intercepts(); len(got) != 0 {
+		t.Fatalf("refused addresses registered %v", got)
+	}
+	for addr, probe := range map[string]string{"api.example.com..": "api.example.com", "_svc.Example.com.": "_svc.example.com", "*.x-y.test:8080": "a.x-y.test", "*": "anything.test", "0..": "0"} {
+		if _, err := p.Intercept("http", addr); err != nil {
+			t.Fatalf("Intercept(http, %q): %v", addr, err)
+		}
+		if _, ok := p.Lookup(probe); !ok {
+			t.Errorf("Intercept(http, %q) registered, but Lookup(%q) refuses it", addr, probe)
+		}
+	}
+}
+
 func TestInterceptAll(t *testing.T) {
 	var d delivered
 	p, _ := New(Config{Deliver: d.fn})

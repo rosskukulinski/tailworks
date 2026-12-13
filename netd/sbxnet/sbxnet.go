@@ -226,14 +226,39 @@ func parseAddr(addr string) (string, int, error) {
 		}
 		host, port = h, n
 	}
-	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
-	if host == "" || strings.ContainsAny(host, "/ \t") {
-		return "", 0, fmt.Errorf("intercept address %q", addr)
+	host = strings.TrimRight(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if host == "*" {
+		return host, port, nil
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
-		host = ip.Unmap().String()
+		return ip.Unmap().String(), port, nil
+	}
+	if !validHostName(host) {
+		return "", 0, fmt.Errorf("intercept address %q", addr)
 	}
 	return host, port, nil
+}
+
+// validHostName: is h (lowercased, no trailing dot) a name Lookup will
+// resolve? Labels of [a-z0-9-_], none empty, with an optional leading "*.".
+// Refusing anything else here makes an intercept the container could
+// never reach fail at registration (FZ-09).
+func validHostName(h string) bool {
+	h = strings.TrimPrefix(h, "*.")
+	if h == "" {
+		return false
+	}
+	for _, label := range strings.Split(h, ".") {
+		if label == "" {
+			return false
+		}
+		for _, c := range label {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func hostMatch(pattern, name string) bool { return publicip.HostMatch(pattern, name) }

@@ -173,6 +173,9 @@ type hostView struct {
 
 func (a *v1api) hostView(r *http.Request, h Host) hostView {
 	v := hostView{Host: h, Skew: a.s.M.hostSkew(h)}
+	if v.Tiers == nil {
+		v.Tiers = []string{} // the spec's Host.tiers is an array, never null (#1045)
+	}
 	switch {
 	case h.Pending():
 		v.Status = "pending"
@@ -1580,6 +1583,7 @@ func (s *Server) Handler() http.Handler {
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeErr(w, r, errf(400, "bad_request", "%v", err))
 		},
+		Middlewares: []v1.MiddlewareFunc{s.specMiddleware}, // validate_requests.go: the spec, before every handler
 	})
 	// Anything else (there is no /v0) is a typed 404 from the gate.
 	gate := s.roleGate(roles, mux)

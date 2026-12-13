@@ -12,8 +12,6 @@ import (
 // Deployment history and bundle retention (ADR-046), SQL side.
 // The columns are migrations/202611152330_deploy_history.sql.
 
-var _ deployHistoryStore = (*SQLStore)(nil)
-
 const historyCols = "id, tenant_id, workload, host_id, epoch, created_at, deployed_by, stopped_at, host_status, host_error, " +
 	"bundle_sha256, bundle_pruned_at, active_at, rollback_of, COALESCE(length(bundle), 0)"
 

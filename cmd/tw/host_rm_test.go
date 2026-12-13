@@ -63,6 +63,14 @@ func TestHostLsRmCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// #836: a host embedded in the mgmt process; #837: h1 runs 2 workloads.
+	if _, _, err := m.RegisterHost(mgmt.WithEmbeddedHost(ctx, "h3"), mgmt.RegisterRequest{HostID: "h3", CapacityNodes: 10, Tiers: []string{"process"}, Arch: "arm64", PushURL: mgmt.EmbeddedPushURL}, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	two := 2
+	if _, err := m.ReportHostStatus(ctx, "h1", mgmt.HostReport{LiveNodes: 5, Workloads: &two, Leases: []mgmt.HeartbeatLease{}}); err != nil {
+		t.Fatal(err)
+	}
 	srv := &mgmt.Server{M: m}
 	api := httptest.NewServer(srv.TailnetHandler(func(context.Context, string) (mgmt.WhoIsInfo, error) {
 		return mgmt.WhoIsInfo{NodeID: "nADM", Name: "admin-laptop.a.ts.net.", Login: "admin@example.com", Caps: []string{mgmt.AdminCap}}, nil
@@ -89,10 +97,36 @@ func TestHostLsRmCLI(t *testing.T) {
 		!strings.Contains(out, "process,microvm,containers arm64") {
 		t.Fatalf("host ls: %q %v", out, err)
 	}
+	// #837: WORKLOADS (active deployments), no LIVE column.
+	if !strings.Contains(out, " WORKLOADS ") || strings.Contains(out, " LIVE ") {
+		t.Fatalf("host ls columns: %q", out)
+	}
+	lines := map[string]string{}
+	for _, l := range strings.Split(out, "\n") {
+		if f := strings.Fields(l); len(f) > 0 {
+			lines[f[0]] = l
+		}
+	}
+	// #836: the embedded host's NODE says so; the others' stays as it was.
+	if l := lines["h3"]; !strings.Contains(l, "(embedded in mgmt)") {
+		t.Fatalf("embedded host row: %q", l)
+	}
+	if l := lines["h1"]; strings.Contains(l, "embedded") || !strings.Contains(l, " 2 ") {
+		t.Fatalf("h1 row (2 workloads): %q", l)
+	}
 	out, err = run("ls", "--json")
 	var rows []map[string]any
-	if err != nil || json.Unmarshal([]byte(out), &rows) != nil || len(rows) != 2 || rows[0]["arch"] != "arm64" {
+	if err != nil || json.Unmarshal([]byte(out), &rows) != nil || len(rows) != 3 || rows[0]["arch"] != "arm64" {
 		t.Fatalf("host ls --json: %q %v", out, err)
+	}
+	for _, r := range rows {
+		want := map[string]any{"h1": 2.0, "h2": 0.0, "h3": 0.0}[r["hostID"].(string)]
+		if r["embedded"] != (r["hostID"] == "h3") || r["workloads"] != want || r["liveNodes"] == nil {
+			t.Fatalf("host ls --json %v: embedded/workloads/liveNodes: %q", r["hostID"], out)
+		}
+	}
+	if rows[0]["liveNodes"] != 5.0 {
+		t.Fatalf("host ls --json h1 liveNodes: %q", out)
 	}
 	if fs, _ := rows[0]["features"].([]any); len(fs) != 1 || fs[0] != "kv" {
 		t.Fatalf("host ls --json features: %q", out)

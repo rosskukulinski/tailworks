@@ -149,6 +149,10 @@ type Host struct {
 	LiveNodes  int    `json:"liveNodes"`
 	LastSeen   int64  `json:"lastSeen"` // unix ms
 
+	// Workloads is the host's active deployments, as its last heartbeat
+	// reported them (LiveNodes counts ready objects, #837).
+	Workloads int `json:"workloads"`
+
 	// Version, Protocols and Features are what the host reported at its
 	// last registration (ADR-041 §7). Version "" = a
 	// hostd from before version reporting (0.1.x).

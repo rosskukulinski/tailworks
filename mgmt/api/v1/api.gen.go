@@ -2683,6 +2683,9 @@ type Host struct {
 	// DNSName `tw-host-<hostID>.<tailnet>`.
 	DNSName *string `json:"dnsName,omitempty"`
 
+	// Embedded The host agent runs inside the mgmt process (single-process `tw up`): it has no tsnet node of its own, so `nodeID` and `dnsName` are absent.
+	Embedded *bool `json:"embedded,omitempty"`
+
 	// Features Host features it offers (`kv`, `r2`, `d1`, `telemetry`, …); placement needs every one a bundle uses.
 	Features *[]string `json:"features,omitempty"`
 	HostID   string    `json:"hostID"`
@@ -2691,8 +2694,10 @@ type Host struct {
 	LastSeen int64 `json:"lastSeen"`
 
 	// Leases Namespace leases the host currently holds.
-	Leases    *[]Lease `json:"leases,omitempty"`
-	LiveNodes int      `json:"liveNodes"`
+	Leases *[]Lease `json:"leases,omitempty"`
+
+	// LiveNodes Ready objects on the host (workload and Durable Object nodes), from its last heartbeat.
+	LiveNodes int `json:"liveNodes"`
 
 	// NodeID Stable node ID of the host's `tag:tw-host` tsnet node (bound at registration).
 	NodeID *string `json:"nodeID,omitempty"`
@@ -2721,6 +2726,9 @@ type Host struct {
 
 	// Version The host's tw version, from its last registration (absent: a hostd from before version reporting, 0.1.x).
 	Version *string `json:"version,omitempty"`
+
+	// Workloads Active deployments on the host (`active`, `starting` or `crashloop`), from its last heartbeat.
+	Workloads *int `json:"workloads,omitempty"`
 }
 
 // HostCapacity The capacity vector a host registers (ADR-032 D9). `nodes` is
@@ -3001,6 +3009,9 @@ type HostStatus struct {
 
 	// Usage Live usage against `HostCapacity`, reported with every heartbeat. `containers` is the running containers (a subset of `vms`).
 	Usage *HostUsage `json:"usage,omitempty"`
+
+	// Workloads Active deployments on this host (`active`, `starting` or `crashloop`); absent from a hostd that predates it, when mgmt counts them in `deployments`.
+	Workloads *int `json:"workloads,omitempty"`
 }
 
 // HostStatusEnum `pending`: created by `tw host add`, never registered. `live`: heartbeated within 10 s. `stale`: registered, no recent heartbeat. `draining`: being deleted.

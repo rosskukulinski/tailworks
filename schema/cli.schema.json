@@ -3556,8 +3556,17 @@
           "dnsName": {
             "type": "string"
           },
+          "embedded": {
+            "type": "boolean",
+            "description": "the host runs inside the mgmt process (single-process tw up): it has no node of its own, so nodeID and dnsName are empty"
+          },
           "liveNodes": {
-            "type": "integer"
+            "type": "integer",
+            "description": "ready objects on the host (workload and Durable Object nodes)"
+          },
+          "workloads": {
+            "type": "integer",
+            "description": "active deployments on the host (active, starting or crashloop); tw host ls WORKLOADS"
           },
           "lastSeen": {
             "type": "integer"

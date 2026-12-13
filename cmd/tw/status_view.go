@@ -169,7 +169,7 @@ func printRemoteStatus(s *state, w *mgmt.WhoAmI, hosts []mgmt.Host, hostsErr str
 		fmt.Printf("✗ hosts       unknown: could not list them: %s\n", tsafe(hostsErr))
 	}
 	for _, h := range hosts {
-		fmt.Printf("%s host        %s · heartbeat %.1fs ago · %d live nodes · offers %s\n", statusMark(h.Live(time.Now())), h.ID, time.Since(time.UnixMilli(h.LastSeen)).Seconds(), h.LiveNodes, strings.Join(h.Tiers, ","))
+		fmt.Printf("%s host        %s · heartbeat %.1fs ago · %s, %d live nodes · offers %s\n", statusMark(h.Live(time.Now())), h.ID, time.Since(time.UnixMilli(h.LastSeen)).Seconds(), plural(h.Workloads, "workload"), h.LiveNodes, strings.Join(h.Tiers, ","))
 	}
 	if tenantsErr != "" {
 		fmt.Printf("✗ tenants     unknown: could not list them: %s\n", tsafe(tenantsErr))

@@ -1,0 +1,6 @@
+go test fuzz v1
+string("GetKVValue")
+int(1)
+string("{tenant}\nsupport\npoison")
+string("key=a")
+[]byte("")

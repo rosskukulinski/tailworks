@@ -1,0 +1,6 @@
+go test fuzz v1
+string("CreateTenant")
+int(1)
+string("")
+string("")
+[]byte("{\"tailnet\":\"x5.ts.net\",\"mintMode\":\"oauth\",\"oauthClientFile\":\"{keyfile}\",\"maxObjects\":-5}")

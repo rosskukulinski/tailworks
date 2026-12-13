@@ -119,6 +119,26 @@ with a fenced-store write after each grant and renew.
 | D6 | Availability: reported. Gated only outside fault windows (+60 s): ≥ 90% of ops succeed |
 | D7 | No workerd outlives its hostd: 10 s after a `crash-hostd` restart, none of the crashed hostd's workerds is still running (#432) |
 
+## FMEA nemeses (issue #904)
+
+`TestDataplaneFMEA*` (`nemesis_fmea_test.go`) are four single-fault
+nemeses for the failure modes the December 2026 architecture review found
+without fault injection (`security/audit-2026-12/architecture.md` §3 rows
+6, 8, 9 and 20). Each starts its own small cluster (mgmt on SQLite, `h1`
+and `h2`, `dp` on `h1` under a client probe), injects one fault and asserts
+the *documented* behaviour with deadlines, then records what it saw in
+`results/<stamp>-fmea-<name>/report.json`. `make e2e-dataplane` runs them
+with `TestDataplane`; a run with `TW_DP_SCENARIO` set skips them.
+
+| Nemesis | Fault | Asserts (R = FMEA row) |
+|---|---|---|
+| `ControlBlackhole` | `h1`'s nodes reach testcontrol through a proxy that goes dark for 60 s (bytes stop, new connections hang) | R6: existing flows continue, `h1` stays live at mgmt and nothing fences; a create on `h1` stalls (`active/minted`) and completes once control is back |
+| `HostENOSPC` | `h1`'s data and run dirs on a 64 MiB filesystem (macOS: a sparse HFS+ image; Linux: tmpfs via root or `sudo -n`), filled to ENOSPC | R8: `h1` stays live and hostd up; reads of existing DO state keep working; a deploy onto it ends (active or failed), never stalls; a killed workerd is restarted; active and writing again within 60 s of space returning; the counter never regresses. DO write failures are recorded, not gated (SQLite reuses its WAL's space) |
+| `MgmtENOSPC` | mgmt's state dir on the same kind of filesystem; the store's WAL is truncated (`wal_checkpoint(TRUNCATE)`), then the disk filled for 38 s | R9: writes answer a typed 5xx, reads work; hosts non-live within `HostLeaseTTL`; `dp` fenced from `FenceAfter` (30 s), not before; after the heal hosts live within 15 s, `dp` redeployed within 60 s, a new deploy works, `quick_check` ok |
+| `TenantPanic` | a `twtestpanic` build hook (`netd/testpanic_hook.go`) panics in tenant B's registry join goroutine when B's first object is created on `h1`, which also runs tenant A's `dp` | R20 (today's behaviour, #896): hostd exits with status 2 and A's flows fail; after the harness restarts it (the service manager's job), A's `dp` answers within 60 s, the old workerds are reaped (#432), the counter never regresses, B's deployment completes |
+
+Ledger: [ledger/fmea.md](ledger/fmea.md).
+
 ## Cron triggers and alarms (issue #419)
 
 `TW_DP_SCENARIO=cron` or `alarms` (`make e2e-dataplane-cron` runs both)

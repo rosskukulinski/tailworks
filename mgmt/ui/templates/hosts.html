@@ -1,0 +1,15 @@
+{{define "content"}}
+<div class="page-head"><div>
+  <h1>Hosts</h1>
+  <p class="hint">Machines that run workloads. A host goes stale when it stops sending heartbeats. Open one to cordon or remove it.</p>
+</div></div>
+
+{{range .Errors}}<div class="flash bad">{{.}}</div>{{end}}
+
+<section id="hosts" data-live="hosts">
+  <div class="sect-head"><div>
+    <h2>Hosts <span class="count">{{len .Hosts}}</span></h2>
+  </div></div>
+  {{template "hosttable" .Hosts}}
+</section>
+{{end}}

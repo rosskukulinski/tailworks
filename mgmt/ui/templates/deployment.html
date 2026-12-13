@@ -1,7 +1,15 @@
 {{define "content"}}
-<h1>{{.Dep.Workload}} {{template "status" .Dep.Status}}</h1>
-<p class="crumbs">Deployment <span class="mono">{{.Dep.DeploymentID}}</span> · tenant <a class="mono" href="/ui/tenants/{{.Dep.TenantID}}">{{if .Tenant.Tailnet}}{{.Tenant.Tailnet}}{{else}}{{.Dep.TenantID}}{{end}}</a> · host <a class="mono" href="/ui/hosts/{{.Dep.Host}}">{{.Dep.Host}}</a>
-  · <a href="/ui/tenants/{{.Dep.TenantID}}/workloads/{{.Dep.Workload}}/logs"><b>Logs</b></a></p>
+{{template "crumbs" (crumbs "Deployments" "/ui/deployments" .Dep.Workload)}}
+<div class="page-head">
+  <div>
+    <h1>{{.Dep.Workload}} {{template "status" .Dep.Status}}</h1>
+    <p class="meta">Deployment <span class="mono">{{.Dep.DeploymentID}}</span> · tenant <a class="mono" href="/ui/tenants/{{.Dep.TenantID}}">{{if .Tenant.Tailnet}}{{.Tenant.Tailnet}}{{else}}{{.Dep.TenantID}}{{end}}</a> · host <a class="mono" href="/ui/hosts/{{.Dep.Host}}">{{.Dep.Host}}</a></p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/ui/tenants/{{.Dep.TenantID}}/workloads/{{.Dep.Workload}}/logs">Logs</a>
+    {{if .Dep.Endpoint.MagicDNS}}<a class="btn" href="http://{{.Dep.Endpoint.MagicDNS}}/" rel="noreferrer">Open</a>{{end}}
+  </div>
+</div>
 {{if .Dep.Error}}<div class="flash bad">{{range errLines .Dep.Error}}<div class="mono small">{{.}}</div>{{end}}</div>{{end}}
 
 <div class="grid">

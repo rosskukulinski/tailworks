@@ -1,6 +1,8 @@
 {{define "content"}}
-<h1><span class="mono">{{.Tenant.Tailnet}}</span> <span class="muted mono">{{.Tenant.TenantID}}</span></h1>
-<p class="crumbs"><a href="/ui/#tenants">← All tenants</a></p>
+{{template "crumbs" (crumbs "Tenants" "/ui/tenants" .Tenant.Tailnet)}}
+<div class="page-head"><div>
+  <h1><span class="mono">{{.Tenant.Tailnet}}</span> <span class="muted mono">{{.Tenant.TenantID}}</span></h1>
+</div></div>
 
 <div class="grid">
   <div class="card">
@@ -35,7 +37,7 @@
   <table>
     <thead><tr><th>Workload</th><th>Status</th><th>Address</th><th>Host</th><th>Deployed by</th><th>Deployed</th><th>Deployment ID</th></tr></thead>
     <tbody>{{range .Deployments}}<tr>
-      <td><a href="/ui/deployments/{{.DeploymentID}}"><b>{{.Workload}}</b></a> <a class="small" href="/ui/tenants/{{.TenantID}}/workloads/{{.Workload}}/logs">logs</a></td>
+      <td class="nowrap"><a class="primary" href="/ui/deployments/{{.DeploymentID}}">{{.Workload}}</a> <a class="chip" href="/ui/tenants/{{.TenantID}}/workloads/{{.Workload}}/logs" title="Logs of {{.Workload}}">Logs</a></td>
       <td>{{template "status" .Status}}</td>
       <td class="mono">{{if .Endpoint.MagicDNS}}<a href="http://{{.Endpoint.MagicDNS}}/" rel="noreferrer">{{.Endpoint.MagicDNS}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
       <td class="mono"><a href="/ui/hosts/{{.Host}}">{{.Host}}</a></td>

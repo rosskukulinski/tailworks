@@ -1,0 +1,6 @@
+go test fuzz v1
+string("ApplyWorkloadPolicy")
+int(1)
+string("")
+string("")
+[]byte("{\"Bundle\":\"{bundle}\"}")

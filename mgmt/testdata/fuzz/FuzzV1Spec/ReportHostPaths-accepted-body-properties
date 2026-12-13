@@ -1,0 +1,6 @@
+go test fuzz v1
+string("ReportHostPaths")
+int(2)
+string("")
+string("")
+[]byte("{\"tenants\":[],\"bogus\":1}")

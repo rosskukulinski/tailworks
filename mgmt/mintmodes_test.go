@@ -15,7 +15,7 @@ var envOAuthScopes = []string{"auth_keys", "devices:core", "policy_file:read", "
 
 // writeTestOAuthFile writes a well-formed 0600 OAuth client file at path
 // (client envOAuthClient), for tests whose broker never reaches an API.
-func writeTestOAuthFile(t *testing.T, path string) string {
+func writeTestOAuthFile(t testing.TB, path string) string {
 	t.Helper()
 	if err := os.WriteFile(path, []byte("TS_OAUTH_CLIENT_SECRET="+fakeClientSecret(envOAuthClient)+"\n"), 0o600); err != nil {
 		t.Fatal(err)

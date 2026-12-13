@@ -1,0 +1,15 @@
+{{define "content"}}
+<div class="page-head"><div>
+  <h1>Tenants</h1>
+  <p class="hint">Tailnets that workloads join, and the limits on how fast they may add devices.</p>
+</div></div>
+
+{{range .Errors}}<div class="flash bad">{{.}}</div>{{end}}
+
+<section id="tenants" data-live="tenants">
+  <div class="sect-head"><div>
+    <h2>Tenants <span class="count">{{len .Tenants}}</span></h2>
+  </div></div>
+  {{template "tenanttable" .Tenants}}
+</section>
+{{end}}

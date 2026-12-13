@@ -1,0 +1,6 @@
+go test fuzz v1
+string("AppendStoreJournal")
+int(1)
+string("{tenant}\nsupport\nkv\npoison")
+string("")
+[]byte("{\"after\":0,\"entries\":[{\"ckey\":\"a\",\"data\":\"aGVsbG8=\"}]}")

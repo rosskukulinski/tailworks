@@ -193,17 +193,20 @@ with this change a PR pays the warm cost plus whatever it changed.
   - The same file in a new package behind `//go:build e2eprobe1100 &&
     linux`: `make vet` fails with the same two findings, from the linux run
     only.
-- `make lint` on the merge of master 57e67d4c (8bf25bac, which brought a
-  change to the tagged e2e/twupgrade suite): passes, 20.0 s on the first
-  run after the merge and 13.2 to 13.3 s on reruns (load 7 to 8). The
-  previous Makefile (`go vet ./...` and the 37 lines) on the same tree:
-  17.2 to 18.4 s.
+- `make lint` on the final merge of master c02f6563 (762a9eec): passes,
+  76 s (load 13 to 16; master's new hostd code, a `twtestpanic` package,
+  had to be recompiled and analysed again).
+- `make lint` on the merge before it, master 57e67d4c (8bf25bac, which
+  brought a change to the tagged e2e/twupgrade suite): passes, 20.0 s on
+  the first run after the merge and 13.2 to 13.3 s on reruns (load 7 to
+  8). The previous Makefile (`go vet ./...` and the 37 lines) on the same
+  tree: 17.2 to 18.4 s.
 - Earlier, `make lint` on the merge of master abbe9319: passes, 1 min 34 s
   (load 14 to 17).
-- `make test` on 8bf25bac: passes in 4 min 4 s: 78 Go packages ok (among
-  them hostd's `twtestpanic` run, and e2e/compat and e2e/multimgmt from the
-  new line), the JS tests 113 of 113. Earlier on abbe9319 (5 min 15 s) and
-  661fe49f (5 min 42 s): the same.
+- `make test` on 762a9eec: passes in 4 min 34 s (load 16 to 28): 78 Go
+  packages ok (among them hostd's `twtestpanic` run, and e2e/compat and
+  e2e/multimgmt from the new line), the JS tests 113 of 113. The same on
+  8bf25bac (4 min 4 s), abbe9319 (5 min 15 s) and 661fe49f (5 min 42 s).
 
 Not run:
 

@@ -171,6 +171,7 @@ func writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	if e.Status == 0 {
 		e.Status = 500
 	}
+	sli.apiError(e.Status, e.Code) // metrics_sli.go
 	if e.Code == "identity_pending" {
 		// limits.md#identity-pending-retry-after
 		w.Header().Set("Retry-After", "1")

@@ -24,3 +24,19 @@ func (rt *Runtime) AddMetrics(r *obs.Registry) {
 	defer rt.metricsMu.Unlock()
 	rt.extraMetrics = append(rt.extraMetrics, r)
 }
+
+// withMetrics answers GET /metrics on the -local-dev unix socket too, in
+// front of the API handler h (and behind the socket's host token, like
+// every request on it; hostd's operator socket does the same): a
+// local-dev mgmt has no tailnet node to serve port 9464, and tw dev and
+// the e2e suites scrape it there.
+func (rt *Runtime) withMetrics(h http.Handler) http.Handler {
+	metrics := rt.MetricsHandler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/metrics" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			metrics.ServeHTTP(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}

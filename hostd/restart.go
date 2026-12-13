@@ -137,6 +137,7 @@ func (inst *instance) onExit() {
 		pid = inst.cmd.Process.Pid
 	}
 	inst.mu.Unlock()
+	inst.h.tel.restarted(inst.w, "workerd") // metrics_sli.go
 	tail := inst.logTail(2048)
 	ready := inst.ready.Load()
 	if !ready && n > startupRestarts {

@@ -22,8 +22,9 @@ not code in your app. What runs unmodified:
 [compatibility at a glance](#compatibility-at-a-glance). The words
 tailworks uses: [Concepts](docs/concepts.md).
 
-tailworks is a community project, not affiliated with or endorsed by
-Tailscale Inc.
+tailworks is a personal project by Ross Kukulinski, who leads product at
+Tailscale. It is not a Tailscale product and is not endorsed by Tailscale
+Inc.
 
 ## Quick start
 

@@ -4,6 +4,7 @@ package headscale_test
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,25 +14,43 @@ import (
 	"time"
 )
 
+// stockClientPin is stock-client.txt: the one place the stock Tailscale
+// client is pinned (scripts/demo-headscale.sh reads the same file).
+//
+//go:embed stock-client.txt
+var stockClientPin string
+
 // StockClientImages are the stock Tailscale clients (the tailscaled a user
-// installs, not tsnet) that call a workload in TestTwUp. With tsnet on both
-// ends, built from the same tailscale.com, the suite can't catch a
+// installs, not tsnet) that TestMixedClient and TestTwUp's stock-client
+// step run against nodes built from go.mod's tailscale.com. With tsnet on
+// both ends, built from the same tailscale.com, the suite can't catch a
 // tailscale.com bump that breaks real clients (#738: on Headscale, a stock
 // client's WireGuard handshakes to the node never complete, `tx N rx 0`).
 //
-// Only clients of the same minor as the tailscale.com in go.mod (or the
-// stable release next to it, for an unstable -pre) are listed. Headscale
-// v0.29.7 has a bug: nodes of different minors on it can't complete a
-// WireGuard handshake (two stock clients, 1.104.7 and 1.106.4, with no
-// tailworks involved, get 100% loss; #738, #746). Tailscale's own control
-// plane doesn't have it. So the image moves together with tailscale.com: a
-// tailscale.com bump that crosses a minor without moving the image fails
-// here, and that is how a Headscale break across minors shows up. Move
-// scripts/demo-headscale.sh's CLIENT_IMAGE with it. Image tags:
-// https://hub.docker.com/r/tailscale/tailscale/tags. TW_HS_CLIENT_IMAGES
-// (space separated) overrides the list.
-var StockClientImages = []string{
-	"tailscale/tailscale:v1.106.4",
+// The list is stock-client.txt's non-comment lines: clients of the same
+// minor as the tailscale.com in go.mod (or the stable release next to it,
+// for an unstable -pre). Headscale v0.29.7 has a bug: nodes of different
+// minors on it can't complete a WireGuard handshake (two stock clients,
+// 1.104.7 and 1.106.4, with no tailworks involved, get 100% loss; #738,
+// #746). Tailscale's own control plane doesn't have it. So the pin moves
+// together with tailscale.com: a tailscale.com bump that crosses a minor
+// without moving it fails here, and that is how a Headscale break across
+// minors shows up. TW_HS_CLIENT_IMAGES (space separated) overrides the list.
+func StockClientImages(t *testing.T) []string {
+	t.Helper()
+	if v := os.Getenv("TW_HS_CLIENT_IMAGES"); v != "" {
+		return strings.Fields(v)
+	}
+	var images []string
+	for _, l := range strings.Split(stockClientPin, "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			images = append(images, l)
+		}
+	}
+	if len(images) == 0 {
+		t.Fatal("e2e/headscale/stock-client.txt names no stock client image")
+	}
+	return images
 }
 
 // stockClientTimeout bounds how long a stock client may take to get the
@@ -48,15 +67,12 @@ func checkStockClient(t *testing.T, ctx context.Context, hs *server, magicDNS st
 		t.Log("SKIP stock-client check: external Headscale server (TW_HEADSCALE_URL)")
 		return
 	}
-	images := StockClientImages
-	if v := os.Getenv("TW_HS_CLIENT_IMAGES"); v != "" {
-		images = strings.Fields(v)
-	}
-	for i, image := range images {
+	for i, image := range StockClientImages(t) {
 		_, version, _ := strings.Cut(image, ":")
 		t.Run("stock-client-"+version, func(t *testing.T) {
 			name := fmt.Sprintf("tw-e2e-stock%d-%s", i, strings.TrimPrefix(hs.container, "tw-e2e-hs-"))
 			c := startStockClient(t, ctx, hs, image, name)
+			t.Logf("versions: tailworks side tailscale.com %s; stock client %s runs tailscale %s", tailscaleModuleVersion(), image, c.version(ctx))
 			b := c.get(ctx, magicDNS)
 			var body struct {
 				Caller struct {
@@ -164,8 +180,11 @@ func startStockClient(t *testing.T, ctx context.Context, hs *server, image, name
 
 type stockStatus struct {
 	BackendState string
-	Self         struct{ ID string }
-	Peer         map[string]struct {
+	Self         struct {
+		ID           string
+		TailscaleIPs []string
+	}
+	Peer map[string]struct {
 		DNSName      string
 		TailscaleIPs []string
 	}
@@ -178,6 +197,16 @@ func (c *stockClient) status(ctx context.Context) (stockStatus, error) {
 		return st, err
 	}
 	return st, json.Unmarshal(out, &st)
+}
+
+// version is the stock client's `tailscale version` (its first line, for
+// example "1.106.4").
+func (c *stockClient) version(ctx context.Context) string {
+	out, err := exec.CommandContext(ctx, c.docker, "exec", c.name, "tailscale", "version").Output()
+	if err != nil {
+		return "unknown (" + err.Error() + ")"
+	}
+	return firstLine(strings.TrimSpace(string(out)))
 }
 
 // get fetches http://<magicDNS's IPv4>/ from the stock client and returns
@@ -223,10 +252,10 @@ func (c *stockClient) get(ctx context.Context, magicDNS string) []byte {
 			}
 		}
 	}
-	t.Fatalf("a stock Tailscale client (%s) got no answer from the workload %s (%s) in %v: %s\n"+
+	t.Fatalf("a stock Tailscale client (%s) got no answer from the tailworks node %s (%s) in %v: %s\n"+
 		"its `tailscale status` line for the node: %s\n"+
 		"`rx 0` there means WireGuard handshakes never complete. If tailscale.com in go.mod moved to another "+
-		"minor, move StockClientImages with it (Headscale v0.29.7 breaks across minors, #738); otherwise "+
+		"minor, move e2e/headscale/stock-client.txt with it (Headscale v0.29.7 breaks across minors, #738); otherwise "+
 		"the tailscale.com bump breaks stock clients",
 		c.image, magicDNS, ip, stockClientTimeout, last, line)
 	return nil

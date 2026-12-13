@@ -1,6 +1,9 @@
 package svcbind
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestFromWrangler(t *testing.T) {
 	bs, err := FromWrangler([]byte(`{"services":[{"binding":"AUTH","service":"auth"},{"binding":"ADMIN","service":"auth","entrypoint":"Admin"}]}`))
@@ -13,6 +16,7 @@ func TestFromWrangler(t *testing.T) {
 	for _, bad := range []string{
 		`{"services":[{"binding":"1x","service":"a"}]}`,
 		`{"services":[{"binding":"__TW_X","service":"a"}]}`,
+		`{"services":[{"binding":"` + strings.Repeat("A", 129) + `","service":"a"}]}`, // longer than the API's binding pattern (found by FuzzFromWrangler)
 		`{"services":[{"binding":"A","service":"a"},{"binding":"A","service":"b"}]}`,
 		`{"services":[{"binding":"A","service":"Not_A_Label"}]}`,
 		`{"services":[{"binding":"A","service":"a","entrypoint":"default"}]}`,

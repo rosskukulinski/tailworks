@@ -1,14 +1,10 @@
 package mgmt
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"path"
 	"sort"
 	"strings"
 	"time"
@@ -147,8 +143,6 @@ func ParseTwConfig(b []byte) (*TwConfig, error) {
 	return &c, nil
 }
 
-// BundleConfig extracts tailworks.jsonc from a (optionally gzipped) tar bundle,
-// preferring the shallowest one.
 // BundleStateful reports whether moving this workload between hosts can
 // split its Durable Object state (ADR-028 §3): true if any DO class, from
 // tailworks.jsonc tailnet.objects or wrangler.jsonc/.json durable_objects, is not
@@ -254,48 +248,6 @@ func BundleCrons(bundle []byte) ([]string, error) {
 	return nil, nil
 }
 
-// bundleFiles returns the shallowest copy of each named file (by base name)
-// in a tar or tar.gz bundle.
-func bundleFiles(bundle []byte, names ...string) (map[string][]byte, error) {
-	want := map[string]bool{}
-	for _, n := range names {
-		want[n] = true
-	}
-	var r io.Reader = bytes.NewReader(bundle)
-	if len(bundle) > 2 && bundle[0] == 0x1f && bundle[1] == 0x8b {
-		gz, err := gzip.NewReader(r)
-		if err != nil {
-			return nil, err
-		}
-		r = gz
-	}
-	tr := tar.NewReader(r)
-	out, depth := map[string][]byte{}, map[string]int{}
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return out, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("bundle: %w", err)
-		}
-		name := path.Clean(strings.TrimPrefix(h.Name, "./"))
-		base := path.Base(name)
-		if h.Typeflag != tar.TypeReg || !want[base] || strings.Contains(name, "node_modules/") {
-			continue
-		}
-		d := strings.Count(name, "/")
-		if old, ok := depth[base]; ok && old <= d {
-			continue
-		}
-		b, err := io.ReadAll(io.LimitReader(tr, 1<<20))
-		if err != nil {
-			return nil, err
-		}
-		out[base], depth[base] = b, d
-	}
-}
-
 // BundleContainers returns the container classes a bundle declares: the
 // wrangler.jsonc/.json "containers" array (Cloudflare's shape) with
 // tailworks.jsonc "containers" overriding by class (ADR-032). A bundle that
@@ -331,42 +283,17 @@ func BundleContainers(bundle []byte) ([]container.Class, error) {
 	return container.Parse(wb, tb)
 }
 
+// BundleConfig parses the bundle's root tailworks.jsonc (bundleFiles).
 func BundleConfig(bundle []byte) (*TwConfig, error) {
-	var r io.Reader = bytes.NewReader(bundle)
-	if len(bundle) > 2 && bundle[0] == 0x1f && bundle[1] == 0x8b {
-		gz, err := gzip.NewReader(r)
-		if err != nil {
-			return nil, err
-		}
-		r = gz
+	files, err := bundleFiles(bundle, "tailworks.jsonc")
+	if err != nil {
+		return nil, err
 	}
-	tr := tar.NewReader(r)
-	var best []byte
-	bestDepth := 1 << 30
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("bundle: %w", err)
-		}
-		name := path.Clean(strings.TrimPrefix(h.Name, "./"))
-		if h.Typeflag != tar.TypeReg || path.Base(name) != "tailworks.jsonc" {
-			continue
-		}
-		if d := strings.Count(name, "/"); d < bestDepth {
-			b, err := io.ReadAll(io.LimitReader(tr, 1<<20))
-			if err != nil {
-				return nil, err
-			}
-			best, bestDepth = b, d
-		}
-	}
-	if best == nil {
+	b, ok := files["tailworks.jsonc"]
+	if !ok {
 		return nil, errors.New("bundle has no tailworks.jsonc")
 	}
-	return ParseTwConfig(best)
+	return ParseTwConfig(b)
 }
 
 // ParseTTL accepts a Go duration string ("10m") or a number of seconds.

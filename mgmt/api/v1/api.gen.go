@@ -2234,9 +2234,12 @@ type Deployment struct {
 	DoReplication *DOReplication `json:"doReplication,omitempty"`
 
 	// Endpoint The workload entry node (`_workload` object).
-	Endpoint   Endpoint      `json:"endpoint"`
-	Epoch      int64         `json:"epoch"`
-	Error      *string       `json:"error,omitempty"`
+	Endpoint Endpoint `json:"endpoint"`
+	Epoch    int64    `json:"epoch"`
+	Error    *string  `json:"error,omitempty"`
+
+	// Fence The workload is stateful: it has Durable Objects (or Workflows) in a class not marked `"fence": "never"`, so its host stops serving it when no heartbeat to mgmt has succeeded for the host's fence window (30 s, `hostd.DefaultFenceAfter`; ADR-028 §3), and redeploys it when mgmt answers again. The same boolean goes to hosts in each `Assignment`. Stateless workloads and `"fence": "never"` classes are false and keep serving while mgmt is down. `tw upgrade` warns when a deployment that is not stopped, superseded or failed has it.
+	Fence      *bool         `json:"fence,omitempty"`
 	Host       string        `json:"host"`
 	MaxDepth   *int          `json:"maxDepth,omitempty"`
 	MaxLive    *int          `json:"maxLive,omitempty"`

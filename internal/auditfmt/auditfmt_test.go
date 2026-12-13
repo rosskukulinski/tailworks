@@ -23,6 +23,10 @@ func TestDescribe(t *testing.T) {
 		d    map[string]any
 		want string
 	}{
+		{"create", map[string]any{"namespace": "Room", "name": "r1", "tags": []any{"tag:room"}}, `Room/r1 tags ["tag:room"] for -`},
+		// A host record with the fields missing or mistyped still reads as
+		// text, never as "%!s(<nil>)" (found by FuzzDescribe).
+		{"create", map[string]any{"namespace": 1.0, "name": true}, "1/true tags null for -"},
 		{"kill", map[string]any{"pushed": true}, "by - · pushed"},
 		{"kill", map[string]any{"reason": "pool node idle", "requested": "o1"}, `by - "pool node idle"`},
 		{"kill", map[string]any{"requested": "o0"}, "by - (cascade from o0)"},

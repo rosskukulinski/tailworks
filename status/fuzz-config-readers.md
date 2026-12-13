@@ -91,6 +91,11 @@ not gated. `bundlePlacement` (unexported) is not covered.
 
 ## Tests
 
+Merged `origin/master` (62 commits, among them #1002 fuzz-infra and #1004
+fuzz-wire-formats) before opening the PR, no conflicts; every result below
+is from the merged tree. `scripts/fuzz.sh` (`FUZZ_LIST=1`) discovers the
+ten targets; `FuzzBundleTar` has a skip-list entry naming #1005 (and #1006).
+
 Seed runs (what `make test` runs; `go test -count=1 -run '^Fuzz'` on the
 seven packages, `./mgmt/` with `-run '^Fuzz'` only): all `ok`. The same with
 `TW_FUZZ_STRICT=1`: all `ok` except `mgmt` `FuzzBundleTar`, which fails on

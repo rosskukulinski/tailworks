@@ -23,6 +23,9 @@ tw dev                          # then open http://127.0.0.1:8787/
 tw deploy                       # then open http://<workload node>/ from your tailnet
 ```
 
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
+
 The page at `/` is the chat UI. It speaks the same WebSocket protocol as
 `useAgentChat` (`src/page.ts` lists the messages), so you can swap it for
 Cloudflare's React client (`useAgent` from `agents/react`, `useAgentChat`

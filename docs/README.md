@@ -58,7 +58,7 @@ GitHub.
   ([the Node.js tier](node-tier.md)), `python` ([Python Workers](python.md)),
   `ai-agent` (an AI SDK agent whose tools need the `mcp` template deployed
   as workload `mcp`; [its README](../js/packages/create-tailworks/templates/ai-agent/README.md)),
-  `chat-agent` (Cloudflare's `AIChatAgent` chat example, with a chat page)
+  `chat-agent` (Cloudflare's `AIChatAgent` chat example, with a chat page),
   `pi-agent` (Cloudflare's Pi harness example) and `triage-desk` (a support
   inbox in D1 where an LLM agent proposes and a person approves); they use
   an LLM gateway on your tailnet, such as Tailscale's [Aperture](https://tailscale.com/docs/aperture), when you point them at it.

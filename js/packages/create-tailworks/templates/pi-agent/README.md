@@ -14,12 +14,16 @@ caller's own assistant, keyed by their tailnet identity.
 ## Run it
 
 ```sh
-tw deploy                       # or `tw dev` for a local run with no tailnet
-curl 'http://<workload node>/?prompt=What+is+47+%C3%97+19%3F'
-curl 'http://<workload node>/?prompt=Count+the+words+in+%22the+quick+brown+fox%22'
-curl 'http://<workload node>/'                  # your transcript
-curl 'http://<workload node>/agents/demo?prompt=hi'   # a named assistant
+tw dev                          # http://127.0.0.1:8787, no tailnet needed
+curl 'http://127.0.0.1:8787/?prompt=What+is+47+%C3%97+19%3F'      # {…,"text":"893"}
+curl 'http://127.0.0.1:8787/?prompt=Count+the+words+in+%22the+quick+brown+fox%22'
+curl 'http://127.0.0.1:8787/'                  # your transcript
+curl 'http://127.0.0.1:8787/agents/demo?prompt=hi'   # a named assistant
+tw deploy                       # then the same requests to http://<workload node>/ from your tailnet
 ```
+
+`npm install` is only for `npm test` and type-checking; `tw dev` and
+`tw deploy` need nothing.
 
 ## The model: Aperture, or a mock
 

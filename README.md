@@ -208,6 +208,7 @@ and the tests behind each row: [docs/COMPAT.md](docs/COMPAT.md).
 | Area | Surface | Status | Note |
 |---|---|---|---|
 | Runtime | [`fetch` handler, outbound `fetch()`](docs/COMPAT.md#fetch) | ⚠️ | outbound reaches tailnet peers from the workload's (or object's) own node, and public internet hosts from the host's network (on by default; `tailnet.egress.internet: false` turns it off, [call an internet API](docs/recipes.md#call-an-internet-api)) |
+| Runtime | [Cache API](docs/COMPAT.md#cache-api) | ❌ | no cache service configured: `caches.default` calls throw |
 | Runtime | [WebSockets](docs/COMPAT.md#websockets) | ✅ | |
 | Runtime | [TCP sockets (`connect()`)](docs/COMPAT.md#connect) | ⚠️ | to tailnet peers and the internet with the object's identity; no `secureTransport` TLS; `ctx.tailnet.connect()` not in plain-DO objects |
 | Runtime | [WebAssembly](docs/COMPAT.md#wasm) | ✅ | |
@@ -235,8 +236,11 @@ and the tests behind each row: [docs/COMPAT.md](docs/COMPAT.md).
 | Bindings | [Hyperdrive](docs/COMPAT.md#hyperdrive) | ❌ | drivers connect directly with `connect()` |
 | Bindings | [Browser Rendering](docs/COMPAT.md#browser) | ❌ | |
 | Bindings | [Email](docs/COMPAT.md#email) | ❌ | |
+| Bindings | [Rate limiting (`ratelimits`)](docs/COMPAT.md#ratelimits) | ❌ | count per `getCaller()` identity in a Durable Object |
+| Bindings | [Dynamic Workers (`worker_loaders`)](docs/COMPAT.md#worker-loaders) | ❌ | platform-only |
 | Bindings | [Service bindings](docs/COMPAT.md#service-bindings) | ⚠️ | `fetch()` and RPC between a tenant's workloads, over the tailnet as the calling node |
 | Bindings | [Secrets](docs/COMPAT.md#secrets) | ⚠️ | `tw secret`; applied on the next deploy |
+| Bindings | [Secrets Store](docs/COMPAT.md#secrets-store) | ❌ | use `tw secret` |
 | Bindings | [Vars](docs/COMPAT.md#vars) | ✅ | |
 | Bindings | [Static assets](docs/COMPAT.md#assets) | ⚠️ | `_redirects`, `_headers` and assets-only work; within the 64 MiB bundle |
 | Bindings | [Cloudflare Pages projects](docs/COMPAT.md#pages) | ⚠️ | `functions/`, `_routes.json` and `_worker.js`; declare dashboard bindings in the config |

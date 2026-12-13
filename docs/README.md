@@ -109,8 +109,9 @@ design records (`design/`) don't; read them here on GitHub.
 
 ## Understand: how it works
 
-- Where tailworks fits next to celld, workerd on its own, OpenOrange, Rivet,
-  Cloudflare Mesh and tsnet, and when not to use it:
+- Where tailworks fits next to self-hosted workerd (which celld is being
+  merged into), OpenOrange, Rivet, Cloudflare Mesh and tsnet, and when not
+  to use it:
   [alternatives.md](alternatives.md)
 - Per-object egress: [egress-modes.md](egress-modes.md)
 - How a new Durable Object gets made: [create-admission.md](create-admission.md)

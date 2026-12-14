@@ -28,4 +28,16 @@ Kept from the release:
 
 ## Tests
 
-See the PR.
+- Release files compared with the pre-release tree (`fa7477a6^1`):
+  `VERSION`, `CHANGELOG.md`, `internal/catalog/releases/` and every
+  `package.json` the release bumped are identical.
+- A trial cut in a throwaway worktree of this branch:
+  `scripts/release-notes.sh v0.8.0 v0.9.0` previews the pending notes, and
+  `--finalize v0.8.0 v0.9.0` moves all 55 pending fragments and writes the
+  0.9.0 section. The worktree was then deleted.
+- `make changes-check`: ok (no upgrade-relevant paths).
+- `make lint`: exit 0.
+- `make test-docs`: exit 0.
+- `make test`: exit 0 (started at load 12.9); no orphaned workerd after it.
+- `make npm-cli-test`: ok.
+- `make templates-typecheck`: ok.

@@ -344,6 +344,8 @@ func (m *agent) ingressProxy() http.Handler {
 		},
 		MaxIdleConnsPerHost: 64,
 		IdleConnTimeout:     netd.UpstreamIdleTimeout, // below workerd's idle close (#309)
+		// netd/upstream_headers.go (#1115)
+		MaxResponseHeaderBytes: netd.UpstreamHeaderMax,
 	}
 	target := &url.URL{Scheme: "http", Host: "guest"}
 	return &httputil.ReverseProxy{

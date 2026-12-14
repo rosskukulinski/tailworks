@@ -1007,6 +1007,8 @@ func (m *ctrManager) servePort(w http.ResponseWriter, r *http.Request, k ctrKey,
 			return vm.DialPort(ctx, port)
 		},
 		DisableKeepAlives: true,
+		// netd/upstream_headers.go (#1115)
+		MaxResponseHeaderBytes: netd.UpstreamHeaderMax,
 	}
 	defer tr.CloseIdleConnections()
 	target := &url.URL{Scheme: "http", Host: "container"}
@@ -1033,6 +1035,10 @@ func (m *ctrManager) servePort(w http.ResponseWriter, r *http.Request, k ctrKey,
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
+				return
+			}
+			if netd.UpstreamHeadersOver(err) { // it answered, with headers over the cap (#1115)
+				writeAPIError(w, ctrError("upstream_unavailable", "the container's answer on port %d: %v", port, err))
 				return
 			}
 			writeAPIError(w, ctrError("not_listening", "the container is not listening on port %d: %v", port, err))

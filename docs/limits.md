@@ -75,6 +75,7 @@ See [Limits that don't exist](#limits-that-dont-exist) for duration, body and CP
 |---|---|---|---|
 | Request headers on an object's tailnet ingress | 1 MiB (Go's default) | no | `netd/registry.go:#object-ingress-server` |
 | Time to send request headers | 30 s | no | `netd/registry.go:#object-ingress-header-timeout` |
+| Response headers of an app's answer, the status line included: a Worker's or Durable Object's, a microVM's or a Node app's answer to its caller, a container's to `getTcpPort(port).fetch()` | 1 MiB; an answer over it is not passed on, the caller gets `upstream_unavailable` | no | `netd/upstream_headers.go:UpstreamHeaderMax` |
 | Caller lookup (WhoIs) per request | 5 s, then `no_identity` | no | `netd/ingress.go:#whois-timeout` |
 | Wait for a running instance during a redeploy | 15 s (the 10 s drain plus 5 s), then `upstream_unavailable` | no | `hostd/http.go:#redeploy-wait` |
 | Wait for an object's node (`identity_pending` after) | 30 s | no | `hostd/host.go:ReadyTimeout` |

@@ -245,7 +245,8 @@ func TestAdminRefused(t *testing.T) {
 // with longer headers is an error, whatever its status: from admin on
 // inst.direct, from the intercept client, and from a Node app's
 // inst.direct, a bounded copy of the transport its ingress keeps. The
-// ingress passes the app's answer on as it is.
+// ingress passes on longer headers, up to netd.UpstreamHeaderMax
+// (TestNodeIngressHeaderCap).
 func TestAdminHeaderCap(t *testing.T) {
 	t.Parallel()
 	var pad atomic.Int64 // the length of the answer's X-Pad header
@@ -282,23 +283,24 @@ func TestAdminHeaderCap(t *testing.T) {
 	}
 
 	// The Node app's inst.direct is a copy of its ingress's transport with
-	// the bound (boundHeaders). The ingress passes the app's answer on as
-	// it is, as netd's proxy to workerd does.
-	ingress := &http.Transport{DialContext: dialSock(sock, nil)}
+	// the bound (boundHeaders). The ingress passes the app's answer on, with
+	// headers up to netd.UpstreamHeaderMax, as netd's proxy to workerd does.
+	pad.Store(512 << 10)
+	ingress := nodeTransport(dialSock(sock, nil))
 	t.Cleanup(ingress.CloseIdleConnections)
 	direct := &http.Client{Timeout: 10 * time.Second, Transport: boundHeaders(ingress)}
 	t.Cleanup(direct.CloseIdleConnections)
 	if resp, err := direct.Get("http://app/health"); err == nil {
 		resp.Body.Close()
-		t.Errorf("Node app's inst.direct, headers of 1 MiB: %d, want an error", resp.StatusCode)
+		t.Errorf("Node app's inst.direct, headers of 512 KiB: %d, want an error", resp.StatusCode)
 	}
 	resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: ingress}).Get("http://app/")
 	if err != nil {
-		t.Fatalf("Node ingress, headers of 1 MiB: %v; want the answer passed on", err)
+		t.Fatalf("Node ingress, headers of 512 KiB: %v; want the answer passed on", err)
 	}
 	resp.Body.Close()
-	if n := len(resp.Header.Get("X-Pad")); n != 1<<20 {
-		t.Errorf("Node ingress: an X-Pad header of %d bytes, want %d", n, 1<<20)
+	if n := len(resp.Header.Get("X-Pad")); n != 512<<10 {
+		t.Errorf("Node ingress: an X-Pad header of %d bytes, want %d", n, 512<<10)
 	}
 }
 

@@ -307,7 +307,9 @@ container has no tailnet node and no address outside its own VM's stack,
 so only its parent object (through hostd, attested) gets in. A
 server must listen on `0.0.0.0` (as on Cloudflare). Not listening →
 Cloudflare's error string `the container is not listening`, which
-`@cloudflare/containers` relies on.
+`@cloudflare/containers` relies on. An answer whose headers are over
+1 MiB ([limits.md](limits.md#requests)) is not passed on: `fetch()`
+resolves to a 503 `upstream_unavailable` response instead.
 
 ## The sandbox egress proxy (ADR-032 D4)
 

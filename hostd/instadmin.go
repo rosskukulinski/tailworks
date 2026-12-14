@@ -51,8 +51,8 @@ func directClient(dial func(ctx context.Context, network, addr string) (net.Conn
 
 // boundHeaders is tr for inst.direct, reading at most runtimeHeaderMax of
 // an answer's headers. A copy: tr also carries a proxy's requests (the
-// Node app's ingress), whose answers go back to the caller as they are,
-// as netd's proxy to workerd passes them.
+// Node app's ingress), whose answers go back to the caller with headers of
+// up to netd.UpstreamHeaderMax, as netd's proxy to workerd passes them.
 func boundHeaders(tr *http.Transport) *http.Transport {
 	tr = tr.Clone()
 	tr.MaxResponseHeaderBytes = runtimeHeaderMax

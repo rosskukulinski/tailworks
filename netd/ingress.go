@@ -197,6 +197,8 @@ func UnixUpstream(path string) http.Handler {
 		},
 		MaxIdleConnsPerHost: 64,
 		IdleConnTimeout:     UpstreamIdleTimeout, // below workerd's idle close (#287)
+		// upstream_headers.go (#1115)
+		MaxResponseHeaderBytes: UpstreamHeaderMax,
 	}
 	target := &url.URL{Scheme: "http", Host: "workerd"}
 	return &httputil.ReverseProxy{

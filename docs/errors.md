@@ -245,6 +245,9 @@ Thrown in the Worker · SDK (`ctx.container`). **When:** a `ctx.container` call 
 ### hostd_unavailable
 503 · hostd, netd (SDK). **When:** the host agent could not be reached from the platform wrapper (hostapi socket down). **Fix:** `tw status`; the host is restarting or dead.
 
+### https_required
+412 · hostd. **When:** a deploy of an app with tailworks.jsonc `"public"` routes ([public-ingress.md](public-ingress.md#tailnet-policy)), exposed or not, and the tailnet issues no HTTPS certificates to the workload's node: HTTPS Certificates (or MagicDNS) is off for the tailnet, or the control server issues none. Headscale issues none, but on a Headscale-profile tenant mgmt refuses public routes first ([`profile_unsupported`](#profile_unsupported)). Funnel serves HTTPS only, so the routes could never be served. `tw deploy` shows it as the detail of `deploy_failed`; the deployment that was active keeps serving. **Fix:** turn on MagicDNS and HTTPS Certificates in the admin console (DNS page) and deploy again, or remove `"public"` from tailworks.jsonc.
+
 ### identity_conflict
 409 · mgmt. **When:** an object ID collided across identities (two workloads derived the same ID). **Fix:** rename one object or class; report it (IDs are HMAC-derived and this should not happen).
 

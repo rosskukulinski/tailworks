@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -235,6 +237,50 @@ func TestCheckTailnetCerts(t *testing.T) {
 		if e, ok := netd.AsError(err); err != nil && (!ok || e.Code != netd.CodeTailnetHTTPSUnavailable) {
 			t.Errorf("%s: %v, want %s", c.name, err, netd.CodeTailnetHTTPSUnavailable)
 		}
+	}
+}
+
+// CheckHTTPSCerts (hostd's check for public routes, #1119) asks the
+// certificate source about a ready node, with its MagicDNS name, and
+// opens nothing: the source's refusal comes back as it is
+// (tailnet_https_unavailable, 412). Without an injected source it is the
+// node's own status, and testcontrol reports a certificate domain and
+// MagicDNS for every node, so it passes there (hostd's public suite
+// relies on that).
+func TestCheckHTTPSCerts(t *testing.T) {
+	var refuse atomic.Bool
+	refuse.Store(true)
+	e := newHTTPSEnv(t, func(context.Context, *local.Client, string) (func(*tls.ClientHelloInfo) (*tls.Certificate, error), error) {
+		if refuse.Load() {
+			return nil, netd.ErrNoTailnetCerts("this tailnet issues no HTTPS certificates")
+		}
+		return func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return nil, errors.New("not used") }, nil
+	}, netd.ObjectOptions{})
+	ctx := context.Background()
+	err := e.reg.CheckHTTPSCerts(ctx, "h1")
+	if ne, ok := netd.AsError(err); !ok || ne.Code != netd.CodeTailnetHTTPSUnavailable || ne.Status() != http.StatusPreconditionFailed {
+		t.Fatalf("on a tailnet without certificates: %v; want %s (412)", err, netd.CodeTailnetHTTPSUnavailable)
+	}
+	refuse.Store(false)
+	if err := e.reg.CheckHTTPSCerts(ctx, "h1"); err != nil {
+		t.Fatalf("on a tailnet with certificates: %v", err)
+	}
+	e.mu.Lock()
+	asked := append([]string(nil), e.asked...)
+	e.mu.Unlock()
+	if want := strings.TrimSuffix(e.reg.Get("h1").Info().DNSName, "."); len(asked) != 2 || want == "" || asked[0] != want || asked[1] != want {
+		t.Errorf("the source was asked for %q; want the node's MagicDNS name %q (no trailing dot), once per check", asked, want)
+	}
+	if e.reg.Get("h1").TailnetHTTPS() {
+		t.Error("the check opened a :443 listener")
+	}
+	if err := e.reg.CheckHTTPSCerts(ctx, "nope"); !errors.Is(err, netd.ErrNotFound) {
+		t.Errorf("an unknown object: %v; want ErrNotFound", err)
+	}
+
+	d := newHTTPSEnv(t, nil, netd.ObjectOptions{})
+	if err := d.reg.CheckHTTPSCerts(ctx, "h1"); err != nil {
+		t.Errorf("netd's own check on testcontrol's netmap: %v; want nil (a certificate domain and MagicDNS)", err)
 	}
 }
 

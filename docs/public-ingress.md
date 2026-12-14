@@ -79,7 +79,9 @@ tw tenant set <tenant> --public-ingress allow   # or deny
 ```
 
 - **HTTPS:** your tailnet needs HTTPS certificates (admin console › DNS ›
-  HTTPS Certificates).
+  HTTPS Certificates; MagicDNS must be on too). Without them the deploy is
+  refused with [`https_required`](errors.md#https_required) before it
+  replaces the active deployment, which keeps serving.
 - **No new OAuth scopes:** `auth_keys` with tag `tag:tw` already lets tailworks
   mint `tag:tw-public` nodes.
 - **tailworks never adds `funnel` to any other tag.** mgmt's node

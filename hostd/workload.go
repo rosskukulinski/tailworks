@@ -273,6 +273,10 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 	w.mu.Lock()
 	w.wl = wl
 	w.mu.Unlock()
+	if err := h.checkPublicHTTPS(ctx, t, wl, a.Public); err != nil { // publichttps.go
+		w.fail(a.DeploymentID, err)
+		return
+	}
 	if err := h.applyTailnetHTTPS(ctx, t, w, wl, app); err != nil { // tailnethttps.go
 		w.fail(a.DeploymentID, err)
 		return

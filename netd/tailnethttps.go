@@ -82,6 +82,39 @@ func checkTailnetCerts(st *ipnstate.Status) error {
 	return nil
 }
 
+// CheckHTTPSCerts asks the certificate source (Config.HTTPSCert, by
+// default the node's status as checkTailnetCerts reads it) whether the
+// tailnet issues HTTPS certificates to ready node id. It opens no
+// listener and fetches no certificate. HTTPS certificates are a
+// tailnet-wide setting, so any node can answer for its tailnet: hostd asks
+// a workload's node before the workload's public node exists (ADR-029 D6
+// step 3, #1119). It returns nil, or the source's refusal: a *Error with
+// CodeTailnetHTTPSUnavailable when the tailnet issues none.
+func (r *Registry) CheckHTTPSCerts(ctx context.Context, id string) error {
+	o := r.Get(id)
+	if o == nil {
+		return ErrNotFound
+	}
+	o.mu.Lock()
+	lc, dnsName, st := o.lc, o.dnsName, o.state
+	o.mu.Unlock()
+	switch st {
+	case StateReady:
+	case StatePending:
+		return newErr(CodeIdentityPending, "object "+id+" is not ready yet")
+	default:
+		return newErr(CodeKilled, "object "+id+" is "+string(st))
+	}
+	certs := r.cfg.HTTPSCert
+	if certs == nil {
+		certs = tailnetCerts
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, err := certs(cctx, lc, trimDot(dnsName))
+	return err
+}
+
 // httpsState is an object's tailnet HTTPS listener.
 type httpsState struct {
 	mu   sync.Mutex

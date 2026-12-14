@@ -18,6 +18,7 @@
 package coldid
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -354,6 +355,7 @@ func runColdIdentity(t *testing.T, e env) []sample {
 	}
 	var dep mgmt.DeployResponse
 	if _, err := call(ctx, "POST", "/v1/deployments", map[string]any{"tenantID": tn.TenantID, "workload": e.prefix,
+		"bundle":     minimalBundle(),
 		"namespaces": []mgmt.ClassConfig{{Class: e.prefix, Tags: e.tags}}}, &dep); err != nil {
 		t.Fatal(err)
 	}
@@ -875,4 +877,17 @@ var stagesPrejoined = []stage{
 	{"control: create → in the caller's netmap under the new name", func(sample) float64 { return 0 }, func(s sample) float64 { return s.PeerSeen }, true},
 	{"**total: create → own node ready**", func(sample) float64 { return 0 }, func(s sample) float64 { return s.Ready }, true},
 	{"**total: create → first 200 on the own node**", func(sample) float64 { return 0 }, func(s sample) float64 { return s.FirstOK }, true},
+}
+
+// minimalBundle is the smallest bundle /v1/deployments accepts (the spec
+// requires one): a tar with an empty module and no tailworks.jsonc, as
+// mgmt's noConfigBundle. json.Marshal sends the []byte as base64.
+func minimalBundle() []byte {
+	const body = "export default {}"
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	tw.WriteHeader(&tar.Header{Name: "dist/index.js", Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+	tw.Write([]byte(body))
+	tw.Close()
+	return buf.Bytes()
 }

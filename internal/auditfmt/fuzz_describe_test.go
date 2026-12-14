@@ -33,6 +33,28 @@ var kinds = []string{
 	"tenant_note", "upgrade_step", "zzz_unknown",
 }
 
+// contains reports whether any string in v (keys and values, recursively)
+// contains sub.
+func contains(v any, sub string) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.Contains(x, sub)
+	case map[string]any:
+		for k, e := range x {
+			if contains(k, sub) || contains(e, sub) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if contains(e, sub) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // clean reports whether every string in v (keys and values, recursively)
 // is one termsafe would print unchanged.
 func clean(v any) bool {
@@ -77,6 +99,9 @@ func FuzzDescribe(f *testing.F) {
 			return
 		}
 		name := func(id any) string { return "n:" + fmt.Sprint(id) }
+		// "%!" in the output is a Go format error only when no input
+		// carried it: Describe prints a code or detail of "%!" verbatim.
+		pctIn := contains([]any{kind, objectID, actingFor, code}, "%!") || contains(d, "%!")
 		cleanIn := clean(kind) && clean(objectID) && clean(actingFor) && clean(code) && clean(d)
 		bound := 8*(len(detail)+len(kind)+len(objectID)+len(actingFor)+len(code)) + 512
 		for _, k := range append([]string{kind}, kinds...) {
@@ -84,7 +109,7 @@ func FuzzDescribe(f *testing.F) {
 			if again := auditfmt.Describe(k, objectID, actingFor, code, d, name); again != out {
 				t.Fatalf("Describe(%q) is not deterministic: %q then %q", k, out, again)
 			}
-			if strings.Contains(out, "%!") {
+			if !pctIn && strings.Contains(out, "%!") {
 				t.Fatalf("Describe(%q, %s) = %q: a Go format error in an audit row", k, detail, out)
 			}
 			if len(out) > bound {

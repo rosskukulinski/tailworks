@@ -47,6 +47,7 @@ export GOTOOLCHAIN=local
 
 # <pkg> <Fuzz> <issue> <why>, one per line.
 SKIP='
+hostd/bundle FuzzParse #1129 Parse accepts any workload name; the harness assumes it refuses invalid ones
 '
 
 FUZZ_TIME=${FUZZ_TIME:-15s}

@@ -103,6 +103,7 @@ const (
 	AuditKindPolicyRemove          AuditKind = "policy_remove"
 	AuditKindPreflight             AuditKind = "preflight"
 	AuditKindPrincipal             AuditKind = "principal"
+	AuditKindPromote               AuditKind = "promote"
 	AuditKindPublicNameClaim       AuditKind = "public_name_claim"
 	AuditKindPublicNameRelease     AuditKind = "public_name_release"
 	AuditKindPublicObjectCreated   AuditKind = "public_object_created"
@@ -243,6 +244,8 @@ func (e AuditKind) Valid() bool {
 	case AuditKindPreflight:
 		return true
 	case AuditKindPrincipal:
+		return true
+	case AuditKindPromote:
 		return true
 	case AuditKindPublicNameClaim:
 		return true
@@ -1271,6 +1274,7 @@ type AuditIngestTSClamp string
 // `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
 // `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`),
 // `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
+// `promote` (a deploy of a preview's bundle to the workload, ADR-048),
 // `create`,
 // `mint`,
 // `remint`,
@@ -1401,6 +1405,7 @@ type AuditRecord struct {
 	// `workload_forget` (a stopped workload's deployments and dead objects deleted and its hosts' DO storage purge queued, `tw undeploy --forget`),
 	// `workload_storage_purge` (a stopped workload's DO storage purge queued on its hosts, `tw undeploy --purge-storage`),
 	// `rollback` (a deploy of an earlier deployment's stored bundle, ADR-046),
+	// `promote` (a deploy of a preview's bundle to the workload, ADR-048),
 	// `create`,
 	// `mint`,
 	// `remint`,

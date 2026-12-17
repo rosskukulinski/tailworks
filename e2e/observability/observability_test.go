@@ -398,7 +398,7 @@ func TestObservabilityHermetic(t *testing.T) {
 	}
 	t.Logf("RECORD %s", strings.TrimSpace(req.Text()))
 	t.Logf("RECORD %s", strings.TrimSpace(inv.Text()))
-	if recs := logs("&errors=1"); len(recs) != 0 {
+	if recs := logs("&errors=true"); len(recs) != 0 {
 		t.Fatalf("errors filter: %+v", recs)
 	}
 

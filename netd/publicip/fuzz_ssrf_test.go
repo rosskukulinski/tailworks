@@ -145,7 +145,9 @@ func FuzzAllowlistEntry(f *testing.F) {
 			if !l.AllowsPort(probe, p) || !l.NamesPort(probe, p) {
 				t.Fatalf("entry %q (host %q port %d): AllowsPort(%q,%d)=%v NamesPort=%v", entry, host, p, probe, p, l.AllowsPort(probe, p), l.NamesPort(probe, p))
 			}
-			if p != port && (l.AllowsPort(probe, port) || l.NamesPort(probe, port)) {
+			// port 0 asks about any port (match), which an entry with a
+			// port allows; only a different real port must be refused.
+			if port != 0 && p != port && (l.AllowsPort(probe, port) || l.NamesPort(probe, port)) {
 				t.Fatalf("entry %q names port %d but allows port %d", entry, p, port)
 			}
 			return

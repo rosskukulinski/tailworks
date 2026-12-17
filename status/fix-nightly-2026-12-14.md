@@ -23,7 +23,7 @@ Crash inputs from 12-13 to 12-16 for those two targets are committed as seeds. T
 ## Tests
 
 - `make lint`: pass
-- `make test`: pass
+- `make test`: pass on 12-14. On 12-16, one failure unrelated to this branch: `hostd` TestPublicHTTPSRequired (connection refused after ready, filed as #1131). `go test ./hostd/` then passed, and the test alone passed 3 of 3.
 - `make e2e-coldid`: pass
 - `make e2e-observability`: pass
 - `make e2e-dataplane-deploys` (deploys-mixed, seed of the day): pass, V1-V6 all ✓

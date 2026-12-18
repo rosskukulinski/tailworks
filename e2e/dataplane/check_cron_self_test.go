@@ -62,7 +62,37 @@ func TestCronCheckers(t *testing.T) {
 				{Kind: "clock-back", Host: "", Start: min(5).Add(40 * time.Second), End: min(7), Detail: "clock -1m12s for 1m20s"}}
 			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(5).UnixMilli(), Epoch: 2, Node: "h2-cron", At: min(6).Add(12 * time.Second)})
 		}},
-		{"rerun after a move before the old host could report the run", "", func(ch *cronHist) {
+		{"rerun after a planned move within a heartbeat of the run (#1130, fixed)", "C1", func(ch *cronHist) {
+			// The nightly of 2026-12-15 (seed 20261215, alarms): h1 ran
+			// minute 5 at +70 ms; a move to h2 landed 2 s later, before
+			// h1's next heartbeat; h2 ran minute 5 again at +2.35 s. The
+			// move hands the minute over, so this fails.
+			cronMoveToH2(ch, min(5).Add(2*time.Second), min(6))
+			ch.h.faults = []faultEv{{Kind: "move", Host: "h1", Start: min(5).Add(-4 * time.Second), End: min(5).Add(2 * time.Second)}}
+			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(5).UnixMilli(), Epoch: 2, Node: "h2-cron", At: min(5).Add(2350 * time.Millisecond)})
+		}},
+		{"rerun after a planned move within a heartbeat, then a clock step", "C1", func(ch *cronHist) {
+			cronMoveToH2(ch, min(5).Add(3*time.Second), min(6))
+			ch.h.faults = []faultEv{
+				{Kind: "move", Host: "h1", Start: min(5).Add(time.Second), End: min(5).Add(3 * time.Second)},
+				{Kind: "clock-back", Host: "", Start: min(5).Add(40 * time.Second), End: min(7), Detail: "clock -1m12s for 1m20s"}}
+			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(5).UnixMilli(), Epoch: 2, Node: "h2-cron", At: min(6).Add(12 * time.Second)})
+		}},
+		{"rerun after an unplanned takeover within a heartbeat, no clock step", "", func(ch *cronHist) {
+			// h1 was cut off from mgmt 1 s after running minute 5; the
+			// takeover gave h2 the workload with no handover, and h2 (its
+			// clock a few seconds behind) ran minute 5 too. At least once
+			// (C-F4).
+			cronMoveToH2(ch, min(5).Add(2*time.Second), min(6))
+			ch.h.faults = []faultEv{{Kind: "cut-takeover", Host: "h1", Start: min(5).Add(time.Second), End: min(5).Add(50 * time.Second)}}
+			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(5).UnixMilli(), Epoch: 2, Node: "h2-cron", At: min(5).Add(3500 * time.Millisecond)})
+		}},
+		{"rerun after an unplanned takeover long after the run", "C1", func(ch *cronHist) {
+			cronMoveToH2(ch, min(5).Add(40*time.Second), min(6))
+			ch.h.faults = []faultEv{{Kind: "kill-host", Host: "h1", Start: min(5).Add(20 * time.Second), End: min(5).Add(40 * time.Second)}}
+			ch.runs = append(ch.runs, cronEv{WL: cronSL, Cron: "* * * * *", Run: "again", Phase: "start", St: min(5).UnixMilli(), Epoch: 2, Node: "h2-cron", At: min(5).Add(42 * time.Second)})
+		}},
+		{"rerun after an unplanned takeover before the old host could report the run, then a clock step", "", func(ch *cronHist) {
 			// h1 was killed 1 s after running minute 5, before its next
 			// heartbeat; mgmt took the workload over to h2 and never heard
 			// of minute 5.

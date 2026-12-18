@@ -249,7 +249,7 @@ func checkC1(ch *cronHist, runs []*cronRunInfo) result {
 		dups++
 		r.fail("%s", msg)
 	}
-	r.Summary = fmt.Sprintf("%d runs of %d (trigger, minute) pairs, %d run more than once, %d known (a move before the first host reported the run, then a clock step)",
+	r.Summary = fmt.Sprintf("%d runs of %d (trigger, minute) pairs, %d run more than once, %d known (an unplanned takeover before the first host reported the run)",
 		len(runs), len(by), dups, known)
 	return r
 }
@@ -260,10 +260,14 @@ const cronReportGrace = 5 * time.Second
 
 // knownRerun explains a rerun of one minute that is not a bug, or "". mgmt
 // hands the last minute the old host reported to the host a workload moves
-// to (#600), so a rerun across hosts under a clock step fails, unless the
-// first host never got to report the run: a fault on it (a kill, a stop, a
-// cut, a move) began within cronReportGrace of the run, before its next
-// heartbeat. A rerun on one host after a restart was #594, fixed: it fails.
+// to (#600), and a planned move (move, reschedule, redeploy) takes it from
+// the old host first, so it never needs a heartbeat (#1130): a rerun across
+// a planned move fails. An unplanned takeover has no handover, so a rerun
+// across hosts is at least once, documented, when the first host never got
+// to report the run: a fault on it (a kill, a stop, a cut) began within
+// cronReportGrace of the run, before its next heartbeat, with or without a
+// clock step. A rerun on one host after a restart was #594, fixed: it
+// fails.
 func knownRerun(faults []faultEv, xs []*cronRunInfo) string {
 	first := xs[0]
 	oneHost := true
@@ -279,23 +283,27 @@ func knownRerun(faults []faultEv, xs []*cronRunInfo) string {
 			last = x.First
 		}
 	}
-	stepped, unreported := false, false
+	if oneHost {
+		return ""
+	}
 	for _, f := range faults {
-		if f.End.Before(first.First) || f.Start.After(last) {
-			continue
-		}
-		if strings.HasPrefix(f.Kind, "clock-") {
-			stepped = true
+		if f.End.Before(first.First) || f.Start.After(last) || strings.HasPrefix(f.Kind, "clock-") || cronPlanned[f.Kind] {
 			continue
 		}
 		if (f.Host == first.Host || f.Host == "") && !f.Start.After(first.First.Add(cronReportGrace)) {
-			unreported = true
+			return "unreported: an unplanned takeover of the first host within a heartbeat of the run (at least once, C-F4)"
 		}
 	}
-	if stepped && !oneHost && unreported {
-		return "unreported: the first host had no heartbeat to report the run before the workload moved"
-	}
 	return ""
+}
+
+// cronPlanned are the faults that move or redeploy a workload on purpose:
+// mgmt takes the old host's last cron minute before it moves the lease
+// (mgmt/cronhandover.go, #1130), so they never excuse a rerun.
+var cronPlanned = map[string]bool{
+	"move":       true,
+	"redeploy":   true,
+	"reschedule": true,
 }
 
 // checkC2 — no two runs of one trigger overlap: no run reports anything

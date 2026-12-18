@@ -69,6 +69,12 @@ type workload struct {
 	cronLast         time.Time       // the last minute whose cron triggers were evaluated (UTC)
 	cronRunning      map[string]bool // cron expressions with a run in progress
 
+	// cronHoldEpoch/cronHoldUntil: mgmt is moving the workload off this
+	// host and took its cron minute; its triggers stay off here
+	// (cronhandover.go, #1130).
+	cronHoldEpoch int64
+	cronHoldUntil time.Time
+
 	// entryHostname: the latest assignment's WorkloadHostname (entryname.go).
 	entryHostname string
 

@@ -15,7 +15,9 @@ import (
 // (DeploymentReport.cronLast), mgmt keeps the latest per (tenant, workload)
 // in workload_cron_last, and the workload's assignment hands it to the
 // host it moves to (Assignment.cronLast), which starts from it. That holds
-// "once per minute" across a move up to the old host's last heartbeat (3 s).
+// "once per minute" across a move up to the old host's last heartbeat (3 s);
+// a planned move also takes the minute from the old host itself
+// (cronhandover.go, #1130).
 
 // cronLastAheadMax bounds how far ahead of mgmt's clock a reported minute
 // may be. A host whose clock is that fast would hold every later host's

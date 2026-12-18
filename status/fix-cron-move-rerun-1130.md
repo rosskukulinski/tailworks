@@ -54,7 +54,7 @@ Issue #1130 (maintainer decision: options 1 and 3). Ledger:
 | `TW_DP_SEED=31 make e2e-dataplane-cron` | pass, cron and alarms (1 move) |
 | `make e2e-placement` | pass |
 | `make e2e-multimgmt` (local OrbStack) | pass, 41 subtests |
-| `make test` (before merging master) | 3 runs, each with one different unrelated timing failure under load: `mgmt:TestContainerPlacement` (host not live in 10 s), `hostd:TestRealMgmtStores/Queues/SlowHeartbeatReleasesBatch`, `hostd:TestPublicHTTPSRequired` (passes `-race -count=3` alone) |
+| `make test` (before merging master) | 2 runs failed on unrelated timing under load: on mbp `mgmt:TestContainerPlacement` (host not live in 10 s) and `hostd:TestRealMgmtStores/Queues/SlowHeartbeatReleasesBatch`; locally `hostd:TestPublicHTTPSRequired` (passes `-race -count=3` alone) |
 | `make lint test` after merging origin/master (393abbe7) | pass |
 
 Not run: `make test-pg` (no store or migration change; `recordCronLast`

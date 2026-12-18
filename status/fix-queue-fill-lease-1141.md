@@ -1,4 +1,4 @@
-Last update: 2026-12-17. Queues: extend a batch's leases from the first claim (#1141).
+Last update: 2026-12-17. Queues: extend a batch's leases from the first claim (#1141). Done; PR open.
 
 # fix-queue-fill-lease-1141
 
@@ -40,8 +40,17 @@ in one batch, attempts +1 (seen as the `RetryWithDelay` flake in #1141).
   - Fails without the fix (keeper started only after the fill, i.e. the old
     timing): `batch = [m1(attempt 1) m1(attempt 2)], want just m1(attempt 1)`.
   - Passes with it.
-- Lima `twd-dev` (8 vCPU, 16 × `yes > /dev/null`), branch copied with
-  `git archive`: see the PR's Tests section for results of
-  `hostd.test -test.run '^TestQueues$|^TestClaimBatchFillKeepsLeases$' -test.count=20`
-  and `hostd.test -test.run '^TestRealMgmtStores$/^Queues$' -test.count=20`.
-- `make lint test`, `make e2e-queues` on the Mac: see the PR.
+- Lima `twd-dev` (8 vCPU, load average ~16.7 from 16 × `yes > /dev/null`),
+  branch copied with `git archive`, `npm ci`, `go test -c ./hostd/`:
+  - `hostd.test -test.run '^TestQueues$|^TestClaimBatchFillKeepsLeases$' -test.count=20`: PASS.
+  - `hostd.test -test.run '^TestRealMgmtStores$/^Queues$' -test.count=20 -test.v`:
+    PASS, 20/20 `TestRealMgmtStores/Queues/RetryWithDelay` (4.0-5.5 s each),
+    no skips or failures in the whole Queues suite.
+- Mac (no artificial load):
+  - `make lint test`: lint ok. First test run failed `TestPanicGuardRoster`
+    (the guarded goroutine moved from `runBatch` to `keepLeases`; roster
+    updated). Second run failed only `TestPublicHTTPSRequired` (unrelated
+    flake, filed #1143; passes 5/5 alone with `-race`). `make test` again:
+    pass.
+  - `make e2e-queues`: pass (`TestQueuesMultiHost` 22.5 s).
+  - `make changes-check`: ok.

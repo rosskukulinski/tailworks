@@ -106,6 +106,16 @@ func TestPlacementTierStickyHolder(t *testing.T) {
 	}
 }
 
+// tierTestMgmt is a bare Mgmt (no API, no fake Tailscale) with one tenant,
+// for tests that call RegisterHost and Deploy directly. Its hosts register
+// once and never heartbeat, and placement wants a host seen within
+// HostLeaseTTL (10 s) on the store clock (#1136). Two things keep them live:
+//
+//   - keepStoreHostsLive, as in newTestEnv: a runner stalled for longer
+//     than that between a test's RegisterHost and its Deploy;
+//   - monoClock as the store clock: a runner that slept (a laptop) or had
+//     its wall clock stepped. The wall clock jumps, and the stall can be
+//     shorter than HostLeaseTTL by the test's own (monotonic) measure.
 func tierTestMgmt(t *testing.T) (*Mgmt, Tenant) {
 	t.Helper()
 	ctx := context.Background()
@@ -115,6 +125,8 @@ func tierTestMgmt(t *testing.T) (*Mgmt, Tenant) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	st.SetClock(newMonoClock())
+	keepStoreHostsLive(t, st) // hostlive_test.go
 	cust, _ := OpenFileCustody(filepath.Join(dir, "c"))
 	m, err := New(Config{Store: st, Custody: cust, Broker: &Broker{}, IDSecret: []byte("0123456789abcdef"), ReapInterval: time.Hour})
 	if err != nil {
@@ -128,4 +140,15 @@ func tierTestMgmt(t *testing.T) (*Mgmt, Tenant) {
 		t.Fatal(err)
 	}
 	return m, tn
+}
+
+// monoClock is the wall time when it was made, advanced by the monotonic
+// clock since: it moves at the real rate but never jumps when the machine
+// sleeps or its wall clock is stepped (tierTestMgmt).
+type monoClock struct{ start time.Time }
+
+func newMonoClock() monoClock { return monoClock{time.Now()} }
+
+func (c monoClock) Now() time.Time {
+	return c.start.Round(0).Add(time.Since(c.start))
 }

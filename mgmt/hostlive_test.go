@@ -20,7 +20,7 @@ import (
 // store clock past HostLeaseTTL (SetClock) still sees its hosts go stale,
 // and one that heartbeats at a later store time keeps that time.
 //
-// newTestEnvWith and newRegEnv call it, so a test using them gets it. The
+// newTestEnvWith, newRegEnv and tierTestMgmt call it, so a test using them gets it. The
 // returned func stops it early, for a test that compares host rows
 // (testEnv.stopHostsLive).
 func keepStoreHostsLive(t testing.TB, st *SQLStore) (stop func()) {

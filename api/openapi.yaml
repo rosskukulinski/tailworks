@@ -4670,14 +4670,14 @@ components:
       name: workload
       in: path
       required: true
-      description: Workload name (a DNS label).
-      schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+      description: "Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule)."
+      schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,40}$" }
     publicName:
       name: name
       in: path
       required: true
-      description: A public name (the workload name of a public workload; a DNS label).
-      schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+      description: A public name (the workload name of a public workload, so the workload rule).
+      schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,40}$" }
     secretName:
       name: name
       in: path
@@ -4711,7 +4711,7 @@ components:
       name: workload
       in: query
       description: "Hosts: the workload the call acts for (its producer binding or consumer). Admins leave it out."
-      schema: { type: string, pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" }
+      schema: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,40}$" }
     queueEpoch:
       name: epoch
       in: query
@@ -4746,7 +4746,7 @@ components:
       in: path
       required: true
       description: "Volume ID `<tenantID>:<workload>` (one volume per workload; `:` is a legal path character)."
-      schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:[a-z0-9][a-z0-9-]{0,62}$" }
+      schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:[a-z0-9][a-z0-9-]{0,40}$" }
       example: "tn_tail7906d5:agent"
     repositoryName:
       name: name
@@ -6399,7 +6399,10 @@ components:
       required: [tenantID, workload, bundle]
       properties:
         tenantID: { type: string }
-        workload: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+        workload:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,40}$"
+          description: "Lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule)."
         bundle: { type: string, contentEncoding: base64, description: "Plain tar (never gzipped: a gzipped upload is `400 bad_bundle`) of the built worker + `tailworks.jsonc` + `wrangler.jsonc`." }
         host: { type: string, description: Pin a host. }
         forceTakeover:

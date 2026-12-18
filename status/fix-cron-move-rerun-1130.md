@@ -52,3 +52,20 @@ Issue #1130 (maintainer decision: options 1 and 3). Ledger:
 | `TW_DP_SEED=20261215 make e2e-dataplane-cron` (after) | pass, cron and alarms; alarms had 3 moves, C1 0 reruns |
 | `TW_DP_SEED=20261217 make e2e-dataplane-cron` | pass, cron (2 moves) and alarms (1 move) |
 | `TW_DP_SEED=31 make e2e-dataplane-cron` | pass, cron and alarms (1 move) |
+| `make e2e-placement` | pass |
+| `make e2e-multimgmt` (local OrbStack) | pass, 41 subtests |
+| `make test` (before merging master) | 3 runs, each with one different unrelated timing failure under load: `mgmt:TestContainerPlacement` (host not live in 10 s), `hostd:TestRealMgmtStores/Queues/SlowHeartbeatReleasesBatch`, `hostd:TestPublicHTTPSRequired` (passes `-race -count=3` alone) |
+| `make lint test` after merging origin/master (393abbe7) | pass |
+
+Not run: `make test-pg` (no store or migration change; `recordCronLast`
+reuses `AdvanceCronLast`).
+
+## Residual risk
+
+- A planned move whose old host doesn't answer within 2 s (or runs an
+  older hostd) falls back to the heartbeat's minute: the old gap.
+- A move that fails after the handover and whose release push is lost
+  holds the old host's triggers for up to 30 s; a minute boundary in that
+  window is skipped (no catch-up).
+- Unplanned takeovers stay at least once within a heartbeat of a run
+  (documented; C1 notes them).

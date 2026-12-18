@@ -585,7 +585,7 @@ func (m *Mgmt) PreflightBundle(ctx context.Context, r DeployRequest) (PreflightR
 	if err != nil {
 		return res, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID)
 	}
-	if err := workloadNameErr(r.Workload); err != nil { // workloadname.go (#1129)
+	if err := workloadNameErr(r.Workload); err != nil { // workload_rule.go (#1129)
 		return res, err
 	}
 	classes := slices.Clone(r.Namespaces)

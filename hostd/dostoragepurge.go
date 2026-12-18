@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/hostd/bundle"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
 )
 
@@ -123,7 +124,7 @@ func (h *Host) purgeWorkloadDOStorage(tenantID, name string) error {
 
 // doStorageSafeName reports whether tenantID and name are safe path elements.
 func doStorageSafeName(tenantID, name string) bool {
-	return tenantIDRE.MatchString(tenantID) && !strings.Contains(tenantID, "..") && logWorkloadRe.MatchString(name)
+	return tenantIDRE.MatchString(tenantID) && !strings.Contains(tenantID, "..") && bundle.ValidWorkload(name)
 }
 
 // errDOStorageInUse: the workload is assigned to or running on this host.

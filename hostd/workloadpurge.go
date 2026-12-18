@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/hostd/bundle"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
 )
 
@@ -41,7 +42,7 @@ func (h *Host) purgeWorkloads(ps []mgmtapi.WorkloadPurge) {
 
 // purgeWorkload removes everything of the forgotten workload on this host.
 func (h *Host) purgeWorkload(tenantID, name string) error {
-	if !tenantIDRE.MatchString(tenantID) || strings.Contains(tenantID, "..") || !logWorkloadRe.MatchString(name) {
+	if !tenantIDRE.MatchString(tenantID) || strings.Contains(tenantID, "..") || !bundle.ValidWorkload(name) {
 		h.log.Error("refusing to purge a workload whose tenant ID or name is not a safe path element", "tenant", tenantID, "workload", name)
 		return errors.New("unsafe tenant ID or workload name")
 	}

@@ -117,7 +117,7 @@ func (m *Mgmt) deployPreview(ctx context.Context, r DeployRequest) (bool, Deploy
 	if _, err := m.store.GetTenant(ctx, r.TenantID); err != nil {
 		return true, none, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID))
 	}
-	if err := workloadNameErr(r.Workload); err != nil { // workloadname.go (#1129)
+	if err := workloadNameErr(r.Workload); err != nil { // workload_rule.go (#1129)
 		return true, none, err
 	}
 	alias := r.PreviewAlias

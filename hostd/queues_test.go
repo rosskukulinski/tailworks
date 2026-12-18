@@ -241,15 +241,38 @@ func testQueues(t *testing.T, backend string) {
 		// hands the batch back uncounted, so the message comes again as
 		// attempt 1. (#387: it was retried as attempt 2, and a wait for
 		// attempt 1 never ended.)
+		//
+		// The stall starts once queue() is in the slow run (GET
+		// /slow-started), not after a fixed sleep: a loaded runner could
+		// claim the message late, and a stall that began before the claim
+		// cancelled a pull rather than the run, or none at all (#1137). The
+		// poll's deadline is only a failure bound; the run's 12 s leave the
+		// stall 7 s past its 5 s FenceAfter.
 		call("/send", "k", "sh1", "do", "slow-once") // its first run takes 12 s
-		time.Sleep(1500 * time.Millisecond)          // past max_batch_timeout: queue() is running
-		e.Hooks.DelayHeartbeat(7 * time.Second)      // stale 5 s in, fresh again at 7 s
-		wait("sh1", 1)
+		var started int64                            // when the slow run started, by workerd's clock (ms)
+		deadline := time.Now().Add(deliveryWait)
+		for {
+			if at, ok := call("/slow-started", "k", "sh1")["at"].(float64); ok {
+				started = int64(at)
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("queue() did not start sh1's slow run within %v; log: %+v", deliveryWait, recs())
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		e.Hooks.DelayHeartbeat(7 * time.Second) // stale 5 s in, fresh again at 7 s
+		got := wait("sh1", 1)
 		time.Sleep(time.Second)
+		redelivered := false
 		for _, r := range recs() {
 			if r.K == "sh1" && r.Attempts != 1 {
 				t.Fatalf("a delivery hostd cancelled counted as an attempt: %+v", r)
 			}
+			redelivered = redelivered || (r.K == "sh1" && r.At > started)
+		}
+		if !redelivered {
+			t.Fatalf("sh1 was not cancelled and redelivered: the slow run started at %d and finished as %+v", started, got)
 		}
 	})
 

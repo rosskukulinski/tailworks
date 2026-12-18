@@ -8,7 +8,8 @@
 //   throw-once     throw on attempt 1 (the whole batch is retried)
 //   hang-once      hang on attempt 1 (the test kills workerd)
 //   slow-once      take 12 s the first time it arrives (the test stalls
-//                  hostd's heartbeat); a redelivery, still attempt 1, is quick
+//                  hostd's heartbeat once GET /slow-started says it began);
+//                  a redelivery, still attempt 1, is quick
 //   ack-explicit   msg.ack(), then throw (the ack holds)
 import { DurableObject } from "cloudflare:workers";
 
@@ -37,6 +38,9 @@ export class Box extends DurableObject {
 
 // The slow-once messages this isolate has started (by message id).
 const slowSeen = new Set();
+// When each slow-once message's slow run started (Date.now(), by k), for
+// GET /slow-started: the test stalls the heartbeat only once it has.
+const slowStarted = new Map();
 
 function describe(body) {
   if (typeof body === "string") return "text:" + body;
@@ -82,6 +86,8 @@ export default {
           const m = await env.JOBS.metrics();
           return Response.json({ backlogCount: m.backlogCount, backlogBytes: m.backlogBytes, oldest: m.oldestMessageTimestamp instanceof Date });
         }
+        case "/slow-started":
+          return Response.json({ at: slowStarted.get(q.get("k")) ?? null });
         case "/log":
           return Response.json({ recs: await env.LOG.getByName("log").list() });
         case "/do/send":
@@ -128,6 +134,7 @@ export default {
           // over and over (#392).
           if (!slowSeen.has(m.id)) {
             slowSeen.add(m.id);
+            slowStarted.set(b.k, rec.at);
             slow = true;
           }
           break;

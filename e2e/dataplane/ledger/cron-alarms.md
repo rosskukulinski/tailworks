@@ -70,3 +70,7 @@ clocks *differ*.
 | Linux arm64 (Lima), cron 34 | cron 34 | pass. `clock-back` −1m49s with a hostd restart |
 | 20261125T080709Z-cron-31 (#605 merged in locally) | cron 31, `clock-back,clock-forward`, 5m | pass, **0 reruns** (4 without the fix): #594 fixed |
 | 20261125T083221Z-cron-36 | cron 36, 3m, on master with #603 and #588 merged in | pass. 2 `clock-back`, one with a hostd restart |
+| 20261218T031646Z-cron-20261215 (branch fix-cron-move-rerun-1130) | cron 20261215 | C1 pass. A1: 2 "never fired": HARNESS, an `arm()` during a `reschedule` raced a running `alarm()` on the same object, which then overwrote the new chain's seq and alarm (fixed in `testdata/cron/stateful`) |
+| 20261218T032423Z-cron-20261217, 20261218T033121Z-alarms-20261217 (branch fix-cron-move-rerun-1130) | cron, alarms 20261217 | pass. 3 `move`s, each with a cron handover; C1 0 reruns |
+| 20261218T033822Z-cron-31, 20261218T034522Z-alarms-31 (branch fix-cron-move-rerun-1130) | cron, alarms 31 | pass. 1 `move` with a handover |
+| 20261218T035238Z-cron-20261215, 20261218T040221Z-alarms-20261215, after the harness fix (branch fix-cron-move-rerun-1130) | cron, alarms 20261215 (the 12-15 nightly's seed) | pass. alarms: 3 `move`s, C1 0 reruns (C-F5 fixed) |

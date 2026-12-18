@@ -45,7 +45,7 @@ func TestRemovedMintModes(t *testing.T) {
 	// wifClientID is no longer in the spec, so the validator in the serving
 	// path refuses it before the handler (whose mint_mode_removed for it is
 	// the second layer): 400 bad_request naming the property.
-	if st, eb := direct(t, e, "", "PATCH", "/v1/tenants/"+tn.ID, map[string]any{"wifClientID": "k123"}); st != 400 || eb["code"] != "bad_request" || !strings.Contains(fmt.Sprint(eb["message"]), "wifClientID") {
+	if st, eb := directSpec(t, e, "", "PATCH", "/v1/tenants/"+tn.ID, map[string]any{"wifClientID": "k123"}); st != 400 || eb["code"] != "bad_request" || !strings.Contains(fmt.Sprint(eb["message"]), "wifClientID") {
 		t.Fatalf("wifClientID patch: %d %v", st, eb)
 	}
 

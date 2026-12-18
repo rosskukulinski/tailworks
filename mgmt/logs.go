@@ -53,8 +53,8 @@ func (m *Mgmt) logSources(ctx context.Context, tenantID, workload, host string) 
 	if _, err := m.store.GetTenant(ctx, tenantID); err != nil {
 		return nil, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", tenantID))
 	}
-	if !validName(workload) {
-		return nil, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(workload); err != nil { // workload_rule.go (#1138)
+		return nil, err
 	}
 	names := []string{workload}
 	reps, err := m.replicasOf(ctx, tenantID, workload)

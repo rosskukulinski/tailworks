@@ -274,7 +274,7 @@ func TestAPIAuditIngestClampsTS(t *testing.T) {
 	// bad_request naming the field, not the value) and nothing is stored.
 	// Last, as the refused record still moved the signer's chain on.
 	bad, badHash := s1.record("yesterday", "")
-	st, eb := direct(t, e, "h1", "POST", "/v1/audit", map[string]any{"records": []any{bad}})
+	st, eb := directSpec(t, e, "h1", "POST", "/v1/audit", map[string]any{"records": []any{bad}})
 	if msg := fmt.Sprint(eb["message"]); st != 400 || eb["code"] != "bad_request" || !strings.Contains(msg, `"/records/0/ts"`) || strings.Contains(msg, "yesterday") {
 		t.Fatalf("ts not a date-time: %d %v", st, eb)
 	}

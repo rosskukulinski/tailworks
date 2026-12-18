@@ -85,8 +85,8 @@ func secretsCustodyName(tenantID, workload string) string {
 }
 
 func (m *Mgmt) checkSecretScope(ctx context.Context, tenantID, workload string) error {
-	if !validName(workload) {
-		return errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(workload); err != nil { // workload_rule.go (#1138)
+		return err
 	}
 	if tenantID == "" || strings.ContainsAny(tenantID, "/\x00") {
 		return errf(400, "bad_request", "bad tenant ID")

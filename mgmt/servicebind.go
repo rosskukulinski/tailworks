@@ -83,8 +83,8 @@ func (m *Mgmt) workloadServices(ctx context.Context, tenantID, workload string) 
 // its lease at epoch (hostID "" is an admin, who need not give an epoch).
 func (m *Mgmt) ServiceBindingTarget(ctx context.Context, tenantID, workload, binding, hostID string, epoch *int64) (ServiceBindingTarget, error) {
 	var t ServiceBindingTarget
-	if !validName(workload) {
-		return t, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(workload); err != nil { // workload_rule.go (#1138)
+		return t, err
 	}
 	if _, err := m.store.GetTenant(ctx, tenantID); err != nil {
 		return t, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", tenantID))

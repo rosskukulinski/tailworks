@@ -227,8 +227,8 @@ func (m *Mgmt) authorizeQueue(ctx context.Context, tenantID, name string, c Queu
 		}
 		return nil, nil // an admin
 	}
-	if !validName(c.Workload) {
-		return nil, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(c.Workload); err != nil { // workload_rule.go (#1138)
+		return nil, err
 	}
 	if c.Epoch == nil {
 		return nil, errf(400, "bad_request", "a host must give the epoch of the lease it holds")

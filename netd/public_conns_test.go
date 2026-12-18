@@ -26,7 +26,7 @@ func (e *pubEnv) dialAs(t *testing.T, src netip.AddrPort) net.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.srcs.Store(c.LocalAddr().String(), src)
+	c = e.setSrc(c, src)
 	t.Cleanup(func() { c.Close() })
 	return c
 }

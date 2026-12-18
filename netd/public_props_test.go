@@ -502,8 +502,7 @@ func dialRaw(e *pubEnv, src netip.AddrPort) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.srcs.Store(c.LocalAddr().String(), src)
-	return c, nil
+	return e.setSrc(c, src), nil
 }
 
 func (c *propCase) run(t *testing.T, e *pubEnv, up *propUpstream, gaps *propGaps) {

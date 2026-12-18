@@ -37,7 +37,7 @@ type pubEnv struct {
 	reg    *netd.Registry
 	cfg    netd.Config
 	id     string
-	srcs   sync.Map // client local addr -> netip.AddrPort
+	srcs   sync.Map // client local addr -> netip.AddrPort (setSrc)
 	mapped atomic.Bool
 	mu     sync.Mutex
 	addr   string // current public listener address
@@ -123,10 +123,13 @@ func (l *fakeFunnelListener) Accept() (net.Conn, error) {
 		return c, nil
 	}
 	// The dialer records the client's fake source right after its dial
-	// returns, which can be after this Accept: wait briefly for it.
+	// returns, which can be after this Accept: wait briefly for it. The
+	// entry is consumed here, so a later connection that the kernel gives
+	// the same client port (Linux reuses a port the server closed first,
+	// as after an upgrade) cannot pick up this one's source (#1091).
 	src := defaultSrc()
 	for range 100 {
-		if v, ok := l.e.srcs.Load(c.RemoteAddr().String()); ok {
+		if v, ok := l.e.srcs.LoadAndDelete(c.RemoteAddr().String()); ok {
 			src = v.(netip.AddrPort)
 			break
 		}
@@ -210,12 +213,33 @@ func (e *pubEnv) client(src netip.AddrPort) *http.Client {
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			c, err := d.DialContext(ctx, network, addr)
-			if err == nil {
-				e.srcs.Store(c.LocalAddr().String(), src)
+			if err != nil {
+				return nil, err
 			}
-			return c, err
+			return e.setSrc(c, src), nil
 		},
 	}}
+}
+
+// setSrc records src as the fake public source of the client conn c, for
+// fakeFunnelListener.Accept to find by c's local address. The returned
+// conn drops the entry when it closes, before the port can be reused, in
+// case Accept gave up waiting and never consumed it.
+func (e *pubEnv) setSrc(c net.Conn, src netip.AddrPort) net.Conn {
+	k := c.LocalAddr().String()
+	e.srcs.Store(k, src)
+	return &srcConn{Conn: c, e: e, key: k}
+}
+
+type srcConn struct {
+	net.Conn
+	e   *pubEnv
+	key string
+}
+
+func (c *srcConn) Close() error {
+	c.e.srcs.Delete(c.key)
+	return c.Conn.Close()
 }
 
 func do(t *testing.T, c *http.Client, method, u string, body io.Reader, hdr map[string]string) (*http.Response, string) {

@@ -65,8 +65,8 @@ func (m *Mgmt) rollbackTarget(ctx context.Context, r RollbackRequest) (Deploymen
 	if _, err := m.store.GetTenant(ctx, r.TenantID); err != nil {
 		return none, Deployment{}, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID))
 	}
-	if !validName(r.Workload) {
-		return none, Deployment{}, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(r.Workload); err != nil { // workload_rule.go (#1138)
+		return none, Deployment{}, err
 	}
 	hs, err := m.historyStore()
 	if err != nil {

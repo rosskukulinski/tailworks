@@ -148,8 +148,8 @@ func (m *Mgmt) storeJournal() (storeJournal, error) {
 // stores these are: a replica ("<workload>--r2") uses its group's, as for
 // secrets.
 func (m *Mgmt) storeScope(ctx context.Context, tenantID, workload, kind, name string) (string, error) {
-	if !validName(workload) {
-		return "", errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(workload); err != nil { // workload_rule.go (#1138)
+		return "", err
 	}
 	if !ValidStoreKind(kind) || !ValidStoreName(name) {
 		return "", errf(400, "bad_request", "bad store kind %q or name %q", kind, name)

@@ -111,7 +111,8 @@ type Server struct {
 	Hosts *HostAllowlist
 
 	// specValidationOff skips the request validator (validate_requests.go)
-	// so the benchmarks can measure its cost; nothing else sets it.
+	// so the benchmarks can measure its cost and tests (direct) can reach
+	// the handlers' own checks; production never sets it.
 	specValidationOff bool
 }
 

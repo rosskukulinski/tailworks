@@ -178,8 +178,8 @@ func (m *Mgmt) previewDeployments(ctx context.Context, tenantID, workload string
 	if _, err := m.store.GetTenant(ctx, tenantID); err != nil {
 		return nil, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", tenantID))
 	}
-	if !validName(workload) {
-		return nil, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(workload); err != nil { // workload_rule.go (#1138)
+		return nil, err
 	}
 	latest, err := m.store.LatestDeployments(ctx, tenantID)
 	if err != nil {
@@ -226,8 +226,8 @@ func (m *Mgmt) promoteRequestFor(ctx context.Context, r PromoteRequest) (DeployR
 	if _, err := m.store.GetTenant(ctx, r.TenantID); err != nil {
 		return DeployRequest{}, Deployment{}, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID))
 	}
-	if !validName(r.Workload) {
-		return DeployRequest{}, Deployment{}, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(r.Workload); err != nil { // workload_rule.go (#1138)
+		return DeployRequest{}, Deployment{}, err
 	}
 	if r.Preview == "" {
 		return DeployRequest{}, Deployment{}, errf(400, "bad_request", "name the preview to promote (its alias; tw previews %s lists them)", r.Workload)

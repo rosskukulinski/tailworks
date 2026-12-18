@@ -250,12 +250,27 @@ func makeBundle(t testing.TB, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// direct calls the handler without the spec validator (for inputs the
-// spec itself forbids, or paths outside it) as host (or local when host is
-// "") and returns the status and body.
+// direct calls the handler in-process with the spec validator off
+// (Server.specValidationOff), as host (or local when host is ""), and
+// returns the status and body. It is for inputs the spec itself forbids,
+// to check the handler's own refusal (the second layer); the validator
+// runs inside Server.Handler (validate_requests.go), so a plain handler
+// would refuse them first. directSpec keeps the validator on.
 func direct(t *testing.T, e *testEnv, host, method, path string, body any) (int, map[string]any) {
 	t.Helper()
-	h := LocalHandler((&Server{M: e.m}).Handler(), e.token)
+	return serveInProcess(t, &Server{M: e.m, specValidationOff: true}, e, host, method, path, body)
+}
+
+// directSpec is direct with the spec validator on: for raw requests the
+// validating test client won't send, to check the validator's refusal.
+func directSpec(t *testing.T, e *testEnv, host, method, path string, body any) (int, map[string]any) {
+	t.Helper()
+	return serveInProcess(t, &Server{M: e.m}, e, host, method, path, body)
+}
+
+func serveInProcess(t *testing.T, s *Server, e *testEnv, host, method, path string, body any) (int, map[string]any) {
+	t.Helper()
+	h := LocalHandler(s.Handler(), e.token)
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)

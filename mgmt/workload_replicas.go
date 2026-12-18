@@ -252,7 +252,7 @@ func (m *Mgmt) deployGroup(ctx context.Context, r DeployRequest) (DeployResponse
 	if err != nil {
 		return resp, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID))
 	}
-	if err := workloadNameErr(r.Workload); err != nil { // workloadname.go (#1129)
+	if err := workloadNameErr(r.Workload); err != nil { // workload_rule.go (#1129)
 		return resp, err
 	}
 	var cfg *TwConfig

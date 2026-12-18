@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/hostd/bundle"
 	"github.com/rosskukulinski/tailworks/netd"
 )
 
@@ -41,17 +41,14 @@ const (
 	logResolveEvery = 2 * time.Second
 )
 
-// logWorkloadRe is the mgmt API's workloadName (a DNS label). With
-// tenantIDRE it is checked before the lookup, so "a" + "b/c" can never be
-// confused with "a/b" + "c".
-var logWorkloadRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-
 // errNoWorkload: the tenant runs no such workload on this host.
 var errNoWorkload = errors.New("no running workload")
 
 // WorkloadLogFile returns the app log of tenantID's workload on this host.
+// tenantID and workload are checked (tenantIDRE, the workload rule) before
+// the lookup, so "a" + "b/c" can never be confused with "a/b" + "c".
 func (h *Host) WorkloadLogFile(tenantID, workload string) (string, error) {
-	if !tenantIDRE.MatchString(tenantID) || strings.Contains(tenantID, "..") || !logWorkloadRe.MatchString(workload) {
+	if !tenantIDRE.MatchString(tenantID) || strings.Contains(tenantID, "..") || !bundle.ValidWorkload(workload) {
 		return "", errNoWorkload
 	}
 	h.mu.Lock()

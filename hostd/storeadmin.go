@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/rosskukulinski/tailworks/hostd/bundle"
 	"github.com/rosskukulinski/tailworks/netd"
 )
 
@@ -39,7 +40,7 @@ var storeAdminActionRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 // StoreAdmin runs action on store (kind, name) of tenantID's workload on
 // this host and returns the op's JSON answer.
 func (h *Host) StoreAdmin(ctx context.Context, tenantID, workload, kind, name, action string, arg []byte) ([]byte, error) {
-	if !tenantIDRE.MatchString(tenantID) || !logWorkloadRe.MatchString(workload) || !storeAdminActionRE.MatchString(action) {
+	if !tenantIDRE.MatchString(tenantID) || !bundle.ValidWorkload(workload) || !storeAdminActionRE.MatchString(action) {
 		return nil, &apiError{Code: "bad_request", Detail: "bad tenant, workload or action"}
 	}
 	h.mu.Lock()

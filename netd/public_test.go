@@ -43,6 +43,9 @@ type pubEnv struct {
 	addr   string // current public listener address
 	opens  int
 
+	// listenDelay (under mu) slows each listen, to widen a race.
+	listenDelay time.Duration
+
 	upMu  sync.Mutex
 	seen  []*http.Request // what reached upstream (headers cloned)
 	bodyN []int
@@ -142,6 +145,10 @@ func (l *fakeFunnelListener) Accept() (net.Conn, error) {
 }
 
 func (e *pubEnv) listen(*tsnet.Server) (net.Listener, error) {
+	e.mu.Lock()
+	d := e.listenDelay
+	e.mu.Unlock()
+	time.Sleep(d)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err

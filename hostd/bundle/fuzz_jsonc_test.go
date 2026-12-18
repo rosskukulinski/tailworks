@@ -111,8 +111,13 @@ func FuzzUnpack(f *testing.F) {
 }
 
 // FuzzParse: bundle.Parse never panics on any wrangler.jsonc and
-// tailworks.jsonc pair, and an app it accepts has a valid workload name,
-// no reserved binding names and only declared tiers.
+// tailworks.jsonc pair, and an app it accepts has the configs' name
+// unchanged, no reserved binding names and only declared tiers.
+//
+// Parse does not check the name (issue #1129): hostd parses bundles that
+// are already deployed, whose wrangler "name" can differ from the workload
+// they run as. tw (checkWorkload), mgmt (the spec patterns and
+// workloadNameErr) and hostd/gen check the workload name instead.
 func FuzzParse(f *testing.F) {
 	f.Add(`{"name":"w","main":"index.js","compatibility_date":"2026-04-01","vars":{"A":"b"},"durable_objects":{"bindings":[{"name":"ROOM","class_name":"Room"}]},"triggers":{"crons":["* * * * *"]}}`,
 		`{"tier":"process","tailnet":{"tags":["tag:app"],"objects":{"Room":{"tags":["tag:room"]}},"egress":{"internet":["example.com"]}},"public":{"routes":["/*"]}}`)
@@ -120,6 +125,7 @@ func FuzzParse(f *testing.F) {
 	f.Add(`{"name":"w","main":"index.js","containers":[{"class_name":"Box","image":"ghcr.io/x/y:1"}]}`, `{"runtime":"node","main":"server.js","node":{"listen":"unix"}}`)
 	f.Add(``, ``)
 	f.Add(`{"name":"../x"}`, `{"tier":"vm"}`)
+	f.Add(`{"nAme":"A","mAin":"index.js"}`, ``) // the 2026-12-16 nightly's input (#1129)
 	f.Fuzz(func(t *testing.T, wrangler, tw string) {
 		files := map[string][]byte{"index.js": []byte("export default {}"), "server.js": []byte("")}
 		if wrangler != "" {
@@ -132,8 +138,19 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if app.Name != "" && !bundle.ValidWorkload(app.Name) {
-			t.Fatalf("Parse accepted workload name %q", app.Name)
+		// The name is passed through as written: tailworks.jsonc's, else
+		// (workerd only) the wrangler config's.
+		var wn, tn struct {
+			Name string `json:"name"`
+		}
+		bundle.UnmarshalJSONC([]byte(wrangler), &wn)
+		bundle.UnmarshalJSONC([]byte(tw), &tn)
+		want := tn.Name
+		if want == "" && app.Runtime != bundle.RuntimeNode {
+			want = wn.Name
+		}
+		if app.Name != want {
+			t.Fatalf("Parse named the app %q, want %q (tailworks.jsonc %q, wrangler %q)", app.Name, want, tn.Name, wn.Name)
 		}
 		for _, d := range app.Bindings {
 			if len(d.Name) >= 4 && d.Name[:4] == "__TW" {

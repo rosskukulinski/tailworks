@@ -39,7 +39,7 @@ func approverWorkloadTags(a *app) []string {
 	if a.Cfg != nil && len(a.Cfg.Tailnet.Tags) > 0 {
 		return a.Cfg.Tailnet.Tags
 	}
-	return []string{"tag:tw-wl-" + workloadLabel(a.Name)}
+	return []string{"tag:tw-wl-" + a.Name}
 }
 
 func approverHTTPS(a *app) bool { return a.Cfg != nil && a.Cfg.Tailnet.HTTPS }

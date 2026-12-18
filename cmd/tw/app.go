@@ -220,10 +220,13 @@ func loadAppWith(dir, name string, o appOpts) (*app, error) {
 	if a.Name == "" {
 		a.Name = filepath.Base(dir)
 	}
+	if err := a.appNameErr(name, top.Name); err != nil { // appworkload.go (#1129)
+		return nil, err
+	}
 	if twErr != nil {
 		// A wrangler-only project: tailworks' defaults stand in for tailworks.jsonc.
-		raw = defaultTwConfig(workloadLabel(a.Name))
-		a.Warnings = append(a.Warnings, fmt.Sprintf("no tailworks.jsonc: using defaults (workload node tag:tw-wl-%s; Durable Object classes internal, no node of their own); add a tailworks.jsonc to change them", workloadLabel(a.Name)))
+		raw = defaultTwConfig(a.Name)
+		a.Warnings = append(a.Warnings, fmt.Sprintf("no tailworks.jsonc: using defaults (workload node tag:tw-wl-%s; Durable Object classes internal, no node of their own); add a tailworks.jsonc to change them", a.Name))
 	}
 	a.TwRaw = raw
 	if err := checkTwSchema(raw); err != nil {
@@ -232,9 +235,6 @@ func loadAppWith(dir, name string, o appOpts) (*app, error) {
 	var err error
 	if a.Cfg, err = mgmt.ParseTwConfig(raw); err != nil {
 		return nil, fail("bad_request", err.Error())
-	}
-	if wl := workloadLabel(a.Name); wl != a.Name {
-		return nil, fail("bad_request", fmt.Sprintf("workload name %q is not a DNS label", a.Name)).withFix("tw deploy --name " + wl)
 	}
 	if err := a.defaultWorkloadTags(); err != nil { // defaulttags.go
 		return nil, err

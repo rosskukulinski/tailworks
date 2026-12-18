@@ -129,8 +129,8 @@ func cmdR2(args []string) error {
 		}
 		workload = a.Name
 	}
-	if workloadLabel(workload) != workload {
-		return fail("bad_request", fmt.Sprintf("workload %q is not a DNS label", workload))
+	if err := checkWorkload(workload, "--workload"); err != nil { // appworkload.go
+		return err
 	}
 	if verb == "bucket rm" {
 		if err := confirmDestroy(f, *o.yes, "deleting bucket "+bucket+" of workload "+workload+" deletes every object in it", bucket,

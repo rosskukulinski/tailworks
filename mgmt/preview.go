@@ -117,8 +117,8 @@ func (m *Mgmt) deployPreview(ctx context.Context, r DeployRequest) (bool, Deploy
 	if _, err := m.store.GetTenant(ctx, r.TenantID); err != nil {
 		return true, none, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID))
 	}
-	if !validName(r.Workload) {
-		return true, none, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(r.Workload); err != nil { // workloadname.go (#1129)
+		return true, none, err
 	}
 	alias := r.PreviewAlias
 	if alias == "" {
@@ -128,8 +128,8 @@ func (m *Mgmt) deployPreview(ctx context.Context, r DeployRequest) (bool, Deploy
 		return true, none, errf(400, "bad_request", "preview alias %q must be a DNS label of at most 20 characters ([a-z0-9-])", alias)
 	}
 	name := PreviewName(r.Workload, alias)
-	if !validName(name) {
-		return true, none, errf(400, "bad_request", "the preview's workload name %s is longer than 63 characters; use a shorter --preview-alias or workload name", name)
+	if workloadNameErr(name) != nil {
+		return true, none, errf(400, "bad_request", "the preview's workload name %s is longer than 41 characters; use a shorter --preview-alias or workload name", name)
 	}
 	if strings.Contains(r.Workload, previewSep) {
 		return true, none, errf(400, "preview_unsupported", "%s is a preview itself; preview the workload it previews", r.Workload)

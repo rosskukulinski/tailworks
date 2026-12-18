@@ -585,8 +585,8 @@ func (m *Mgmt) PreflightBundle(ctx context.Context, r DeployRequest) (PreflightR
 	if err != nil {
 		return res, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID)
 	}
-	if !validName(r.Workload) {
-		return res, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(r.Workload); err != nil { // workloadname.go (#1129)
+		return res, err
 	}
 	classes := slices.Clone(r.Namespaces)
 	var connects []string

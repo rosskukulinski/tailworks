@@ -35,6 +35,11 @@ const maxIPBuckets = 10000
 // Object's pointer to it is set at Create and never changes; its fields
 // are guarded by mu.
 type publicState struct {
+	// openMu serializes openPublic: concurrent opens (netd's on ready,
+	// hostd's retry, tw expose on) would each listen, and only one
+	// listener can stay (#1131). Taken before mu, never under it.
+	openMu sync.Mutex
+
 	mu    sync.Mutex
 	opts  PublicOptions
 	ln    net.Listener // nil when closed
@@ -272,6 +277,8 @@ func (r *Registry) listenPublic(srv *tsnet.Server) (net.Listener, error) {
 // openPublic opens the public listener if the node is ready and enabled.
 func (o *Object) openPublic() error {
 	p := o.pub
+	p.openMu.Lock()
+	defer p.openMu.Unlock()
 	o.mu.Lock()
 	srv, state := o.srv, o.state
 	o.mu.Unlock()

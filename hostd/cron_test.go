@@ -23,8 +23,12 @@ func TestCronTriggers(t *testing.T) {
 	// such a minute, and recorded the real minute as run, so the test's
 	// earlier minutes read as already run (both seen in Lima).
 	frozen := time.Date(2000, 1, 1, 0, 1, 0, 0, time.UTC)
+	// Runs get a generous bound: EgressFromWorkloadNode egresses over the
+	// test tailnet, which has taken over 2 s on a loaded machine (#1054).
+	// Only TimeoutAndOverlap lowers it, as the bound is what it tests.
+	const runTimeout, testedTimeout = 60 * time.Second, 2 * time.Second
 	s := startSuiteCapsOpts(t, fakemgmt.Config{}, nil, func(o *hostdtest.Options) {
-		o.CronTimeout = 2 * time.Second
+		o.CronTimeout = runTimeout
 		o.CronClock = func() time.Time { return frozen }
 	})
 	e := s.e
@@ -115,7 +119,9 @@ func TestCronTriggers(t *testing.T) {
 	})
 
 	t.Run("TimeoutAndOverlap", func(t *testing.T) {
-		// "0 0 2 1 *" sleeps 10 s; CronTimeout is 2 s.
+		// "0 0 2 1 *" sleeps 10 s; CronTimeout is 2 s here.
+		e.Host.SetCronTimeout(testedTimeout)
+		defer e.Host.SetCronTimeout(runTimeout)
 		at := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
 		st := time.Now()
 		res, err := e.Host.RunCron(context.Background(), e.TenantID, "cron", "0 0 2 1 *", at)

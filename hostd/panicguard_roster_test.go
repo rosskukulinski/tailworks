@@ -36,7 +36,8 @@ func TestPanicGuardRoster(t *testing.T) {
 		"cron.go":       {"cronLoop"},
 		"node.go":       {"onNodeExit", "spawnNode"},
 		"paths.go":      {"probeTenant"},
-		"queues.go":     {"queueLoop", "runBatch"},
+		"queuelease.go": {"keepLeases"}, // a batch's lease extension, from claim to settle
+		"queues.go":     {"queueLoop"},
 		"restart.go":    {"onExit", "onExit"}, // the restart and the recovery watcher
 		"telemetry.go":  {"export", "refresh"},
 		"workload.go":   {"bootVM", "spawn"},

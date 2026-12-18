@@ -20,9 +20,10 @@ package hostd
 // instance's private ingress (cf.tw kind "queue", which only hostd can
 // set), and settle the batch: explicit acks and retries as the handler
 // made them, the rest acked if it returned and retried if it threw. The
-// leases are extended while the handler runs. Nothing is kept here: a
-// crash, restart or lease move leaves the messages in mgmt, where their
-// leases expire and another claim gets them.
+// leases are extended from the first claim until the batch is settled
+// (queuelease.go). Nothing is kept here: a crash, restart or lease move
+// leaves the messages in mgmt, where their leases expire and another
+// claim gets them.
 
 import (
 	"context"
@@ -35,7 +36,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/rosskukulinski/tailworks/hostd/gen"
@@ -263,7 +263,7 @@ func (h *Host) consumeQueue(ctx context.Context, k queueRunKey, c queuecfg.Consu
 		if !h.cronLeaseFresh() {
 			return // no claim from a host that may have lost mgmt (queuefence.go)
 		}
-		batch, err := h.claimBatch(ctx, w, k, c, vis)
+		batch, keep, err := h.claimBatch(ctx, w, k, c, vis)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -279,7 +279,7 @@ func (h *Host) consumeQueue(ctx context.Context, k queueRunKey, c queuecfg.Consu
 			backoff = time.Second
 			continue
 		}
-		if ran := h.runBatch(ctx, w, k, batch, vis, log); ran {
+		if ran := h.runBatch(ctx, w, k, batch, keep, log); ran {
 			backoff = time.Second
 		} else if !sleepCtx(ctx, backoff) { // the instance is restarting or gone
 			return
@@ -317,18 +317,21 @@ func invokeErr(ctx context.Context, err error) error {
 }
 
 // claimBatch long-polls for a first message, then fills the batch up to
-// max_batch_size until max_batch_timeout after the first claim.
-func (h *Host) claimBatch(ctx context.Context, w *workload, k queueRunKey, c queuecfg.Consumer, vis time.Duration) ([]mgmtapi.QueueMessage, error) {
+// max_batch_size until max_batch_timeout after the first claim. From the
+// first claim on, keep extends the batch's leases (queuelease.go); the
+// caller hands it to runBatch, which stops it before settling.
+func (h *Host) claimBatch(ctx context.Context, w *workload, k queueRunKey, c queuecfg.Consumer, vis time.Duration) (batch []mgmtapi.QueueMessage, keep *leaseKeeper, err error) {
 	size := c.BatchSize()
 	pull := func(n int, wait time.Duration) ([]mgmtapi.QueueMessage, error) {
 		res, err := h.mgmt.PullQueue(ctx, k.tenant, k.queue, k.workload, w.epochNow(), mgmtapi.QueuePullOpts{
 			BatchSize: n, VisibilityTimeoutMs: vis.Milliseconds(), WaitMs: wait.Milliseconds()})
 		return res.Messages, err
 	}
-	batch, err := pull(size, queuePollWait)
+	batch, err = pull(size, queuePollWait)
 	if err != nil || len(batch) == 0 {
-		return batch, err
+		return batch, nil, err
 	}
+	keep = h.keepLeases(ctx, w, k, batch, vis)
 	deadline := time.Now().Add(c.BatchTimeout())
 	for len(batch) < size {
 		left := time.Until(deadline)
@@ -339,9 +342,10 @@ func (h *Host) claimBatch(ctx context.Context, w *workload, k queueRunKey, c que
 		if err != nil {
 			break // deliver what we hold; their leases are ours
 		}
+		keep.add(more)
 		batch = append(batch, more...)
 	}
-	return batch, nil
+	return batch, keep, nil
 }
 
 // QueueResult is one queue() run's outcome, as workerd reports it.
@@ -392,37 +396,18 @@ func settlement(batch []mgmtapi.QueueMessage, res *QueueResult) mgmtapi.QueueAck
 	return a
 }
 
-// runBatch runs one batch through queue() and settles it. It reports
-// whether queue() ran (false: the batch was handed back uncounted).
-func (h *Host) runBatch(ctx context.Context, w *workload, k queueRunKey, batch []mgmtapi.QueueMessage, vis time.Duration, log *slog.Logger) bool {
+// runBatch runs one batch through queue() and settles it. keep (from
+// claimBatch) holds the batch hidden while the handler runs; runBatch
+// stops it before settling. It reports whether queue() ran (false: the
+// batch was handed back uncounted).
+func (h *Host) runBatch(ctx context.Context, w *workload, k queueRunKey, batch []mgmtapi.QueueMessage, keep *leaseKeeper, log *slog.Logger) bool {
 	leases := make([]string, len(batch))
 	for i, m := range batch {
 		leases[i] = m.LeaseID
 	}
-	// Keep the batch hidden while the handler runs.
-	ext, stopExt := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer h.recoverPanic(roleQueue, k.tenant, k.workload) // panicguard.go (#896)
-		t := time.NewTicker(vis / 3)
-		defer t.Stop()
-		for {
-			select {
-			case <-ext.Done():
-				return
-			case <-t.C:
-				if _, err := h.mgmt.AckQueue(ext, k.tenant, k.queue, k.workload, w.epochNow(), mgmtapi.QueueAck{Extend: leases, VisibilityTimeoutMs: vis.Milliseconds()}); err != nil && ext.Err() == nil {
-					log.Warn("queue lease extension failed", "err", err)
-				}
-			}
-		}
-	}()
 	st := time.Now()
 	res, err := h.invokeQueue(ctx, w, k, batch)
-	stopExt()
-	wg.Wait()
+	keep.Stop()
 	var rp *QueueResult
 	ran := !errors.Is(err, errNotRun)
 	switch {
@@ -481,11 +466,11 @@ func (h *Host) RunQueueBatch(ctx context.Context, tenantID, workload, queue stri
 		return 0, &apiError{Code: "bad_request", Detail: "workload " + workload + " has no consumer of queue " + queue}
 	}
 	k := queueRunKey{tenantID, workload, inst.depID, queue, -1}
-	batch, err := h.claimBatch(ctx, w, k, *c, h.queueVisibility())
+	batch, keep, err := h.claimBatch(ctx, w, k, *c, h.queueVisibility())
 	if err != nil || len(batch) == 0 {
 		return 0, err
 	}
-	h.runBatch(ctx, w, k, batch, h.queueVisibility(), h.log.With("workload", workload, "queue", queue))
+	h.runBatch(ctx, w, k, batch, keep, h.log.With("workload", workload, "queue", queue))
 	return len(batch), nil
 }
 

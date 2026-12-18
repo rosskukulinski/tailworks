@@ -272,7 +272,7 @@ Details: [queues.md](queues.md#delivery).
 | Queue size (stored bytes) | 1 GiB, then `queue_limit` | no | `mgmt/queues.go:QueueMaxBytes` |
 | All of a tenant's queues together | unlimited, else `storage_quota_exceeded` ([below](#tenant-storage)) | `tw tenant set --max-queue-bytes` | `mgmt/sqlstore_quota.go:#tenant-queue-bytes` |
 | One `queue()` run | 15 min wall time | no | `hostd/queues.go:DefaultQueueTimeout` |
-| Claimed batch hidden (push consumer) | 60 s, extended while `queue()` runs | `tw-hostd -queue-visibility` | `hostd/queues.go:DefaultQueueVisibility` |
+| Claimed batch hidden (push consumer) | 60 s, extended while the batch fills and `queue()` runs | `tw-hostd -queue-visibility` | `hostd/queues.go:DefaultQueueVisibility` |
 | HTTP pull visibility timeout | 1 s to 12 h, default 30 s | per call | `internal/queuecfg/queuecfg.go:MaxVisibilityMillis`, `mgmt/queues.go:queueDefaultVisibility` |
 | HTTP pull wait | up to 20 s | per call | `mgmt/queues.go:queueMaxWait` |
 

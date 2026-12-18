@@ -75,8 +75,9 @@ Delivery is at least once.
   `msg.attempts` counts deliveries, starting at 1.
 - **Crashes and moves lose nothing.** Messages live in mgmt's database,
   not on a host. A claimed batch is hidden for a visibility timeout (60 s,
-  `tw-hostd -queue-visibility`). hostd extends it while `queue()` runs. If
-  workerd dies mid-batch, the batch is retried. If hostd or its host dies,
+  `tw-hostd -queue-visibility`). hostd extends it from the first claim
+  until the batch settles: while the batch fills and while `queue()`
+  runs. If workerd dies mid-batch, the batch is retried. If hostd or its host dies,
   the timeout expires and the batch is delivered again. A batch that never
   reached `queue()` (workerd restarting, or the workload moved away first)
   is handed back without counting an attempt.

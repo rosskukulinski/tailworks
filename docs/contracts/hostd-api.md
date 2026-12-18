@@ -32,6 +32,7 @@ hostd serves the routes on three surfaces:
 | `GET` | `/v1/logs` | socket, tailnet, inproc | mgmt, for `tw logs` from a linked machine | One workload's app log (`?tenant=&workload=&n=&follow=1`), from the lease holder |
 | `POST` | `/v1/purge` | socket | `tw down --purge` | Forget killed objects (their tombstones), so a redeploy on this state dir starts clean |
 | `POST` | `/v1/push/assignments` | socket, tailnet, inproc | mgmt, after a deploy, move or public change | Sync assignments now instead of at the next heartbeat |
+| `POST` | `/v1/push/cron-handover` | socket, tailnet, inproc | mgmt, during a planned move (`--replace`, drain) | Answer the workload's last cron minute and stop its cron triggers here (`{tenantID, workload, epoch}`; `release: true` resumes them when the move failed). [Cron triggers](../cron-triggers.md#delivery) |
 | `POST` | `/v1/push/kill` | socket, tailnet, inproc | mgmt, for `tw kill` (tier 1) | Kill one object now (`{objectID, reason}`) |
 | `POST` | `/v1/push/probe` | socket, tailnet, inproc | mgmt, at deploy (smart placement, [ADR-033](../design/adr/033-smart-placement.md)) | Measure a tenant's targets from this host and answer with the report |
 | `POST` | `/v1/push/upgrade` | socket, tailnet, inproc | mgmt's upgrade runs (`tw upgrade`) | Install a release ([Self-upgrade push](#self-upgrade-push-adr-041)) |

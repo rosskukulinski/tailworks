@@ -167,10 +167,21 @@ stateful workload or a [lock](locks.md), and make it idempotent per
 heartbeat. When the workload moves, mgmt hands that minute to the new host
 with the assignment, and the new host doesn't run it or any earlier minute.
 So a move to a host whose clock is behind the old one's, or a clock that
-steps back after a move, doesn't run a minute again (#600). This covers
-every minute the old host reported, which is all but a run in the last
-few seconds (one heartbeat, 3 s) before the old host died or was cut off.
-As on one host, the new host ignores a minute more than 15 minutes ahead
+steps back after a move, doesn't run a minute again (#600).
+
+A **planned move** (`tw deploy --replace`, `tw host drain`) doesn't wait
+for a heartbeat: just before it moves the lease, mgmt asks the old host
+for the workload's last minute, and the old host stops running the
+workload's triggers from that moment. Every minute the old host ran is
+handed over, even one it ran a moment before the move (#1130). If the old
+host doesn't answer (within mgmt's push timeout, 2 s), the move goes ahead
+as for an unplanned one. If the move then fails, mgmt tells the old host
+to carry on; a minute that came due in between is skipped.
+
+An **unplanned takeover** (the old host died, stalled or was cut off from
+mgmt) has no handover, so it is at least once for the last few seconds: a
+minute the old host ran less than one heartbeat (3 s) before it failed may
+run again on the new host. As on one host, the new host ignores a minute more than 15 minutes ahead
 of its clock, and so does mgmt. Keep host clocks in sync (NTP) all the
 same, and make a job idempotent per `controller.scheduledTime` if a rerun
 would hurt.
@@ -178,7 +189,8 @@ would hurt.
 These rules are tested at two levels. `hostd:TestCronDueOncePerMinute`,
 `TestCronDueNoBackfill`, `TestCronDueSkipsOverlap`,
 `TestCronDueNeedsFreshHeartbeat`, `TestCronDueFollowsDeployment`,
-`TestCronSeedAfterMove` (with `mgmt:TestCronLastHandedToNewHost`) and
+`TestCronSeedAfterMove` (with `mgmt:TestCronLastHandedToNewHost`),
+`TestCronHandoverOnMove` (with `mgmt:TestCronHandoverOnMove`) and
 `TestRT3_H17_CronOverlap` (the time limit) pin each rule with a chosen
 clock. The data-plane chaos loop (`e2e/dataplane:TestDataplane`, scenarios
 `cron` and `alarms`, nightly, [LOOP.md](../e2e/dataplane/LOOP.md)) checks

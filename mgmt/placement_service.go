@@ -288,7 +288,13 @@ func (m *Mgmt) pushJSON(ctx context.Context, hostID, path string, body, out any)
 			dial = (&net.Dialer{}).DialContext
 		}
 	}
-	hc := &http.Client{Transport: &http.Transport{DialContext: dial}}
+	var tr http.RoundTripper = &http.Transport{DialContext: dial}
+	if u == EmbeddedPushURL { // a host in this process (logs_inproc.go)
+		m.mu.Lock()
+		tr, base = handlerTransport{m.inprocPush[hostID]}, "http://hostd"
+		m.mu.Unlock()
+	}
+	hc := &http.Client{Transport: tr}
 	defer hc.CloseIdleConnections()
 	b, _ := json.Marshal(body)
 	rq, err := http.NewRequestWithContext(ctx, "POST", base+path, bytes.NewReader(b))

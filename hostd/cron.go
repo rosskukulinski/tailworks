@@ -103,6 +103,10 @@ func (h *Host) cronDue(now time.Time) []cronRun {
 			w.mu.Unlock()
 			continue
 		}
+		if w.cronHeld() {
+			w.mu.Unlock() // handed over to the host it moves to (cronhandover.go, #1130)
+			continue
+		}
 		if w.cronLast.IsZero() {
 			w.cronLast = h.cronLasts.load(w.tenantID+"/"+w.name, now) // cronlast.go: what ran before a restart (#594)
 		}

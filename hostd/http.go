@@ -592,6 +592,8 @@ func (h *Host) pushHandlers(m *http.ServeMux) {
 	})
 	// Smart placement (ADR-033): measure a tenant's targets now (mgmt, at deploy).
 	m.HandleFunc("POST /v1/push/probe", h.probeHandler)
+	// cronhandover.go: a planned move takes the workload's cron minute (#1130).
+	m.HandleFunc("POST /v1/push/cron-handover", h.cronHandoverHandler)
 	// upgrade.go: install a release pushed by an upgrade run (Config.SelfUpgrade).
 	m.HandleFunc("POST /v1/push/upgrade", h.upgradeHandler)
 	// logs.go: one workload's app log, for `tw logs` from a linked machine

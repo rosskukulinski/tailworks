@@ -197,7 +197,8 @@ code wins.
   internet can be probed the same way, as from anywhere. That includes
   hosts' push port, whose API admits mgmt's node: the event's fixed body
   is no push order (`/v1/push/kill` needs an `objectID`,
-  `/v1/push/upgrade` a release's name, version and digest;
+  `/v1/push/upgrade` a release's name, version and digest,
+  `/v1/push/cron-handover` a lease epoch;
   `/v1/push/assignments` only starts a sync, and `/v1/push/probe`
   measures nothing without targets). Other mgmt replicas see a
   `tag:tw-mgmt` caller, an admin only if the policy grants `tag:tw-mgmt`

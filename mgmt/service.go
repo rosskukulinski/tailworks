@@ -941,7 +941,11 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 			return resp, errf(409, "move_unconfirmed", "workload %q is stateful (%s): moving it from %s to %s starts its Durable Objects with empty storage on %s (DO storage stays on %s's disk). Redeploy with --replace --force-takeover to move it anyway, or pin it with --host %s. Classes that tolerate this can set \"fence\": \"never\" in tailworks.jsonc",
 				r.Workload, stateWhy, held.Holder, host, host, held.Holder, held.Holder)
 		}
+		cronHeld := m.cronHandover(ctx, t.ID, r.Workload, held.Holder, held.Epoch, r.Bundle) // cronhandover.go (#1130)
 		lease, err = m.store.MoveLease(ctx, name, held.Holder, held.Epoch, host, NamespaceLeaseTTL, m.now())
+		if err != nil && cronHeld {
+			go m.cronHandoverRelease(t.ID, r.Workload, held.Holder, held.Epoch)
+		}
 		if errors.Is(err, ErrLeaseLost) {
 			return resp, errf(409, "lease_changed", "workload %q: its lease changed while it was being moved (another deploy?); retry", r.Workload)
 		}

@@ -1,6 +1,7 @@
 package hostd_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5"
 	"crypto/sha256"
@@ -8,6 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,8 +96,20 @@ func testR2Binding(t *testing.T, backend string) {
 
 func r2op(t *testing.T, s *suite, base string, body map[string]any) map[string]any {
 	t.Helper()
+	return r2opWith(t, s.hc, base, body)
+}
+
+// r2BigTimeout bounds the R2 calls that move megabytes (Multipart). The
+// suite's 30 s client timeout is not the behaviour under test, and a ranged
+// 5 MiB get over tsnet under -race has passed 30 s on a loaded machine
+// (#1123).
+const r2BigTimeout = 3 * time.Minute
+
+// r2opWith is r2op through hc.
+func r2opWith(t *testing.T, hc *http.Client, base string, body map[string]any) map[string]any {
+	t.Helper()
 	b, _ := json.Marshal(body)
-	code, _, out := s.do("POST", base+"/op", b, "content-type", "application/json")
+	code, out := r2post(hc, base, b)
 	var m map[string]any
 	if err := json.Unmarshal(out, &m); err != nil && string(out) != "null" {
 		t.Fatalf("op %v: %d %s", body, code, out)
@@ -107,12 +122,32 @@ func r2op(t *testing.T, s *suite, base string, body map[string]any) map[string]a
 
 func r2opErr(t *testing.T, s *suite, base string, body map[string]any) string {
 	t.Helper()
+	return r2opErrWith(t, s.hc, base, body)
+}
+
+// r2opErrWith is r2opErr through hc.
+func r2opErrWith(t *testing.T, hc *http.Client, base string, body map[string]any) string {
+	t.Helper()
 	b, _ := json.Marshal(body)
-	code, _, out := s.do("POST", base+"/op", b, "content-type", "application/json")
+	code, out := r2post(hc, base, b)
 	if code == 200 {
 		t.Fatalf("op %v: succeeded: %s", body, out)
 	}
 	return string(out)
+}
+
+// r2post posts one op as suite.do does (a transport error is code 0 and
+// its text).
+func r2post(hc *http.Client, base string, b []byte) (int, []byte) {
+	req, _ := http.NewRequest("POST", base+"/op", bytes.NewReader(b))
+	req.Header.Set("content-type", "application/json")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return 0, []byte(err.Error())
+	}
+	defer resp.Body.Close()
+	out, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, out
 }
 
 func r2Checks(t *testing.T, s *suite, base, kp string) {
@@ -335,30 +370,32 @@ func r2Checks(t *testing.T, s *suite, base, kp string) {
 
 	t.Run("Multipart", func(t *testing.T) {
 		const mib = 1 << 20
-		r := r2op(t, s, base, map[string]any{"op": "mpu", "key": k("big"), "parts": []int{5 * mib, 5 * mib, 1000}, "opts": map[string]any{"customMetadata": map[string]any{"mp": "yes"}, "httpMetadata": map[string]any{"contentType": "application/x-mp"}}})
+		big := s.client.HTTPClient(r2BigTimeout)
+		defer big.CloseIdleConnections()
+		r := r2opWith(t, big, base, map[string]any{"op": "mpu", "key": k("big"), "parts": []int{5 * mib, 5 * mib, 1000}, "opts": map[string]any{"customMetadata": map[string]any{"mp": "yes"}, "httpMetadata": map[string]any{"contentType": "application/x-mp"}}})
 		o := r["object"].(map[string]any)
 		if o["size"] != float64(10*mib+1000) || !strings.HasSuffix(o["etag"].(string), "-3") {
 			t.Fatalf("complete: %v", r)
 		}
 		// A range across the part boundaries.
-		g := r2op(t, s, base, map[string]any{"op": "get", "key": k("big"), "opts": map[string]any{"range": map[string]any{"offset": 5*mib - 2, "length": 5*mib + 4}}})
+		g := r2opWith(t, big, base, map[string]any{"op": "get", "key": k("big"), "opts": map[string]any{"range": map[string]any{"offset": 5*mib - 2, "length": 5*mib + 4}}})
 		txt := g["text"].(string)
 		if len(txt) != 5*mib+4 || txt[:2] != "AA" || txt[2:4] != "BB" || txt[len(txt)-2:] != "CC" || g["customMetadata"].(map[string]any)["mp"] != "yes" || g["httpMetadata"].(map[string]any)["contentType"] != "application/x-mp" {
 			t.Fatalf("ranged multipart get: len %d head %q tail %q meta %v", len(txt), txt[:4], txt[len(txt)-2:], g["customMetadata"])
 		}
-		if g := r2op(t, s, base, map[string]any{"op": "get", "key": k("big"), "opts": map[string]any{"range": map[string]any{"suffix": 3}}}); g["text"] != "CCC" {
+		if g := r2opWith(t, big, base, map[string]any{"op": "get", "key": k("big"), "opts": map[string]any{"range": map[string]any{"suffix": 3}}}); g["text"] != "CCC" {
 			t.Fatalf("suffix of multipart: %v", g["text"])
 		}
 		// Parts smaller than 5 MiB (but the last) are refused; a wrong etag
 		// is refused; abort leaves no object.
-		if e := r2opErr(t, s, base, map[string]any{"op": "mpu", "key": k("small"), "parts": []int{100, 100}}); !strings.Contains(e, "smaller") {
+		if e := r2opErrWith(t, big, base, map[string]any{"op": "mpu", "key": k("small"), "parts": []int{100, 100}}); !strings.Contains(e, "smaller") {
 			t.Fatalf("small parts: %s", e)
 		}
-		if e := r2opErr(t, s, base, map[string]any{"op": "mpu", "key": k("badetag"), "parts": []int{10}, "badEtag": true}); !strings.Contains(e, "parts could not be found") {
+		if e := r2opErrWith(t, big, base, map[string]any{"op": "mpu", "key": k("badetag"), "parts": []int{10}, "badEtag": true}); !strings.Contains(e, "parts could not be found") {
 			t.Fatalf("bad part etag: %s", e)
 		}
-		r2op(t, s, base, map[string]any{"op": "mpu", "key": k("aborted"), "parts": []int{10}, "abort": true})
-		if g := r2op(t, s, base, map[string]any{"op": "head", "key": k("aborted")}); g != nil {
+		r2opWith(t, big, base, map[string]any{"op": "mpu", "key": k("aborted"), "parts": []int{10}, "abort": true})
+		if g := r2opWith(t, big, base, map[string]any{"op": "head", "key": k("aborted")}); g != nil {
 			t.Fatalf("aborted upload left an object: %v", g)
 		}
 	})

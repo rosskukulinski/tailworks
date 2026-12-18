@@ -8,9 +8,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/rosskukulinski/tailworks/hostd/bundle"
 )
 
 // appBaseName is the workload name an app implies before any wrangler
@@ -68,4 +71,46 @@ func appWorkload(cmdSub string) (string, error) {
 		return "", appWorkloadErr(".", cmdSub, err, "")
 	}
 	return a.Name, nil
+}
+
+// workloadRule is bundle.ValidWorkload's rule (hostd's, and mgmt's
+// spec patterns') in words.
+const workloadRule = "lowercase letters, digits and -, starting with a letter or digit, at most 41 characters"
+
+// checkWorkload is tw's one check of a workload name, wherever the name
+// comes from (issue #1129): an app's "name" (loadApp), --name, or
+// --workload. from says where name came from, for the message, and fix
+// is how to change it there. A bad name fails here, before anything is
+// built or uploaded, rather than at mgmt or the host.
+func checkWorkload(name, from string, fix ...string) error {
+	if bundle.ValidWorkload(name) {
+		return nil
+	}
+	return fail("bad_request", fmt.Sprintf("workload name %q (%s) is not valid: %s", name, from, workloadRule)).withFix(fix...)
+}
+
+// appNameErr is checkWorkload for the name loadApp chose: flagName is
+// --name, twName tailworks.jsonc's "name".
+func (a *app) appNameErr(flagName, twName string) error {
+	if bundle.ValidWorkload(a.Name) {
+		return nil
+	}
+	want := workloadLabel(a.Name)
+	if want == "" {
+		want = "<workload>"
+	}
+	pass := "tw deploy --name " + want + "   (tw d1, kv, r2, secret, store: --workload " + want + ")"
+	switch {
+	case flagName != "":
+		return checkWorkload(a.Name, "--name", "tw deploy --name "+want)
+	case twName != "":
+		return checkWorkload(a.Name, `tailworks.jsonc "name"`, `rename it in tailworks.jsonc: "name": "`+want+`"`, pass)
+	case a.WranglerName != "" && a.WranglerFile != "":
+		from := filepath.Base(a.WranglerFile) + ` "name"`
+		if a.Opts.Env != "" {
+			from += " with --env " + a.Opts.Env
+		}
+		return checkWorkload(a.Name, from, "rename it in "+filepath.Base(a.WranglerFile)+`: "name": "`+want+`"`, pass)
+	}
+	return checkWorkload(a.Name, "the directory name, as no config sets \"name\"", `set "name": "`+want+`" in wrangler.jsonc or tailworks.jsonc`, pass)
 }

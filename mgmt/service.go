@@ -782,8 +782,8 @@ func (m *Mgmt) Deploy(ctx context.Context, r DeployRequest) (DeployResponse, err
 	if err != nil {
 		return resp, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID))
 	}
-	if !validName(r.Workload) {
-		return resp, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(r.Workload); err != nil { // workloadname.go (#1129)
+		return resp, err
 	}
 	if err := m.checkReplicaName(ctx, r); err != nil { // workload_replicas.go (#348)
 		return resp, err

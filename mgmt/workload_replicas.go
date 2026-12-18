@@ -105,8 +105,8 @@ func (m *Mgmt) checkReplicas(ctx context.Context, t Tenant, r DeployRequest, cfg
 	if r.Host != "" {
 		return 0, errf(400, "bad_request", "--host pins one host; a workload with replicas: %d is placed on %d distinct hosts", n, n)
 	}
-	if !validName(ReplicaName(r.Workload, n-1)) {
-		return 0, errf(400, "bad_request", "workload name %q is too long for %d replicas (replica names are <workload>%s<n>, ≤ 63 characters)", r.Workload, n, replicaSep)
+	if workloadNameErr(ReplicaName(r.Workload, n-1)) != nil {
+		return 0, errf(400, "bad_request", "workload name %q is too long for %d replicas (replica names are <workload>%s<n>, ≤ 41 characters)", r.Workload, n, replicaSep)
 	}
 	if !hasWorkloadNode(classes) {
 		return 0, errf(400, "bad_bundle", "tailworks.jsonc: replicas needs tailnet.tags: each replica is reached through its own workload node")
@@ -252,8 +252,8 @@ func (m *Mgmt) deployGroup(ctx context.Context, r DeployRequest) (DeployResponse
 	if err != nil {
 		return resp, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", r.TenantID))
 	}
-	if !validName(r.Workload) {
-		return resp, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(r.Workload); err != nil { // workloadname.go (#1129)
+		return resp, err
 	}
 	var cfg *TwConfig
 	classes := slices.Clone(r.Namespaces)

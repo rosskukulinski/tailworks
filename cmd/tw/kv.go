@@ -176,8 +176,8 @@ func cmdKV(args []string) error {
 			workload = a.Name
 		}
 	}
-	if workloadLabel(workload) != workload {
-		return fail("bad_request", fmt.Sprintf("workload %q is not a DNS label", workload))
+	if err := checkWorkload(workload, "--workload"); err != nil { // appworkload.go
+		return err
 	}
 	ns := ""
 	switch {

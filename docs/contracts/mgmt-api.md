@@ -583,7 +583,7 @@ does not own the name. Audited (`kind: public_name_release`).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `name` | path | string | yes | A public name (the workload name of a public workload; a DNS label). |
+| `name` | path | string | yes | A public name (the workload name of a public workload, so the workload rule). |
 
 | Status | Body | Description |
 |---|---|---|
@@ -666,7 +666,7 @@ the old storage (`409 workload_purging` if they don't within
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `reason` | query | string | no |  |
 | `keepPolicy` | query | boolean | no | Leave the tailnet policy entries tailworks wrote for the workload in place. |
 
@@ -706,7 +706,7 @@ code.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `workflow` | path | string | yes | The Workflow's name (wrangler `workflows[].name`). |
 | `instance` | path | string | yes | The Workflow instance ID. |
 
@@ -750,7 +750,7 @@ Only the workload's own app log: the daemons' logs
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `n` | query | integer | no | Lines from the end of the log (0 with `follow` for new lines only). |
 | `follow` | query | boolean | no | Keep the stream open and send new lines as they are written. |
 | `host` | query | string | no | Only the replica on this host (a host ID). |
@@ -816,7 +816,7 @@ both ETags, or the refusal).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `dryRun` | query | boolean | no | Plan only (`added` is what would be written); the policy is not changed. |
 
 **Request** `application/json`: `PolicyApplyCreate`
@@ -843,7 +843,7 @@ toggled is exposed.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 
 | Status | Body | Description |
 |---|---|---|
@@ -866,7 +866,7 @@ workload. Audited (`kind: expose_on` / `expose_off`).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `If-Match` | header | string | no | Only apply if the resource's current `ETag` matches; otherwise `412 precondition_failed`. |
 
 **Request** `application/json` or `application/merge-patch+json`: `WorkloadPublicPatch`
@@ -906,7 +906,7 @@ don't within 20 s). Audited (`kind: workload_storage_purge`).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `reason` | query | string | no |  |
 
 | Status | Body | Description |
@@ -1396,7 +1396,7 @@ workload with no deployment is `404 unknown_workload`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `limit` | query | integer | no | Page size, 1–500 (default 50). Out-of-range values are `400 bad_request`. |
 | `cursor` | query | string | no | Opaque page cursor from the previous page's `nextCursor`. Filters must be repeated unchanged. |
 
@@ -1423,7 +1423,7 @@ answers an empty list.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 
 | Status | Body | Description |
 |---|---|---|
@@ -1458,7 +1458,7 @@ policy.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `dryRun` | query | boolean | no | Preflight only (`200 PreflightResult`); nothing is deployed. |
 
 **Request** `application/json`: `PromotionCreate`
@@ -1506,7 +1506,7 @@ current policy, like `POST /v1/deployments?dryRun=true`.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `dryRun` | query | boolean | no | Preflight only (`200 PreflightResult`); nothing is deployed. |
 
 **Request** `application/json`: `RollbackCreate`
@@ -1755,7 +1755,7 @@ the same host).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `binding` | path | string | yes | The env name of a wrangler `services` entry of the workload's latest deployment. |
 | `epoch` | query | integer (int64) | yes | The namespace lease epoch the caller believes it holds. Fenced in the store (`409 lease_lost`). |
 
@@ -1826,7 +1826,7 @@ only) when there is at least one secret.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `epoch` | query | integer (int64) | yes | The namespace lease epoch the caller believes it holds. Fenced in the store (`409 lease_lost`). |
 
 | Status | Body | Description |
@@ -1850,7 +1850,7 @@ workload with no secrets (or never deployed) is an empty page.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `limit` | query | integer | no | Page size, 1–500 (default 50). Out-of-range values are `400 bad_request`. |
 | `cursor` | query | string | no | Opaque page cursor from the previous page's `nextCursor`. Filters must be repeated unchanged. |
 
@@ -1880,7 +1880,7 @@ value is never logged, audited or returned. Audited
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | Secret name: a JS identifier that is also an environment variable name; `TW_…` and `__TW…` are reserved. |
 
 **Request** `application/json`: `SecretPut`
@@ -1905,7 +1905,7 @@ when the workload has no secret of that name. Audited
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | Secret name: a JS identifier that is also an environment variable name; `TW_…` and `__TW…` are reserved. |
 
 | Status | Body | Description |
@@ -1955,7 +1955,7 @@ entry. A read: logged, not audited.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
 | Status | Body | Description |
@@ -1995,7 +1995,7 @@ statement count, never the SQL); a read is logged.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
 **Request** `application/json`: `D1Query`
@@ -2021,7 +2021,7 @@ mgmt keeps, after compaction.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `limit` | query | integer | no | Page size, 1–500 (default 50). Out-of-range values are `400 bad_request`. |
 | `cursor` | query | string | no | Opaque page cursor from the previous page's `nextCursor`. Filters must be repeated unchanged. |
 | `kind` | query | `StoreKind` | no | Only stores of this kind. |
@@ -2053,7 +2053,7 @@ which must be running (`404 unknown_workload` otherwise).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `prefix` | query | string | no | Only keys that start with this. |
 | `cursor` | query | string | no | The `cursor` of the previous page. |
@@ -2081,7 +2081,7 @@ which must be running (`404 unknown_workload` otherwise).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `key` | query | string | yes | The KV key (any UTF-8, 1 to 512 bytes; not `.` or `..`). |
 
@@ -2114,7 +2114,7 @@ which must be running (`404 unknown_workload` otherwise).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `key` | query | string | yes | The KV key (any UTF-8, 1 to 512 bytes; not `.` or `..`). |
 
@@ -2144,7 +2144,7 @@ which must be running (`404 unknown_workload` otherwise).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `key` | query | string | yes | The KV key (any UTF-8, 1 to 512 bytes; not `.` or `..`). |
 
@@ -2174,7 +2174,7 @@ recreated during the read.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `limit` | query | integer | no | Page size, 1–500 (default 50). Out-of-range values are `400 bad_request`. |
 | `cursor` | query | string | no | Opaque page cursor from the previous page's `nextCursor`. Filters must be repeated unchanged. |
@@ -2212,7 +2212,7 @@ the host deletes nothing.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
 **Request** `application/json`: `R2BlobRefsQuery`
@@ -2233,7 +2233,7 @@ the host deletes nothing.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
@@ -2256,7 +2256,7 @@ only needed to create one before the first deploy. Audited
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
@@ -2283,7 +2283,7 @@ a new, empty store. `404 unknown_store` if there is none. Audited
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
@@ -2316,7 +2316,7 @@ admins alike.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `epoch` | query | integer (int64) | no | Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out. |
@@ -2362,7 +2362,7 @@ A store whose journal was retired (ADR-060) takes no appends
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `epoch` | query | integer (int64) | no | Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out. |
@@ -2397,7 +2397,7 @@ handed over, or for an R2 index. Audited (`kind: store_recover`).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
@@ -2429,7 +2429,7 @@ store_rejournal`, `store_rejournal_release`).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
@@ -2458,7 +2458,7 @@ unfinished. A host must give `epoch` (lease holder at that epoch,
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `epoch` | query | integer (int64) | no | Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out. |
@@ -2490,7 +2490,7 @@ Clears `Store.degraded`. Audited (`kind: store_repair`).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 
@@ -2534,7 +2534,7 @@ lease_lost`).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `epoch` | query | integer (int64) | no | Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out. |
@@ -2573,7 +2573,7 @@ lease_lost`).
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `kind` | path | `StoreKind` | yes | The store kind (the binding type, e.g. `kv`). |
 | `name` | path | string | yes | The store's name within the workload and kind: for KV, the binding's `id` (or the binding name when it has none). |
 | `epoch` | query | integer (int64) | no | Hosts: the workload's lease epoch the caller holds (required; `409 lease_lost`). Admins leave it out. |
@@ -2679,7 +2679,7 @@ it every minute); a refusal always is.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | yes | Tenant ID (`tn_…` when generated; one safe path element). |
-| `workload` | path | string | yes | Workload name (a DNS label). |
+| `workload` | path | string | yes | Workload name: lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 | `epoch` | query | integer (int64) | yes | The namespace lease epoch the caller believes it holds. Fenced in the store (`409 lease_lost`). |
 
 | Status | Body | Description |
@@ -4155,7 +4155,7 @@ A host's copy of a workload's Durable Object storage, last written at lease epoc
 | `previewAlias` | string | no | The preview's alias (implies `preview`). Default: the first 8 hex digits of the bundle's SHA-256, so the same bundle is the same preview. |
 | `replace` | boolean | no | Re-place a running workload (smart placement, ADR-033): move it to a clearly better eligible host, or to `host` when pinned. Audited (`movedFrom`, `replace`). |
 | `tenantID` | string | yes |  |
-| `workload` | string | yes |  |
+| `workload` | string | yes | Lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule). |
 
 #### `DeploymentHistoryPage`
 

@@ -2415,6 +2415,8 @@ type DeploymentCreate struct {
 	// Replace Re-place a running workload (smart placement, ADR-033): move it to a clearly better eligible host, or to `host` when pinned. Audited (`movedFrom`, `replace`).
 	Replace  *bool  `json:"replace,omitempty"`
 	TenantID string `json:"tenantID"`
+
+	// Workload Lowercase letters, digits and `-`, starting with a letter or digit, at most 41 characters (hostd's rule).
 	Workload string `json:"workload"`
 }
 

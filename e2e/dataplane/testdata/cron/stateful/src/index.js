@@ -43,6 +43,11 @@ class Chain extends DurableObject {
     const name = st.get("name");
     // Unrecorded, the fire would look lost: throw, and workerd retries alarm().
     if (!(await this.rep("fire", name, chain, seq, 0))) throw new Error("recorder unreachable");
+    // arm() may have started a new chain while the report was out (the
+    // harness re-arms after a redeploy): that chain owns the alarm now.
+    // Going on would overwrite its seq and its alarm, and both chains'
+    // next alarms would look lost (A1).
+    if ((await this.ctx.storage.get("chain")) !== chain) return;
     await this.ctx.storage.put("seq", seq + 1);
     await this.ctx.storage.setAlarm(Date.now() + 2000);
     await this.rep("set", name, chain, seq + 1, 2000);

@@ -147,8 +147,8 @@ func (m *Mgmt) SetWorkloadExposed(ctx context.Context, tenantID, workload string
 	if _, err := m.store.GetTenant(ctx, tenantID); err != nil {
 		return WorkloadPublic{}, lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", tenantID))
 	}
-	if !validName(workload) {
-		return WorkloadPublic{}, errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(workload); err != nil { // workload_rule.go (#1138)
+		return WorkloadPublic{}, err
 	}
 	ds, err := m.store.LatestDeployments(ctx, tenantID)
 	if err != nil {

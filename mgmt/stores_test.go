@@ -243,7 +243,7 @@ func TestStoresLimits(t *testing.T) {
 	// The spec bounds ckey (maxLength 1024), but the append body is exempt
 	// from the request validator (validate_requests.go: the stores' hot
 	// write path), so the server's own bound answers.
-	if st, eb := direct(t, s.e, "h1", "POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry(strings.Repeat("k", StoreCKeyMaxBytes+1), "v")}}); st != 400 || eb["code"] != "store_limit" {
+	if st, eb := directSpec(t, s.e, "h1", "POST", s.journal(s.epoch, ""), map[string]any{"after": 0, "entries": []any{entry(strings.Repeat("k", StoreCKeyMaxBytes+1), "v")}}); st != 400 || eb["code"] != "store_limit" {
 		t.Fatalf("long ckey: %d %v", st, eb)
 	}
 	half := func(ckey string) map[string]any { return sizedEntry(ckey, 'y', StoreEntryMaxBytes) }

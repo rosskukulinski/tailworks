@@ -36,8 +36,8 @@ func (m *Mgmt) d1Host(ctx context.Context, tenantID, workload, name string) (str
 	if _, err := m.store.GetTenant(ctx, tenantID); err != nil {
 		return "", lookupErr(err, errf(404, "unknown_tenant", "tenant %q not found", tenantID))
 	}
-	if !validName(workload) {
-		return "", errf(400, "bad_request", "workload must be a DNS label ([a-z0-9-], ≤63)")
+	if err := workloadNameErr(workload); err != nil { // workload_rule.go (#1138)
+		return "", err
 	}
 	if !ValidStoreName(name) {
 		return "", errf(400, "bad_request", "bad database name %q", name)

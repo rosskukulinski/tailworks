@@ -717,6 +717,9 @@ type ServiceEndpoint struct {
 	Addrs    []string `json:"addrs,omitempty"`
 }
 
+// validName is a DNS label of [a-z0-9-], at most 63 characters: preview
+// aliases and team name prefixes. Workload names have their own, tighter
+// rule (workloadNameErr, workload_rule.go).
 func validName(s string) bool {
 	if s == "" || len(s) > 63 {
 		return false

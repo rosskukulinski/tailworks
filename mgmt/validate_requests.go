@@ -72,7 +72,7 @@ func (s *Server) specMiddleware(next http.Handler) http.Handler {
 // for a pattern the spec does not have (every generated route is in the
 // spec by construction, so that is a defect, and it fails closed).
 func (s *Server) validateSpec(w http.ResponseWriter, r *http.Request, pattern string) bool {
-	if s.specValidationOff { // benchmarks only
+	if s.specValidationOff { // benchmarks and tests only
 		return true
 	}
 	val := specValidator()

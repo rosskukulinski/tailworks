@@ -32,7 +32,7 @@ Issue #1138, a follow-up to #1133 (#1129).
   failed with it off; they now use the new `directSpec` (validator on):
   `TestRemovedMintModes` (wifClientID), `TestV1TenantPatchAndETag`
   (immutable tailnet), `TestAPIAuditIngestClampsTS` (ts not a
-  date-time). `TestStoreLimits`'s long-ckey check also uses `directSpec`,
+  date-time). `TestStoresLimits`'s long-ckey check also uses `directSpec`,
   as its point is that the append body is exempt from the validator.
   #1133's `noSpec` is folded into `direct`.
 - Comments on `Server.specValidationOff` and in `validateSpec` no longer

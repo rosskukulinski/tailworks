@@ -815,7 +815,7 @@ func (h *Host) syncAssignments(ctx context.Context) error {
 		if w.wantDeploy(a) {
 			go h.deploy(w, a)
 		} else {
-			go h.applyPublic(w, a.Public)
+			go h.applyPublic(w, a.DeploymentID, a.Public)
 		}
 	}
 	h.setStatusUnassigned(want) // statusunassigned.go (#835)

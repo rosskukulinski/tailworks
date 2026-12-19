@@ -39,14 +39,14 @@ func (h *Host) ApplyPublicConcurrently(name string, n int) {
 		}
 	}
 	ps := h.public[w.tenantID+"/"+w.name]
-	spec := ps.spec
+	spec, dep := ps.spec, w.activeDep
 	ps.opts = nil
 	h.mu.Unlock()
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for range n {
 		wg.Add(1)
-		go func() { defer wg.Done(); <-start; h.applyPublic(w, spec) }()
+		go func() { defer wg.Done(); <-start; h.applyPublic(w, dep, spec) }()
 	}
 	close(start)
 	wg.Wait()

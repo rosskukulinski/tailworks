@@ -149,6 +149,14 @@ func (pc *publicCreates) forget(tenantID, workload, class, name string) {
 
 func itoa(n int) string { return strconv.Itoa(n) }
 
+// serves reports whether depID is the deployment w serves (the last one
+// that went active here), whatever its status now.
+func (w *workload) serves(depID string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return depID != "" && w.activeDep == depID
+}
+
 // isPublicObject reports whether o is a workload's public node.
 func (o *object) isPublicNode() bool { return o.Class == mgmtapi.PublicNamespace }
 
@@ -167,9 +175,13 @@ func (h *Host) publicOptionsLocked(tenantID, workload string) *netd.PublicOption
 		Limits: sp.Limits, DeliverTo: wl.NetdID, Enabled: sp.Exposed}
 }
 
-// applyPublic reconciles w's public node with its assignment. It runs
-// after every assignment sync and after a deploy becomes active.
-func (h *Host) applyPublic(w *workload, spec *mgmtapi.PublicAssignment) {
+// applyPublic reconciles w's public node with spec, the public routes of
+// deployment depID. It runs after every assignment sync and after a deploy
+// becomes active. Only the deployment w is serving applies its spec: an
+// assignment that is still starting, or that failed or was refused while
+// an older deployment keeps serving, changes nothing of that one's public
+// ingress (#1143). Its deploy calls applyPublic again once active.
+func (h *Host) applyPublic(w *workload, depID string, spec *mgmtapi.PublicAssignment) {
 	key := w.tenantID + "/" + w.name
 	h.mu.Lock()
 	ps := h.public[key]
@@ -180,6 +192,9 @@ func (h *Host) applyPublic(w *workload, spec *mgmtapi.PublicAssignment) {
 	h.mu.Unlock()
 	ps.applyMu.Lock()
 	defer ps.applyMu.Unlock()
+	if !w.serves(depID) {
+		return
+	}
 	h.mu.Lock()
 	ps.spec = spec
 	po := h.byKey[objKey(w.tenantID, w.name, mgmtapi.PublicNamespace, w.name)]

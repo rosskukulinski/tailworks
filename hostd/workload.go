@@ -356,7 +356,7 @@ func (h *Host) deploy(w *workload, a mgmtapi.Assignment) {
 	h.rejoinObjects(w, app)
 	h.tel.workloadStarted(w) // OTLP config (telemetry.go)
 	h.syncService(w, false)
-	go h.applyPublic(w, a.Public)
+	go h.applyPublic(w, a.DeploymentID, a.Public)
 	h.log.Info("deployment active", "workload", w.name, "deployment", a.DeploymentID, "epoch", a.Epoch,
 		"tier", tier, "blue_green", old != nil, "ms", time.Since(st).Milliseconds())
 }
@@ -433,7 +433,7 @@ func (h *Host) deploySerial(w *workload, a mgmtapi.Assignment, app *bundle.App, 
 	h.rejoinObjects(w, app)
 	h.tel.workloadStarted(w) // OTLP config (telemetry.go)
 	h.syncService(w, false)
-	go h.applyPublic(w, a.Public)
+	go h.applyPublic(w, a.DeploymentID, a.Public)
 	h.log.Info("deployment active", "workload", w.name, "deployment", a.DeploymentID, "epoch", a.Epoch,
 		"runtime", app.Runtime, "tier", tier, "restart", old != nil, "ms", time.Since(st).Milliseconds(),
 		"drain_ms", drainMS, "stop_old_ms", stopMS, "start_ms", startMS, "start_phases", inst.phases)

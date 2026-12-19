@@ -103,7 +103,9 @@ func TestPublicHTTPSRequired(t *testing.T) {
 	if asked.Load() == 0 {
 		t.Fatal("the public deploy never asked about the tailnet's certificates")
 	}
-	// The active deployment keeps serving, and no public node started.
+	// The active deployment keeps serving, and no public node started: not
+	// even from an assignment sync that ran while v2 was starting (#1143,
+	// TestPublicRefusedSync makes that sync happen).
 	if code, m := s.getJSON("http://" + wl.IP + "/"); code != 200 || m["ver"] != "v1" {
 		t.Fatalf("the active deployment after the refused one: %d %v; want v1 serving", code, m)
 	}
@@ -127,14 +129,16 @@ func TestPublicHTTPSRequired(t *testing.T) {
 	}
 	e.WaitActive("pubcert", d3, 90*time.Second)
 	var ps *hostd.PublicStatus
-	deadline := time.Now().Add(60 * time.Second)
+	// The public node joins the tailnet (a real tsnet node): a generous
+	// deadline for a loaded runner.
+	deadline := time.Now().Add(90 * time.Second)
 	for {
 		ps = publicStatus(e, "pubcert")
 		if ps != nil && ps.Status == "ready" && ff.addr(ps.Hostname) != "" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("public node not ready: %+v", ps)
+			t.Fatalf("public node not ready after 90s: %+v", ps)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

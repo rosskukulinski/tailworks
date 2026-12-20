@@ -191,7 +191,7 @@ Pinned versions (root `package.json`, exact):
 
 | Package | Version | Note |
 |---|---|---|
-| workerd | 1.20261208.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
+| workerd | 1.20261217.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
 | `agents` (Cloudflare Agents SDK) | 0.35.0 | runs on the pinned workerd unmodified. `agents/harness/pi` needs 0.34.0 or later. From 0.35.0, `addMcpServer` refuses an IP literal in a private range, which includes every tailnet IP: name the server instead (see below) |
 | `@cloudflare/ai-chat` | 0.12.4 | `AIChatAgent` (`chat-agent` template) |
 | `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.8.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.35 wants `~1.8.0` |

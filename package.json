@@ -30,7 +30,7 @@
     "mcp-handler": "2.5.0",
     "postgres": "4.2.0",
     "typescript": "7.0.2",
-    "workerd": "1.20261208.1",
+    "workerd": "1.20261217.1",
     "zod": "4.6.7"
   },
   "engines": {

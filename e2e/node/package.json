@@ -4,14 +4,14 @@
   "type": "module",
   "description": "Pinned npm deps for make test-node (the node-workflow template + Node tier fixtures). Kept out of the root workspace so make test stays light.",
   "dependencies": {
+    "@ai-sdk/provider": "4.0.43",
+    "@ai-sdk/provider-utils": "5.0.96",
+    "@ai-sdk/workflow": "2.0.137",
     "@tailworks/node": "file:../../js/packages/node",
-    "workflow": "5.9.0",
-    "@workflow/world-local": "5.6.2",
-    "@ai-sdk/workflow": "2.0.123",
-    "@ai-sdk/provider": "4.0.40",
-    "@ai-sdk/provider-utils": "5.0.88",
-    "ai": "7.1.1",
-    "zod": "4.6.7",
-    "undici": "8.14.1"
+    "@workflow/world-local": "5.7.2",
+    "ai": "7.1.15",
+    "undici": "8.14.1",
+    "workflow": "5.13.1",
+    "zod": "4.6.7"
   }
 }

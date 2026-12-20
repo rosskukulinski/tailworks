@@ -582,9 +582,6 @@ type instance struct {
 // exception is explicit local development (Config.ForceProcessTier, tailworks
 // dev), which runs everything in the process tier and says so.
 func (h *Host) tierFor(app *bundle.App, t *tenant) (string, error) {
-	if app.Runtime == bundle.RuntimeNode {
-		return bundle.TierProcess, nil // the microVM guest has no Node.js (see STATUS.md M9)
-	}
 	tier := app.Tier
 	if tier == "" && t != nil {
 		tier = t.info.Tier
@@ -616,6 +613,9 @@ func (h *Host) startInstance(w *workload, depID string, app *bundle.App, tier st
 	h.instSeq++
 	n := h.instSeq
 	h.mu.Unlock()
+	if app.Runtime == bundle.RuntimeNode && tier == bundle.TierMicroVM {
+		return h.startNodeVMInstance(w, depID, app, n) // nodevm.go (#972)
+	}
 	if app.Runtime == bundle.RuntimeNode {
 		return h.startNodeInstance(w, depID, app, n)
 	}
@@ -961,7 +961,7 @@ func (inst *instance) bootVM() error {
 	// limits.md#vm-boot
 	ctx, cancel := context.WithTimeout(inst.h.ctx, 60*time.Second)
 	defer cancel()
-	vm, err := inst.h.cfg.VM.Boot(ctx, inst.spec)
+	vm, err := inst.h.cfg.VM.Boot(ctx, inst.bootSpec()) // nodevm.go: a Node guest's fresh secrets
 	if err != nil {
 		return err
 	}
@@ -992,7 +992,7 @@ func (inst *instance) bootVM() error {
 }
 
 func (inst *instance) spawn() error {
-	if inst.node != nil {
+	if inst.node != nil && inst.tier != bundle.TierMicroVM { // a Node guest boots below
 		return inst.spawnNode()
 	}
 	if inst.tier == bundle.TierMicroVM {
@@ -1103,7 +1103,8 @@ func (inst *instance) stop() {
 		return
 	}
 	defer inst.left() // liveinstances.go
-	if inst.node != nil {
+	// A Node guest (nodevm.go) stops as a VM, below.
+	if inst.node != nil && inst.tier != bundle.TierMicroVM {
 		inst.stopNode()
 		if os.Getenv("TW_KEEP_INSTANCES") == "" {
 			os.RemoveAll(inst.dir)

@@ -10,6 +10,10 @@
 #     version in package-lock.json (node_modules/ after `npm ci` when it is
 #     there, else `npm pack`, sha512-checked against the lockfile);
 #   - tw-guestd: built from this repo (CGO off, -trimpath, no build ID);
+#   - Node.js (runtime "node" apps in the microVM tier, issue #972): bin/node
+#     and its LICENSE from the official nodejs.org linux tarball
+#     (NODE_VERSION, sha256-pinned), unmodified; it links the same glibc and
+#     the base rootfs's libstdc++ and libgcc_s;
 #   - glibc: the shared libraries workerd needs, copied from the Ubuntu
 #     24.04 base rootfs tarball for the arch (sha256-pinned). glibc 2.39 >=
 #     workerd's floor. BASE_ROOTFS=<dir> uses an extracted rootfs instead
@@ -82,6 +86,15 @@ if [ ! -x "$WORKERD" ]; then
 fi
 [ "$(elf_machine "$WORKERD")" = "$GARCH" ] || { echo "build-image: $WORKERD is not $GARCH" >&2; exit 1; }
 
+# Node.js: bin/node and LICENSE of the pinned nodejs.org tarball.
+eval "node_sha=\$NODE_SHA256_$GARCH"
+NODE_TGZ=node-v$NODE_VERSION-linux-$NODEARCH.tar.gz
+node_tgz=$(fetch "$NODE_URL/$NODE_TGZ" "$node_sha")
+mkdir -p "$WORK/node"
+tar -xzf "$node_tgz" -C "$WORK/node" --strip-components=1 "node-v$NODE_VERSION-linux-$NODEARCH/bin/node" "node-v$NODE_VERSION-linux-$NODEARCH/LICENSE"
+NODE=$WORK/node/bin/node
+[ "$(elf_machine "$NODE")" = "$GARCH" ] || { echo "build-image: $NODE is not $GARCH" >&2; exit 1; }
+
 # The base rootfs: only usr/lib/<triplet> and mke2fs of the pinned
 # ubuntu-base tarball.
 if [ -n "$BASE_ROOTFS" ]; then
@@ -112,6 +125,9 @@ mkdir -p "$STAGE"/{usr/bin,usr/sbin,usr/lib/$LIBDIR,dev,proc,sys,run,tmp,etc}
 ln -s usr/lib "$STAGE/lib"
 ln -s usr/bin "$STAGE/bin"
 install -m 0755 "$WORKERD" "$STAGE/usr/bin/workerd"
+install -m 0755 "$NODE" "$STAGE/usr/bin/node"
+mkdir -p "$STAGE/usr/share/doc/nodejs"
+install -m 0644 "$WORK/node/LICENSE" "$STAGE/usr/share/doc/nodejs/LICENSE"
 install -m 0755 "$BASE_ROOTFS/usr/sbin/mke2fs" "$STAGE/usr/sbin/mke2fs"
 
 # The ELF interpreter workerd asks for: /lib/ld-linux-aarch64.so.1 on arm64,
@@ -127,10 +143,12 @@ case $GARCH:$INTERP in
     ln -s "../lib/$LIBDIR/$LDSO" "$STAGE/usr/lib64/$LDSO" ;;
   *) echo "build-image: unexpected ELF interpreter '$INTERP' for $GARCH" >&2; exit 1 ;;
 esac
+NODE_INTERP=$(readelf -l "$NODE" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p')
+[ "$NODE_INTERP" = "$INTERP" ] || { echo "build-image: node wants ELF interpreter '$NODE_INTERP', workerd '$INTERP'" >&2; exit 1; }
 
-# The shared libraries workerd and mke2fs link, from the base rootfs.
+# The shared libraries workerd, node and mke2fs link, from the base rootfs.
 FROM_BASE=(usr/sbin/mke2fs)
-for lib in $( (readelf -d "$WORKERD"; readelf -d "$STAGE/usr/sbin/mke2fs") | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort -u) $LDSO; do
+for lib in $( (readelf -d "$WORKERD"; readelf -d "$NODE"; readelf -d "$STAGE/usr/sbin/mke2fs") | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | sort -u) $LDSO; do
   src=$BASE_ROOTFS/usr/lib/$LIBDIR/$lib
   [ -e "$src" ] || { echo "missing $lib in $BASE_ROOTFS" >&2; exit 1; }
   cp -L "$src" "$STAGE/usr/lib/$LIBDIR/$lib"
@@ -259,6 +277,7 @@ cat >"$OUT/manifest.json" <<EOF
   "ca_from": "$CA_FROM",
   "ca_sha256": "$(sha "$CA")",
   "pyodide": [$PYODIDE_JSON],
+  "nodejs": {"version": "$NODE_VERSION", "from": "$NODE_TGZ sha256:$node_sha", "url": "$NODE_URL/$NODE_TGZ", "node_sha256": "$(sha "$STAGE/usr/bin/node")", "license": "MIT and bundled third-party licenses: /usr/share/doc/nodejs/LICENSE"},
   "packages": [
 $PACKAGES
   ]

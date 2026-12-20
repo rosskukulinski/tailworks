@@ -218,6 +218,17 @@ ${config}
 ${offer}`;
 }
 
+// nodejsLine: the guest's Node.js (manifest "nodejs"; runtime "node" in
+// the microVM tier), "" for a guest built without it.
+function nodejsLine() {
+  const n = manifest.nodejs;
+  if (!n) return "";
+  return `- \`/usr/bin/node\`: Node.js ${n.version} (MIT, with the licenses of the software it
+  bundles in /usr/share/doc/nodejs/LICENSE in rootfs.ext4), unmodified, from
+  ${n.url} (${n.from}).
+`;
+}
+
 function rootfsSource() {
   const pk = manifest.packages || [];
   const rows = pk
@@ -242,7 +253,7 @@ guest/build-image.sh for tailworks ${rel.version} (commit ${rel.commit}). It hol
   built from are listed in THIRD_PARTY_NOTICES.
 - \`/usr/bin/workerd\`: workerd ${manifest.workerd_version} (Apache-2.0), unmodified; see
   THIRD_PARTY_NOTICES.
-- Unmodified files from Ubuntu ${inputs.UBUNTU_BASE_VERSION} (the pinned ubuntu-base tarball,
+${nodejsLine()}- Unmodified files from Ubuntu ${inputs.UBUNTU_BASE_VERSION} (the pinned ubuntu-base tarball,
   ${expand(inputs.UBUNTU_BASE_URL)}), from the packages below. Some are under the
   GNU GPL or LGPL (for example glibc: LGPL-2.1-or-later; e2fsprogs' mke2fs:
   GPL-2.0); each package's copyright file, in the image, is authoritative.
@@ -352,7 +363,8 @@ and a written offer: share/tailworks/vm/KERNEL-SOURCE.md.
 `);
   }
   b.push(`share/tailworks/vm/rootfs.ext4 holds tw-guestd (tailworks; its Go modules are
-in section 2), workerd ${manifest.workerd_version} (section 1) and files from these Ubuntu
+in section 2), workerd ${manifest.workerd_version} (section 1),${manifest.nodejs ? ` Node.js ${manifest.nodejs.version}
+(MIT and the licenses of what it bundles: /usr/share/doc/nodejs/LICENSE in the image),` : ""} and files from these Ubuntu
 ${inputs.UBUNTU_BASE_VERSION} packages, each with its copyright file in the image
 (/usr/share/doc/<package>/copyright); several are GPL or LGPL (Appendices B, C):
 

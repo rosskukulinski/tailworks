@@ -36,6 +36,7 @@ func writeConfigDrive(path string, s sandbox.Spec, mtu int, token string, extra 
 	gc := proto.GuestConfig{UnixNano: time.Now().UnixNano(), IP: proto.GuestIP, Gateway: proto.GatewayIP, Prefix: proto.PrefixLen,
 		MTU: mtu, WorkerdArgs: s.WorkerdArgs, HealthCF: s.HealthCF, Debug: s.Debug, CtlToken: token}
 	gc.PySnapshotSHA256 = s.PySnapshotSHA256
+	gc.Node = s.Node // a Node guest (guest/proto/node.go)
 	if s.Volume != nil {
 		gc.Volume = proto.VolumeDev
 	}

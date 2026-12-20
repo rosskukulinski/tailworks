@@ -106,6 +106,11 @@ type GuestConfig struct {
 	// entrypoint in it as a supervised child.
 	Container *ContainerConfig `json:"container,omitempty"`
 
+	// Node, if set, makes this a Node guest (runtime "node" in the microVM
+	// tier, node.go): no workerd; guestd runs the app with the image's
+	// Node.js and supervises it.
+	Node *NodeConfig `json:"node,omitempty"`
+
 	// Pool: this VM is a warm-pool (or snapshot-base) VM. Its config drive
 	// carries no tenant code: only the network config above and the
 	// warm-up workerd config (WarmupArgs, run in AppDir). guestd runs that

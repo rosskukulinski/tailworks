@@ -123,6 +123,11 @@ type App struct {
 // RuntimeNode is the opt-in Node.js process tier (tailworks.jsonc "runtime": "node").
 const RuntimeNode = "node"
 
+// ErrNodeUnixMicroVM refuses node.listen "unix" in the microVM tier: the
+// app is reached over the guest's network (PORT), and a unix socket only
+// matters to the process tier's sandbox.
+const ErrNodeUnixMicroVM = "bundle: node.listen \"unix\" is for the process tier; in the microvm tier the app listens on PORT (drop node.listen)"
+
 // NodeApp is a Node process tier deployment: one supervised `node` process
 // with one tailnet identity (the workload node), per ADR-022.
 type NodeApp struct {
@@ -494,11 +499,9 @@ func parseNode(files map[string][]byte, t *twConfig) (*App, error) {
 		return nil, errors.New("bundle: runtime \"node\" has no Durable Objects, so no containers (a container belongs to a Durable Object class)")
 	}
 	switch a.Tier {
-	case "", TierProcess:
-	case TierMicroVM:
-		return nil, errors.New("bundle: runtime \"node\" runs in the process tier only (the microVM guest has no Node.js yet)")
+	case "", TierProcess, TierMicroVM: // microvm: the guest image's Node.js (#972)
 	default:
-		return nil, fmt.Errorf("bundle: tailworks.jsonc tier %q: want \"process\"", a.Tier)
+		return nil, fmt.Errorf("bundle: tailworks.jsonc tier %q: want \"process\" or \"microvm\"", a.Tier)
 	}
 	main := t.Main
 	if bb, ok := files["tw-bundle.json"]; ok {
@@ -542,6 +545,9 @@ func parseNode(files map[string][]byte, t *twConfig) (*App, error) {
 	case "tcp", "unix":
 	default:
 		return nil, fmt.Errorf("bundle: node.listen %q: want \"tcp\" or \"unix\"", t.Node.Listen)
+	}
+	if t.Node.Listen == "unix" && a.Tier == TierMicroVM {
+		return nil, errors.New(ErrNodeUnixMicroVM)
 	}
 	h := t.Node.Health
 	if h == "" {

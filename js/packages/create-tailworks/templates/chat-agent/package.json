@@ -8,16 +8,16 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@ai-sdk/openai-compatible": "3.0.100",
-    "@ai-sdk/provider": "4.0.40",
-    "@cloudflare/ai-chat": "0.12.4",
+    "@ai-sdk/openai-compatible": "3.0.109",
+    "@ai-sdk/provider": "4.0.43",
+    "@cloudflare/ai-chat": "0.13.0",
     "@tailworks/tailnet": "^0.8.0",
-    "agents": "0.35.0",
-    "ai": "7.1.1",
+    "agents": "0.37.1",
+    "ai": "7.1.15",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261121.1",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

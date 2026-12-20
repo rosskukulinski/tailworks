@@ -61,10 +61,19 @@ func TestTierFor(t *testing.T) {
 			t.Errorf("%+v: got %q, %v; want %s", c, got, err, c.want)
 		}
 	}
-	// Node apps always run in the process tier (the guest has no Node.js).
-	h := &Host{log: slog.New(slog.DiscardHandler)}
-	if got, err := h.tierFor(&bundle.App{Name: "n", Runtime: bundle.RuntimeNode, Tier: "microvm"}, nil); err != nil || got != "process" {
+	// Node apps follow the same rule (the guest image has Node.js, #972):
+	// a microvm Node app runs in a microVM, or is refused without one.
+	h := &Host{log: slog.New(slog.DiscardHandler), cfg: Config{VM: fakeBackend{}}}
+	if got, err := h.tierFor(&bundle.App{Name: "n", Runtime: bundle.RuntimeNode, Tier: "microvm"}, nil); err != nil || got != "microvm" {
 		t.Errorf("node app: %q %v", got, err)
+	}
+	if got, err := h.tierFor(&bundle.App{Name: "n", Runtime: bundle.RuntimeNode}, ten("microvm")); err != nil || got != "microvm" {
+		t.Errorf("node app, microvm tenant: %q %v", got, err)
+	}
+	h.cfg.VM = nil
+	var ae *apiError
+	if got, err := h.tierFor(&bundle.App{Name: "n", Runtime: bundle.RuntimeNode, Tier: "microvm"}, nil); !errors.As(err, &ae) || ae.Code != "tier_unavailable" {
+		t.Errorf("node app without a microVM backend: %q %v, want tier_unavailable", got, err)
 	}
 }
 

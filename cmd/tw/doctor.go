@@ -302,7 +302,7 @@ func cmdDoctor(args []string) error {
 				d += " with --insecure-shared-host"
 			}
 		}
-		return "warn", d, "run Node apps on Linux with Landlock (ABI ≥ 4) or in a microVM; keep them off multi-tenant hosts"
+		return "warn", d, "run Node apps on Linux with Landlock (ABI ≥ 4) or in the microVM tier (\"tier\": \"microvm\", docs/node-tier.md#in-a-microvm); keep them off multi-tenant hosts"
 	})
 
 	run("system_tailscaled_not_used", func() (string, string, string) {

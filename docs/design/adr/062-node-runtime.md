@@ -1,7 +1,8 @@
 # ADR-062: The Node runtime is an opt-in host process in the process-tier sandbox, with one tailnet identity per deployment, not a tier inside the microVM
 
 **Date:** 2026-12-12
-**Status:** Accepted (2026-12-12), recording a decision built and shipped
+**Status:** Amended 2026-12-19 (see below): decision 6 is replaced; the
+microVM tier runs `runtime: "node"`. Accepted (2026-12-12), recording a decision built and shipped
 since tailworks 0.2.0 (`"runtime": "node"`; M9 in `STATUS.md`). Built:
 `hostd/node.go`, `js/packages/node`, the `node-workflow` template. Results
 and limits: [node-tier.md](../../node-tier.md), RT-08 in
@@ -10,6 +11,37 @@ and limits: [node-tier.md](../../node-tier.md), RT-08 in
 the 2026-12 ADR review (issue #918): ADR-022 sketched the runtime as "an
 opt-in Node process tier inside the microVM", and what shipped had no
 record of its own.
+
+**Amendment (2026-12-19, issue #972, decided by the maintainer on
+2026-12-12 in [#972](https://github.com/rosskukulinski/tailworks/issues/972)):**
+Decision 6 is replaced. The microVM tier runs `runtime: "node"`:
+- **Node.js lives in the shared guest image** (`guest/build-image.sh`):
+  Node 24 LTS, the official nodejs.org linux-x64/arm64 tarball, pinned by
+  sha256 in `guest/inputs.sh`, with its license in the image
+  (`/usr/share/doc/nodejs/LICENSE`) and its version and origin in the
+  image's `manifest.json` (`"nodejs"`). There is no second rootfs, and Node
+  apps don't run in container mode (container guests hold no secrets, and
+  the app needs its caller key).
+- **The caller key and the egress proxy stay on the host.** hostd signs
+  `x-tw-caller` before it hands the request into the guest, and the guest's
+  `HTTP(S)_PROXY` is hostd's per-deployment proxy on the gVisor gateway's
+  egress port (`proto.EgressNode`). The gateway resets every other
+  connection, so a Node app in a microVM reports `egress enforced` on
+  every host. Both secrets are fresh for every VM boot. tw-guestd runs the
+  app as the guest's unprivileged user and restarts it on exit.
+- **Memory:** the guest keeps the host-wide VM memory (`-vm-mem-mib`,
+  default 512 MiB), and the app's V8 heap is capped at 60% of the guest's
+  RAM (`--max-old-space-size`) unless `node.args` or `NODE_OPTIONS` set a
+  cap. There is no per-workload memory setting yet; it can come later.
+- Node guests boot cold (the warm pool and snapshots are warmed for
+  workerd), `node.listen: "unix"` is refused in the tier, and secrets are
+  refused as for every microVM workload. Built: `hostd/nodevm.go`,
+  `guest/tw-guestd/node_linux.go`, `guest/proto/node.go`;
+  `e2e/vm:TestNodeVM` ([node-tier.md](../../node-tier.md#in-a-microvm)).
+
+The decisions and residual risks below are left as written on
+2026-12-12; where they say the microVM tier has no Node runtime, this
+amendment supersedes them.
 
 ## Context
 

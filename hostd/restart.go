@@ -224,7 +224,7 @@ func (inst *instance) watchRecovery() {
 			return // exited again: onExit has it
 		default:
 		}
-		if code, _, err := inst.admin(map[string]any{"kind": "admin", "op": "health"}); err == nil && code == 200 {
+		if inst.runtimeHealthy() { // nodevm.go
 			inst.doClusterRecovered() // docluster.go
 			if inst.w.recovered(inst) {
 				inst.h.log.Info("workerd recovered", "workload", inst.w.name, "deployment", inst.depID)

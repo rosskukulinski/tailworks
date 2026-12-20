@@ -111,7 +111,8 @@ host, and the side-channel posture as a placement input (Consequences).
   for everyone who can have it. Rejected for now: a VM per workload costs
   100–500 MB and a cold start of about 0.6 s (28–100 ms from the snapshot
   pool, ADR-030) against milliseconds; a Linux host first needs `sudo tw
-  host setup --microvm`; the Node runtime is process tier only (ADR-062);
+  host setup --microvm`; the Node runtime was process tier only (ADR-062;
+  it runs in the microVM tier too since its 2026-12-19 amendment);
   the microVM tier keeps Durable Object storage on its own encrypted
   volume, so it does not replicate to a DO bucket (ADR-056, ADR-060); and
   the tier a workload gets would depend on which host placement chose,

@@ -605,6 +605,6 @@ func (inst *instance) nodeInfo() *NodeInfo {
 	if listen == "" {
 		listen = "tcp"
 	}
-	return &NodeInfo{PID: np.pid, Starts: np.starts, Addr: np.addr, Listen: listen, ProxyAddr: np.proxy.Addr().String(), StartedAt: np.started,
+	return &NodeInfo{PID: np.pid, Starts: np.starts, Addr: np.addr, Listen: listen, ProxyAddr: np.proxyAddr(), StartedAt: np.started,
 		ReadyMs: float64(np.readyDur.Microseconds()) / 1000, LogFile: np.logPath, DataDir: np.dataDir, LastExit: np.lastExit}
 }

@@ -846,7 +846,7 @@ func (h *Host) Status() StatusView {
 				ws.LoopbackPorts = w.active.loopPorts
 			}
 			if ws.Runtime == bundle.RuntimeNode {
-				ws.Egress = EgressEnforcement(ws.Sandbox)
+				ws.Egress = nodeEgressState(w.active.tier, ws.Sandbox) // nodevm.go
 			}
 			w.active.mu.Unlock()
 			if vm := w.active.currentVM(); vm != nil {

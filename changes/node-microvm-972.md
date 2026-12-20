@@ -1,5 +1,5 @@
 ---
-kind: feature
+kind: breaking
 upgrade: [protocol, workerd]
 ---
 Node.js apps (`"runtime": "node"`) now run in the microVM tier (issue

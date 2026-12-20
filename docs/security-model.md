@@ -166,15 +166,15 @@ are open again, and `tw status` reports Node egress as `unenforced`.
 The [V8 sandbox](https://v8.dev/blog/sandbox) is a compile-time V8 feature
 (`v8_enable_sandbox`) that keeps a memory-corruption bug in V8 from reaching
 memory outside the JavaScript heap. **The workerd builds tailworks ships do
-not have it**: the npm `workerd` 1.20261208.1 binaries for macOS arm64
+not have it**: the npm `workerd` 1.20261217.1 binaries for macOS arm64
 (`@cloudflare/workerd-darwin-arm64`), Linux amd64 (`workerd-linux-64`) and
-Linux arm64 (`workerd-linux-arm64`), all carrying V8 15.9.128.39. The microVM
+Linux arm64 (`workerd-linux-arm64`), all carrying V8 16.0.141.12. The microVM
 guest runs the same Linux binary. First checked 2026-11-24 on
-the previous pin (V8 15.8, issue #338); checked again 2026-12-12 on
-1.20261208.1:
+an earlier pin (V8 15.8, issue #338), again 2026-12-12 on the previous pin
+(V8 15.9), and again 2026-12-19 on 1.20261217.1:
 
 - **How it is built.** workerd builds V8 with Bazel, and V8's Bazel build
-  on the 15.8 and 15.9 branches hardcodes `sandbox = false` in the build
+  on the 15.8, 15.9 and 16.0 branches hardcodes `sandbox = false` in the build
   configuration it embeds (`bazel/defs.bzl`) and lists `v8_enable_sandbox`
   among the GN flags the Bazel build doesn't support (`BUILD.bazel`).
   workerd's own source says the same (`src/workerd/jsg/jsg.c++`: "We do not
@@ -183,9 +183,9 @@ the previous pin (V8 15.8, issue #338); checked again 2026-12-12 on
   single 4 GiB region (V8's pointer-compression cage) and nothing near the
   1 TiB the sandbox reserves at startup. macOS arm64: `vmmap <pid>` of the
   pinned binary. Linux amd64: `/proc/<pid>/maps` of the `workerd-linux-64`
-  binary from npm, run on an amd64 VM (the previous pin). Linux arm64:
-  `/proc/<pid>/maps` of the `workerd-linux-arm64` binary, run in a Lima VM
-  (1.20261208.1). Same result on each.
+  binary from npm, run on an amd64 VM (an earlier pin, V8 15.8). Linux
+  arm64: `/proc/<pid>/maps` of the `workerd-linux-arm64` binary, run in a
+  Lima VM (1.20261217.1). Same result on each.
 - **Not evidence**, so the next person doesn't repeat the detour: the
   binaries contain the flag names `sandbox_testing` and `sandbox_fuzzing`
   and the text "V8 sandbox violation detected", but V8 defines those flags

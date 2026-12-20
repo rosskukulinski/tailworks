@@ -40,7 +40,9 @@ func workerdRuns(wd, linuxHint string) (version, fix string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	out, rerr := exec.CommandContext(ctx, wd, "--version").CombinedOutput()
-	v := strings.TrimSpace(string(out))
+	// One line: since 1.20261217.1 workerd prints its V8 version on a
+	// second line ("workerd 2026-12-17\nv8 16.0.141.12").
+	v := strings.Join(strings.Fields(string(out)), " ")
 	if rerr == nil {
 		return v, "", nil
 	}

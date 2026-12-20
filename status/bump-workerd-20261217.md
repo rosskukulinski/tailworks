@@ -17,4 +17,18 @@ This replaces Dependabot PR #1127.
 
 ## Tests
 
-(filled in below)
+All runs were on mini (mbp was asleep).
+
+- `make lint`: pass.
+- `make test`: one failure, `TestAPIRateLimitBehindTailnetHandler` (mgmt). It
+  failed while mini's load was 41. It passes alone (`go test -count=3 -run
+  TestAPIRateLimitBehindTailnetHandler ./mgmt/`), and nothing it touches
+  changed in this branch. Its token bucket runs on the wall clock, so I
+  filed it as a flaky test.
+- `make e2e-upgrade`: pass.
+- `make e2e-do-cluster`: pass. `TestUpstream*` skip, as on master: they
+  need a workerd built with the upstream patches.
+- `make e2e-compat`: pass (the expected XFAIL list).
+- `go test ./internal/compatflags/ ./internal/pyodide/ ./internal/version/`:
+  pass. `sh scripts/v8-check.sh`: V8 16.0.141.12 (Chrome 160), and Chrome
+  stable is 159.

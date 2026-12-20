@@ -21,6 +21,16 @@ CA_DEB=ca-certificates_20240203_all.deb
 CA_DEB_URL=http://archive.ubuntu.com/ubuntu/pool/main/c/ca-certificates/$CA_DEB
 CA_DEB_SHA256=641de77d8f142cfd62a1a6f964ba67b20754d3337c480efb529d086075a06c9a
 
+# Node.js for runtime "node" apps in the microVM tier (ADR-062 as amended
+# 2026-12-19, issue #972): the official nodejs.org linux tarball of a Node 24
+# LTS release (SHASUMS256.txt of the release). Only bin/node and its
+# LICENSE go into the image (/usr/bin/node, /usr/share/doc/nodejs/LICENSE).
+# Node's arch names: x64, arm64.
+NODE_VERSION=24.24.0
+NODE_URL=https://nodejs.org/dist/v$NODE_VERSION
+NODE_SHA256_amd64=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937
+NODE_SHA256_arm64=b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8
+
 # Guest kernel: kernel.org 6.1 LTS with Firecracker's CI config for that
 # kernel line (firecracker-ci/v1.15/<arch>/vmlinux-6.1.155.config, the build
 # ~/fc/vmlinux came from) plus guest/kernel/tw.config (erofs + overlayfs for
@@ -55,12 +65,12 @@ GUEST_CACHE=${GUEST_CACHE:-${ROOT:?}/dist/cache/guest}
 
 # guest_arch [ARCH]: normalize ARCH (default: this machine) to Go's name and
 # set the per-arch names: KARCH (kernel make ARCH), UARCH (uname -m), LIBDIR,
-# NPMARCH, and FCARCH (Firecracker's).
+# NPMARCH, NODEARCH (nodejs.org's) and FCARCH (Firecracker's).
 guest_arch() {
 	local a=${1:-$(uname -m)}
 	case $a in
-	arm64 | aarch64) GARCH=arm64 KARCH=arm64 UARCH=aarch64 LIBDIR=aarch64-linux-gnu NPMARCH=arm64 ;;
-	amd64 | x86_64) GARCH=amd64 KARCH=x86_64 UARCH=x86_64 LIBDIR=x86_64-linux-gnu NPMARCH=64 ;;
+	arm64 | aarch64) GARCH=arm64 KARCH=arm64 UARCH=aarch64 LIBDIR=aarch64-linux-gnu NPMARCH=arm64 NODEARCH=arm64 ;;
+	amd64 | x86_64) GARCH=amd64 KARCH=x86_64 UARCH=x86_64 LIBDIR=x86_64-linux-gnu NPMARCH=64 NODEARCH=x64 ;;
 	*) echo "unsupported guest arch $a (want amd64 or arm64)" >&2; return 1 ;;
 	esac
 	FCARCH=$UARCH

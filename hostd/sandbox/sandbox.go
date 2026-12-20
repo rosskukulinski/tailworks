@@ -47,6 +47,11 @@ type Spec struct {
 	// to the guest as a block device and mounted at proto.DODir.
 	Volume *Volume
 	Log    *slog.Logger
+
+	// Node, if set, runs a Node app instead of workerd (runtime "node";
+	// WorkerdArgs and HealthCF are unused). Such a guest always boots cold:
+	// a pooled VM is warmed for workerd.
+	Node *proto.NodeConfig
 }
 
 // Volume is a persistent, encrypted-at-rest block volume for one

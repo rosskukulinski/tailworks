@@ -282,7 +282,7 @@ type Machine struct {
 // config drive. Container guests never come from the pool or a snapshot
 // (BootContainer cold-boots).
 func (b *Backend) Boot(ctx context.Context, s sandbox.Spec) (sandbox.VM, error) {
-	if b.pool != nil {
+	if b.pool != nil && s.Node == nil { // a Node guest boots cold: pooled VMs are warmed for workerd
 		m := b.pool.take()
 		b.pool.kick()
 		if m != nil {
@@ -295,7 +295,7 @@ func (b *Backend) Boot(ctx context.Context, s sandbox.Spec) (sandbox.VM, error) 
 			b.cfg.Log.Warn("pooled microVM failed its claim; booting cold", "spec", s.ID, "err", err)
 		}
 	}
-	if b.curBase() != nil {
+	if b.curBase() != nil && s.Node == nil {
 		// Snapshots on and no pooled VM: restore one now and claim it.
 		t0 := time.Now()
 		if id := b.baseID(ctx, true); id != "" {

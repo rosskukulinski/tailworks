@@ -182,6 +182,10 @@ func run() error {
 		g.runContainer()
 		return nil
 	}
+	if cfg.Node != nil {
+		g.superviseNode() // node_linux.go
+		return nil
+	}
 	g.superviseWorkerd()
 	return nil
 }

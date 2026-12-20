@@ -154,11 +154,12 @@ hostd makes the state visible and refuses the dangerous combination:
   Under Seatbelt or Landlock the deployment runs; status stays honest about
   whether egress is enforced (`enforced` only under Landlock ABI ≥ 4).
 
-The strongest boundary is the **microVM tier**. There, the guest's only
-network is hostd's gVisor gateway, which exposes only the egress, workload
-and host-API ports, and every other SYN is RST'd (M8). Running Node apps
-inside the Firecracker guest is not built yet: the guest has no Node.js
-([#972](https://github.com/rosskukulinski/tailworks/issues/972)).
+The strongest boundary is the **microVM tier** (`"tier": "microvm"`, or a
+tenant whose tier is microvm): the app runs inside its own VM, and the
+guest's only network is hostd's gVisor gateway, which listens on the
+app's egress proxy port only and resets every other connection. Egress is
+**enforced** there on every host that runs the tier; see
+[In a microVM](#in-a-microvm).
 
 ### Linux sandbox limits for the app's own processes
 
@@ -174,6 +175,42 @@ any AF_UNIX socket; `listen: "unix"` apps keep AF_UNIX, and a host with
 such an app and a reachable system tailscaled or root microVM helper
 socket is not shareable (`host_sockets` in
 [security-model.md](security-model.md#when-a-host-is-shared-between-tenants)).
+
+## In a microVM
+
+With `"tier": "microvm"` in `tailworks.jsonc` (or a tenant whose tier is
+microvm, `tw tenant set <tenant> --tier microvm`), the app runs in its own
+Firecracker VM (Linux with KVM) or Virtualization.framework VM (macOS),
+on the Node.js the guest image ships: Node 24 LTS, the official
+nodejs.org build pinned by sha256 in `guest/inputs.sh` (`node -v` in the
+app says which). hostd does not need `node` on its PATH for this. A host
+without the microVM tier refuses the deployment (`tier_unavailable`); it
+is never run in the process tier instead.
+
+What stays the same: the app gets the same environment, the same signed
+`x-tw-caller` (hostd signs it before the request enters the VM; the key is
+in the app's `TW_CALLER_KEY`), and the same egress proxy, so
+`@tailworks/node`, `getCaller()`, `node.env`, `node.args`, `node.health`
+and path crons work unchanged. What differs:
+
+| | process tier | microvm tier |
+|---|---|---|
+| Boundary | the host's process sandbox (Landlock + seccomp, Seatbelt) | a VM per deployment; inside it the app runs as an unprivileged user and tw-guestd (PID 1) is root |
+| Egress | enforced under Landlock ABI ≥ 4 or Seatbelt, else cooperative | **always enforced**: the gateway listens only on the proxy's port (`HTTP_PROXY` is `http://tw:<token>@192.168.72.1:3131`) and resets every other connection, which hostd records (`Refused()` in the VM's status) |
+| Listening | hostd's listener on `127.0.0.1:PORT` (or `listen: "unix"`) | the app listens on `PORT` (8080) on `HOST` (`0.0.0.0`), where the gateway dials it; `listen: "unix"` is refused (`bad_bundle`) |
+| Heap cap | `--max-old-space-size` 2048 MiB (`tw-hostd -node-heap-mib`) | 60% of the guest's RAM (the host-wide VM size, `-vm-mem-mib`, default 512 MiB: about 290 MiB); there is no per-workload memory setting yet. A cap in `node.args` or `NODE_OPTIONS` wins |
+| `TW_DATA_DIR`, `HOME` | `<data>/tenants/<t>/workloads/<w>/node` | `/run/tailworks/do`: the workload's encrypted volume, persistent across deploys and restarts (a VM crash keeps what the app fsync'd, as a disk would) |
+| Secrets | the `--require` preload | refused, as for every microVM workload (`secrets_unsupported_tier`) |
+| Caller key, proxy credential | fresh for every process start | fresh for every VM boot |
+| Restarts | hostd restarts the process | tw-guestd restarts the process inside the VM with the same backoff; hostd restarts the VM if it dies |
+| Logs | `<instance>/app.log` | the VM's serial console (`tw logs <workload>`) |
+| Start | ~0.1 s plus the app's own | a cold VM boot (no warm pool for Node guests) plus the app's own |
+
+`e2e/vm:TestNodeVM` (`make e2e-vz` on a Mac, `make e2e-vm` on Linux with
+KVM) checks it end to end: the app serves, the caller header verifies,
+`fetch()` reaches a tailnet peer as the workload node, a direct connect to
+the internet, a tailnet peer or another gateway port is reset, and the heap
+cap is applied.
 
 ## Listening
 

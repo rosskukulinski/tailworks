@@ -20,9 +20,15 @@ func TestParseNode(t *testing.T) {
 		a.Node.Env["A"] != "1" || a.Node.Env["B"] != "2" || a.Node.Files["node_modules/x/index.js"] == nil || a.WorkloadTags[0] != "tag:x" {
 		t.Fatalf("%+v %+v", a, a.Node)
 	}
+	// The microVM tier runs Node apps too (#972).
+	vm, err := Parse(map[string][]byte{"tailworks.jsonc": []byte(`{"runtime":"node","main":"dist/server.mjs","tier":"microvm"}`), "dist/server.mjs": []byte("1")})
+	if err != nil || vm.Tier != TierMicroVM || vm.Node.Listen != "tcp" {
+		t.Fatalf("node in the microvm tier: %+v, %v", vm, err)
+	}
 	bad := map[string]string{
-		`{"runtime":"node","main":"dist/server.mjs","tailnet":{"objects":{"A":{}}}}`: "tailnet.objects",
-		`{"runtime":"node","main":"dist/server.mjs","tier":"microvm"}`:               "process tier only",
+		`{"runtime":"node","main":"dist/server.mjs","tailnet":{"objects":{"A":{}}}}`:            "tailnet.objects",
+		`{"runtime":"node","main":"dist/server.mjs","tier":"microvm","node":{"listen":"unix"}}`: "node.listen \"unix\" is for the process tier",
+		`{"runtime":"node","main":"dist/server.mjs","tier":"vm"}`:                               "want \"process\" or \"microvm\"",
 		`{"runtime":"node"}`:                   `needs "main"`,
 		`{"runtime":"node","main":"nope.mjs"}`: "not in bundle",
 		`{"runtime":"node","main":"dist/server.mjs","node":{"env":{"TW_X":"1"}}}`: "reserved",

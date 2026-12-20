@@ -29,6 +29,16 @@ All runs were on mini (mbp was asleep).
 - `make e2e-do-cluster`: pass. `TestUpstream*` skip, as on master: they
   need a workerd built with the upstream patches.
 - `make e2e-compat`: pass (the expected XFAIL list).
+- First CI run: `TestDocsWorkerdPin` caught `docs/security-model.md`, whose
+  V8-sandbox section names the pin. I re-checked the claim on the new pin
+  rather than only changing the number. V8 16.0.141.12's `bazel/defs.bzl`
+  still hardcodes `sandbox = false`, and workerd's `jsg.c++` comment is
+  unchanged. At run time, `vmmap` (macOS arm64) and `/proc/<pid>/maps`
+  (`workerd-linux-arm64` in Lima) each show one 4 GiB cage and no sandbox
+  reservation.
+- First CI run also hit `TestQueues/FencedHostConsumesNothing` once ("the
+  fenced host claimed 1 message"). It passes 8/8 locally on this branch and
+  passed on the CI retry. I reopened #140 with the log.
 - `go test ./internal/compatflags/ ./internal/pyodide/ ./internal/version/`:
   pass. `sh scripts/v8-check.sh`: V8 16.0.141.12 (Chrome 160), and Chrome
   stable is 159.

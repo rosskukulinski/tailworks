@@ -159,9 +159,9 @@ caught up with the time workerd held.
 
 | Surface | Status | workerd provides | tailworks adds | Different from Cloudflare | Missing | Tests |
 |---|---|---|---|---|---|---|
-| <a id="agents-sdk"></a>Cloudflare Agents SDK (`agents`) | ⚠️ | — | runs unmodified: routing, state, SQL, schedules, `@callable` RPC, WebSockets and hibernation, MCP client and server (`createMcpHandler`, `McpAgent`), in both object modes. `getCaller` in `onRequest` and `onConnect`. `AgentWorkflow` and `waitForApproval`, with the approver's verified identity. `AIChatAgent` turns with server and approval tools, and `PiHarness` (Pi Durable) with a tool. [Details](#cloudflare-agents-sdk-agents-0350). Cloudflare's own examples, one row each: [upstream examples](#upstream-examples-agents-sdk) | an agent can't call an MCP server on the same host over the tailnet (`forbidden_destination`); `approveWorkflow()`/`rejectWorkflow()` from app code are refused by design ([approvals](#approvals)) | `subAgent()`, `env.AI`, email, browser, codemode. Most of Cloudflare's examples need Workers AI or another of these. Those that need only Workers AI run with a scripted `env.AI` the suite adds ("pass with change (scripted model)"); the rest were not run, and some of those that ran fail ([each one, and why](#upstream-examples-agents-sdk)) | `e2e/sdk:TestCloudflareAgents/RouteAgentRequest`, `e2e/sdk:TestCloudflareAgents/Schedule`, `e2e/sdk:TestCloudflareAgents/AgentAsMCPClient`, `e2e/sdk:TestAgentTemplate`, `e2e/sdk:TestWorkflowApprovals`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make e2e-compat-dev`), `cmd/tw:TestTemplateTests/chat-agent`, `cmd/tw:TestTemplateTests/pi-agent` |
+| <a id="agents-sdk"></a>Cloudflare Agents SDK (`agents`) | ⚠️ | — | runs unmodified: routing, state, SQL, schedules, `@callable` RPC, WebSockets and hibernation, MCP client and server (`createMcpHandler`, `McpAgent`), in both object modes. `getCaller` in `onRequest` and `onConnect`. `AgentWorkflow` and `waitForApproval`, with the approver's verified identity. `AIChatAgent` turns with server and approval tools, and `PiHarness` (Pi Durable) with a tool. [Details](#cloudflare-agents-sdk-agents-0371). Cloudflare's own examples, one row each: [upstream examples](#upstream-examples-agents-sdk) | an agent can't call an MCP server on the same host over the tailnet (`forbidden_destination`); `approveWorkflow()`/`rejectWorkflow()` from app code are refused by design ([approvals](#approvals)) | `subAgent()`, `env.AI`, email, browser, codemode. Most of Cloudflare's examples need Workers AI or another of these. Those that need only Workers AI run with a scripted `env.AI` the suite adds ("pass with change (scripted model)"); the rest were not run, and some of those that ran fail ([each one, and why](#upstream-examples-agents-sdk)) | `e2e/sdk:TestCloudflareAgents/RouteAgentRequest`, `e2e/sdk:TestCloudflareAgents/Schedule`, `e2e/sdk:TestCloudflareAgents/AgentAsMCPClient`, `e2e/sdk:TestAgentTemplate`, `e2e/sdk:TestWorkflowApprovals`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make e2e-compat-dev`), `cmd/tw:TestTemplateTests/chat-agent`, `cmd/tw:TestTemplateTests/pi-agent` |
 | <a id="mcp"></a>MCP servers (`createMcpHandler`, `mcp-handler`) | ✅ | — | `@tailworks/tailnet/mcp` `withTailnet`: a per-request caller, and tools allowed or denied by tailnet grants (`cap_missing`). mcp-handler's own examples, one row each: [upstream examples](#upstream-examples-mcp-handler) | mcp-handler's examples are route modules, so each needs a Worker entry that mounts it | stdio transport. An OAuth-protected server (workers-oauth-provider wants an `https://` resource URL) needs `tailnet.https: true` ([#360](https://github.com/rosskukulinski/tailworks/issues/360)) | `e2e/sdk:TestCloudflareAgents/CreateMcpHandlerWithTailnet`, `e2e/sdk:TestVercelAI/McpHandlerWithTailnet`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make e2e-compat-dev`), `cmd/tw:TestTemplateTests/chat-agent`, `cmd/tw:TestTemplateTests/pi-agent` |
-| <a id="vercel-ai"></a>Vercel AI SDK (`ai`) | ⚠️ | — | `ToolLoopAgent` and UI message streams run in the Worker and in objects (one agent, one node). [Details](#vercel-ai-sdk-ai-711-and-mcp-handler-250). The AI SDK's own examples, one row each: [upstream examples](#upstream-examples-vercel-ai-sdk) | `@ai-sdk/mcp` with the default `fetch` throws in workerd; use `@tailworks/tailnet/mcp` `mcpFetch`. None of the AI SDK's examples targets Workers: the three that ran are Node servers given a Worker entry, with a scripted model | `WorkflowAgent` in the Worker (it runs on [Node apps](#node-runtime)), on-behalf-of assertions; the AI SDK's Next.js, Nuxt and SvelteKit examples (not run) | `e2e/sdk:TestVercelAI/ToolLoopAgent`, `e2e/sdk:TestVercelAI/EgressRefusalIsTyped`, `e2e/node:TestNodeWorkflow`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make test-node`, `make e2e-compat-dev`) |
+| <a id="vercel-ai"></a>Vercel AI SDK (`ai`) | ⚠️ | — | `ToolLoopAgent` and UI message streams run in the Worker and in objects (one agent, one node). [Details](#vercel-ai-sdk-ai-7115-and-mcp-handler-260). The AI SDK's own examples, one row each: [upstream examples](#upstream-examples-vercel-ai-sdk) | `@ai-sdk/mcp` with the default `fetch` throws in workerd; use `@tailworks/tailnet/mcp` `mcpFetch`. None of the AI SDK's examples targets Workers: the three that ran are Node servers given a Worker entry, with a scripted model | `WorkflowAgent` in the Worker (it runs on [Node apps](#node-runtime)), on-behalf-of assertions; the AI SDK's Next.js, Nuxt and SvelteKit examples (not run) | `e2e/sdk:TestVercelAI/ToolLoopAgent`, `e2e/sdk:TestVercelAI/EgressRefusalIsTyped`, `e2e/node:TestNodeWorkflow`, `e2e/compat:TestCompatDev` (nightly: `make test-sdk`, `make test-node`, `make e2e-compat-dev`) |
 
 ## Tooling
 
@@ -192,24 +192,24 @@ Pinned versions (root `package.json`, exact):
 | Package | Version | Note |
 |---|---|---|
 | workerd | 1.20261208.1 | platform runtime; the built-in Workflows engine (`/workerd/workflows.js`, workerd#8331) is in 1.20261114.1 and later |
-| `agents` (Cloudflare Agents SDK) | 0.35.0 | runs on the pinned workerd unmodified. `agents/harness/pi` needs 0.34.0 or later. From 0.35.0, `addMcpServer` refuses an IP literal in a private range, which includes every tailnet IP: name the server instead (see below) |
-| `@cloudflare/ai-chat` | 0.12.4 | `AIChatAgent` (`chat-agent` template) |
-| `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.8.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.35 wants `~1.8.0` |
+| `agents` (Cloudflare Agents SDK) | 0.37.1 | runs on the pinned workerd unmodified. `agents/harness/pi` needs 0.34.0 or later. From 0.35.0, `addMcpServer` refuses an IP literal in a private range, which includes every tailnet IP: name the server instead (see below) |
+| `@cloudflare/ai-chat` | 0.13.0 | `AIChatAgent` (`chat-agent` template) |
+| `@earendil-works/pi-durable` / `pi-ai` / `pi-schema` / `chord` | 1.10.0 | Pi, for `PiHarness` (`pi-agent` template); agents 0.37 wants `~1.9.0 || ~1.10.0` |
 | `@modelcontextprotocol/server` / `client` | 2.4.0 | MCP SDK v2 (agents' peers; `createMcpHandler`, `addMcpServer`) |
 | `@modelcontextprotocol/sdk` | 1.32.2 | v1, only for agents' deprecated `McpAgent` (not used) |
-| `ai` (Vercel AI SDK) | 7.1.1 | `ToolLoopAgent`, `ai/test` `MockLanguageModelV4` |
-| `@ai-sdk/provider` / `provider-utils` | 4.0.40 / 5.0.88 | |
-| `@ai-sdk/mcp` | 2.0.110 | HTTP transport only |
-| `mcp-handler` (Vercel) | 2.5.0 | MCP SDK v2, 2026-07-28 spec |
+| `ai` (Vercel AI SDK) | 7.1.15 | `ToolLoopAgent`, `ai/test` `MockLanguageModelV4` |
+| `@ai-sdk/provider` / `provider-utils` | 4.0.43 / 5.0.96 | |
+| `@ai-sdk/mcp` | 2.0.119 | HTTP transport only |
+| `mcp-handler` (Vercel) | 2.6.0 | MCP SDK v2, 2026-07-28 spec |
 | `zod` | 4.6.7 | |
-| `@cloudflare/workers-oauth-provider` | 1.4.0 | `OAUTH_KV` on tailworks' KV binding (`TestOAuthProviderKV`) |
+| `@cloudflare/workers-oauth-provider` | 1.5.0 | `OAUTH_KV` on tailworks' KV binding (`TestOAuthProviderKV`) |
 
 Egress modes (ADR-019 #5, `docs/egress-modes.md`): **facet** (default; the
 object's `fetch()` leaves from its own node) and **plain-DO**
 (`"egress": "workload"`; egress leaves as the workload node). Every Agent
 check below runs in both.
 
-## Cloudflare Agents SDK (`agents` 0.35.0)
+## Cloudflare Agents SDK (`agents` 0.37.1)
 
 | Feature | Facet | Plain-DO | Test (`e2e/sdk`) | Notes |
 |---|---|---|---|---|
@@ -431,7 +431,7 @@ separate processes).
 | CPU time (`cpuTime` in tail events, the CPU time metric) | ❌ | `TestTelemetry` | workerd reports `cpuTime: 0` and `wallTime: 0`; tailworks reports wall time from its ingress |
 | Workers Analytics Engine binding | ❌ | — | not a binding on tailworks |
 
-## Vercel AI SDK (`ai` 7.1.1) and `mcp-handler` 2.5.0
+## Vercel AI SDK (`ai` 7.1.15) and `mcp-handler` 2.6.0
 
 | Feature | Status | Test | Notes |
 |---|---|---|---|
@@ -704,9 +704,9 @@ The microVM tier is the strongest boundary.
 | Thing | Version | Status on the Node runtime |
 |---|---|---|
 | Node.js | 25.1 (macOS), 24.x (Lima) | ✅ (needs ≥ 24 for `NODE_USE_ENV_PROXY`) |
-| `workflow` (Vercel Workflow SDK) | 5.9.0 | ✅ `"use workflow"`, steps, `sleep`, `createHook`/`resumeHook`, kill/resume |
-| `@workflow/world-local` | 5.6.2 | ✅ (single process per data dir) |
+| `workflow` (Vercel Workflow SDK) | 5.13.1 | ✅ `"use workflow"`, steps, `sleep`, `createHook`/`resumeHook`, kill/resume |
+| `@workflow/world-local` | 5.7.2 | ✅ (single process per data dir) |
 | `@workflow/world-postgres` | 5.1.1 | not tested (follow-up) |
-| `@ai-sdk/workflow` `WorkflowAgent` | 2.0.123 (`ai` 7.1.1) | ✅ `generate()` with tools as steps, mock `LanguageModelV4` |
+| `@ai-sdk/workflow` `WorkflowAgent` | 2.0.137 (`ai` 7.1.15) | ✅ `generate()` with tools as steps, mock `LanguageModelV4` |
 | `undici` | 8.12.4 | ✅ via `dispatcher(undici)` / `installGlobalDispatcher(undici)`; ⚠ importing it disables env proxies |
 | Node built-in `fetch` / `http` with env proxies | Node 25 | ✅ (CONNECT / absolute form) |

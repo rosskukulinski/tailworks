@@ -99,6 +99,8 @@ tailworks:
   (roster updated for the new watcher, then pass) and `TestPublicIngress`
   ("expose off cut the in-flight stream after 1.18 s, want < 1 s", while a
   bazel build loaded the machine; passes on rerun).
+- After merging origin/master (2026-12-20, CODE_OF_CONDUCT): `make lint`
+  and `make test` pass.
 - `make changes-check`: no upgrade-relevant paths, so no `e2e-upgrade`.
   The runtime wrapper (`hostd/gen`) changed only in the cluster section,
   which `e2e-compat` doesn't set: not run.

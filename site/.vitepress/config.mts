@@ -18,7 +18,7 @@ export const REPO = 'https://github.com/rosskukulinski/tailworks'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 // The pages: everything else in the repo is excluded, and links to it go to GitHub.
-const TOP_FILES = ['README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CHANGELOG.md']
+const TOP_FILES = ['README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'CHANGELOG.md']
 const TOP_DIRS = ['docs', 'security']
 
 function walk(dir: string, out: string[]) {

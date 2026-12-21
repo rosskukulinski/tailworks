@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Code of conduct
+    url: https://github.com/rosskukulinski/tailworks/blob/master/CODE_OF_CONDUCT.md
+    about: How we expect people to behave here, and how to report a problem.
   - name: Report a security problem
     url: https://github.com/rosskukulinski/tailworks/security/advisories/new
     about: Privately, as SECURITY.md describes. Never in a public issue.

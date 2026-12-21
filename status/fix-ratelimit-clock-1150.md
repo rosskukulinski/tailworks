@@ -28,4 +28,6 @@ No production code changed.
 - That concurrent `make test` failed only `TestWorkersKV/DeleteAndLimits`
   (an HTTP client timeout under the deliberate extra load; unrelated, no
   limiter involved).
-- `make lint test` after merging `origin/master`: see below.
+- `make lint test` after merging `origin/master` (792e4fb5): ok.
+- `make e2e-multimgmt`: not run; the change is test-only (no mgmt code
+  that replicas run changed).

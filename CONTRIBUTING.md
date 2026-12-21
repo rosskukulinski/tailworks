@@ -7,6 +7,8 @@ which applies to people and coding agents alike.
 Security problems go through [SECURITY.md](SECURITY.md), not a public
 issue or pull request.
 
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Set up
 
 You need Go ≥ 1.27 and Node.js ≥ 20 ([prerequisites](docs/INSTALL.md#prerequisites)),

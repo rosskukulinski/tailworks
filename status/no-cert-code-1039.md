@@ -62,4 +62,4 @@ Tests added:
   outage (3.45%). The scenario makes no certificate lookups, and no_cert
   is a 404, not a 5xx. Rerun alone (`MM_RUN=TestMM_S5_PostgresRestart`):
   passed, 0 failures outside the outage.
-- After merging `origin/master`: `make lint test` again, see the PR.
+- After merging `origin/master` (8aff46aa): `make lint test`: ok.

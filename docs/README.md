@@ -41,7 +41,7 @@ GitHub.
   [llms.txt](../llms.txt).
 - **You want to change tailworks.** [CONTRIBUTING.md](../CONTRIBUTING.md):
   set up, the tests a pull request runs, release-note fragments and status
-  files.
+  files. Everyone follows the [code of conduct](../CODE_OF_CONDUCT.md).
 
 ## Learn: walk-throughs
 

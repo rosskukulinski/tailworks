@@ -155,7 +155,14 @@ func TestAPIRateLimitBehindTailnetHandler(t *testing.T) {
 		}
 		return WhoIsInfo{}, fmt.Errorf("unknown")
 	}
-	h := srv.TailnetHandler(whois, NewAPILimiter(APILimits{RPS: 2}).Wrap(srv.Handler()))
+	// The limiter's clock stands still (#1150): what this test checks is
+	// the bucket's key and the operator exemption, not the refill rate,
+	// and on a loaded machine the burst took long enough on the wall
+	// clock to earn the fifth request a token.
+	a := NewAPILimiter(APILimits{RPS: 2})
+	now := time.Unix(1_000_000, 0)
+	a.now = func() time.Time { return now }
+	h := srv.TailnetHandler(whois, a.Wrap(srv.Handler()))
 	get := func(from string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/v1/status", nil)
 		r.RemoteAddr = from

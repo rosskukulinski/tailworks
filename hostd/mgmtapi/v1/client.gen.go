@@ -507,6 +507,7 @@ const (
 	ErrorCodeMoveUnconfirmed         ErrorCode = "move_unconfirmed"
 	ErrorCodeNamePrefixRequired      ErrorCode = "name_prefix_required"
 	ErrorCodeNamespaceAmbiguous      ErrorCode = "namespace_ambiguous"
+	ErrorCodeNoCert                  ErrorCode = "no_cert"
 	ErrorCodeNoHost                  ErrorCode = "no_host"
 	ErrorCodeNoIdentity              ErrorCode = "no_identity"
 	ErrorCodeNoLogs                  ErrorCode = "no_logs"
@@ -657,6 +658,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeNamePrefixRequired:
 		return true
 	case ErrorCodeNamespaceAmbiguous:
+		return true
+	case ErrorCodeNoCert:
 		return true
 	case ErrorCodeNoHost:
 		return true
@@ -1752,6 +1755,7 @@ type Error struct {
 	// | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 	// | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 	// | `not_found` | 404 | — |
+	// | `no_cert` | 404 | the certificate lookup: no object of the tenant has that node (the caller is not a tailworks object); an expected answer, which `tw.platform.api.errors` doesn't count |
 	// | `unknown_tenant` | 404 | — |
 	// | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 	// | `unknown_namespace` | 404 | `(workload, class)` not declared |
@@ -1871,6 +1875,7 @@ type Error struct {
 // | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 // | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 // | `not_found` | 404 | — |
+// | `no_cert` | 404 | the certificate lookup: no object of the tenant has that node (the caller is not a tailworks object); an expected answer, which `tw.platform.api.errors` doesn't count |
 // | `unknown_tenant` | 404 | — |
 // | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 // | `unknown_namespace` | 404 | `(workload, class)` not declared |
@@ -3147,6 +3152,7 @@ type TombstoneError struct {
 	// | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 	// | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 	// | `not_found` | 404 | — |
+	// | `no_cert` | 404 | the certificate lookup: no object of the tenant has that node (the caller is not a tailworks object); an expected answer, which `tw.platform.api.errors` doesn't count |
 	// | `unknown_tenant` | 404 | — |
 	// | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 	// | `unknown_namespace` | 404 | `(workload, class)` not declared |
@@ -3886,9 +3892,12 @@ type ClientInterface interface {
 	// GetCertificate Look up a node certificate by stable node ID
 	//
 	// The receiver-side lookup: "is the peer that just connected a tailworks
-	// object, and what is its `lim`?" `404 not_found` when no live object
-	// of the tenant has that node (the receiver then applies the WhoIs caps
+	// object, and what is its `lim`?" `404 no_cert` when no object of the
+	// tenant has that node (the receiver then applies the WhoIs caps
 	// unchanged: the peer is not a tailworks object); `410 killed` for a tombstone.
+	// `no_cert` is an expected answer, so `tw.platform.api.errors` doesn't
+	// count it. A mgmt older than `no_cert` answers `404 not_found`, so a
+	// receiver treats any 404 here as "not an object".
 	//
 	// The certificate is the one mgmt signed at `ready` (re-issued on fetch
 	// when missing or within 1 h of expiry). The receiving netd verifies it
@@ -4946,9 +4955,12 @@ func (c *Client) AppendAudit(ctx context.Context, body AppendAuditJSONRequestBod
 // GetCertificate Look up a node certificate by stable node ID
 //
 // The receiver-side lookup: "is the peer that just connected a tailworks
-// object, and what is its `lim`?" `404 not_found` when no live object
-// of the tenant has that node (the receiver then applies the WhoIs caps
+// object, and what is its `lim`?" `404 no_cert` when no object of the
+// tenant has that node (the receiver then applies the WhoIs caps
 // unchanged: the peer is not a tailworks object); `410 killed` for a tombstone.
+// `no_cert` is an expected answer, so `tw.platform.api.errors` doesn't
+// count it. A mgmt older than `no_cert` answers `404 not_found`, so a
+// receiver treats any 404 here as "not an object".
 //
 // The certificate is the one mgmt signed at `ready` (re-issued on fetch
 // when missing or within 1 h of expiry). The receiving netd verifies it
@@ -8887,9 +8899,12 @@ type ClientWithResponsesInterface interface {
 	// GetCertificateWithResponse Look up a node certificate by stable node ID
 	//
 	// The receiver-side lookup: "is the peer that just connected a tailworks
-	// object, and what is its `lim`?" `404 not_found` when no live object
-	// of the tenant has that node (the receiver then applies the WhoIs caps
+	// object, and what is its `lim`?" `404 no_cert` when no object of the
+	// tenant has that node (the receiver then applies the WhoIs caps
 	// unchanged: the peer is not a tailworks object); `410 killed` for a tombstone.
+	// `no_cert` is an expected answer, so `tw.platform.api.errors` doesn't
+	// count it. A mgmt older than `no_cert` answers `404 not_found`, so a
+	// receiver treats any 404 here as "not an object".
 	//
 	// The certificate is the one mgmt signed at `ready` (re-issued on fetch
 	// when missing or within 1 h of expiry). The receiving netd verifies it
@@ -10024,7 +10039,7 @@ type GetCertificateResponse struct {
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
+	JSON404 *Error
 	// JSON410 the response for an HTTP 410 `application/json` response
 	JSON410 *Gone
 	// JSONDefault the response for an HTTP default `application/json` response
@@ -10059,7 +10074,7 @@ func (r GetCertificateResponse) GetJSON403() *Forbidden {
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetCertificateResponse) GetJSON404() *NotFound {
+func (r GetCertificateResponse) GetJSON404() *Error {
 	return r.JSON404
 }
 
@@ -13685,9 +13700,12 @@ func (c *ClientWithResponses) AppendAuditWithResponse(ctx context.Context, body 
 // GetCertificateWithResponse Look up a node certificate by stable node ID
 //
 // The receiver-side lookup: "is the peer that just connected a tailworks
-// object, and what is its `lim`?" `404 not_found` when no live object
-// of the tenant has that node (the receiver then applies the WhoIs caps
+// object, and what is its `lim`?" `404 no_cert` when no object of the
+// tenant has that node (the receiver then applies the WhoIs caps
 // unchanged: the peer is not a tailworks object); `410 killed` for a tombstone.
+// `no_cert` is an expected answer, so `tw.platform.api.errors` doesn't
+// count it. A mgmt older than `no_cert` answers `404 not_found`, so a
+// receiver treats any 404 here as "not an object".
 //
 // The certificate is the one mgmt signed at `ready` (re-issued on fetch
 // when missing or within 1 h of expiry). The receiving netd verifies it
@@ -15113,7 +15131,7 @@ func ParseGetCertificateResponse(rsp *http.Response) (*GetCertificateResponse, e
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
+		var dest Error
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

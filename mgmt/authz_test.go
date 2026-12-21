@@ -363,7 +363,7 @@ func TestAuthzM3HostReadScope(t *testing.T) {
 		t.Fatalf("own object: %d", st)
 	}
 	// Certificates stay readable for any peer (receivers verify callers).
-	if st, eb := a.call(nodeH2, "GET", "/v1/certificates/nNOBODY?tenant="+a.tn, nil, nil); st != 404 || eb["code"] != "not_found" {
+	if st, eb := a.call(nodeH2, "GET", "/v1/certificates/nNOBODY?tenant="+a.tn, nil, nil); st != 404 || eb["code"] != "no_cert" {
 		t.Fatalf("certificate lookup as a host: %d %v", st, eb)
 	}
 	// A host without any assignment sees no tenant and no object at all.

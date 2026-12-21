@@ -142,7 +142,11 @@ func (m *Mgmt) NodeCert(ctx context.Context, tenantID, stableNodeID string) (Nod
 		return v, err
 	}
 	if len(objs) == 0 {
-		return v, errf(404, "not_found", "no object of tenant %s has node %s", tenantID, stableNodeID)
+		// The expected answer for a caller that isn't an object (a
+		// person's device, a CI runner), so it has its own code, which
+		// the API error metric doesn't count (#1039). It stays a 404:
+		// hostd before no_cert reads any 404 here as ErrNoCert.
+		return v, errf(404, "no_cert", "no object of tenant %s has node %s", tenantID, stableNodeID)
 	}
 	o := objs[len(objs)-1] // the newest, should a stable ID ever be reused
 	if !o.Live() {

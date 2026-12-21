@@ -68,8 +68,8 @@ func TestNodeCertificates(t *testing.T) {
 	}
 	// Unknown node / wrong tenant: 404 (the receiver then applies the plain
 	// WhoIs caps: not a tailworks object). Killed: 410.
-	h1.fail("GET", "/v1/certificates/nNOBODY?tenant="+tn.TenantID, nil, 404, "not_found")
-	h1.fail("GET", "/v1/certificates/nCHILD?tenant=tn_other", nil, 404, "not_found")
+	h1.fail("GET", "/v1/certificates/nNOBODY?tenant="+tn.TenantID, nil, 404, "no_cert")
+	h1.fail("GET", "/v1/certificates/nCHILD?tenant=tn_other", nil, 404, "no_cert")
 	c.ok("DELETE", "/v1/objects/"+child.ObjectID+killQuery(false, "test"), nil, nil)
 	h1.fail("GET", "/v1/certificates/nCHILD?tenant="+tn.TenantID, nil, 410, "killed")
 	// The audit trail records the certificate and lim at ready.

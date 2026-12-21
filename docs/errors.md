@@ -344,6 +344,9 @@ Thrown in the Worker · SDK (`ctx.container`). **When:** a `ctx.container` call 
 ### network
 1 · cli. **When:** `tw upgrade` could not reach the release repository to find the latest release or to download its tarball. **Fix:** check the connection and retry, or download the tarball yourself and run `tw upgrade --from <tarball>`; `TW_REPO` and `TW_RELEASE_BASE` point it at another repository or a mirror, as for `get.sh`.
 
+### no_cert
+404 · mgmt. **When:** a host asked for the node certificate of a caller that is no object of the tenant (a person's device, a CI runner): the caller is not a tailworks object, so its WhoIs caps apply unchanged. It's an expected answer, not a failure, and `tw_platform_api_errors_total` doesn't count it. A mgmt older than this code answers `404 not_found` instead. **Fix:** nothing to fix. If the caller should be an object, check `tw ls --all` for it and its tenant.
+
 ### no_cgroup2
 1 · cli. **When:** `tw host setup --microvm` on a Linux host without the cgroup v2 unified hierarchy (`/sys/fs/cgroup/cgroup.controllers` is missing). **Fix:** boot with the unified hierarchy (`systemd.unified_cgroup_hierarchy=1`, the default on current distributions); the process tier works without it.
 

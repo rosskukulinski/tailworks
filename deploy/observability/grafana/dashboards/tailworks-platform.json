@@ -916,7 +916,7 @@
     {
       "type": "timeseries",
       "title": "API errors / s by code",
-      "description": "Error responses of the mgmt API (docs/errors.md). version_skew: a host or replica refused for its version. 404 not_found includes hostd's lookups of callers that aren't objects, one per caller per 2 s (issue #1039).",
+      "description": "Error responses of the mgmt API (docs/errors.md). version_skew: a host or replica refused for its version. hostd's certificate lookups of callers that aren't objects answer no_cert, which is not counted (issue #1039); a mgmt older than no_cert still counts them as 404 not_found.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds_prom}"

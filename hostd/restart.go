@@ -126,8 +126,9 @@ func (inst *instance) onExit() {
 	if inst.stopping.Load() || inst.h.ctx.Err() != nil {
 		return
 	}
+	planned := inst.doClusterPlanned(false) // workerdcluster.go: not a crash
 	inst.mu.Lock()
-	if time.Since(inst.started) > restartResetAfter {
+	if time.Since(inst.started) > restartResetAfter || planned {
 		inst.restarts = 0
 	}
 	inst.restarts++

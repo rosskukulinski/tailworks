@@ -178,7 +178,7 @@ rename, not in place.
 | --- | --- |
 | `replicated` | Every commit is in the bucket before it is acknowledged. |
 | `local` | The host has a bucket, but this workload stays on local disk. `detail` says why. |
-| `bucket_unreachable` | The bucket stopped answering, so the workload's workerd stopped. It restarts once the bucket answers. |
+| `bucket_unreachable` | The bucket stopped answering, so the workload's workerd stopped serving its Durable Objects. Its stateless Worker keeps serving. workerd restarts once the bucket answers. |
 
 ## KV namespaces, D1 databases and R2 indexes
 
@@ -294,10 +294,48 @@ Other things to know:
   (SIGKILL, an OOM kill, a crash) and leaves a workload's workerd running,
   that workerd loses the bucket with it: the proxy was inside tw-hostd, and
   a restarted tw-hostd's proxies don't take the old credentials. The
-  orphan can't renew its lease in the bucket, so it stops by itself (about
-  11 seconds later, measured) and can't keep its objects from the next
-  host. A restarted tw-hostd also kills any workerd a previous run left
-  behind before it starts new ones.
+  orphan can't renew its lease in the bucket, so it leaves the cluster by
+  itself (about 11 seconds later, measured) and can't keep its objects
+  from the next host. The stock workerd exits then; the patched one stops
+  its Durable Objects and stays up, unreachable without tw-hostd. A
+  restarted tw-hostd kills any workerd a previous run left behind before
+  it starts new ones.
+
+## Bucket outages and crashes
+
+A replicated workload runs on the patched workerd that tailworks releases
+ship as `bin/workerd-cluster`, next to the stock `bin/workerd`
+([ADR-patched-workerd](design/adr/patched-workerd.md)). It is the pinned
+workerd with two opt-in cluster-mode changes
+([design/upstream/](design/upstream/README.md)). Every other workload
+runs the stock workerd.
+
+- **A bucket outage stops only the Durable Objects.** About 11 seconds
+  into a full bucket stall, workerd can no longer keep its lease, so it
+  leaves the cluster: it stops every Durable Object it runs, fails their
+  requests in flight, and fails each later request for one at once. Its
+  stateless Worker keeps serving
+  ([#696](https://github.com/rosskukulinski/tailworks/issues/696)).
+  hostd reports `bucket_unreachable`, and once the bucket answers it
+  restarts workerd, which rejoins the cluster. Other hosts take the
+  objects over once the lease expires, as after a crash.
+- **A crashed workerd's objects answer at once.** Each instance of a
+  workload keeps one cluster node id across its restarts
+  (`cluster-node-id`, next to the workload's DO storage). hostd starts the
+  restarted workerd only after the crashed one is gone, so the new process
+  takes the old one's place in the bucket instead of waiting out its
+  lease ([#697](https://github.com/rosskukulinski/tailworks/issues/697)).
+  A blue/green deploy's new instance gets a new id, since both instances
+  run for a moment.
+
+hostd checks the binary for the two changes before it uses them, and
+logs which workerd replicated workloads run. A host without the patched
+binary, such as a build from source that uses the npm workerd, runs them
+on the stock workerd: a bucket outage then stops the whole workload,
+stateless Worker included, until the bucket answers, and a crashed
+workerd's objects wait about 20 seconds for its lease to run out. A
+Python Worker also keeps the stock workerd, because its Pyodide snapshots
+are made by it.
 
 ## Moves and automatic failover
 
@@ -367,27 +405,6 @@ it on:
   mgmt's journal is retired. The journal size `tw d1 ls` and
   `tw kv namespace ls` show stops at the hand-over.
 
-- **A bucket outage stops the whole workload, including its stateless
-  Worker.** workerd stops serving about 11 seconds into a full bucket stall
-  (that is how it keeps two hosts from acknowledging writes to one object),
-  and the stateless Worker runs in the same process. hostd reports
-  `bucket_unreachable` and restarts workerd as soon as the bucket answers.
-  After an outage shorter than about 20 seconds, objects also wait out the
-  rest of the stopped process's lease, as after a crash (below).
-  Without a bucket, a stateless Worker keeps serving through outages
-  ([#696](https://github.com/rosskukulinski/tailworks/issues/696)). The
-  fix is a workerd change that keeps the process up without its Durable
-  Objects; reference material is in
-  [design/upstream/](design/upstream/workerd-degrade-on-lease-loss.md).
-- **After a workerd crash, its objects wait about 20 seconds.** hostd
-  restarts a crashed workerd at once and its stateless routes answer, but
-  the new process can't reclaim the old one's objects until the old
-  process's lease in the bucket runs out. workerd has no stable process
-  identity to reclaim them with
-  ([#697](https://github.com/rosskukulinski/tailworks/issues/697)). A clean
-  stop (deploys, undeploys, fences) has no such wait. The fix is a workerd
-  change for a stable node identity; reference material is in
-  [design/upstream/](design/upstream/workerd-stable-node-id.md).
 - **Every write waits for the bucket.** A write is acknowledged after one
   upload and one read of the object's ownership record. Expect about 10 ms
   per write against a bucket on the same network, and more for a distant

@@ -76,29 +76,46 @@ func hostdOutage(t *testing.T) {
 		return r != nil && r.State == "replicated"
 	})
 
-	// The bucket stops answering.
+	// The bucket stops answering. With the patched workerd
+	// (degradeOnLeaseLoss, ADR-patched-workerd) the stateless route
+	// answers throughout; with the stock one it goes down with workerd.
+	degrade := e.hostdCaps().Degrade
 	rf.pause(t)
 	paused := time.Now()
 	t.Cleanup(func() { rf.unpause(t) })
 	var lastStateless time.Duration = -1
-	took := waitFor(t, e, 90*time.Second, "hostd reports bucket_unreachable", func() bool {
+	var probes, failed int
+	probe := func() {
+		probes++
 		if e.stateless(host) {
 			lastStateless = time.Since(paused)
+		} else {
+			failed++
 		}
+	}
+	took := waitFor(t, e, 90*time.Second, "hostd reports bucket_unreachable", func() bool {
+		probe()
 		s, _, _ := e.kvState("h1")
 		return s == "bucket_unreachable"
 	})
 	_, detail, status := e.kvState("h1")
-	t.Logf("hostd: bucket_unreachable %s into the outage (status %s): %s; stateless route last answered %s in (Gap 1: it goes down with workerd)",
-		took.Round(time.Millisecond), status, detail, lastStateless.Round(time.Millisecond))
+	t.Logf("hostd: bucket_unreachable %s into the outage (status %s, degradeOnLeaseLoss %v): %s; stateless route last answered %s in",
+		took.Round(time.Millisecond), status, degrade, detail, lastStateless.Round(time.Millisecond))
 	mt := waitFor(t, e, 15*time.Second, "mgmt shows bucket_unreachable", func() bool {
 		r := e.deployment(d.DeploymentID).DOReplication
 		return r != nil && r.State == "bucket_unreachable"
 	})
 	t.Logf("mgmt: GET /v1/deployments/%s shows bucket_unreachable %s after hostd did", d.DeploymentID, mt.Round(time.Millisecond))
-	time.Sleep(5 * time.Second)
+	// Past the node lease (20 s): peers may take the objects over by now.
+	for end := time.Now().Add(25 * time.Second); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+		probe()
+	}
 	if s, _, _ := e.kvState("h1"); s != "bucket_unreachable" {
 		t.Fatalf("while the bucket is still down: %q", s)
+	}
+	t.Logf("stateless route: %d of %d probes failed during the outage", failed, probes)
+	if degrade && failed > 0 {
+		t.Errorf("with degradeOnLeaseLoss the stateless route failed %d of %d probes during the outage, want none", failed, probes)
 	}
 
 	// The bucket is back: hostd restarts workerd, which serves every acked write.

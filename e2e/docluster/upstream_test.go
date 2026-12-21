@@ -12,32 +12,63 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rosskukulinski/tailworks/internal/workerdcaps"
+	"github.com/rosskukulinski/tailworks/netd/nettest"
 )
 
-// The tests here check two workerd changes that tailworks needs and that
-// the pinned workerd lacks (docs/design/upstream/). They run only against a
-// workerd built with them: TW_WORKERD names the binary, and TW_DOC_UPSTREAM
-// lists the changes it has, comma-separated ("degrade,node-id"). Otherwise
-// they skip: the pinned workerd refuses the config fields they set.
+// The tests here check the two changes that tailworks patches into the
+// workerd it ships for cluster mode (ADR-patched-workerd,
+// docs/design/upstream/). They run when the workerd under test has them,
+// as the binary itself says (internal/workerdcaps), and skip against the
+// stock npm workerd that dev and PR CI use. scripts/workerd-patched.sh
+// builds the patched one:
 //
-//	TW_WORKERD=/path/to/patched/workerd TW_DOC_UPSTREAM=degrade,node-id \
+//	TW_WORKERD=$(sh scripts/workerd-patched.sh --print-path) \
 //	  go test -tags e2edocluster -count=1 -v -run TestUpstream ./e2e/docluster/
 
-// upstreamChanges maps a TW_DOC_UPSTREAM name to its write-up.
+// upstreamChanges maps a change (workerdcaps.Caps.String's names) to its
+// write-up.
 var upstreamChanges = map[string]string{
 	"degrade": "docs/design/upstream/workerd-degrade-on-lease-loss.md",
 	"node-id": "docs/design/upstream/workerd-stable-node-id.md",
 }
 
+// workerdCaps is what the workerd the tests start directly has.
+func workerdCaps(t *testing.T) workerdcaps.Caps {
+	t.Helper()
+	wd, err := nettest.WorkerdBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := workerdcaps.Probe(wd)
+	if err != nil {
+		t.Fatalf("probing %s: %v", wd, err)
+	}
+	return c
+}
+
+// hostdCaps is what the workerd tw-hostd runs a replicated workload on
+// has: -workerd's own, or a bin/workerd-cluster next to it
+// (hostd/workerdcluster.go).
+func (e *twEnv) hostdCaps() workerdcaps.Caps {
+	if c, err := workerdcaps.Probe(e.workerd); err == nil && c.All() {
+		return c
+	}
+	if c, err := workerdcaps.Probe(filepath.Join(filepath.Dir(e.workerd), "workerd-cluster")); err == nil && c.All() {
+		return c
+	}
+	return workerdcaps.Caps{}
+}
+
 // upstreamNeeds skips t unless the workerd under test has change.
 func upstreamNeeds(t *testing.T, change string) {
 	t.Helper()
-	for _, c := range strings.Split(os.Getenv("TW_DOC_UPSTREAM"), ",") {
-		if strings.TrimSpace(c) == change {
-			return
-		}
+	c := workerdCaps(t)
+	if change == "degrade" && c.Degrade || change == "node-id" && c.NodeID {
+		return
 	}
-	t.Skipf("the pinned workerd lacks %s: set TW_WORKERD to a workerd built with it and TW_DOC_UPSTREAM=%s", upstreamChanges[change], change)
+	t.Skipf("this workerd lacks %s (the stock npm workerd does): set TW_WORKERD to the patched one (scripts/workerd-patched.sh)", upstreamChanges[change])
 }
 
 // upstreamClusterOption adds opt (`name = value`) to the cluster section

@@ -33,6 +33,13 @@ type Cluster struct {
 	StopTimeoutMs int
 	// TimeDivisor is workerd's unsafeTimeDivisor (tests; 0 or 1 = off).
 	TimeDivisor int
+
+	// DegradeOnLeaseLoss sets degradeOnLeaseLoss: an instance that cannot
+	// keep its lease stops its Durable Objects and keeps serving the rest
+	// (#696). Only the patched workerd has the field
+	// (ADR-patched-workerd); a stock one refuses the config, so hostd sets
+	// it only when the binary it starts has it (internal/workerdcaps).
+	DegradeOnLeaseLoss bool
 }
 
 // clusterSection is config.capnp's `cluster = (...)` line ("" without one).
@@ -60,6 +67,9 @@ func clusterSection(o Options) string {
 	}
 	if cl.TimeDivisor > 1 {
 		fmt.Fprintf(&b, ", unsafeTimeDivisor = %d", cl.TimeDivisor)
+	}
+	if cl.DegradeOnLeaseLoss {
+		b.WriteString(", degradeOnLeaseLoss = true")
 	}
 	b.WriteString("),\n")
 	return b.String()

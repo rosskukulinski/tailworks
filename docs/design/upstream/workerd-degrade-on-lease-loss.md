@@ -2,8 +2,10 @@
 
 For [#696](https://github.com/rosskukulinski/tailworks/issues/696) (the
 maintainer chose this option over splitting each workload into two workerd
-processes). Patch: [workerd-degrade-on-lease-loss.patch](workerd-degrade-on-lease-loss.patch),
-against workerd v1.20261217.1.
+processes). The change is commit
+[f342408](https://github.com/rosskukulinski/tailworks-workerd/commit/f34240802a63be32e8a6aeff60191846d2430fb4) on
+[`patched/v1.20261217.1`](https://github.com/rosskukulinski/tailworks-workerd/tree/patched/v1.20261217.1) in the fork
+(see the [README](README.md)).
 
 ## Why tailworks needs it
 

@@ -303,8 +303,8 @@ authors: built from the source of the release matching ${rel.workerd} with
 the changes in share/tailworks/workerd-cluster/*.patch applied (each patch
 describes its change; manifest.json there records the tag, the commit and
 the build). The modified work is licensed under the Apache License, Version
-2.0 (Appendix A), as workerd is; the changes are also in the tailworks
-source repository (${REPO}, docs/design/upstream/).
+2.0 (Appendix A), as workerd is; its source is the branch
+patched/v${rel.workerd} of https://github.com/rosskukulinski/tailworks-workerd.
 `
     : ""
 }

@@ -2,10 +2,12 @@
 kind: feature
 upgrade: []
 ---
-Replicated Durable Object storage (`--do-bucket`) runs on a patched workerd
-when the release ships one (`bin/workerd-cluster`, next to `bin/workerd`;
-ADR-patched-workerd). It is the pinned workerd with two opt-in cluster-mode
-changes, and only replicated workloads run it:
+Replicated Durable Object storage (`--do-bucket`) runs on a patched workerd,
+which releases now ship as `bin/workerd-cluster`, next to `bin/workerd`
+(ADR-patched-workerd). It is the pinned workerd with two opt-in cluster-mode
+changes, built by the fork
+https://github.com/rosskukulinski/tailworks-workerd, and only replicated
+workloads run it:
 
 - A bucket outage stops only a workload's Durable Objects. Its stateless
   Worker keeps serving; `tw status` shows `bucket_unreachable`, and hostd

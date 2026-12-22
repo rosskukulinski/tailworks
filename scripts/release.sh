@@ -25,12 +25,12 @@
 # darwin binaries are ad-hoc code-signed (codesign -s -; they are unsigned
 # otherwise and arm64 macOS refuses to run unsigned code).
 # Each tarball also holds bin/workerd-cluster, the patched workerd for
-# replicated DO storage (ADR-patched-workerd), with its patches and build
-# manifest in share/tailworks/workerd-cluster, when
-# $TW_WORKERD_CLUSTER_DIR/<os>-<arch> (default dist/workerd-cluster) has a
-# build of the pinned workerd with the current patches
-# (scripts/workerd-patched.sh, run on that OS and arch). Without one, hostd
-# runs replicated workloads on bin/workerd, with the stock limits.
+# replicated DO storage (ADR-patched-workerd), with its patches and manifest
+# in share/tailworks/workerd-cluster: the build of the fork release that
+# scripts/workerd-cluster.json pins, fetched and checked by
+# scripts/workerd-patched.sh. A release without it fails, unless
+# TW_RELEASE_WORKERD_CLUSTER=0 (for a local tarball; hostd then runs
+# replicated workloads on bin/workerd, with the stock limits).
 set -eu
 VERSION=$1
 shift
@@ -135,31 +135,20 @@ for t in $TARGETS; do
 	mv "$CACHE/package/bin/workerd" "$st/bin/workerd"
 	rm -rf "$CACHE/package"
 
-	# The patched workerd (ADR-patched-workerd), checked against the pin and
-	# the patches in this tree, when it was built for this target.
+	# The patched workerd (ADR-patched-workerd): the pinned fork release's
+	# build for this target, checked by workerd-patched.sh.
 	wcluster=false
-	wcd=${TW_WORKERD_CLUSTER_DIR:-$DIST/workerd-cluster}/$os-$arch
-	if [ -f "$wcd/workerd-cluster" ]; then
-		node -e '
-const fs = require("node:fs"), crypto = require("node:crypto");
-const [dir, version, ...patches] = process.argv.slice(1);
-const m = JSON.parse(fs.readFileSync(dir + "/manifest.json", "utf8"));
-const sum = (f) => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
-const bad = [];
-if (m.workerd !== version) bad.push(`it is workerd ${m.workerd}, the pin is ${version}`);
-const want = patches.map((p) => p.split("/").pop() + "=" + sum(p)).join(" ");
-if (m.patches.map((p) => p.name + "=" + p.sha256).join(" ") !== want) bad.push("its patches differ from docs/design/upstream");
-if (sum(dir + "/workerd-cluster") !== m.sha256) bad.push("the binary is not the one its manifest describes");
-if (bad.length) { console.error(`release: ${dir}: ${bad.join("; ")} (run scripts/workerd-patched.sh)`); process.exit(1); }
-' "$wcd" "$WORKERD_VERSION" docs/design/upstream/workerd-degrade-on-lease-loss.patch docs/design/upstream/workerd-stable-node-id.patch
+	if [ "${TW_RELEASE_WORKERD_CLUSTER:-1}" != 0 ]; then
+		sh scripts/workerd-patched.sh "$os-$arch"
+		wcd=${TW_WORKERD_CLUSTER_DIR:-$DIST/workerd-cluster}/$os-$arch
 		cp "$wcd/workerd-cluster" "$st/bin/workerd-cluster"
 		mkdir -p "$st/share/tailworks/workerd-cluster"
-		cp "$wcd/manifest.json" docs/design/upstream/workerd-degrade-on-lease-loss.patch docs/design/upstream/workerd-stable-node-id.patch "$st/share/tailworks/workerd-cluster/"
+		cp "$wcd/manifest.json" "$wcd/patches/"*.patch "$st/share/tailworks/workerd-cluster/"
 		chmod 644 "$st/share/tailworks/workerd-cluster/"*
 		wcluster=true
 		echo "release: $os-$arch patched workerd (bin/workerd-cluster): included"
 	else
-		echo "release: $os-$arch patched workerd (bin/workerd-cluster): NOT included (scripts/workerd-patched.sh on $os-$arch); replicated workloads keep the stock limits"
+		echo "release: $os-$arch patched workerd (bin/workerd-cluster): NOT included (TW_RELEASE_WORKERD_CLUSTER=0); replicated workloads keep the stock limits"
 	fi
 	chmod 755 "$st/bin/"*
 	# Every binary must be for this target (catches a wrong npm package or GOARCH).

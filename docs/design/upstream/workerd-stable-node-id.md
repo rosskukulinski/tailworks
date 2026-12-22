@@ -2,10 +2,11 @@
 
 For [#697](https://github.com/rosskukulinski/tailworks/issues/697) (option
 1: upstream; option 2, hostd releasing the dead node's lease, would depend
-on workerd's private bucket layout). Patch:
-[workerd-stable-node-id.patch](workerd-stable-node-id.patch), against
-workerd v1.20261217.1 with the degrade patch applied first (only for the
-`ClusterConfig` ordinal: see the README).
+on workerd's private bucket layout). The change is commit
+[fc4e0ba](https://github.com/rosskukulinski/tailworks-workerd/commit/fc4e0bafdf3594d15907e8a8d62cae87032bbdcc) on
+[`patched/v1.20261217.1`](https://github.com/rosskukulinski/tailworks-workerd/tree/patched/v1.20261217.1) in the fork,
+after the degrade change (only for the `ClusterConfig` ordinal: see the
+[README](README.md)).
 
 ## Why tailworks needs it
 

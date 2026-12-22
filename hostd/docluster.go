@@ -48,7 +48,7 @@ import (
 //     crash, reports the workload's DO storage as bucket_unreachable (tw
 //     status, mgmt), and restarts workerd as soon as the bucket answers
 //     again. On the patched workerd (workerdcluster.go,
-//     ADR-patched-workerd) workerd stops only its Durable Objects; hostd
+//     ADR-070) workerd stops only its Durable Objects; hostd
 //     reports the same state and restarts it the same way.
 
 // DO replication states (WorkloadStatus.DOReplication,

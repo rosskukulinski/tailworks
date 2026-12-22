@@ -163,7 +163,7 @@ unit becomes a suffix, counters end in `_total`).
 | `tw.platform.clock.ok` | `tw_platform_clock_ok` | gauge | | `1` while the offset is within 2 s and the last sample within 30 s (`tw status`'s clock check), else `0` |
 | `tw.platform.replicas.live` | `tw_platform_replicas_live` | gauge | | tw-mgmt replicas seen on this store in the last 30 s, this one included |
 | `tw.platform.replicas.ok` | `tw_platform_replicas_ok` | gauge | | `1` while the live replicas agree on custody and versions, else `0` |
-| `tw.platform.api.errors` | `tw_platform_api_errors_total` | counter | `http.response.status_code`, `tw.error.code` ([errors.md](errors.md)) | error responses of the mgmt API on every listener; `version_skew` is a host or replica refused for its version |
+| `tw.platform.api.errors` | `tw_platform_api_errors_total` | counter | `http.response.status_code`, `tw.error.code` ([errors.md](errors.md)) | error responses of the mgmt API on every listener; `version_skew` is a host or replica refused for its version. `no_cert` (a host's certificate lookup of a caller that isn't an object) is an expected answer and not counted |
 
 The `tw.platform.*` metrics are the platform's own health, on both
 components: they answer "is tailworks working" where the others answer

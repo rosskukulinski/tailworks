@@ -18,7 +18,7 @@ import (
 //     SIGTERM): the object answers on the new deployment at once, with
 //     every write.
 //   - A crash (kill -9 of workerd): hostd restarts it. With the patched
-//     workerd (ADR-patched-workerd) the restart keeps the instance's node
+//     workerd (ADR-070) the restart keeps the instance's node
 //     id (WORKERD_CLUSTER_NODE_ID), so the objects answer at once. With
 //     the stock one each process gets a new random node id, so the
 //     restarted workerd waits out the dead one's 20 s node lease:

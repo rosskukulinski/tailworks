@@ -1,6 +1,6 @@
 #!/bin/sh
 # workerd-patched.sh: fetch the patched workerd that releases ship as
-# bin/workerd-cluster (ADR-patched-workerd). It is built and published by
+# bin/workerd-cluster (ADR-070). It is built and published by
 # the fork https://github.com/rosskukulinski/tailworks-workerd (branch
 # patched/v<version>: workerd's tag plus the patches; release
 # v<version>-tw.<n>). scripts/workerd-cluster.json pins one release.

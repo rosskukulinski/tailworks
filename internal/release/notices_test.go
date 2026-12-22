@@ -121,7 +121,7 @@ func TestThirdPartyNotices(t *testing.T) {
 		t.Error("THIRD_PARTY_NOTICES names bin/workerd-cluster in a tarball without it")
 	}
 
-	// The patched workerd (ADR-patched-workerd): the check wants it
+	// The patched workerd (ADR-070): the check wants it
 	// described and its patches shipped.
 	write("bin/workerd-cluster", "not a Go binary either")
 	if out, err := check(tarball()); err == nil || !strings.Contains(out, "does not describe bin/workerd-cluster") {

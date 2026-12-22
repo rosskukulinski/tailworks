@@ -25,7 +25,7 @@
 # darwin binaries are ad-hoc code-signed (codesign -s -; they are unsigned
 # otherwise and arm64 macOS refuses to run unsigned code).
 # Each tarball also holds bin/workerd-cluster, the patched workerd for
-# replicated DO storage (ADR-patched-workerd), with its patches and manifest
+# replicated DO storage (ADR-070), with its patches and manifest
 # in share/tailworks/workerd-cluster: the build of the fork release that
 # scripts/workerd-cluster.json pins, fetched and checked by
 # scripts/workerd-patched.sh. A release without it fails, unless
@@ -135,7 +135,7 @@ for t in $TARGETS; do
 	mv "$CACHE/package/bin/workerd" "$st/bin/workerd"
 	rm -rf "$CACHE/package"
 
-	# The patched workerd (ADR-patched-workerd): the pinned fork release's
+	# The patched workerd (ADR-070): the pinned fork release's
 	# build for this target, checked by workerd-patched.sh.
 	wcluster=false
 	if [ "${TW_RELEASE_WORKERD_CLUSTER:-1}" != 0 ]; then

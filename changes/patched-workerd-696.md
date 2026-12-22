@@ -4,7 +4,7 @@ upgrade: []
 ---
 Replicated Durable Object storage (`--do-bucket`) runs on a patched workerd,
 which releases now ship as `bin/workerd-cluster`, next to `bin/workerd`
-(ADR-patched-workerd). It is the pinned workerd with two opt-in cluster-mode
+(ADR-070). It is the pinned workerd with two opt-in cluster-mode
 changes, built by the fork
 https://github.com/rosskukulinski/tailworks-workerd, and only replicated
 workloads run it:

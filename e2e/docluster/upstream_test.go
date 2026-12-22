@@ -18,7 +18,7 @@ import (
 )
 
 // The tests here check the two changes that tailworks patches into the
-// workerd it ships for cluster mode (ADR-patched-workerd,
+// workerd it ships for cluster mode (ADR-070,
 // docs/design/upstream/). They run when the workerd under test has them,
 // as the binary itself says (internal/workerdcaps), and skip against the
 // stock npm workerd that dev and PR CI use. scripts/workerd-patched.sh

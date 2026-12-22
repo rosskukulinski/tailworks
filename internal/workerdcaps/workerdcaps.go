@@ -1,5 +1,5 @@
 // Package workerdcaps tells which of the cluster-mode changes that
-// tailworks patches into workerd (ADR-patched-workerd,
+// tailworks patches into workerd (ADR-070,
 // docs/design/upstream/) a workerd binary has.
 //
 // The stock npm workerd that tailworks pins has neither change; the

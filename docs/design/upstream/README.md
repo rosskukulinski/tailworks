@@ -12,7 +12,7 @@ CI builds them for each release target and publishes a release
 (`v<version>-tw.<n>`), which tailworks pins in
 `scripts/workerd-cluster.json` and ships as `bin/workerd-cluster`, the
 workerd that replicated workloads run
-([ADR-patched-workerd](../adr/patched-workerd.md)).
+([ADR-070](../adr/070-patched-workerd.md)).
 
 | Change | For | Commit on `patched/v1.20261217.1` |
 | --- | --- | --- |

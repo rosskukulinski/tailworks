@@ -3699,9 +3699,12 @@ paths:
       summary: Look up a node certificate by stable node ID
       description: |
         The receiver-side lookup: "is the peer that just connected a tailworks
-        object, and what is its `lim`?" `404 not_found` when no live object
-        of the tenant has that node (the receiver then applies the WhoIs caps
+        object, and what is its `lim`?" `404 no_cert` when no object of the
+        tenant has that node (the receiver then applies the WhoIs caps
         unchanged: the peer is not a tailworks object); `410 killed` for a tombstone.
+        `no_cert` is an expected answer, so `tw.platform.api.errors` doesn't
+        count it. A mgmt older than `no_cert` answers `404 not_found`, so a
+        receiver treats any 404 here as "not an object".
 
         The certificate is the one mgmt signed at `ready` (re-issued on fetch
         when missing or within 1 h of expiry). The receiving netd verifies it
@@ -3734,7 +3737,18 @@ paths:
               schema: { $ref: "#/components/schemas/NodeCertificate" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
+        "404":
+          description: "`no_cert`: no object of the tenant has that node, so the caller is not a tailworks object."
+          headers:
+            Tw-Error: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                code: no_cert
+                message: "no object of tenant tn_1 has node nNOBODY"
+                doc_url: https://github.com/rosskukulinski/tailworks/blob/master/docs/errors.md#no_cert
+                trace_id: 7f3a…
         "410": { $ref: "#/components/responses/Gone" }
         default: { $ref: "#/components/responses/Error" }
 
@@ -5037,6 +5051,7 @@ components:
         | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
         | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
         | `not_found` | 404 | — |
+        | `no_cert` | 404 | the certificate lookup: no object of the tenant has that node (the caller is not a tailworks object); an expected answer, which `tw.platform.api.errors` doesn't count |
         | `unknown_tenant` | 404 | — |
         | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
         | `unknown_namespace` | 404 | `(workload, class)` not declared |
@@ -5138,6 +5153,7 @@ components:
         - delegation_exceeds_parent
         - policy_missing_tag_owners
         - not_found
+        - no_cert
         - unknown_tenant
         - unknown_namespace
         - no_logs

@@ -59,7 +59,7 @@ e2e-real`. When the bump crosses a minor, move
 PR (Headscale v0.29.7 can't connect nodes of different minors,
 `docs/headscale.md`). A workerd bump needs a `workerd` release-note
 fragment and a matching patched workerd
-([ADR-patched-workerd](design/adr/patched-workerd.md)): rebase the
+([ADR-070](design/adr/070-patched-workerd.md)): rebase the
 patches onto the new tag in the fork, build its release, pin it with `sh
 scripts/workerd-patched.sh --pin <release>`, and run `make
 e2e-do-cluster` with `TW_WORKERD` set to it (`docs/design/upstream/README.md`).

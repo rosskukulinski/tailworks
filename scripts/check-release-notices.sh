@@ -25,7 +25,7 @@ for t in "$@"; do
 	if printf '%s\n' "$list" | sed 's|^\./||' | grep -qx "$top/THIRD_PARTY_NOTICES"; then
 		tar -xzOf "$t" "$top/THIRD_PARTY_NOTICES" | grep '^1\. workerd$' >/dev/null ||
 			{ echo "check-release-notices: $t: THIRD_PARTY_NOTICES has no workerd section"; bad=1; }
-		# The patched workerd (ADR-patched-workerd): named, with its patches.
+		# The patched workerd (ADR-070): named, with its patches.
 		if printf '%s\n' "$list" | sed 's|^\./||' | grep -qx "$top/bin/workerd-cluster"; then
 			tar -xzOf "$t" "$top/THIRD_PARTY_NOTICES" | grep '^bin/workerd-cluster is workerd' >/dev/null ||
 				{ echo "check-release-notices: $t: THIRD_PARTY_NOTICES does not describe bin/workerd-cluster"; bad=1; }

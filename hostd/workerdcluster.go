@@ -22,7 +22,7 @@ import (
 	"github.com/rosskukulinski/tailworks/internal/workerdcaps"
 )
 
-// The patched workerd for replicated DO storage (ADR-patched-workerd,
+// The patched workerd for replicated DO storage (ADR-070,
 // #696, #697, docs/design/upstream/).
 //
 // Releases ship bin/workerd-cluster next to bin/workerd: the pinned

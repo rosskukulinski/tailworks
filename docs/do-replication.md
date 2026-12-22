@@ -305,7 +305,7 @@ Other things to know:
 
 A replicated workload runs on the patched workerd that tailworks releases
 ship as `bin/workerd-cluster`, next to the stock `bin/workerd`
-([ADR-patched-workerd](design/adr/patched-workerd.md)). It is the pinned
+([ADR-070](design/adr/070-patched-workerd.md)). It is the pinned
 workerd with two opt-in cluster-mode changes
 ([design/upstream/](design/upstream/README.md)). Every other workload
 runs the stock workerd.

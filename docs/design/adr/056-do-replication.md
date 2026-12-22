@@ -508,7 +508,7 @@ the bucket.
 
 **Amendment (2026-12-20, #696 and #697, patched workerd).** Gaps 1 and 6
 are closed where a release ships the patched workerd
-([ADR-patched-workerd](patched-workerd.md)): replicated workloads run
+([ADR-070](070-patched-workerd.md)): replicated workloads run
 `bin/workerd-cluster`, the pinned workerd with `degradeOnLeaseLoss` (a
 bucket outage stops only the Durable Objects; the stateless Worker keeps
 serving) and a stable node id per instance (a crashed workerd's objects

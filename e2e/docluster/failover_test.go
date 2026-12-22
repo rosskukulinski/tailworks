@@ -109,7 +109,7 @@ func autoFailover(t *testing.T, mode string) {
 		"kill-hostd": fmt.Sprintf("hostd killed (SIGKILL), workerd %d orphaned", wd.PID)}[mode])
 	switch {
 	case mode == "kill-hostd" && e.hostdCaps().Degrade:
-		// The patched workerd (degradeOnLeaseLoss, ADR-patched-workerd)
+		// The patched workerd (degradeOnLeaseLoss, ADR-070)
 		// leaves the cluster without exiting: it stops its Durable Objects
 		// and stays up, unreachable, until a restarted hostd reaps it. Its
 		// log went to a pipe hostd held, so nothing here can see it leave;

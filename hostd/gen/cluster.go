@@ -37,7 +37,7 @@ type Cluster struct {
 	// DegradeOnLeaseLoss sets degradeOnLeaseLoss: an instance that cannot
 	// keep its lease stops its Durable Objects and keeps serving the rest
 	// (#696). Only the patched workerd has the field
-	// (ADR-patched-workerd); a stock one refuses the config, so hostd sets
+	// (ADR-070); a stock one refuses the config, so hostd sets
 	// it only when the binary it starts has it (internal/workerdcaps).
 	DegradeOnLeaseLoss bool
 }

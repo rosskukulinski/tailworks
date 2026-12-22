@@ -1,4 +1,4 @@
-# ADR-patched-workerd: Releases ship a patched workerd, used only for replicated (cluster-mode) workloads, built and published by the fork rosskukulinski/tailworks-workerd
+# ADR-070: Releases ship a patched workerd, used only for replicated (cluster-mode) workloads, built and published by the fork rosskukulinski/tailworks-workerd
 
 **Date:** 2026-12-20
 **Status:** Accepted (2026-12-20, issues

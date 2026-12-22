@@ -395,23 +395,8 @@ func checkInvariants(t *testing.T, c *cluster, g *rng, s setup, h *history, r *r
 	add("Quota", maxObj == 0 || liveN <= maxObj, "live objects %d, maxObjects %d", liveN, maxObj)
 
 	// I6: every killed object that had a device had it deleted.
-	rows, _ = db.Query("SELECT stable_node_id FROM objects WHERE tenant_id=$1 AND status='killed' AND stable_node_id<>''", s.tenantID)
-	c.ts.mu.Lock()
-	deleted := map[string]bool{}
-	for _, d := range c.ts.deletedDevs {
-		deleted[d] = true
-	}
-	c.ts.mu.Unlock()
-	var left []string
-	for rows.Next() {
-		var n string
-		rows.Scan(&n)
-		if !deleted[n] {
-			left = append(left, n)
-		}
-	}
-	rows.Close()
-	add("I6", len(left) == 0, "devices of killed objects never deleted: %d %v", len(left), first(left, 5))
+	left, i6waited := i6LeftDevices(db, c, s.tenantID)
+	add("I6", len(left) == 0, "devices of killed objects never deleted: %d %v (waited %v for SIGKILLed claims to lapse)", len(left), first(left, 5), i6waited)
 
 	// I7: the audit chain verifies.
 	st, b, _, err := c.callAny(g, "", "GET", "/v1/audit/verification", nil)

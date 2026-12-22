@@ -133,12 +133,12 @@ func TestThirdPartyNotices(t *testing.T) {
 	if out, err := check(tarball()); err == nil || !strings.Contains(out, "without its patches") {
 		t.Fatalf("check passed a workerd-cluster without its patches: %v\n%s", err, out)
 	}
-	write("share/tailworks/workerd-cluster/workerd-degrade-on-lease-loss.patch", "patch\n")
+	write("share/tailworks/workerd-cluster/0001-Keep-serving-without-Durable-Objects.patch", "patch\n")
 	if out, err := check(tarball()); err != nil {
 		t.Fatalf("check-release-notices (workerd-cluster): %v\n%s", err, out)
 	}
 	notices, _ = os.ReadFile(filepath.Join(st, "THIRD_PARTY_NOTICES"))
-	for _, want := range []string{"1. workerd (bin/workerd, bin/workerd-cluster)", "bin/workerd-cluster is workerd 1.2.3 as modified", "share/tailworks/workerd-cluster/*.patch"} {
+	for _, want := range []string{"1. workerd (bin/workerd, bin/workerd-cluster)", "bin/workerd-cluster is workerd 1.2.3 as modified", "share/tailworks/workerd-cluster/*.patch", "patched/v1.2.3 of https://github.com/rosskukulinski/tailworks-workerd"} {
 		if !strings.Contains(string(notices), want) {
 			t.Errorf("THIRD_PARTY_NOTICES lacks %q", want)
 		}

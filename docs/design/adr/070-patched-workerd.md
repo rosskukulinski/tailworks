@@ -1,17 +1,16 @@
-# ADR-070: Releases ship a patched workerd, used only for replicated (cluster-mode) workloads, built from the pinned tag plus the patches in docs/design/upstream
+# ADR-070: Releases ship a patched workerd, used only for replicated (cluster-mode) workloads, built and published by the fork rosskukulinski/tailworks-workerd
 
 **Date:** 2026-12-20
 **Status:** Accepted (2026-12-20, issues
 [#696](https://github.com/rosskukulinski/tailworks/issues/696) and
 [#697](https://github.com/rosskukulinski/tailworks/issues/697), option 2:
-ship a patched workerd). Partly built: the patches, the build script
-(`scripts/workerd-patched.sh`), their place in a release tarball
-(`scripts/release.sh`, the notices) and everything hostd does with the
-binary are built and tested (`status/patched-workerd-696.md`,
-`internal/workerdcaps`, `hostd/workerdcluster.go`, `e2e/docluster`). Not
-built: `release.yml` doesn't run the build yet, so a release has
-`bin/workerd-cluster` only for a target whose build was put in
-`dist/workerd-cluster/` by hand (decision 4).
+ship a patched workerd; 2026-12-21, the maintainer moved the patches into
+a fork, [rosskukulinski/tailworks-workerd](https://github.com/rosskukulinski/tailworks-workerd)). Built: the fork, its
+build workflow, the pin (`scripts/workerd-cluster.json`), the fetch
+(`scripts/workerd-patched.sh`), the binary's place in a release tarball
+(`scripts/release.sh`, the notices) and everything hostd does with it
+(`status/patched-workerd-696.md`, `internal/workerdcaps`,
+`hostd/workerdcluster.go`, `e2e/docluster`).
 
 ## Context
 
@@ -62,13 +61,16 @@ don't replicate.
 
 ## Decision
 
-1. **The patches.** The source of truth is
-   `docs/design/upstream/workerd-degrade-on-lease-loss.patch` and then
-   `workerd-stable-node-id.patch`, in that order: `git format-patch`
-   output against the pinned tag (`v` + `package-lock.json`'s `workerd`
-   version), applied with `git am`. Each has a write-up next to it. They
-   only add opt-in fields; a patched workerd run with a config that
-   doesn't set them behaves as the stock one.
+1. **The patches live in a fork.** [rosskukulinski/tailworks-workerd](https://github.com/rosskukulinski/tailworks-workerd)
+   is a fork of workerd. Its branch `patched/v<version>` is workerd's tag
+   `v<version>` plus one commit per change, in order: degrade on lease
+   loss, then the stable node id. Its default branch, `tailworks`, holds
+   no workerd source: only its README (what the patches are, how to
+   rebase), the build workflow and `rebase.sh`. The fork's `main` was
+   deleted, so nothing syncs upstream's branch and its workflows never
+   run. The changes only add opt-in fields; a patched workerd run with a
+   config that doesn't set them behaves as the stock one. Their write-ups
+   stay in `docs/design/upstream/`.
 
 2. **One extra binary, only for replicated workloads.** Releases keep the
    stock npm `bin/workerd` for everything and add `bin/workerd-cluster`,
@@ -80,43 +82,46 @@ don't replicate.
    when it replicates, because its Pyodide snapshots are made by and keyed
    to that one; it keeps the stock limits.
 
-3. **Build: `scripts/workerd-patched.sh`, natively per target.** It
-   fetches the pinned tag into a read-only clone of the public repository
-   (`TW_WORKERD_SRC`), checks it out on a fresh branch, `git am`s the
-   patches with a fixed committer, runs workerd's cluster tests
+3. **Build: the fork's workflow, natively per target.** **Build patched
+   workerd** (`.github/workflows/build.yml` on the fork's default branch,
+   run by hand with a version and a build number) checks out
+   `patched/v<version>` on GitHub's hosted runners for darwin-arm64
+   (`macos-latest`), linux-arm64 (`ubuntu-24.04-arm`) and linux-amd64
+   (`ubuntu-24.04`), and on each runs workerd's cluster tests
    (`cluster_test`, `cluster-logic_test`, `workerd-cli_test`,
-   `workerd-server_test`), and builds `//src/workerd/server:workerd` with
-   workerd's own release configuration for the machine it runs on
-   (`release_macos_arm64`, `release_linux_arm64`, `release_linux_x64`, as
-   workerd's release workflow uses them), stripped. It then checks the
-   binary before keeping it: it runs, `--version` names the pinned date,
-   both changes are in it (the probe of decision 5), and it is for this
-   OS and arch (`scripts/check-arch.mjs`). The output is
-   `dist/workerd-cluster/<os>-<arch>/workerd-cluster` and a
-   `manifest.json` with the version, tag, patched commit, bazel config,
-   each patch's SHA-256 and the binary's. A build is reused while the
-   version and the patches match; bazel's output base (and
-   `TW_WORKERD_BAZEL_CACHE`, a `--disk_cache`) keeps rebuilds incremental.
-   The build never runs in PR CI.
+   `workerd-server_test`) and builds `//src/workerd/server:workerd`, both
+   with workerd's own release configuration for the target
+   (`release_macos_arm64`, `release_linux_arm64`, `release_linux_x64`),
+   stripped, with a bazel disk cache kept in the Actions cache. It checks
+   each binary: it runs, `--version` names the version's date, both
+   changes are in it (the strings decision 5's probe reads), it is for the
+   target's OS and arch, and on Linux it needs no glibc newer than
+   `install.sh`'s 2.35 (workerd links against a glibc 2.31 sysroot). The
+   darwin binary is ad-hoc signed. It then publishes the release
+   `v<version>-tw.<n>`: the three binaries (`workerd-cluster-<os>-<arch>`),
+   the changes as `git format-patch` output against `v<version>`, a
+   `manifest.json` (version, commit, each patch's and each binary's
+   SHA-256, each bazel config) and `SHA256SUMS`. A published branch is
+   never rewritten; a fix for the same version is a new commit and the
+   next build number. Nothing builds workerd in tailworks' CI.
 
-4. **Ship: through the tarball.** `scripts/release.sh` puts a target's
-   build into its tarball as `bin/workerd-cluster`, with the patches and
-   the manifest in `share/tailworks/workerd-cluster/`, after checking the
-   manifest against the pin, the patches in the tree and the binary's
-   SHA-256. It is arch-checked and, on darwin, ad-hoc signed like every
-   other binary, and listed in `SHA256SUMS`, which the release key signs.
-   `release.json` says `"workerd_cluster": true|false`. `install.sh`,
-   `get.sh`, `tw upgrade` and the npm CLI packages carry it with the rest
-   of `bin/` and need no change. A target without a build ships without
-   it, and its replicated workloads keep the stock limits (hostd logs
-   which workerd they run). *Not built:* `release.yml` doesn't build it
-   yet. darwin-arm64 can be built on the self-hosted Mac release runner
-   and linux-arm64 in its Lima VM; linux-amd64 needs a native x86-64
-   Linux builder (workerd's Linux release build is native, with thin LTO
-   and PGO; the hosted 4-core runners would take hours per cold build).
-   That wiring is a follow-up; until it lands, a maintainer builds per
-   target and runs `make release` with the builds in
-   `dist/workerd-cluster/`.
+4. **Pin and ship: through the tarball.** `scripts/workerd-cluster.json`
+   pins one fork release: its tag, workerd version, commit, targets and
+   the SHA-256 of its `SHA256SUMS`. `scripts/workerd-patched.sh`
+   downloads a target's binary, the manifest and the patches, checks
+   every file against `SHA256SUMS` and the manifest against the pin, and
+   puts them in `dist/workerd-cluster/<os>-<arch>/`; it refuses a pin
+   whose workerd version isn't `package-lock.json`'s. `--pin <release>`
+   writes the pin from a release. `scripts/release.sh` runs it for each
+   target and puts the binary into the tarball as `bin/workerd-cluster`,
+   with the patches and the manifest in `share/tailworks/workerd-cluster/`.
+   It is arch-checked and, on darwin, ad-hoc signed like every other
+   binary, and listed in `SHA256SUMS`, which the release key signs.
+   `release.json` says `"workerd_cluster": true|false`. A release without
+   it fails, unless `TW_RELEASE_WORKERD_CLUSTER=0` (a local tarball; its
+   replicated workloads keep the stock limits). `install.sh`, `get.sh`,
+   `tw upgrade` and the npm CLI packages carry it with the rest of `bin/`
+   and need no change.
 
 5. **hostd uses what the binary has.** `internal/workerdcaps` reads the
    binary for the two changes' names (`degradeOnLeaseLoss`, which is in
@@ -150,15 +155,16 @@ don't replicate.
      instances at once, so an instance whose stored id a live instance
      uses writes a new one.
 
-7. **On a workerd pin bump** the patches must rebase. The bump PR runs
-   `scripts/workerd-patched.sh`; if a patch doesn't apply, the PR rebases
-   it in a workerd checkout and commits the new `git format-patch`
-   output, with the "Patch against" column of
-   `docs/design/upstream/README.md`. The bump is done when the script
-   passes (workerd's cluster tests included), and `make e2e-do-cluster`
-   passes with `TW_WORKERD` set to the result (the `TestUpstream*` tests
-   and the hostd outage and crash assertions run then) and with the stock
-   workerd. `docs/RELEASING.md` says so next to the workerd bump.
+7. **On a workerd pin bump** the changes must rebase. In the fork,
+   `rebase.sh <old> <new>` starts `patched/v<new>` at the new tag and
+   cherry-picks the old branch's commits; the maintainer resolves any
+   conflict, runs the cluster tests, pushes the branch and the tag, and
+   runs the build workflow. The bump PR pins the new release
+   (`scripts/workerd-patched.sh --pin`) and is done when `make
+   e2e-do-cluster` passes with `TW_WORKERD` set to it (the
+   `TestUpstream*` tests and the hostd outage and crash assertions run
+   then) and with the stock workerd. Until the pin moves, `make release`
+   refuses to run. `docs/RELEASING.md` says so next to the workerd bump.
    The first rebase, v1.20261208.1 to v1.20261217.1, met workerd's new
    `--multithreaded` mode, where worker threads run Durable Objects that
    the coordinator's loop can't stop: with worker threads, a node that
@@ -169,9 +175,9 @@ don't replicate.
    that `bin/workerd-cluster` is workerd modified by the tailworks
    authors, built from the release's source with the patches in
    `share/tailworks/workerd-cluster/`, each of which states its change
-   (Apache-2.0 §4(b)), and where else they are.
-   `scripts/check-release-notices.sh` fails a tarball whose
-   `bin/workerd-cluster` lacks that paragraph or its patches.
+   (Apache-2.0 §4(b)), and that its source is the fork's
+   `patched/v<version>` branch. `scripts/check-release-notices.sh` fails a
+   tarball whose `bin/workerd-cluster` lacks that paragraph or its patches.
 
 ## Alternatives considered
 
@@ -203,6 +209,14 @@ don't replicate.
   keep the CLI packages' size down, but adds a package to publish, sign
   and version-match, for a binary that only `-do-bucket` hosts use. The
   tarball is already what every install path carries.
+- **Keep the patches as `.patch` files in this repository** and build
+  them with a script here (this ADR's first version). It kept tailworks
+  self-contained, but a rebase meant applying, fixing and regenerating
+  `git format-patch` output, reviewed as diffs of diffs, and the release
+  needed a native workerd build per target in tailworks' own release
+  workflow, including an x86-64 Linux builder it doesn't have. The fork
+  rebases with plain git and builds on the hosted runners of a repository
+  whose only job is that build.
 - **Build in PR CI.** It would catch a patch that no longer applies on
   every PR, but a cold workerd build on a hosted runner takes hours. A
   patch can only stop applying when the pin moves, so the pin bump runs
@@ -211,19 +225,24 @@ don't replicate.
 ## Consequences and residual risks
 
 - **tailworks owns a workerd build.** A V8 or workerd security fix needs
-  a rebuilt `bin/workerd-cluster` along with the pin bump; a release whose
-  `workerd-cluster` lags the pin is refused by `release.sh` (the manifest
-  must match), and hostd ignores one whose version differs from
+  a fork release along with the pin bump; a release whose
+  `workerd-cluster` lags the pin is refused by `release.sh` (the pin must
+  name `package-lock.json`'s workerd), and hostd ignores one whose version differs from
   `bin/workerd`. The build's V8 and settings are workerd's release
   configuration, but it is not the binary Cloudflare tested; only
   replicated workloads run it.
 - **Size.** Each tarball and npm CLI package with the build carries a
   second workerd binary.
-- **Build trust.** The binary is built on a maintainer's machine or a
-  release runner from a public tag and patches in this repository; its
-  SHA-256 is in the manifest and in the signed `SHA256SUMS`. The build is
-  not bit-for-bit reproducible across machines, so a verifier rebuilds and
-  compares behaviour, not bytes.
+- **Build trust.** The binary is built on GitHub's hosted runners from
+  the public fork, at a commit the pin names; the pin holds the SHA-256 of
+  the release's `SHA256SUMS`, so a release that changes after it was
+  pinned is refused, and each tarball's own signed `SHA256SUMS` lists the
+  binary. The build is not bit-for-bit reproducible across machines, so a
+  verifier rebuilds and compares behaviour, not bytes.
+- **A second repository.** The fork has its own branches, workflow and
+  releases to keep. Its default branch is the only place its workflow and
+  rebase notes live; the patch branches carry workerd's own workflows,
+  which never run there (none triggers on a `patched/*` push).
 - **Rebase per bump.** The patches touch workerd's cluster code, which
   moves often (the first rebase met the `--multithreaded` refactor). A
   bump that can't rebase blocks the bump or ships without the patched

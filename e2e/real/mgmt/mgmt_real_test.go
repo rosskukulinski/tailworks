@@ -11,6 +11,7 @@
 package mgmtreal
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -233,6 +234,7 @@ func TestMgmtRealMintJoinKill(t *testing.T) {
 	call("PUT", "/v1/hosts/"+hostID, map[string]any{"capacityNodes": 4, "tiers": []string{"process"}}, nil)
 	var dep mgmt.DeployResponse
 	if call("POST", "/v1/deployments", map[string]any{"tenantID": tn.TenantID, "workload": prefix,
+		"bundle":     minimalBundle(),
 		"namespaces": []mgmt.ClassConfig{{Class: prefix, Tags: []string{"tag:ttest"}}}}, &dep) != 200 {
 		t.Fatal("deploy")
 	}
@@ -344,4 +346,17 @@ func errStr(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// minimalBundle is the smallest bundle /v1/deployments accepts (the spec
+// requires one): a tar with an empty module and no tailworks.jsonc, as
+// e2e/coldid's. json.Marshal sends the []byte as base64.
+func minimalBundle() []byte {
+	const body = "export default {}"
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	tw.WriteHeader(&tar.Header{Name: "dist/index.js", Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+	tw.Write([]byte(body))
+	tw.Close()
+	return buf.Bytes()
 }

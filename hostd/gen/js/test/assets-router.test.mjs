@@ -32,7 +32,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = readFileSync(path.join(here, "..", "assets.js"), "utf8");

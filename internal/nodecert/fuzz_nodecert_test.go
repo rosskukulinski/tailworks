@@ -180,13 +180,15 @@ func FuzzVerifyMutated(f *testing.F) {
 }
 
 // samePayload compares two payloads, lim by JSON value (Sign compacts it)
-// and tags with nil and empty alike.
+// and tags with nil and empty alike. Numbers in lim compare by their text,
+// as caps decodes them (UseNumber): 1E700 is valid JSON that overflows a
+// float64 (#1153).
 func samePayload(a, b nodecert.Payload) bool {
 	var la, lb any
-	if len(a.Lim) > 0 && json.Unmarshal(a.Lim, &la) != nil {
+	if len(a.Lim) > 0 && decodeLim(a.Lim, &la) != nil {
 		return false
 	}
-	if len(b.Lim) > 0 && json.Unmarshal(b.Lim, &lb) != nil {
+	if len(b.Lim) > 0 && decodeLim(b.Lim, &lb) != nil {
 		return false
 	}
 	ta, tb := a.Tags, b.Tags
@@ -198,6 +200,12 @@ func samePayload(a, b nodecert.Payload) bool {
 	}
 	return a.V == b.V && a.TenantID == b.TenantID && a.ObjectID == b.ObjectID && a.StableNodeID == b.StableNodeID &&
 		reflect.DeepEqual(ta, tb) && reflect.DeepEqual(la, lb) && a.ParentID == b.ParentID && a.RootID == b.RootID && a.IAT == b.IAT && a.EXP == b.EXP
+}
+
+func decodeLim(b []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	return d.Decode(v)
 }
 
 // FuzzSignVerify: for any payload, Sign fails exactly when lim is present

@@ -1,9 +1,11 @@
-Last update: 2026-12-20 19:30 PT. #696/#697: tailworks ships a patched workerd for replicated workloads (ADR-patched-workerd); release.yml wiring is a follow-up.
+Last update: 2026-12-22 PT. #696/#697: tailworks ships a patched workerd for replicated workloads (ADR-patched-workerd), built and published by the fork rosskukulinski/tailworks-workerd.
 
 # Patched workerd for cluster mode (#696, #697)
 
 The maintainer chose option 2 on both issues (2026-12-20): ship a patched
-workerd built from the pinned tag plus `docs/design/upstream/*.patch`.
+workerd built from the pinned tag plus two changes. On 2026-12-21 the
+patches moved into the fork https://github.com/rosskukulinski/tailworks-workerd
+(branch `patched/v<version>`, CI builds and releases `v<version>-tw.<n>`).
 Earlier work: PR #806, `status/workerd-cluster-upstream-696.md`.
 
 ## What this branch adds
@@ -22,17 +24,24 @@ Earlier work: PR #806, `status/workerd-cluster-upstream-696.md`.
   (`SharedClusterNode.workers`, documented in `workerd.capnp`). Plus test
   fixes for upstream API changes (alarm names are bytes; a new
   `NodeRecord` literal needs `stable`).
-- **`scripts/workerd-patched.sh`**: clone (read-only, `TW_WORKERD_SRC`),
-  checkout the pinned tag, `git am` the patches, run workerd's cluster
-  tests, build with workerd's own release config for this OS/arch, verify
-  (runs, version, both changes, arch), write
-  `dist/workerd-cluster/<os>-<arch>/{workerd-cluster,manifest.json}`.
-  Cached on version + patch hashes; `--print-path`.
-- **Release**: `scripts/release.sh` includes the build per target when
-  present (manifest checked against the pin and the patches), with the
+- **The fork** `rosskukulinski/tailworks-workerd`: default branch
+  `tailworks` (README, `.github/workflows/build.yml`, `rebase.sh`; no
+  workerd source; upstream's `main` deleted so its workflows never run),
+  `patched/v1.20261217.1` (tag + 2 commits), release
+  `v1.20261217.1-tw.1` (3 binaries, patches, manifest, SHA256SUMS).
+  The workflow tests and builds each target on hosted runners with
+  workerd's release config, checks version/changes/arch/glibc ≤ 2.35.
+- **`scripts/workerd-cluster.json`** pins the release (tag, commit,
+  SHA-256 of its SHA256SUMS). **`scripts/workerd-patched.sh`** fetches a
+  target's build, checks every file against SHA256SUMS and the pin, and
+  writes `dist/workerd-cluster/<os>-<arch>/{workerd-cluster,manifest.json,patches/}`;
+  `--print-path`; `--pin <release>`; refuses a pin for another workerd
+  version than package-lock.json's.
+- **Release**: `scripts/release.sh` runs it per target and requires it
+  (`TW_RELEASE_WORKERD_CLUSTER=0` to skip, for a local tarball);
   patches and manifest in `share/tailworks/workerd-cluster/`;
-  `release.json` `workerd_cluster`. Notices: `THIRD_PARTY_NOTICES`
-  describes the modified workerd; `check-release-notices.sh` enforces it.
+  `release.json` `workerd_cluster`. Notices name the fork branch as the
+  source; `check-release-notices.sh` enforces paragraph + patches.
   install.sh/get.sh/npm CLI packages carry `bin/` whole: no change.
 - **hostd** (`hostd/workerdcluster.go`, `internal/workerdcaps`):
   - capability probe of the binary (schema field / env var names), cached;
@@ -105,9 +114,18 @@ tailworks:
   The runtime wrapper (`hostd/gen`) changed only in the cluster section,
   which `e2e-compat` doesn't set: not run.
 
-## Follow-up (not in this branch)
+## Fork (2026-12-21/22)
 
-`release.yml` doesn't build `bin/workerd-cluster` yet: see the PR's
-follow-up issue text. Until then a maintainer runs
-`scripts/workerd-patched.sh` per target and `make release` with the
-builds in `dist/workerd-cluster/`.
+- Fork CI run 50966064779: all three targets tested (cluster suites in
+  the release config) and built: linux-arm64 46 min, linux-amd64 1h34,
+  darwin-arm64 2h44 (cold caches); release published.
+- `scripts/workerd-patched.sh` against a stand-in release built from the
+  Linux artifacts (`TW_WORKERD_CLUSTER_URL=file://`): `--pin`, fetch,
+  cached rerun, and refusals for a missing target, a tampered binary, a
+  tampered SHA256SUMS and a pin lagging package-lock.json all behave.
+- `sh scripts/release.sh 0.0.0-fork.1 linux-arm64`: tarball has
+  `bin/workerd-cluster` + both patches + manifest, `workerd_cluster:
+  true`, notices name the fork, `check-release-notices` ok.
+- Real release: `--pin v1.20261217.1-tw.1`, fetched all three targets;
+  darwin binary runs (`workerd 2026-12-17`), ad-hoc signed.
+- `make lint`, `make test`: pass.

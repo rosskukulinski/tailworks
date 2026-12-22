@@ -27,7 +27,9 @@ PIN=scripts/workerd-cluster.json
 
 die() { echo "workerd-patched: $*" >&2; exit 1; }
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-fetch() { curl -fsSL --retry 3 -o "$2.tmp" "https://github.com/$REPO/releases/download/$RELEASE/$1" && mv "$2.tmp" "$2" || { rm -f "$2.tmp"; die "cannot download $1 from $REPO release $RELEASE"; }; }
+# TW_WORKERD_CLUSTER_URL replaces https://github.com/<repo>/releases/download
+# (a test can point it at a directory: file:///...).
+fetch() { curl -fsSL --retry 3 -o "$2.tmp" "${TW_WORKERD_CLUSTER_URL:-https://github.com/$REPO/releases/download}/$RELEASE/$1" && mv "$2.tmp" "$2" || { rm -f "$2.tmp"; die "cannot download $1 from $REPO release $RELEASE"; }; }
 # sumof <file>: the SHA-256 that SHA256SUMS lists for a release file.
 sumof() { awk -v f="$1" '$2 == f || $2 == "*" f { print $1 }' "$SUMS"; }
 
@@ -86,6 +88,9 @@ REPO=$PIN_REPO
 RELEASE=$PIN_RELEASE
 [ "$PIN_WORKERD" = "$VERSION" ] ||
 	die "$PIN pins $RELEASE (workerd $PIN_WORKERD), but package-lock.json pins workerd $VERSION: rebase the patches in $REPO and pin its new release (docs/RELEASING.md)"
+
+[ -n "$PIN_SHA256SUMS" ] ||
+	die "$PIN names $RELEASE but not its SHA256SUMS yet: once the fork has published it, run scripts/workerd-patched.sh --pin $RELEASE"
 
 # The release's shared files, kept per release and checked on every run.
 REL=$OUTROOT/releases/$RELEASE

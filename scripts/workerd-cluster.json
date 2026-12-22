@@ -1,0 +1,12 @@
+{
+  "repo": "rosskukulinski/tailworks-workerd",
+  "release": "v1.20261217.1-tw.1",
+  "workerd": "1.20261217.1",
+  "commit": "fc4e0bafdf3594d15907e8a8d62cae87032bbdcc",
+  "sha256sums": "5dd069408e84954cfa5beb6c76c61ede377e352a1e0516e758d73568d24223e5",
+  "targets": [
+    "darwin-arm64",
+    "linux-amd64",
+    "linux-arm64"
+  ]
+}

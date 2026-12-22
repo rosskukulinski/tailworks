@@ -34,4 +34,4 @@ fails. The I6 evidence now says how long it waited.
 - `make lint test` (mini): lint ok; test-go had one failure outside this
   change, `hostd/vm` `TestAcceptCtlConnCap` (connection reset while the
   machine's load average was ~30). It passed `-count=5` on its own.
-- `make e2e-multimgmt` (mbp): see the PR.
+- `make e2e-multimgmt` (mbp): ok, 41 PASS, 0 FAIL in 1403 s; I6 ok in all 11 scenarios with "waited 0s" (clean runs pay nothing).

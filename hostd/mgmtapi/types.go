@@ -30,6 +30,10 @@ const (
 	CodeIdentityPending = "identity_pending"
 	CodeNotFound        = "not_found"
 	CodeKilled          = "killed"
+
+	// CodeNoCert is the certificate lookup's "not a tailworks object"
+	// (#1039). It is a 404, as not_found was before it.
+	CodeNoCert = "no_cert"
 )
 
 type Tenant struct {

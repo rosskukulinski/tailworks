@@ -455,6 +455,12 @@ func TestObservabilityHermetic(t *testing.T) {
 			t.Fatalf("mgmt /metrics lacks %s:\n%s", want, mb)
 		}
 	}
+	// The caller is not a tailworks object, so the host's certificate
+	// lookups of it answer no_cert, an expected answer that the API error
+	// counter doesn't count (#1039).
+	if strings.Contains(string(mb), `tw_error_code="no_cert"`) {
+		t.Fatalf("mgmt /metrics counts no_cert as an API error:\n%s", mb)
+	}
 
 	// 4. OTLP: logs, metrics and the span tree reach the collector, from
 	// the workload's own node, with the tenant's credential.

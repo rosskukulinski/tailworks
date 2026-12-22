@@ -569,6 +569,7 @@ const (
 	ErrorCodeMoveUnconfirmed         ErrorCode = "move_unconfirmed"
 	ErrorCodeNamePrefixRequired      ErrorCode = "name_prefix_required"
 	ErrorCodeNamespaceAmbiguous      ErrorCode = "namespace_ambiguous"
+	ErrorCodeNoCert                  ErrorCode = "no_cert"
 	ErrorCodeNoHost                  ErrorCode = "no_host"
 	ErrorCodeNoIdentity              ErrorCode = "no_identity"
 	ErrorCodeNoLogs                  ErrorCode = "no_logs"
@@ -719,6 +720,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeNamePrefixRequired:
 		return true
 	case ErrorCodeNamespaceAmbiguous:
+		return true
+	case ErrorCodeNoCert:
 		return true
 	case ErrorCodeNoHost:
 		return true
@@ -2602,6 +2605,7 @@ type Error struct {
 	// | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 	// | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 	// | `not_found` | 404 | — |
+	// | `no_cert` | 404 | the certificate lookup: no object of the tenant has that node (the caller is not a tailworks object); an expected answer, which `tw.platform.api.errors` doesn't count |
 	// | `unknown_tenant` | 404 | — |
 	// | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 	// | `unknown_namespace` | 404 | `(workload, class)` not declared |
@@ -2721,6 +2725,7 @@ type Error struct {
 // | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 // | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 // | `not_found` | 404 | — |
+// | `no_cert` | 404 | the certificate lookup: no object of the tenant has that node (the caller is not a tailworks object); an expected answer, which `tw.platform.api.errors` doesn't count |
 // | `unknown_tenant` | 404 | — |
 // | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 // | `unknown_namespace` | 404 | `(workload, class)` not declared |
@@ -2982,6 +2987,7 @@ type HostDrainResult struct {
 		// | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 		// | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 		// | `not_found` | 404 | — |
+		// | `no_cert` | 404 | the certificate lookup: no object of the tenant has that node (the caller is not a tailworks object); an expected answer, which `tw.platform.api.errors` doesn't count |
 		// | `unknown_tenant` | 404 | — |
 		// | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 		// | `unknown_namespace` | 404 | `(workload, class)` not declared |
@@ -5060,6 +5066,7 @@ type TombstoneError struct {
 	// | `delegation_exceeds_parent` | 403 | spawn caps ⊄ parent (`missing: {src, dst, cap, field}`) |
 	// | `policy_missing_tag_owners` | 403 | the control plane refused to mint a key for tailworks' own tags (`snippet` gives the tagOwners to add) |
 	// | `not_found` | 404 | — |
+	// | `no_cert` | 404 | the certificate lookup: no object of the tenant has that node (the caller is not a tailworks object); an expected answer, which `tw.platform.api.errors` doesn't count |
 	// | `unknown_tenant` | 404 | — |
 	// | `unknown_workload` | 404 | the tenant has no deployment of the workload, or none running where one must run (D1, logs) |
 	// | `unknown_namespace` | 404 | `(workload, class)` not declared |
@@ -12486,7 +12493,14 @@ func (response GetCertificate403JSONResponse) VisitGetCertificateResponse(w http
 	return err
 }
 
-type GetCertificate404JSONResponse struct{ NotFoundJSONResponse }
+type GetCertificate404ResponseHeaders struct {
+	TwError *string
+}
+
+type GetCertificate404JSONResponse struct {
+	Body    Error
+	Headers GetCertificate404ResponseHeaders
+}
 
 func (response GetCertificate404JSONResponse) VisitGetCertificateResponse(w http.ResponseWriter) error {
 

@@ -567,7 +567,9 @@ func (c *Client) Audit(ctx context.Context, recs []AuditRecord) error {
 
 // NodeCert is GET /v1/certificates/{stableNodeID}?tenant= (RT-01): the
 // certificate of the tenant's object whose node is stableNodeID. A 404
-// means the node is not a tailworks object of that tenant (ErrNoCert).
+// means the node is not a tailworks object of that tenant (ErrNoCert):
+// no_cert from mgmt since #1039, not_found from an older mgmt during an
+// upgrade.
 func (c *Client) NodeCert(ctx context.Context, tenantID, stableNodeID string) (*NodeCert, error) {
 	resp, err := c.V1().GetCertificateWithResponse(ctx, stableNodeID, &v1.GetCertificateParams{Tenant: tenantID})
 	if err != nil {
@@ -575,7 +577,7 @@ func (c *Client) NodeCert(ctx context.Context, tenantID, stableNodeID string) (*
 	}
 	var out NodeCert
 	err = result(resp.HTTPResponse, resp.Body, &out)
-	if e, ok := AsError(err); ok && (e.Status == 404 || e.Code == CodeNotFound) {
+	if e, ok := AsError(err); ok && (e.Status == 404 || e.Code == CodeNoCert || e.Code == CodeNotFound) {
 		return nil, ErrNoCert
 	}
 	if err != nil {

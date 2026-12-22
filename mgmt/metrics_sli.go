@@ -71,7 +71,7 @@ func newSLIMetrics(r *obs.Registry) *sliMetrics {
 		auditDrainErr: r.Counter("tw.platform.audit.drain_failures", "{attempt}", "Audit outbox intents whose append to the chain failed (kept in the outbox; retried by the next drain)."),
 		reaperKills: r.Counter("tw.platform.reaper.kills", "{object}", "Objects the reaper killed, by reason (ttl_expired, parent_dead, pool_unjoined; cascades count every object).",
 			"tw.kill.reason"),
-		apiErrors: r.Counter("tw.platform.api.errors", "{response}", "Error responses of the mgmt API by status and error code (docs/errors.md), on every listener.",
+		apiErrors: r.Counter("tw.platform.api.errors", "{response}", "Error responses of the mgmt API by status and error code (docs/errors.md), on every listener; the certificate lookup's no_cert is an expected answer and not counted.",
 			"http.response.status_code", "tw.error.code"),
 		mintUnknown: r.Counter("tw.platform.mint.unknown", "{attempt}", "Mint commits whose outcome (landed or not) the store could not tell within the mint's budget, by how the later reconcile settled them: kept (the commit had landed), undone (it had not: the attempt's key and custody entry were deleted), unresolved (the store stayed unreadable; the key expires at the API).",
 			"tw.mint.resolution"),
@@ -140,8 +140,14 @@ func (s *sliMetrics) reaperKilled(reason string, n int) {
 	}
 }
 
-// apiError records one error response (server.go writeErr).
+// apiError records one error response (server.go writeErr). An expected
+// answer that is an error only in form is not counted: no_cert, the
+// certificate lookup's "not a tailworks object" (obo.go NodeCert), which
+// hostd asks for every caller that isn't an object (#1039).
 func (s *sliMetrics) apiError(status int, code string) {
+	if code == "no_cert" {
+		return
+	}
 	s.apiErrors.Add(1, strconv.Itoa(status), code)
 }
 

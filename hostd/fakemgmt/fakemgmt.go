@@ -1664,7 +1664,7 @@ func (s *Server) nodeCert(w http.ResponseWriter, r *http.Request) {
 	}
 	o := s.objects[s.nodeIDs[nodeID]]
 	if o == nil || o.TenantID != tenantID {
-		writeErr(w, 404, mgmtapi.CodeNotFound, "no object of that tenant has node "+nodeID)
+		writeErr(w, 404, mgmtapi.CodeNoCert, "no object of that tenant has node "+nodeID)
 		return
 	}
 	if o.Status == "killed" {

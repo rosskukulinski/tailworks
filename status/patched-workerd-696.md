@@ -128,4 +128,10 @@ tailworks:
   true`, notices name the fork, `check-release-notices` ok.
 - Real release: `--pin v1.20261217.1-tw.1`, fetched all three targets;
   darwin binary runs (`workerd 2026-12-17`), ad-hoc signed.
+- `TW_WORKERD=$(sh scripts/workerd-patched.sh --print-path) make
+  e2e-do-cluster` (the fork's darwin-arm64 build): all 22 pass, both
+  `TestUpstream*` ran: degrade 11.9 s into the outage, 0 of 359 stateless
+  probes failed; same node id, object 36 ms after restart. Under hostd:
+  `bucket_unreachable` at 11.7 s with the stateless route up; crash: object
+  346 ms after kill -9.
 - `make lint`, `make test`: pass.

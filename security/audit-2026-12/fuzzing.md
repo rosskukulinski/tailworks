@@ -407,7 +407,11 @@ Harness mistakes found and fixed during the wave, for the next author:
 - `VerifyTicket` bounds a ticket at 256 bytes; the positive oracle must not
   expect an over-long trace ID to verify.
 - `json.Unmarshal` into `any` fails on a 300-digit number; an equality
-  oracle for JSON must decode with `UseNumber`.
+  oracle for JSON must decode with `UseNumber`. The nodecert harness,
+  written later, missed it: the nightly run found `lim` `1E700` (valid
+  JSON, beyond float64) and its round-trip check failed although Sign and
+  Decode returned the bytes unchanged (#1153; caps decodes with
+  `UseNumber`, so the product was right).
 - A zoned IPv6 literal (`fe80::1%eth0`) is stored zone-less by
   `netip.PrefixFrom` and a zoned destination never matches a prefix (FZ-10).
 - An absolute-form or scheme-only request target (`http://h`, `A:`) has an

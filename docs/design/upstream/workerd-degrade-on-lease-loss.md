@@ -3,7 +3,7 @@
 For [#696](https://github.com/rosskukulinski/tailworks/issues/696) (the
 maintainer chose this option over splitting each workload into two workerd
 processes). Patch: [workerd-degrade-on-lease-loss.patch](workerd-degrade-on-lease-loss.patch),
-against workerd v1.20261208.1.
+against workerd v1.20261217.1.
 
 ## Why tailworks needs it
 
@@ -131,16 +131,25 @@ What was run is in `status/workerd-cluster-upstream-696.md`.
 >   lease cannot be kept: renewal timed out"; after the bucket came back, a
 >   restarted instance on the same disk served every acknowledged write.
 
-## The tailworks side, if a workerd release gains this
+## The tailworks side
 
-1. Bump the workerd pin (`make e2e-do-cluster`, an upgrade-relevant change).
-2. `hostd/gen/cluster.go`: add `degradeOnLeaseLoss = true` to the cluster
+Built with [ADR-070](../adr/070-patched-workerd.md) (2026-12-20):
+releases ship the patched workerd as `bin/workerd-cluster`, and hostd sets
+the option when the binary has it (`hostd/workerdcluster.go`). What that
+took:
+
+1. `hostd/gen/cluster.go`: `degradeOnLeaseLoss = true` in the cluster
    section.
-3. hostd: a degraded workerd no longer exits, so hostd must notice it (the
-   `leaving the cluster:` log line, or `GET /ready` on the cluster port
-   answering 503) to report `bucket_unreachable`, and restart it with
-   SIGTERM once the bucket answers again, as it does after an exit today.
-4. Run `TestUpstreamBucketOutageDegrades` unguarded (drop the skip), and
-   extend `TestBucketOutage/hostd_and_tw_status` to assert that the
-   stateless route answers through the outage.
-5. `docs/do-replication.md`: drop the first known limit.
+2. hostd: a degraded workerd doesn't exit, so hostd notices it (its
+   cluster port's `GET /ready` stops answering 200 and its log has the
+   degrade line), reports `bucket_unreachable`, and restarts it with
+   SIGTERM once the bucket answers again.
+3. `TestUpstreamBucketOutageDegrades` runs whenever the workerd under test
+   has the change, and `TestBucketOutage/hostd_and_tw_status` asserts that
+   the stateless route answers through the outage when hostd's workerd
+   has it.
+4. `docs/do-replication.md`: the outage is no longer a known limit
+   ("Bucket outages and crashes").
+5. The rebase to v1.20261217.1 met workerd's `--multithreaded` mode, whose
+   worker threads run Durable Objects the coordinator's loop can't stop:
+   with worker threads, a node that loses its lease exits as before.

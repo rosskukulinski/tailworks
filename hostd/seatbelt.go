@@ -170,15 +170,17 @@ func (inst *instance) workerdCommand() (*exec.Cmd, error) {
 		trees = inst.pyReadOnly() // pyodide.go: read-only
 	}
 	_, clockFiles := wallclock.Workerd() // a test build's skewed clock; nil otherwise
-	cmd, err := inst.sandboxed(inst.h.cfg.WorkerdBin, args,
-		[]string{inst.dir, inst.doStorage}, append([]string{inst.h.cfg.WorkerdBin}, clockFiles...), trees, bind, connect)
+	// A replicated workload's workerd may be the patched one (workerdcluster.go).
+	bin := inst.workerdBin()
+	cmd, err := inst.sandboxed(bin, args,
+		[]string{inst.dir, inst.doStorage}, append([]string{bin}, clockFiles...), trees, bind, connect)
 	if err != nil {
 		if f != nil {
 			f.Close()
 		}
 		return nil, err
 	}
-	cmd.Env = WorkerdEnv() // workerdenv.go (#336): not hostd's environment, on any branch
+	cmd.Env = inst.workerdEnv() // workerdcluster.go, workerdenv.go (#336): not hostd's environment, on any branch
 	if f != nil {
 		cmd.ExtraFiles = []*os.File{f}
 	}

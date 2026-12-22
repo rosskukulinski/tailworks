@@ -142,6 +142,8 @@ const ours = (name) => name === "create-tailworks" || name?.startsWith("@tailwor
 // ---- microVM guest ---------------------------------------------------------
 const vmDir = path.join(stage, "share/tailworks/vm");
 const hasGuest = fs.existsSync(path.join(vmDir, "vmlinux"));
+// The patched workerd for replicated DO storage (ADR-070).
+const hasCluster = fs.existsSync(path.join(stage, "bin", "workerd-cluster"));
 let manifest = null;
 let kernel = null;
 let vz = false;
@@ -280,7 +282,7 @@ its license. Where a license requires its text or a notice to be reproduced,
 the text is included here or its path in this tarball is given.
 ${hasGuest ? "\nThe microVM guest (share/tailworks/vm) includes software under the GNU GPL\nand LGPL; share/tailworks/vm/KERNEL-SOURCE.md and ROOTFS-SOURCE.md say where\nits corresponding source is and include a written offer for it.\n" : ""}
 Contents
-  1. workerd (bin/workerd${hasGuest ? ", and /usr/bin/workerd in rootfs.ext4" : ""})
+  1. workerd (bin/workerd${hasCluster ? ", bin/workerd-cluster" : ""}${hasGuest ? ", and /usr/bin/workerd in rootfs.ext4" : ""})
   2. Go modules compiled into the tailworks binaries
   3. JavaScript packages in share/tailworks/node_modules
 ${hasGuest ? `  4. The microVM guest (share/tailworks/vm)\n` : ""}  Appendix: license texts
@@ -293,7 +295,19 @@ at that version, unmodified (its integrity is checked against package-lock.json)
 Copyright Cloudflare, Inc. Licensed under the Apache License, Version 2.0
 (Appendix A). Source: https://github.com/cloudflare/workerd (the release
 matching ${rel.workerd}).
-
+${
+  hasCluster
+    ? `
+bin/workerd-cluster is workerd ${rel.workerd} as modified by the tailworks
+authors: built from the source of the release matching ${rel.workerd} with
+the changes in share/tailworks/workerd-cluster/*.patch applied (each patch
+describes its change; manifest.json there records the tag, the commit and
+the build). The modified work is licensed under the Apache License, Version
+2.0 (Appendix A), as workerd is; the changes are also in the tailworks
+source repository (${REPO}, docs/design/upstream/).
+`
+    : ""
+}
 workerd links third-party libraries (among them V8, ICU, BoringSSL, SQLite and
 Cap'n Proto) under their own permissive licenses; their notices are in the
 workerd source tree (build/ and the deps it fetches).`,

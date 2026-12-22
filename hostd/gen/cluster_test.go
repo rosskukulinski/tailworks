@@ -51,6 +51,15 @@ func TestClusterSection(t *testing.T) {
 	if !strings.Contains(div, "stopTimeoutMs = 4000, unsafeTimeDivisor = 4),") {
 		t.Fatal("no unsafeTimeDivisor with TimeDivisor 4")
 	}
+	// The patched workerd's option (ADR-070); never by default,
+	// since a stock workerd refuses the field.
+	if strings.Contains(withCl, "degradeOnLeaseLoss") {
+		t.Fatal("degradeOnLeaseLoss without DegradeOnLeaseLoss")
+	}
+	deg := genConfig(t, tw, func(o *Options) { c := *testCluster; c.DegradeOnLeaseLoss = true; o.Cluster = &c })
+	if !strings.Contains(deg, "stopTimeoutMs = 4000, degradeOnLeaseLoss = true),") {
+		t.Fatal("no degradeOnLeaseLoss with DegradeOnLeaseLoss")
+	}
 	// The microVM tier keeps guest-local storage: no cluster section.
 	guest := genConfig(t, `{"tier":"microvm","tailnet":{"tags":["tag:ttest"]}}`, func(o *Options) {
 		o.Cluster = testCluster

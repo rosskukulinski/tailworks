@@ -4,7 +4,7 @@ For [#697](https://github.com/rosskukulinski/tailworks/issues/697) (option
 1: upstream; option 2, hostd releasing the dead node's lease, would depend
 on workerd's private bucket layout). Patch:
 [workerd-stable-node-id.patch](workerd-stable-node-id.patch), against
-workerd v1.20261208.1 with the degrade patch applied first (only for the
+workerd v1.20261217.1 with the degrade patch applied first (only for the
 `ClusterConfig` ordinal: see the README).
 
 ## Why tailworks needs it
@@ -137,14 +137,21 @@ What was run is in `status/workerd-cluster-upstream-696.md`.
 >   random id), and an alarm the crashed process had set ran on the new one
 >   without any request to its object.
 
-## The tailworks side, if a workerd release gains this
+## The tailworks side
 
-1. Bump the workerd pin (`make e2e-do-cluster`).
-2. hostd: give each replicated workload instance a node id (random, 16
-   bytes hex), kept next to its DO directory so it survives a hostd
-   restart, and pass it as `WORKERD_CLUSTER_NODE_ID`. hostd starts a new
-   workerd only after it reaped the last one, which is the contract.
-3. Run `TestUpstreamCrashRestartKeepsNodeID` unguarded, and tighten
-   `TestHostdRedeployAndCrash`'s measurement into an assertion.
-4. `docs/do-replication.md`: drop the crash-restart known limit;
-   ADR-056 Gap 6 is closed.
+Built with [ADR-070](../adr/070-patched-workerd.md) (2026-12-20):
+releases ship the patched workerd as `bin/workerd-cluster`, and hostd sets
+the option when the binary has it (`hostd/workerdcluster.go`). What that
+took:
+
+1. hostd gives each replicated workload instance a node id (16 random
+   bytes, hex), kept in `cluster-node-id` next to its DO directory so it
+   survives a hostd restart, and passes it as `WORKERD_CLUSTER_NODE_ID`.
+   hostd starts a new workerd only after it reaped the last one, which is
+   the contract. A blue/green deploy's new instance, which runs alongside
+   the old one, gets a new id.
+2. `TestUpstreamCrashRestartKeepsNodeID` runs whenever the workerd under
+   test has the change, and `TestHostdRedeployAndCrash` asserts that the
+   object answers well within the lease when hostd's workerd has it.
+3. `docs/do-replication.md`: the crash wait is no longer a known limit;
+   ADR-056 Gap 6 is closed where the patched workerd ships.

@@ -58,7 +58,11 @@ e2e-real`. When the bump crosses a minor, move
 `e2e/headscale/stock-client.txt` to that minor's stable client in the same
 PR (Headscale v0.29.7 can't connect nodes of different minors,
 `docs/headscale.md`). A workerd bump needs a `workerd` release-note
-fragment. The pins that Dependabot can't see (Go toolchain, Firecracker,
+fragment, and the patches of the patched workerd
+([ADR-070](design/adr/070-patched-workerd.md)) must apply to the
+new tag: run `sh scripts/workerd-patched.sh`, which applies them and runs
+workerd's cluster tests, rebase them if it fails, and run `make
+e2e-do-cluster` with `TW_WORKERD` set to the result. The pins that Dependabot can't see (Go toolchain, Firecracker,
 kernel, Ubuntu base, the sandbox-sdk tags and commits in
 `guest/images/build-sandbox-images.sh`) are checked by hand once a month. A
 Dependabot PR that moves the `cloudflare/sandbox` donor's digest only needs

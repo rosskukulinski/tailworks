@@ -42,12 +42,14 @@ import (
 //     instance may ack. A self-fence or an undeploy stops workerd with
 //     SIGTERM, which hands every object off at once (doStopWait gives it
 //     the time), instead of leaving them to its 20 s node lease.
-//   - A bucket outage ends workerd (it leaves the cluster rather than
-//     serve without its lease), stateless Worker included: Gap 1 of the
-//     design note, accepted for this first version. hostd tells that exit
-//     from a crash, reports the workload's DO storage as
-//     bucket_unreachable (tw status, mgmt), and restarts workerd as soon as
-//     the bucket answers again.
+//   - A bucket outage: on the stock workerd it ends workerd (it leaves the
+//     cluster rather than serve without its lease), stateless Worker
+//     included (Gap 1 of the design note). hostd tells that exit from a
+//     crash, reports the workload's DO storage as bucket_unreachable (tw
+//     status, mgmt), and restarts workerd as soon as the bucket answers
+//     again. On the patched workerd (workerdcluster.go,
+//     ADR-070) workerd stops only its Durable Objects; hostd
+//     reports the same state and restarts it the same way.
 
 // DO replication states (WorkloadStatus.DOReplication,
 // mgmtapi.DOReplication).
@@ -94,6 +96,9 @@ type doCluster struct {
 
 	// port is the cluster address's port, picked at each start.
 	port uint16
+
+	// patch: the patched workerd's binary and options (workerdcluster.go).
+	patch *clusterPatch
 }
 
 // doClusterSetup decides whether the instance about to start replicates its
@@ -130,6 +135,12 @@ func (h *Host) doClusterSetup(w *workload, app *bundle.App, tier string, o *gen.
 	if err != nil {
 		return nil, fmt.Errorf("DO bucket proxy: %w", err)
 	}
+	var degrade bool
+	patch, err := h.setupClusterPatch(app.Python, filepath.Dir(o.DOStorage), &degrade) // workerdcluster.go
+	if err != nil {
+		px.Close()
+		return nil, err
+	}
 	var kb [32]byte
 	rand.Read(kb[:])
 	cr := px.Credentials()
@@ -139,7 +150,9 @@ func (h *Host) doClusterSetup(w *workload, app *bundle.App, tier string, o *gen.
 		Key:           hex.EncodeToString(kb[:]),
 		StopTimeoutMs: int(doStopTimeout / time.Millisecond),
 		TimeDivisor:   b.TimeDivisor,
-	}}
+		// The patched workerd's (workerdcluster.go).
+		DegradeOnLeaseLoss: degrade,
+	}, patch: patch}
 	o.Cluster = dc.cfg
 	if cur := w.doReplication(); cur == nil || cur.State != DOBucketUnreachable {
 		w.setDOReplication(DOReplicated, b.URL(scope+"/"))
@@ -151,6 +164,7 @@ func (h *Host) doClusterSetup(w *workload, app *bundle.App, tier string, o *gen.
 func (dc *doCluster) close() {
 	if dc != nil {
 		dc.proxy.Close()
+		dc.patch.close()
 	}
 }
 
@@ -174,6 +188,7 @@ func (inst *instance) doClusterArgs(args []string, bind, connect []uint16) ([]st
 	inst.mu.Lock()
 	port := dc.port
 	inst.mu.Unlock()
+	inst.startDegradeWatch() // workerdcluster.go
 	bind = append(append([]uint16(nil), bind...), port)
 	connect = append(append([]uint16(nil), connect...), dc.proxy.Port())
 	return append(args, "--verbose", "--cluster-addr", fmt.Sprintf("127.0.0.1:%d", port)), bind, connect
@@ -196,6 +211,9 @@ func (inst *instance) doClusterExit(d time.Duration, tail string) time.Duration 
 	dc := inst.doc
 	if dc == nil {
 		return d
+	}
+	if inst.doClusterPlanned(true) { // workerdcluster.go: hostd restarted a degraded workerd
+		return restartBase
 	}
 	lastOK, lastErr, errText := dc.proxy.Health()
 	left := clusterExitLine(tail)

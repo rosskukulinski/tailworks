@@ -117,6 +117,34 @@ func TestThirdPartyNotices(t *testing.T) {
 	if out, err := check(tarball()); err != nil {
 		t.Fatalf("check-release-notices: %v\n%s", err, out)
 	}
+	if strings.Contains(string(notices), "workerd-cluster") {
+		t.Error("THIRD_PARTY_NOTICES names bin/workerd-cluster in a tarball without it")
+	}
+
+	// The patched workerd (ADR-070): the check wants it
+	// described and its patches shipped.
+	write("bin/workerd-cluster", "not a Go binary either")
+	if out, err := check(tarball()); err == nil || !strings.Contains(out, "does not describe bin/workerd-cluster") {
+		t.Fatalf("check passed an undescribed workerd-cluster: %v\n%s", err, out)
+	}
+	if out, err := run(); err != nil {
+		t.Fatalf("third-party-notices (workerd-cluster): %v\n%s", err, out)
+	}
+	if out, err := check(tarball()); err == nil || !strings.Contains(out, "without its patches") {
+		t.Fatalf("check passed a workerd-cluster without its patches: %v\n%s", err, out)
+	}
+	write("share/tailworks/workerd-cluster/workerd-degrade-on-lease-loss.patch", "patch\n")
+	if out, err := check(tarball()); err != nil {
+		t.Fatalf("check-release-notices (workerd-cluster): %v\n%s", err, out)
+	}
+	notices, _ = os.ReadFile(filepath.Join(st, "THIRD_PARTY_NOTICES"))
+	for _, want := range []string{"1. workerd (bin/workerd, bin/workerd-cluster)", "bin/workerd-cluster is workerd 1.2.3 as modified", "share/tailworks/workerd-cluster/*.patch"} {
+		if !strings.Contains(string(notices), want) {
+			t.Errorf("THIRD_PARTY_NOTICES lacks %q", want)
+		}
+	}
+	os.RemoveAll(filepath.Join(st, "share/tailworks/workerd-cluster"))
+	os.Remove(filepath.Join(st, "bin/workerd-cluster"))
 
 	// With a microVM guest whose manifest has no package list: the
 	// generator fails (an old guest build can't be released).

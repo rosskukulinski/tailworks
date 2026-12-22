@@ -107,7 +107,15 @@ func autoFailover(t *testing.T, mode string) {
 	}
 	t.Logf("t0: h1 %s", map[string]string{"partition": "cut off from mgmt", "kill": "killed (SIGKILL, hostd and workerd)",
 		"kill-hostd": fmt.Sprintf("hostd killed (SIGKILL), workerd %d orphaned", wd.PID)}[mode])
-	if mode == "kill-hostd" {
+	switch {
+	case mode == "kill-hostd" && e.hostdCaps().Degrade:
+		// The patched workerd (degradeOnLeaseLoss, ADR-070)
+		// leaves the cluster without exiting: it stops its Durable Objects
+		// and stays up, unreachable, until a restarted hostd reaps it. Its
+		// log went to a pipe hostd held, so nothing here can see it leave;
+		// the takeover below checks that it holds no object.
+		t.Logf("orphaned workerd %d stays up without its Durable Objects (degradeOnLeaseLoss)", wd.PID)
+	case mode == "kill-hostd":
 		// Generous: the bound under test is that it goes at all, and
 		// before mgmt's lease (45 s) lets h2 claim the objects.
 		tGone := waitFor(t, e, 40*time.Second, "the orphaned workerd leaves the cluster by itself", func() bool {

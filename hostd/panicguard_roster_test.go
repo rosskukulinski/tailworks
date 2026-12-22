@@ -41,6 +41,9 @@ func TestPanicGuardRoster(t *testing.T) {
 		"restart.go":    {"onExit", "onExit"}, // the restart and the recovery watcher
 		"telemetry.go":  {"export", "refresh"},
 		"workload.go":   {"bootVM", "spawn"},
+
+		// The degrade watcher: it holds inst.mu only to read, never across a call.
+		"workerdcluster.go": {"startDegradeWatch"},
 	}
 	wantHandlers := map[string][]string{ // file → handler constructors that call guardHandler, sorted
 		"http.go": {"egressObjHandler", "egressWLHandler", "hostAPI", "ingressHandler"},

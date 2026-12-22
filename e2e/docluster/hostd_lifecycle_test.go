@@ -17,12 +17,13 @@ import (
 //     directory while the old one still runs, then the old one gets
 //     SIGTERM): the object answers on the new deployment at once, with
 //     every write.
-//   - A crash (kill -9 of workerd): hostd restarts it, but cluster mode
-//     gives every process a new random node id (server/cluster.rs
-//     new_node_id; there is no setting for it), so the restarted workerd
-//     can't reclaim the dead one's objects; they wait out its 20 s node
-//     lease. Measured here, not hidden: it is a known limit of this
-//     version (docs/do-replication.md).
+//   - A crash (kill -9 of workerd): hostd restarts it. With the patched
+//     workerd (ADR-070) the restart keeps the instance's node
+//     id (WORKERD_CLUSTER_NODE_ID), so the objects answer at once. With
+//     the stock one each process gets a new random node id, so the
+//     restarted workerd waits out the dead one's 20 s node lease:
+//     measured, not asserted, as a known limit of the stock workerd
+//     (docs/do-replication.md).
 func TestHostdRedeployAndCrash(t *testing.T) {
 	rf := startRustFS(t)
 	rf.bucket(t, "hostd-lifecycle")
@@ -85,6 +86,11 @@ func TestHostdRedeployAndCrash(t *testing.T) {
 		restarted.Round(time.Millisecond), stateless.Round(time.Millisecond), object.Round(time.Millisecond), len(kv))
 	if len(kv) != 6 {
 		t.Fatalf("after the crash: %v", kv)
+	}
+	// The bound is the behaviour under test: well within the dead process's
+	// 20 s node lease, which a new node id would wait out (#697).
+	if e.hostdCaps().NodeID && object > 10*time.Second {
+		t.Errorf("with a stable node id the object answered %s after kill -9, want well within the 20 s node lease", object.Round(time.Millisecond))
 	}
 	if s, detail, _ := e.kvState("h1"); s != "replicated" {
 		t.Fatalf("after a crash (not the bucket) the state is %q: %s", s, detail)

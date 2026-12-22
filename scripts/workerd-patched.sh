@@ -100,15 +100,21 @@ BAZEL=$(command -v bazelisk || command -v bazel || true)
 [ -n "$BAZEL" ] || die "bazelisk (or bazel) not found: https://github.com/bazelbuild/bazelisk"
 
 SRC=${TW_WORKERD_SRC:-$HOME/.cache/tailworks/workerd-src}
+fresh=0
 if [ ! -d "$SRC/.git" ]; then
 	mkdir -p "$(dirname "$SRC")"
 	git clone --filter=blob:none --no-checkout https://github.com/cloudflare/workerd "$SRC"
+	fresh=1
 fi
 git -C "$SRC" fetch --quiet --filter=blob:none origin "refs/tags/$TAG:refs/tags/$TAG"
-[ -z "$(git -C "$SRC" status --porcelain --untracked-files=no)" ] || die "$SRC has local changes; commit or discard them (it is a build checkout)"
+# A --no-checkout clone has an empty index, which git status reports as every
+# file staged for deletion, so the local-changes check applies only to an
+# existing checkout. checkout -f then drops that empty-index state; for an
+# existing checkout, the check has already shown there is nothing to lose.
+[ $fresh = 1 ] || [ -z "$(git -C "$SRC" status --porcelain --untracked-files=no)" ] || die "$SRC has local changes; commit or discard them (it is a build checkout)"
 git -C "$SRC" am --abort >/dev/null 2>&1 || true
 branch=tw-patched-$VERSION
-git -C "$SRC" checkout --quiet -B "$branch" "$TAG"
+git -C "$SRC" checkout --quiet -f -B "$branch" "$TAG"
 for p in $PATCHES; do
 	# A fixed identity and dates: the same tag and patches give the same commits.
 	GIT_COMMITTER_NAME=tailworks GIT_COMMITTER_EMAIL=noreply@tailworks.invalid \

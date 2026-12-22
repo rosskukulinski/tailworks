@@ -51,7 +51,7 @@ func TestClusterSection(t *testing.T) {
 	if !strings.Contains(div, "stopTimeoutMs = 4000, unsafeTimeDivisor = 4),") {
 		t.Fatal("no unsafeTimeDivisor with TimeDivisor 4")
 	}
-	// The patched workerd's option (ADR-patched-workerd); never by default,
+	// The patched workerd's option (ADR-070); never by default,
 	// since a stock workerd refuses the field.
 	if strings.Contains(withCl, "degradeOnLeaseLoss") {
 		t.Fatal("degradeOnLeaseLoss without DegradeOnLeaseLoss")

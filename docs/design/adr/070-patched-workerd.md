@@ -1,4 +1,4 @@
-# ADR-patched-workerd: Releases ship a patched workerd, used only for replicated (cluster-mode) workloads, built from the pinned tag plus the patches in docs/design/upstream
+# ADR-070: Releases ship a patched workerd, used only for replicated (cluster-mode) workloads, built from the pinned tag plus the patches in docs/design/upstream
 
 **Date:** 2026-12-20
 **Status:** Accepted (2026-12-20, issues

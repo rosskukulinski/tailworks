@@ -133,7 +133,7 @@ What was run is in `status/workerd-cluster-upstream-696.md`.
 
 ## The tailworks side
 
-Built with [ADR-patched-workerd](../adr/patched-workerd.md) (2026-12-20):
+Built with [ADR-070](../adr/070-patched-workerd.md) (2026-12-20):
 releases ship the patched workerd as `bin/workerd-cluster`, and hostd sets
 the option when the binary has it (`hostd/workerdcluster.go`). What that
 took:

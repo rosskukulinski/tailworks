@@ -77,7 +77,7 @@ func hostdOutage(t *testing.T) {
 	})
 
 	// The bucket stops answering. With the patched workerd
-	// (degradeOnLeaseLoss, ADR-patched-workerd) the stateless route
+	// (degradeOnLeaseLoss, ADR-070) the stateless route
 	// answers throughout; with the stock one it goes down with workerd.
 	degrade := e.hostdCaps().Degrade
 	rf.pause(t)

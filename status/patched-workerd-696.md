@@ -1,4 +1,4 @@
-Last update: 2026-12-20 19:30 PT. #696/#697: tailworks ships a patched workerd for replicated workloads (ADR-patched-workerd); release.yml wiring is a follow-up.
+Last update: 2026-12-20 19:30 PT. #696/#697: tailworks ships a patched workerd for replicated workloads (ADR-070); release.yml wiring is a follow-up.
 
 # Patched workerd for cluster mode (#696, #697)
 
@@ -8,8 +8,8 @@ Earlier work: PR #806, `status/workerd-cluster-upstream-696.md`.
 
 ## What this branch adds
 
-- **ADR-patched-workerd** (`docs/design/adr/patched-workerd.md`, a draft:
-  number it at merge). Releases keep the stock npm `bin/workerd` for
+- **ADR-070** (`docs/design/adr/070-patched-workerd.md`; numbered
+  at merge). Releases keep the stock npm `bin/workerd` for
   everything and add `bin/workerd-cluster`, used only for cluster-mode
   workloads. Why not one binary for everything: the microVM guest must
   match the host's workerd, Pyodide snapshots are keyed to the binary,

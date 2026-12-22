@@ -8,7 +8,7 @@ Nothing in this directory has been posted to the other project.
 
 The two workerd patches are what releases build `bin/workerd-cluster`
 from, the workerd that replicated workloads run
-([ADR-patched-workerd](../adr/patched-workerd.md)). They apply in the
+([ADR-070](../adr/070-patched-workerd.md)). They apply in the
 order below.
 
 | Change | For | Patch against |

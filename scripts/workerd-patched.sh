@@ -1,6 +1,6 @@
 #!/bin/sh
 # workerd-patched.sh: build the patched workerd that releases ship as
-# bin/workerd-cluster (ADR-patched-workerd): the workerd tag tailworks pins
+# bin/workerd-cluster (ADR-070): the workerd tag tailworks pins
 # (package-lock.json), with the patches in docs/design/upstream/ applied
 # in order, for this machine's OS and arch.
 #
@@ -113,7 +113,7 @@ for p in $PATCHES; do
 	# A fixed identity and dates: the same tag and patches give the same commits.
 	GIT_COMMITTER_NAME=tailworks GIT_COMMITTER_EMAIL=noreply@tailworks.invalid \
 		git -C "$SRC" am --quiet --committer-date-is-author-date "$ROOT/$p" ||
-		die "$p does not apply to workerd $TAG: rebase it (ADR-patched-workerd, \"On a workerd pin bump\")"
+		die "$p does not apply to workerd $TAG: rebase it (ADR-070, \"On a workerd pin bump\")"
 done
 echo "workerd-patched: $TAG + $(echo "$PATCHES" | wc -w | tr -d ' ') patches at $(git -C "$SRC" rev-parse --short HEAD) in $SRC"
 

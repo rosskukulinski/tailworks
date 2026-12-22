@@ -59,7 +59,7 @@ e2e-real`. When the bump crosses a minor, move
 PR (Headscale v0.29.7 can't connect nodes of different minors,
 `docs/headscale.md`). A workerd bump needs a `workerd` release-note
 fragment, and the patches of the patched workerd
-([ADR-patched-workerd](design/adr/patched-workerd.md)) must apply to the
+([ADR-070](design/adr/070-patched-workerd.md)) must apply to the
 new tag: run `sh scripts/workerd-patched.sh`, which applies them and runs
 workerd's cluster tests, rebase them if it fails, and run `make
 e2e-do-cluster` with `TW_WORKERD` set to the result. The pins that Dependabot can't see (Go toolchain, Firecracker,

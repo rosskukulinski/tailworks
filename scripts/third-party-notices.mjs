@@ -142,7 +142,7 @@ const ours = (name) => name === "create-tailworks" || name?.startsWith("@tailwor
 // ---- microVM guest ---------------------------------------------------------
 const vmDir = path.join(stage, "share/tailworks/vm");
 const hasGuest = fs.existsSync(path.join(vmDir, "vmlinux"));
-// The patched workerd for replicated DO storage (ADR-patched-workerd).
+// The patched workerd for replicated DO storage (ADR-070).
 const hasCluster = fs.existsSync(path.join(stage, "bin", "workerd-cluster"));
 let manifest = null;
 let kernel = null;

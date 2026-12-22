@@ -7,6 +7,1496 @@ work and what may break: [docs/RELEASING.md](docs/RELEASING.md#versions).
 What may run together, and how to upgrade:
 [docs/upgrading.md](docs/upgrading.md).
 
+## v0.9.0 (2026-12-22)
+
+workerd 1.20261217.1.
+
+### Breaking
+
+#### node-microvm-972
+
+Node.js apps (`"runtime": "node"`) now run in the microVM tier (issue
+##972). With `"tier": "microvm"` in `tailworks.jsonc`, or a tenant whose
+tier is microvm, the app runs in its own Firecracker VM (Linux with KVM) or
+Virtualization.framework VM (macOS) on Node 24 LTS, which the guest image
+now ships (the official nodejs.org build, pinned by sha256 in
+`guest/inputs.sh`; the image grows by about 120 MB). The caller key and the
+egress proxy stay on the host: hostd signs `x-tw-caller` before the request
+enters the VM, and the app's `HTTP_PROXY` is hostd's proxy on the VM's
+gateway, which resets every other connection, so a Node app in a microVM
+reports `egress enforced` on every host. Its V8 heap is capped at 60% of
+the guest's RAM (`-vm-mem-mib`, default 512 MiB), and `TW_DATA_DIR` is the
+workload's encrypted volume. `node.listen: "unix"` and secrets are refused
+in the tier. See `docs/node-tier.md` "In a microVM"; ADR-062 is amended.
+
+Operator action: on a tenant whose tier is microvm (`tw tenant set
+<tenant> --tier microvm`), Node apps used to run in the process tier
+anyway; after the upgrade they run in microVMs when they next start. A
+host without the microVM tier then refuses them (`tier_unavailable`), and
+a Node app with secrets is refused (`secrets_unsupported_tier`): set
+`"tier": "process"` in such an app's `tailworks.jsonc` to keep it where it
+was. Upgrade the guest image with hostd (they ship together): an older
+guest image has no Node.js, and hostd says so instead of booting it.
+
+#### retire-mcp-pkg-536
+
+`@tailworks/mcp` is retired and no longer published (issue #536). It has
+been a re-export of `@tailworks/tailnet/mcp` since v0.7. To migrate, change
+`@tailworks/mcp` to `@tailworks/tailnet/mcp` and `@tailworks/mcp/budget-do`
+to `@tailworks/tailnet/mcp/budget-do`, then drop `@tailworks/mcp` from
+`package.json`. The API, the `TwBudget` class name and its Durable Object
+storage are unchanged. `tw deploy` and `tw dev` print this rename when a
+build can't resolve `@tailworks/mcp`.
+
+### Security
+
+#### fix-audit-ingest-879
+
+mgmt now annotates the host audit records it has reason to doubt instead
+of taking them at face value (issue #879, from the December 2026 security
+audit). A host may append records only about workloads it has been
+assigned; one it was assigned earlier still may, and every host dates its
+own records, so a host that had lost a workload could place signed,
+chain-valid records anywhere in another host's timeline. Every such record
+is still kept, chain and signature intact, with mgmt's note beside it:
+`ingest.servedByStale` (and `assignedTo`, the host that holds the workload
+now) when the host had lost the workload more than 60 s before the record
+arrived, and `ingest.tsOriginal` with `tsClamp` when the record's time was
+more than 60 s behind or 5 s ahead of mgmt's clock, or not a time, in which
+case the record is indexed at the edge of that window. `GET /v1/audit` and
+`tw audit --json` carry the note as `ingest`; `tw audit` and the console
+show it as `⚠`. The note is mgmt's, outside the hashed body: chains verify
+as before, and `raw` keeps the record as the host signed it.
+
+Operator action: none. The migration adds a column to `audit` (empty by
+default); records from before it carry no note.
+
+#### fix-egress-policy-914
+
+**Raw TCP sockets to the internet are now off unless the workload opts
+in** (#914). A socket to a public address (stock `connect()` from
+`cloudflare:sockets`, `ctx.tailnet.connect()`, `node:net`, or a Node app's
+CONNECT to a port other than 80 and 443) is refused with
+`tcp_egress_unavailable` (403, audited as `deny`) unless the workload's
+`tailworks.jsonc` sets `tailnet.egress.tcp`: `true` (any destination
+`tailnet.egress.internet` allows) or a list of `host[:port]` entries
+(`["db.example.com:5432"]`; a socket must pass both settings). `fetch()`
+is unchanged, and so are sockets to tailnet peers. TCP port 25 stays
+refused unless a `tailnet.egress.internet` entry names it.
+
+**New internet flows are capped per workload.** All of a workload's
+objects together may open 200 new internet flows a second (`fetch()`
+connections that aren't reused, sockets), in bursts of up to 1000; past
+that a new flow is refused with `internet_flow_limit` (429) before DNS.
+A refused flood is logged once and audited as one `deny` record per
+episode, with the count, and every refusal is counted on the host's
+`tw.platform.host.egress_refused`. Tailnet flows are not counted.
+
+App authors: a workload that opens raw TCP sockets to the internet (an
+internet database or cache through `connect()`, `node:net` or a driver)
+needs `"tailnet": {"egress": {"tcp": ["db.example.com:5432"]}}` (or
+`true`) in `tailworks.jsonc` and a redeploy, or its sockets fail once its
+host runs this release: stock `connect()` sees "Network connection lost"
+and `tw audit` shows `tcp_egress_unavailable`
+(docs/tailworks-jsonc.md, "tailnet.egress.tcp").
+
+Operator action: a bundle that sets `tailnet.egress.tcp` is placed only on
+hosts that offer the `tcp-egress` feature (an older host would ignore the
+key and allow every socket), so upgrade the hosts first. The flow cap's
+default suits most workloads; to change it on a host, start tw-hostd with
+`-internet-flow-rate <flows per second>` (the burst is 5x that; `-1` turns
+the cap off). `tw up` machines use the default (docs/limits.md,
+"Requests").
+
+#### fix-error-catalog-1095-1096
+
+mgmt no longer passes a host's own error code on to `/v1` when it proxies a
+decision (`tw approve`, the admin UI's approvals; issue #1096). Before,
+`POST …/approvals/{workflow}/{instance}` answered whatever code the host
+running the Workflow, or the workload's code behind it, returned, with the
+host's status and message: codes outside the `ErrorCode` enum, and text the
+approver read. Now mgmt passes on only the decision path's codes, each at its
+own status: `bad_request`, `cap_missing`, `no_identity`,
+`approval_not_pending`, `unknown_object` as `404 not_found`, and
+`upstream_unavailable` (new in `ErrorCode`, and a `503` response on that
+route: the workload has no running instance on its host, and the approval
+stays pending). Any other answer is `502 host_unavailable`, its message naming
+the host's status and code but not its text. `tw` now escapes an error's
+code, fix lines and trace ID as it did its message, and `tw approve` an
+approval's status.
+
+`docs/errors.md` has entries for the hostd, netd and SDK codes it lacked
+(issue #1095): `bad_secret_name`, `capacity_exhausted`,
+`container_not_running`, `container_running`, `container_start_failed`,
+`create_not_admitted`, `exec_failed`, `header_too_large`, `not_listening`,
+`not_public`, `payload_too_large`, `public_create_denied`,
+`public_name_taken`, `public_request`, `quota_unavailable`,
+`request_timeout`, `secrets_unsupported_tier` and `upgrade_not_allowed`.
+`host_unavailable` is `502` from mgmt (the entry said `503 · cli`), and the
+`no_logs` and `rate_limited` entries name every component that answers them.
+A test that `make test-docs` runs now fails when a code mgmt, hostd, netd or
+the SDK answers has no entry, or an entry has no When or Fix.
+
+Operator action: none. A client generated from the spec that switches on
+`ErrorCode` can now name `upstream_unavailable`.
+
+#### fix-error-catalog-round2-1104
+
+A decision on an approval no longer answers with whatever code the
+workload's runtime gave back when it didn't take the decision (issue
+##1104). On the workload's node (`POST /_tw/approvals/<workflow>/<instance>`)
+and through mgmt (`tw approve`, the admin UI), the host now passes on only
+the runtime's `bad_request`, `unknown_object` and `upstream_unavailable`,
+with its message. Any other answer, including codes only the host's own
+checks answer (`cap_missing`, `no_identity`, `approval_not_pending`), is
+`503 upstream_unavailable` naming the runtime's status and code but not its
+text, and the host's log keeps what the runtime said. The approval stays
+pending, as before.
+
+`docs/errors.md` has entries for `container_error` and
+`intercept_unavailable`, the codes `ctx.container` throws or answers itself,
+and its entries are in alphabetical order again. Its source column now
+names hostd for `bootstrap_failed`, `identity_pending`, `killed`,
+`unknown_store` and `unknown_workload`, and mgmt for `already_stopped`. The
+test `make test-docs` runs also fails when an entry is out of order, or
+doesn't name a component that answers its code.
+
+ADR-029 is amended: the deploy preflight's name check is name ownership
+(`409 public_name_owned`); whether MagicDNS renamed the public node is
+checked by the host after the node joins (`public_name_taken`, an audit
+record), never in the preflight.
+
+Operator action: none.
+
+#### fix-guest-privilege-bounds
+
+In a microVM guest, workerd now runs as an unprivileged user (`workerd`,
+uid 1000) instead of as root. tw-guestd, the guest's PID 1, stays root: it
+alone reads the config drive (root-only once read), holds the
+control-channel token and mounts the Durable Object volume, which it hands
+to that user. Before, code that escaped V8 inside a guest was root in that
+guest: it could read its own VM's control token, trace tw-guestd and forge
+its VM's reports to the host. The VM boundary already kept it from the host
+and from other tenants; this closes the in-guest step (issue #893). The
+first start of a workload after the upgrade hands the files on its volume to
+the new user, once.
+
+tw-hostd also bounds what a guest can make it keep: at most 64 guest stage
+timings of at most 64 bytes a name, and at most 64 guest connections waiting
+for their first line at once (issue #894).
+
+#### fix-host-channel-findings
+
+Three fixes from the December 2026 audit's fuzzing of the host's channels
+(issues #1013, #1021, #1036).
+
+- **tw-vmhelper closes the descriptors of every packet it refuses.** A
+  process with tw-hostd's uid could send the root helper an empty packet
+  carrying file descriptors (`sendmsg(2)` allows it; Go's writers never
+  send one). The helper read it as the peer hanging up and left the
+  descriptors open, up to 16 per packet, for the life of the process.
+  Both sides of the helper socket now parse and close a refused packet's
+  descriptors first, and an empty packet with descriptors is refused as
+  malformed instead of read as EOF (#1021). The SCM_RIGHTS parser also
+  skips a control message whose length is not whole descriptors instead
+  of panicking; the kernel never writes one, so this was not reachable
+  from the socket (#1013).
+- **A tenant's timestamps are bounded.** A tail event whose `time` (or a
+  log line's or exception's `t`) was past the year 9999 made a request
+  record that `encoding/json` refuses to write, and tw-hostd dropped it
+  silently while counting the invocation in its metrics. Every timestamp
+  the platform worker reports is now taken only within a day of the
+  host's clock; otherwise the host's time (or the record's, for a log
+  line or exception) stands in, so the record is always written. Should
+  a record ever fail to encode anyway, it is counted in `tw.logs.dropped`
+  and said once in the host's log (#1036).
+
+Operator action: none.
+
+#### fix-hostd-downgrade-886
+
+`tw-hostd` now refuses an upgrade order for a release older than the one it
+runs unless the order is marked as a downgrade (`409 downgrade_refused`), so
+a wrong or compromised tw-mgmt can't roll a host back to a release with a
+known bug (issue #886, audit finding security-dataplane SD-04). Versions
+compare as `MAJOR.MINOR.PATCH`, a commit or `-dirty` suffix ignored; a host
+whose version isn't a release version (a `dev` build) never refuses. mgmt
+sets the mark only for a run started with the new `tw upgrade fleet
+<version> --downgrade`, which also plans a step for hosts that run a newer
+release than the target (a run without it skips them, as before, and the
+plan now says that `--downgrade` would install it). A host's refusal pauses
+the run at once with the host's reason, visible in `tw upgrade fleet
+status`, and is audited as a `deny` with code `downgrade_refused`. On the
+API, `UpgradeRequest`, `UpgradePlan` and `UpgradeRun` gain an optional
+boolean `downgrade`, and the push order (`POST /v1/push/upgrade`) carries
+`downgrade: true` for such a run.
+
+Operator action: none for an upgrade. To roll hosts back to an older
+release, roll tw-mgmt back first (`tw upgrade rollback` on its machine, or
+your deployment system), then `tw upgrade fleet <version> --downgrade`;
+`tw upgrade fleet <version>` alone skips the newer hosts, as it did before.
+A tw-mgmt from before this release never sets the mark, so a new host under
+an old mgmt takes upgrades as before and refuses only downgrades.
+
+#### fix-mgmt-bundle-readers-1005
+
+tw-mgmt now reads a deployment bundle's `tailworks.jsonc` and
+`wrangler.jsonc` / `wrangler.json` from the bundle's root only, which is
+where hosts read them. Before, it took the shallowest file with that name
+anywhere in the tar (for example `app/tailworks.jsonc`). It could then
+place, fence and schedule crons for a config that hosts never ran. mgmt
+also now checks the tar the way hosts unpack it. A bundle with an
+escaping or absolute path, a backslash or control character in a name, a
+symlink or another non-regular entry, or more than the bundle size limit
+is refused with `400 bad_bundle` at deploy and dry run. Before, mgmt
+accepted the deploy and it then failed on every host. Bundles built by
+`tw deploy` are unaffected: it writes the config files at the root.
+
+#### fix-mgmt-gates-pool
+
+tw-mgmt's bound on concurrent API requests from non-host tailnet callers
+(256 by default, `-api-inflight`) is now shared fairly: one caller (WhoIs
+node) may have at most a quarter of it in flight (64 by default), so a
+tenant admin's script or an MCP client that keeps slow requests open no
+longer holds every slot while the operator's requests get `429
+rate_limited`. The new `-api-inflight-per-caller` flag sets the share (0: a
+quarter of `-api-inflight`; -1: off). Hosts are outside both bounds, as
+before.
+
+The role gate for a host's own `/v1/hosts/{id}` routes now reads the host
+ID the way the router binds it (the escaped path segment, then unescaped),
+as the tenant-admin gate already did, so an encoded `/` in the ID is
+refused `403 forbidden` by the gate instead of reaching the handler as a
+lookup of a name no host can have.
+
+Operator action: a single automation node that runs more than 64 concurrent
+mgmt API requests now gets `429 rate_limited` for the excess; raise
+`-api-inflight-per-caller` (or `-api-inflight`) for it.
+
+#### fix-mgmt-jsonc-bounds-1062
+
+mgmt reads a deploy bundle's `tailworks.jsonc` and `wrangler.jsonc` with
+the same bounded reader as hosts, so a config over 1 MiB, or with more than
+100000 `[` and `{` characters, is refused with `400 bad_bundle` naming the
+file and the limit, before it is parsed (issue #1062). Before, mgmt parsed
+these files without a bound: a `tailworks.jsonc` of a million nested `[`
+overflowed the stack and killed the mgmt process at `tw deploy` (or a dry
+run), and a large flat config made it allocate about 200 times the file's
+size. Anyone allowed to deploy to a tenant could do this. Hosts refuse such
+configs since v0.9.0, so this refuses nothing a current host would run.
+
+#### fix-netd-public-hardening
+
+Two hardenings of netd from the December 2026 security audit (#883, #884).
+
+- **Public error bodies name nothing on the host.** A Funnel client whose
+  request hit a platform error (the workload down, its host fenced, the
+  ingress socket missing) used to get the error's full detail: the ingress
+  socket path under the state directory (on macOS, the operator's login),
+  the workload name, the stall reason. It now gets a fixed
+  `upstream_unavailable` body; the detail goes to the host's log (one line
+  per 10 s per public node for the same error). Tailnet callers still get
+  the full detail. A Worker's own 5xx responses pass through unchanged.
+- **The SSRF guard follows the host's addresses.** The "address of this
+  host" check of both internet egress paths (Workers' `fetch()`, containers'
+  `enableInternet`) read the host's interface addresses once at start. An
+  address acquired later (an IPv6 temporary address, a DHCP renewal, a VPN
+  coming up) was dialable until restart. netd now re-reads them every 30 s
+  and on every link change; the container egress proxy asks on each check.
+
+Operator action: none.
+
+#### fix-public-ingress-headers
+
+Two fixes to netd's public (Funnel) ingress from the December 2026 security
+audit (#1031, #1032; both Low).
+
+- **A client could remove the headers netd stamps.** The reverse proxy
+  between netd and hostd drops every header a request's `Connection:`
+  header names (RFC 7230), after netd had set its own `CF-Connecting-IP`,
+  `x-tw-cf` and `x-tw-object`. A public request with `Connection:
+  CF-Connecting-IP` reached the workload without the client-IP header
+  (`X-Forwarded-For` and `cf.tailscale.requester.ip` still carried it);
+  naming `x-tw-cf` or `x-tw-object` only made hostd refuse the request.
+  netd now puts its stamped headers back after the proxy's removal, as it
+  already did for `X-Forwarded-*`. Nothing could be injected, only removed.
+- **Upgrade decision by RFC 7230.** netd treated an `Upgrade:` header or a
+  `Connection: upgrade` token on its own as a protocol upgrade, where the
+  proxy and the workload need both. On a route listed in `upgrade`, such a
+  plain request skipped the request timeout (`timeoutSeconds`) and could be
+  held open for the upgrade lifetime (an hour by default) instead; on any
+  other route it was refused `403 upgrade_not_allowed` although it could
+  never have upgraded. A request is now an upgrade only when it carries
+  both `Connection: upgrade` and a non-empty `Upgrade` header; either one
+  alone (including `Connection: upgrade` without an `Upgrade` header) is an
+  ordinary request with the ordinary timeout.
+
+Operator action: none.
+
+#### fix-publicspec-tsafe
+
+A `public.routes` pattern in `tailworks.jsonc` is now refused when it holds
+a control character (a byte below 0x20, or 0x7f); `tw deploy`, tw-mgmt's
+deploy gate and tw-hostd's bundle parser all share the check. Before, such a
+pattern was accepted and `tw deploy` printed it raw, so a route like
+`"/a\u001b[2J"` could clear or recolour the terminal of whoever deployed or
+inspected the app. The public URL and routes on `tw deploy`'s public line,
+`tw expose names`, `tw image public add|ls`, `tw telemetry show` and the
+approvers note of `tw policy` now print every control, bidi and C1
+character escaped, as `tw ls`, `tw audit` and `tw status` already did
+(issue #887).
+
+#### fix-redirects-capture-offsite-1007
+
+A `_redirects` rule whose path destination starts with a placeholder (for
+example `/docs/* /:splat 302`) could redirect off-site: a request with an
+empty segment, such as `/docs//evil.example/x`, got `Location:
+//evil.example/x`, a protocol-relative URL. The asset router now collapses
+runs of `/` and `\` in a path destination's path part after filling in the
+placeholders, as Cloudflare does, so that request redirects to
+`/evil.example/x`. External (`https://`) destinations are unchanged.
+
+#### fix-release-artifact-path
+
+tw-mgmt now checks the version and file name of a release artifact
+(`GET`/`PUT /v1/releases/{version}/artifacts/{name}`) against the shapes the
+API spec allows, refuses anything else with `400 bad_request` (audited as a
+`deny`, code `release_artifact_path`), and opens the file through the
+release directory only. Before this the spec's patterns were not enforced
+at runtime, so a registered host could read files outside the release
+directory that tw-mgmt can read, its state directory included, and an admin
+could write files there.
+
+Operator action: if you registered hosts you do not fully control, treat
+tw-mgmt's state directory as having been readable by them until you
+upgrade: rotate each tenant's mint credential (INSTALL.md, "To rotate or
+upgrade the client"), expire tw-mgmt's node key in the Tailscale admin
+console and run `tw up` again, and change the values of Worker secrets that
+matter. There is no command to rotate the custody key yet; a copy of the
+state directory decrypts the secrets sealed with it.
+
+#### fix-response-header-cap-1115
+
+hostd now reads at most 1 MiB of the response headers in an app's answer,
+the status line included (issue #1115). The cap covers a Worker's,
+Durable Object's, microVM's or Node app's answer to its caller, and a
+container's answer to `ctx.container.getTcpPort(port).fetch()`. Before, it
+read up to 10 MiB for every request in flight, so one tenant could make the
+hostd that serves every tenant on the host hold that much memory per
+request it kept open. An answer over the cap is not passed on: the caller
+gets `503 upstream_unavailable`, and its detail names the cap. For a
+container, that replaces `not_listening`, because the container did
+answer. The cap is listed in `docs/limits.md`.
+
+Operator action: none.
+
+#### fix-socket-scan-960
+
+The shared-host socket scan behind `tw doctor`'s `host_sockets` row, `tw
+tenant add` and tw-hostd's refusal of a second tenant now accounts for the
+root microVM helper's socket, `/run/tailworks/vmhelper.sock`, the way it
+does the system tailscaled's. `tw doctor` names it with its mode: info
+while every workload is denied AF_UNIX, a warning when the host has no
+Landlock sandbox or a Node app listens on a unix socket. In those two
+cases a host set up for the microVM tier serves one tenant's process-tier
+workloads only, unless started with `tw up --insecure-shared-host`. The
+helper already refuses a sandboxed peer whatever its uid; this is the
+detection half.
+
+#### fix-v1-schema-validation
+
+mgmt now enforces `api/openapi.yaml` on every `/v1` and `/mcp` request
+before any handler runs (issues #970 and #1045). The generated server bound
+parameters as plain strings and each handler's own decode was the whole
+check, so the spec's path and query parameter patterns, enums and bounds,
+`required` fields and `additionalProperties: false` were documentation: a
+request the spec forbids could reach a handler, be accepted with its
+unknown fields silently dropped, or be refused with a code the spec did not
+list. The request validator (kin-openapi, compiled once at startup) now
+answers such a request `400 bad_request`, with a message naming the
+parameter (`parameter "limit" in query: minimum: got 0, want 1`) or the body
+path (`request body at "/tiers": property "tiers" is missing`), never the
+value. It runs after authentication and the role gate, so a caller the gates
+refuse still learns nothing from it. A JSON body needs its `Content-Type`
+(`application/json`, or `application/merge-patch+json` for PATCH), as every
+shipped client sends. Two bodies are not schema-checked, their parameters
+are: the release artifact upload (raw bytes) and the stores' journal append,
+the hot write path, whose handler enforces its own limits (checking a 1 MiB
+append would cost a third of the handler's time). `Host.tiers` is never
+`null`, and the four operations that proxy to a host (`GetWorkloadLogs`,
+`DecideApproval`, `QueryD1`, `ExportD1`) list their `502 host_unavailable`.
+
+Operator action: none for `tw`, hostd and the console, which already send
+spec-valid requests. A hand-written client that sent a field the spec does
+not know, a wrong-case field name, an out-of-range value or a JSON body
+without a `Content-Type` now gets `400 bad_request` telling it what was
+wrong; a few inputs the spec forbids that used to get a handler's own code
+(`immutable_field` for a tenant patch of `tailnet`, `mint_mode_removed` for
+`wifClientID`, `release_artifact_path`) are refused as `bad_request` before
+the handler. A journal append keeps its handler's `store_limit`.
+
+#### fix-vmhelper-hardening
+
+The microVM tier's root helper (`tw-vmhelper`) now bounds what a
+connection can cost it. Its socket is open to every local user (the peer
+uid is what authorizes), and before this a connection that sent nothing
+held a goroutine and a 1 MiB buffer for as long as it liked, with no cap on
+how many; the helper reads a request into a 64 KiB buffer only once a
+packet has arrived, drops an authorized connection that sends nothing for
+ten seconds, serves at most `maxConns` connections at once (default
+`maxVMs` + 64, in `/etc/tailworks/vmhelper.json`; the next gets a
+`capacity` refusal) and answers a refused uid at most eight at a time. Two
+hardening fixes ride along: a volume whose VM exits while it is being
+attached is released instead of staying busy until the helper restarts,
+and every file the helper opens as root under a VM's chroot (which the
+jailed VMM owns) is opened without following symlinks and checked to be
+the VMM's own regular file, socket or the helper's device node first.
+
+Operator action: on a Linux host set up for the microVM tier, run `sudo
+~/.tailworks/bin/tw host setup --microvm` again after upgrading. `tw
+upgrade` does not replace the root-owned helper, and the helper protocol is
+unchanged, so `tw doctor` does not ask for it.
+
+#### fix-vmhelper-sandboxed-peer
+
+The microVM tier's root helper (`tw-vmhelper`) now refuses a connection
+from a sandboxed workload process, whatever uid it runs as, and decides
+whether a peer may use it before it reads a request from it. Before, the
+helper authorized a connection by peer uid alone, after reading the first
+request; process-tier workloads run as the tailworks user, so a workload
+process that could open a unix socket was authorized as if it were
+tw-hostd. What it could then do was bounded by the helper's per-request
+checks: the microVM tier's availability on that host and tw-hostd's warm
+base snapshots, not another tenant's VM, volume or key. A refused `tw
+doctor` or `tw host setup` now reads the helper's reason instead of a
+connection reset.
+
+Operator action: on a Linux host set up for the microVM tier, run `sudo
+~/.tailworks/bin/tw host setup --microvm` again after upgrading. `tw
+upgrade` does not replace the root-owned helper, and the helper protocol is
+unchanged, so `tw doctor` does not ask for it.
+
+#### fix-webhook-ssrf-878
+
+Tenants' notification webhooks (`tw notify`) can no longer reach the
+operator's network through mgmt (issue #878). A tenant admin picks the
+webhook URL and `tw notify test` reports the outcome at once, so mgmt
+was a proxy and a port scanner into the mgmt machine's LAN (RFC 1918,
+ULA), its own interface addresses and its own API on its tailnet node;
+only loopback and link-local addresses were refused. Now a webhook
+reaches a public internet address over the host's network, or a tailnet
+node other than mgmt's own through mgmt's node; everything else
+(loopback, private, link-local, CGNAT and reserved ranges, the machine's
+own addresses) is refused before any connection, on the address actually
+dialled, with the same classifier as Workers' internet egress. A tailnet
+name or address is resolved by mgmt's own node and dialled through it
+only: tsnet's dial falls back to host DNS and the host's network for a
+name or address that is no peer. mgmt's own node, including a replica's
+Tailscale Service address, and `100.100.100.100` are never a target. A
+name under the tailnet's MagicDNS suffix (on another control server, a
+Headscale `base_domain`) is a tailnet name too, like a one-label or
+`*.ts.net` name. A refused webhook's `tw notify test` and audit record
+say `refused by policy`, one message whatever the name resolved to (the
+address and the reason are in mgmt's log); any other failure is reported
+as before. The REST API's description of the policy is updated (no field
+changed).
+
+Operator action: a webhook on your LAN or on the mgmt machine itself
+(`http://192.168.1.20:8080/hook`, `http://127.0.0.1:…`, or the mgmt
+machine's own Tailscale name or address) is no longer delivered after the
+upgrade (`tw notify test` says `refused by policy`). Allow its network
+once: `tw up --webhook-allow 192.168.1.0/24` (CIDRs or addresses,
+comma-separated; saved in tw.json), or `tw-mgmt -webhook-allow` for a
+separately run mgmt. Name a LAN notifier by IP or by a dotted name; a
+one-label name is looked up as a tailnet name. Hosts added with `tw host
+add` are unaffected.
+
+#### fz-publicip-921-930
+
+Internet egress (Workers' `fetch()` and containers' `enableInternet`) now
+refuses Azure's wire server `168.63.129.16`, a cloud metadata endpoint on a
+public address that the range-based SSRF guard let through (issue #921).
+
+A `tailnet.egress.internet` entry that is an IPv6 address with a zone
+(`fe80::1%eth0`) now fails the deploy, and a list deployed before this
+skips such an entry instead of allowing the address without its zone
+(issue #930).
+
+### Upgrade actions
+
+#### bump-workerd-20261217
+
+The pinned workerd moves from 1.20261208.1 to 1.20261217.1, which carries
+V8 16.0.141.12 (Chrome 160).
+
+Workerd changes apps may notice:
+
+- Durable Object alarms: `sync()` waits for an alarm that was moved later to be
+  scheduled, and an abandoned alarm waits for pending commits.
+- Hibernatable WebSockets drain their queued sends and closes after
+  hibernating. A clean closing handshake no longer reports a spurious error.
+- A JS RPC method that throws no longer triggers a spurious hang abort.
+- `node:*` compatibility fixes, including `crypto.randomUUIDv7()`,
+  `stream/consumers` `bytes()`, and a `URLPattern` export from `node:url`.
+
+`enable_abortsignal_rpc` is no longer experimental, and becomes the default
+on compatibility dates from 2027-01-12. `import_defer` and `udp_egress` are
+new experimental flags. tailworks refuses them like the other experimental
+flags, so a Worker still can't send UDP. The Pyodide bundles are unchanged.
+Apps don't need changes.
+
+`workerd --version` now prints the V8 version on a second line. `tw doctor`
+shows both on one line.
+
+Operator action: workerd moves to 1.20261217.1.
+
+#### fix-egress-policy-914
+
+**Raw TCP sockets to the internet are now off unless the workload opts
+in** (#914). A socket to a public address (stock `connect()` from
+`cloudflare:sockets`, `ctx.tailnet.connect()`, `node:net`, or a Node app's
+CONNECT to a port other than 80 and 443) is refused with
+`tcp_egress_unavailable` (403, audited as `deny`) unless the workload's
+`tailworks.jsonc` sets `tailnet.egress.tcp`: `true` (any destination
+`tailnet.egress.internet` allows) or a list of `host[:port]` entries
+(`["db.example.com:5432"]`; a socket must pass both settings). `fetch()`
+is unchanged, and so are sockets to tailnet peers. TCP port 25 stays
+refused unless a `tailnet.egress.internet` entry names it.
+
+**New internet flows are capped per workload.** All of a workload's
+objects together may open 200 new internet flows a second (`fetch()`
+connections that aren't reused, sockets), in bursts of up to 1000; past
+that a new flow is refused with `internet_flow_limit` (429) before DNS.
+A refused flood is logged once and audited as one `deny` record per
+episode, with the count, and every refusal is counted on the host's
+`tw.platform.host.egress_refused`. Tailnet flows are not counted.
+
+App authors: a workload that opens raw TCP sockets to the internet (an
+internet database or cache through `connect()`, `node:net` or a driver)
+needs `"tailnet": {"egress": {"tcp": ["db.example.com:5432"]}}` (or
+`true`) in `tailworks.jsonc` and a redeploy, or its sockets fail once its
+host runs this release: stock `connect()` sees "Network connection lost"
+and `tw audit` shows `tcp_egress_unavailable`
+(docs/tailworks-jsonc.md, "tailnet.egress.tcp").
+
+Operator action: a bundle that sets `tailnet.egress.tcp` is placed only on
+hosts that offer the `tcp-egress` feature (an older host would ignore the
+key and allow every socket), so upgrade the hosts first. The flow cap's
+default suits most workloads; to change it on a host, start tw-hostd with
+`-internet-flow-rate <flows per second>` (the burst is 5x that; `-1` turns
+the cap off). `tw up` machines use the default (docs/limits.md,
+"Requests").
+
+#### fix-mgmt-gates-pool
+
+tw-mgmt's bound on concurrent API requests from non-host tailnet callers
+(256 by default, `-api-inflight`) is now shared fairly: one caller (WhoIs
+node) may have at most a quarter of it in flight (64 by default), so a
+tenant admin's script or an MCP client that keeps slow requests open no
+longer holds every slot while the operator's requests get `429
+rate_limited`. The new `-api-inflight-per-caller` flag sets the share (0: a
+quarter of `-api-inflight`; -1: off). Hosts are outside both bounds, as
+before.
+
+The role gate for a host's own `/v1/hosts/{id}` routes now reads the host
+ID the way the router binds it (the escaped path segment, then unescaped),
+as the tenant-admin gate already did, so an encoded `/` in the ID is
+refused `403 forbidden` by the gate instead of reaching the handler as a
+lookup of a name no host can have.
+
+Operator action: a single automation node that runs more than 64 concurrent
+mgmt API requests now gets `429 rate_limited` for the excess; raise
+`-api-inflight-per-caller` (or `-api-inflight`) for it.
+
+#### fix-release-artifact-path
+
+tw-mgmt now checks the version and file name of a release artifact
+(`GET`/`PUT /v1/releases/{version}/artifacts/{name}`) against the shapes the
+API spec allows, refuses anything else with `400 bad_request` (audited as a
+`deny`, code `release_artifact_path`), and opens the file through the
+release directory only. Before this the spec's patterns were not enforced
+at runtime, so a registered host could read files outside the release
+directory that tw-mgmt can read, its state directory included, and an admin
+could write files there.
+
+Operator action: if you registered hosts you do not fully control, treat
+tw-mgmt's state directory as having been readable by them until you
+upgrade: rotate each tenant's mint credential (INSTALL.md, "To rotate or
+upgrade the client"), expire tw-mgmt's node key in the Tailscale admin
+console and run `tw up` again, and change the values of Worker secrets that
+matter. There is no command to rotate the custody key yet; a copy of the
+state directory decrypts the secrets sealed with it.
+
+#### fix-supply-chain-scripts
+
+Release supply chain, from the December 2026 audit (#885, #888, #889, #890).
+
+- **`install.sh` refuses a signed release it can't check.** Without
+  `ssh-keygen` (OpenSSH) it used to warn and install; now it stops with the
+  same message as `get.sh`, and `--allow-unsigned` installs anyway. `tw
+  upgrade` and a host's self-upgrade verify the signature in Go before they
+  run `install.sh`, so on a machine without `ssh-keygen` they pass it
+  `--allow-unsigned` themselves and keep working.
+- **Build provenance.** Every release tarball and the release's
+  `SHA256SUMS` carry a GitHub build provenance attestation next to the SSH
+  signature: `gh attestation verify SHA256SUMS -R rosskukulinski/tailworks`
+  (INSTALL.md, "Verify a release"). The arm64 sandbox rebuilds published to
+  ghcr.io get one too.
+- The e2e container image's base images are pinned by digest and watched by
+  Dependabot; `scripts/check-secrets.sh` also flags private keys and GitHub,
+  AWS, npm and Slack tokens.
+
+Operator action: a machine that installs release tarballs by hand with
+`install.sh` needs OpenSSH's `ssh-keygen` (it already did for `get.sh`), or
+`--allow-unsigned`.
+
+#### fix-vmhelper-hardening
+
+The microVM tier's root helper (`tw-vmhelper`) now bounds what a
+connection can cost it. Its socket is open to every local user (the peer
+uid is what authorizes), and before this a connection that sent nothing
+held a goroutine and a 1 MiB buffer for as long as it liked, with no cap on
+how many; the helper reads a request into a 64 KiB buffer only once a
+packet has arrived, drops an authorized connection that sends nothing for
+ten seconds, serves at most `maxConns` connections at once (default
+`maxVMs` + 64, in `/etc/tailworks/vmhelper.json`; the next gets a
+`capacity` refusal) and answers a refused uid at most eight at a time. Two
+hardening fixes ride along: a volume whose VM exits while it is being
+attached is released instead of staying busy until the helper restarts,
+and every file the helper opens as root under a VM's chroot (which the
+jailed VMM owns) is opened without following symlinks and checked to be
+the VMM's own regular file, socket or the helper's device node first.
+
+Operator action: on a Linux host set up for the microVM tier, run `sudo
+~/.tailworks/bin/tw host setup --microvm` again after upgrading. `tw
+upgrade` does not replace the root-owned helper, and the helper protocol is
+unchanged, so `tw doctor` does not ask for it.
+
+#### fix-vmhelper-sandboxed-peer
+
+The microVM tier's root helper (`tw-vmhelper`) now refuses a connection
+from a sandboxed workload process, whatever uid it runs as, and decides
+whether a peer may use it before it reads a request from it. Before, the
+helper authorized a connection by peer uid alone, after reading the first
+request; process-tier workloads run as the tailworks user, so a workload
+process that could open a unix socket was authorized as if it were
+tw-hostd. What it could then do was bounded by the helper's per-request
+checks: the microVM tier's availability on that host and tw-hostd's warm
+base snapshots, not another tenant's VM, volume or key. A refused `tw
+doctor` or `tw host setup` now reads the helper's reason instead of a
+connection reset.
+
+Operator action: on a Linux host set up for the microVM tier, run `sudo
+~/.tailworks/bin/tw host setup --microvm` again after upgrading. `tw
+upgrade` does not replace the root-owned helper, and the helper protocol is
+unchanged, so `tw doctor` does not ask for it.
+
+#### fix-webhook-ssrf-878
+
+Tenants' notification webhooks (`tw notify`) can no longer reach the
+operator's network through mgmt (issue #878). A tenant admin picks the
+webhook URL and `tw notify test` reports the outcome at once, so mgmt
+was a proxy and a port scanner into the mgmt machine's LAN (RFC 1918,
+ULA), its own interface addresses and its own API on its tailnet node;
+only loopback and link-local addresses were refused. Now a webhook
+reaches a public internet address over the host's network, or a tailnet
+node other than mgmt's own through mgmt's node; everything else
+(loopback, private, link-local, CGNAT and reserved ranges, the machine's
+own addresses) is refused before any connection, on the address actually
+dialled, with the same classifier as Workers' internet egress. A tailnet
+name or address is resolved by mgmt's own node and dialled through it
+only: tsnet's dial falls back to host DNS and the host's network for a
+name or address that is no peer. mgmt's own node, including a replica's
+Tailscale Service address, and `100.100.100.100` are never a target. A
+name under the tailnet's MagicDNS suffix (on another control server, a
+Headscale `base_domain`) is a tailnet name too, like a one-label or
+`*.ts.net` name. A refused webhook's `tw notify test` and audit record
+say `refused by policy`, one message whatever the name resolved to (the
+address and the reason are in mgmt's log); any other failure is reported
+as before. The REST API's description of the policy is updated (no field
+changed).
+
+Operator action: a webhook on your LAN or on the mgmt machine itself
+(`http://192.168.1.20:8080/hook`, `http://127.0.0.1:…`, or the mgmt
+machine's own Tailscale name or address) is no longer delivered after the
+upgrade (`tw notify test` says `refused by policy`). Allow its network
+once: `tw up --webhook-allow 192.168.1.0/24` (CIDRs or addresses,
+comma-separated; saved in tw.json), or `tw-mgmt -webhook-allow` for a
+separately run mgmt. Name a LAN notifier by IP or by a dotted name; a
+one-label name is looked up as a tailnet name. Hosts added with `tw host
+add` are unaffected.
+
+#### host-ls-836-837
+
+`tw host ls` replaces the LIVE column, which counted ready objects and read
+as a contradiction next to a STATUS of `live`, with WORKLOADS: the host's
+active deployments (`active`, `starting` or `crashloop`). hostd reports the
+count in its heartbeat; mgmt counts the reported deployments for an older
+hostd. The ready-object count stays available as `liveNodes` in `--json`
+and in `tw status`'s capacity line. `tw status` on a linked machine prints
+each host's workloads next to its live nodes.
+
+The host embedded in the mgmt process (single-process `tw up`) now shows
+`(embedded in mgmt)` in the NODE column instead of a blank cell, and the
+hosts API and `tw host ls --json` mark it with `"embedded": true`. Its
+`nodeID` and `dnsName` stay empty: it has no node of its own.
+
+#### node-microvm-972
+
+Node.js apps (`"runtime": "node"`) now run in the microVM tier (issue
+##972). With `"tier": "microvm"` in `tailworks.jsonc`, or a tenant whose
+tier is microvm, the app runs in its own Firecracker VM (Linux with KVM) or
+Virtualization.framework VM (macOS) on Node 24 LTS, which the guest image
+now ships (the official nodejs.org build, pinned by sha256 in
+`guest/inputs.sh`; the image grows by about 120 MB). The caller key and the
+egress proxy stay on the host: hostd signs `x-tw-caller` before the request
+enters the VM, and the app's `HTTP_PROXY` is hostd's proxy on the VM's
+gateway, which resets every other connection, so a Node app in a microVM
+reports `egress enforced` on every host. Its V8 heap is capped at 60% of
+the guest's RAM (`-vm-mem-mib`, default 512 MiB), and `TW_DATA_DIR` is the
+workload's encrypted volume. `node.listen: "unix"` and secrets are refused
+in the tier. See `docs/node-tier.md` "In a microVM"; ADR-062 is amended.
+
+Operator action: on a tenant whose tier is microvm (`tw tenant set
+<tenant> --tier microvm`), Node apps used to run in the process tier
+anyway; after the upgrade they run in microVMs when they next start. A
+host without the microVM tier then refuses them (`tier_unavailable`), and
+a Node app with secrets is refused (`secrets_unsupported_tier`): set
+`"tier": "process"` in such an app's `tailworks.jsonc` to keep it where it
+was. Upgrade the guest image with hostd (they ship together): an older
+guest image has no Node.js, and hostd says so instead of booting it.
+
+### Features
+
+#### arch-heartbeat-fanin
+
+The control plane's heartbeat load no longer grows with what a host runs
+(issue #898). A host's heartbeat used to cost mgmt one store statement
+per deployment for its status, one per lease to renew it, and then, every
+second, a listing of its assignments that read one lease per deployment
+and several rows more: 17 statements a second for a host with one
+workload, 80 with ten. A heartbeat is now 10 statements whatever the host
+runs (its statuses in one, its lease renewals in one), and it answers an
+`assignmentsVersion` that changes exactly when the host's assignments do,
+so a host lists them only then, every 10 heartbeats as a safety net, and
+when a push or a failed heartbeat asks. Looking a host up by its tailnet
+node is one indexed read instead of a scan of every host. Two indexes are
+added (`hosts(node_id)`, `deployments(host_id, created_at)`).
+`docs/limits.md` "Control plane" has the measurements, `make bench` runs
+them, and `GET /metrics` counts the listings
+(`tw_platform_assignments_lists_total`).
+
+Operator action: none. Upgrade mgmt first, as always: a host from before
+this release lists its assignments every heartbeat, as it did; a new host
+against an older mgmt does the same.
+
+#### arch-platform-alerts-903
+
+The example Prometheus alert rules (`deploy/observability/alerts.yaml`)
+now cover every platform event the December audit found poll-only (issue
+##903): a fenced host, a broken audit chain, clock skew, a crash loop and
+version skew, next to a stale host, replicas that disagree, failed lease
+renewals, an audit backlog and dropped telemetry. Each threshold follows a
+timing constant of the platform (ADR-028 "Timing relations") and
+`docs/observability.md` "Alert rules" has one row per rule: what it means,
+the threshold and why, what to do. Two metrics are added so the rules have
+something to read: `tw_platform_audit_chain_ok{tw_audit_chain}` (the last
+verification's verdict per chain) and `tw_platform_hosts_skewed`
+(registered hosts outside the version window). The crash-loop rule now
+reads hostd's own `crashloop` status, so it keeps firing once the restart
+backoff reaches its 5 min cap, and `TailworksRestarts` catches a workload
+that fails between runs too long to count as a loop. A test keeps every
+rule on metrics the registries export and the docs table complete.
+
+Operator action: none. If you copied the earlier `alerts.yaml`, take the
+new one: `TailworksHostStale` reads `max` instead of `sum` (a cluster with
+several mgmt replicas multiplied the count), `TailworksAuditBacklog`'s
+host threshold is one flush batch (1000 records) instead of 100, and
+`TailworksCrashLoop` reads `tw_workloads{tw_workload_status="crashloop"}`.
+
+#### arch-platform-slis
+
+`GET /metrics` now carries the platform's own health as `tw.platform.*`
+(issue #901), next to the tenant-facing metrics. On mgmt: host heartbeats
+(rate, duration histogram, lease renewals that failed), store statement
+latency and errors by verb and table, hosts by status, live objects by
+status, reaper kills by reason, pending device deletes, the audit outbox
+depth and chain appends, the store clock offset and sync age, live
+replicas, and API error responses by code (`version_skew` among them). On
+hostd: the heartbeat's age, a fenced flag, workload process restarts and
+pending audit records. Counters end in `_total`, durations in `_seconds`,
+conditions are `0`/`1` gauges, so alert rules read naturally; every metric
+is in `docs/observability.md`.
+
+A `-local-dev` mgmt also answers `GET /metrics` on its unix socket (host
+token required, as for every request on it), the way hostd's operator
+socket does, so `tw dev` and the test suites can scrape a mgmt that has no
+tailnet node. Port 9464 on the tailnet node is unchanged.
+
+#### arch-reaper
+
+One mgmt replica at a time runs the reaper (TTL expiry, sub-agents of a dead parent, pool nodes that never joined), under the store lease `reaper`; the others skip, and take over within three reap intervals if it stops. A pass reads only live objects, through a new `(status, created_at, id)` index on `objects`, and classifies them in one query instead of a lookup per sub-agent.
+
+The reaper now has a blast-radius cap: a reap reason that applies to more than 100 live objects in one pass (`tw-mgmt -reap-max-kills`; -1 for no cap) is halted instead of killed. The refusal is logged, recorded as a `reap_halted` audit record, and shown by `tw status` and `GET /v1/status` (`reaper`) until an operator kills those objects or raises the cap. `tw.platform.objects` is now counted on every reaper tick rather than taken from the pass.
+
+Operator action: none. The migration adds an index; the new flag defaults to 100.
+
+#### arch-store-checks
+
+mgmt's store is checked before it is served (issues #906, #907).
+
+- **SQLite integrity check on open.** tw-mgmt runs SQLite's
+  `PRAGMA integrity_check` (`quick_check` on a database over 64 MiB) every
+  time it opens `mgmt.db`, and refuses to start on a damaged file with
+  `store_corrupt`, which names what SQLite found and how to restore a
+  backup, instead of serving a database that fails at the first read or
+  write to reach the bad page. `tw restore` refuses a backup that fails
+  it the same way.
+- **`tw doctor` `store_integrity`.** The same check on a read-only
+  connection, so it runs next to a serving mgmt; on Postgres, which has
+  no such check, a connection and clock probe.
+- tw-mgmt logs at start which store it runs on and, as a warning, any
+  optional store capability it lacks (each one is a feature that would
+  otherwise be silently off).
+
+Operator action: none. The check reads the whole database once per
+start; a store that fails it was already damaged, so restore a backup
+([docs/errors.md](docs/errors.md#store_corrupt)).
+
+#### do-storage-lifecycle-834
+
+Durable Object storage no longer leaks on hosts (issue #834).
+
+- **Stale copies are deleted.** When a workload's lease moves to another
+  host, the old host's copy of its Durable Object storage can never be
+  served again (#565). Hosts now report, every few minutes, the copies
+  they hold for workloads not assigned to them, and mgmt tells them which
+  ones the lease has left; the host deletes those (`do/`, `do.img`,
+  `do.epoch`). The copy on the host that ran the workload last is kept, so
+  `tw undeploy` then a deploy again on the same host still resumes its
+  state (#577). With DO replication the local copy is only a cache, and
+  the bucket is not touched.
+- **`tw undeploy <workload> --purge-storage`** deletes a workload's
+  Durable Object storage on every host that ran it (and its replicated
+  data in the DO bucket), and keeps everything else: deployment history,
+  stores, queues and secrets (`--forget` deletes those too). It undeploys
+  the workload first if it still runs and asks first (`--yes` skips the
+  prompt, and is required without a terminal). A host that is offline
+  does it when it comes back. The API is
+  `DELETE /v1/tenants/{id}/workloads/{workload}/storage`
+  (`409 workload_running` while it runs), audited
+  `workload_storage_purge`. A deploy of the workload waits until the live
+  hosts have deleted the storage (`409 storage_purging` after 20 s).
+
+Operator action: none. Upgrade mgmt first, as always. A host from before
+this release keeps its copies and ignores the purge until it is upgraded;
+it doesn't hold up a deploy.
+
+#### fix-custody-rotate-971
+
+`tw custody rotate` re-seals every file custody entry (Worker secrets,
+store and queue data keys, volume keys, object and warm keys, the OBO root
+keys, the shared ID secret) under a new custody key and retires the old
+one (issue #971). A copy of the state directory then stops decrypting what
+is sealed from that point on; the values themselves don't change, so
+secrets the copy could have read still have to be changed by hand
+(`docs/secrets.md` "Rotating the custody key" says when to run it and
+what else to do). It runs with tailworks stopped, like `tw custody
+migrate`, maps every entry to its name the same way (an entry no name maps
+to is refused before anything is written), reads every entry back under
+the new key before the old one goes, and finishes an interrupted run when
+run again. The rotation is a `custody_rotate` record on the mgmt audit
+chain (a new `AuditKind` value; counts only), and `tw custody rotate
+--json` is in `schema/cli.schema.json`. On setec custody there is nothing
+here to rotate: the command says so and exits 0.
+
+`tw doctor` has a new `custody_key` check: the file custody key's age (the
+time since `custody.key` was written: the install, or the last rotation),
+warning past 365 days; it fails on a key tw-mgmt would refuse and on a
+rotation left unfinished, which tw-mgmt now also refuses to start on.
+
+Operator action: none for the upgrade. If you treated tw-mgmt's state
+directory as exposed after the release-artifact fix (#959), the remedy
+that release note said did not exist yet is now `tw down`,
+`tw custody rotate`, `tw up`, then delete the backups from before (they
+hold the old key).
+
+#### fix-upgrade-fence-warning
+
+`tw upgrade` warns before it stops tailworks when stateful workloads would
+pause (issue #909). Hosts added with `tw host add` can't heartbeat while
+mgmt restarts, and after 30 s without one they stop every workload with
+Durable Objects (or Workflows) in a class not marked `"fence": "never"`,
+until mgmt answers again. `tw upgrade` now counts those workloads and
+prints one line on stderr, `warning: 2 stateful workloads pause if mgmt is
+down longer than 30 s (fence); see docs/upgrading.md`; `tw upgrade --plan`
+lists it among the plan's warnings. For that, `GET /v1/deployments` items
+and `GET /v1/deployments/{id}` carry `fence`, the boolean mgmt already
+sends hosts in each assignment.
+
+`tw image public ls` no longer panics on a digest shorter than 19
+characters (a malformed record, or a future digest format): it prints such
+a digest whole and shortens only longer ones (issue #984).
+
+Operator action: none.
+
+#### forget-removes-policy-850
+
+`tw undeploy <workload> --forget` now also removes the tailnet policy
+entries `tw policy --apply` / `tw deploy --apply-policy` wrote for the
+workload, when no other workload's latest deployment on the tailnet needs
+them (issue #850): its `tagOwners` keys, its `tailnet.connects` grants,
+the caller grant, its Service's `autoApprovers.services` entry, and the
+funnel `nodeAttrs` once no public workload is left. Only entries a
+`policy_apply` audit record shows tailworks wrote are candidates, so the
+operator's own entries are never touched; an entry the operator edited
+since, a key the operator added an owner to, and a tag the rest of the
+policy still uses all stay. The write is checked to remove exactly those
+entries and change nothing else, validated, and written with If-Match;
+it's audited `policy_remove`. This is the one policy write that isn't
+additive (RT-06; security/LEDGER.md C12).
+
+Only an admin's forget writes the policy (as only an admin may run
+`tw policy --apply`); a tenant deployer's forget lists the entries in
+`policyNotRemoved` instead. So does a forget whose credential lacks
+Policy File write, or that hits a conflict: the forget itself still
+succeeds. `--keep-policy` (`keepPolicy=true`) leaves the policy alone.
+
+Operator action: none. With audit retention on (`-audit-max-age`,
+`-audit-max-records`), entries whose `policy_apply` record was pruned are
+no longer known to be tailworks' and stay.
+
+#### host-ls-836-837
+
+`tw host ls` replaces the LIVE column, which counted ready objects and read
+as a contradiction next to a STATUS of `live`, with WORKLOADS: the host's
+active deployments (`active`, `starting` or `crashloop`). hostd reports the
+count in its heartbeat; mgmt counts the reported deployments for an older
+hostd. The ready-object count stays available as `liveNodes` in `--json`
+and in `tw status`'s capacity line. `tw status` on a linked machine prints
+each host's workloads next to its live nodes.
+
+The host embedded in the mgmt process (single-process `tw up`) now shows
+`(embedded in mgmt)` in the NODE column instead of a blank cell, and the
+hosts API and `tw host ls --json` mark it with `"embedded": true`. Its
+`nodeID` and `dnsName` stay empty: it has no node of its own.
+
+#### improve-mgmt-ui-ux-navigation
+
+The admin UI has a sidebar that groups its areas (Overview; Workloads:
+Deployments, Objects; Infrastructure: Hosts, Tenants; Governance:
+Approvals, Audit log) and keeps the current area marked on detail and logs
+pages. Deployments, hosts and tenants have their own list pages
+(`/ui/deployments`, `/ui/hosts`, `/ui/tenants`). Detail pages have
+breadcrumbs and put Logs and Open at the right of the title. Buttons and
+links are easier to tell apart: buttons are bordered or filled, links are
+in the accent colour, and links to a node's address carry a ↗.
+
+#### node-cron-973
+
+Node runtime: cron triggers (issue #973). A `"runtime": "node"` app declares
+Vercel-style path crons in `tailworks.jsonc` `node.crons`
+(`[{"path": "/api/cron", "schedule": "0 3 * * *"}]`). On each schedule the
+host sends `GET <path>` to the app, with the same delivery rules as
+`scheduled()` triggers: only the active host with a fresh heartbeat, at
+most once a minute, no overlap, a 15-minute limit. The request carries a
+signed cron header; `getCron(req)` in `@tailworks/node` verifies it and
+returns `{schedule, path, scheduledTime}`, and `requireCaller` refuses it.
+A 2xx answer is `ok`; any other status is logged as `exception`.
+`tw dev --test-scheduled` runs one on demand. A Node bundle with
+`wrangler.jsonc` `triggers.crons` is still rejected, now with a pointer to
+`node.crons`.
+
+#### otel-lgtm-stack
+
+`deploy/observability/` is a tailnet-only OpenTelemetry backend for
+tailworks: a Tailscale node (`tag:otel`) plus Grafana's otel-lgtm image
+(OpenTelemetry Collector, Prometheus, Loki, Tempo, Grafana) in one
+`docker compose up`. It receives `tw telemetry set --otlp http://otel:4318`,
+scrapes every host's and mgmt's `/metrics`, and ships two dashboards
+(tailworks · Workloads, tailworks · Platform) and alert rules on the
+platform metrics. `deploy/observability/sandbox.sh up` runs it all against
+a throwaway Headscale tailnet with a demo workload.
+
+Fix: `tw_do_wakeups_total` now counts plain Durable Object classes. It only
+counted facet (Host) objects, so most apps showed no wakeups.
+
+#### patched-workerd-696
+
+Replicated Durable Object storage (`--do-bucket`) runs on a patched workerd,
+which releases now ship as `bin/workerd-cluster`, next to `bin/workerd`
+(ADR-070). It is the pinned workerd with two opt-in cluster-mode
+changes, built by the fork
+https://github.com/rosskukulinski/tailworks-workerd, and only replicated
+workloads run it:
+
+- A bucket outage stops only a workload's Durable Objects. Its stateless
+  Worker keeps serving; `tw status` shows `bucket_unreachable`, and hostd
+  restarts workerd once the bucket answers (#696).
+- After a workerd crash, its objects answer at once instead of about 20
+  seconds later: each instance keeps its cluster node id across restarts
+  (#697).
+
+On a host without the patched binary, such as a build from source with the
+npm workerd, replicated workloads behave as before. Python Workers keep the
+stock workerd.
+
+### Fixes
+
+#### bump-workerd-20261217
+
+The pinned workerd moves from 1.20261208.1 to 1.20261217.1, which carries
+V8 16.0.141.12 (Chrome 160).
+
+Workerd changes apps may notice:
+
+- Durable Object alarms: `sync()` waits for an alarm that was moved later to be
+  scheduled, and an abandoned alarm waits for pending commits.
+- Hibernatable WebSockets drain their queued sends and closes after
+  hibernating. A clean closing handshake no longer reports a spurious error.
+- A JS RPC method that throws no longer triggers a spurious hang abort.
+- `node:*` compatibility fixes, including `crypto.randomUUIDv7()`,
+  `stream/consumers` `bytes()`, and a `URLPattern` export from `node:url`.
+
+`enable_abortsignal_rpc` is no longer experimental, and becomes the default
+on compatibility dates from 2027-01-12. `import_defer` and `udp_egress` are
+new experimental flags. tailworks refuses them like the other experimental
+flags, so a Worker still can't send UDP. The Pyodide bundles are unchanged.
+Apps don't need changes.
+
+`workerd --version` now prints the V8 version on a second line. `tw doctor`
+shows both on one line.
+
+Operator action: workerd moves to 1.20261217.1.
+
+#### deps-tailscale-tags-917
+
+Tailworks nodes are built from a released Tailscale client again: `go.mod`
+pins `tailscale.com` to the v1.106.5 tag instead of `v1.107.0-pre`, a
+snapshot of Tailscale's main branch (issue #917). The 1.106 release branch
+was cut two commits before that snapshot, so the move trades two unreleased
+main commits for the release line's fixes. From now on the pin follows
+tagged releases only; each bump is its own PR, gated by the stock-client
+check (`make e2e-mixed-client`) and the Headscale suite; and the stock
+Tailscale client the Headscale tests and the demo run stays on the pin's
+minor. The policy is in `docs/RELEASING.md`, "The tailscale.com dependency".
+
+#### docs-adr-amendments
+
+`tw deploy` warns when a D1 migration uses SQL that SQLite evaluates at run
+time (`DEFAULT CURRENT_TIMESTAMP`, `random()`, `datetime('now')`, …) and the
+database stays in mgmt's journal because the workload's host has no DO
+bucket: a host that rebuilds such a database from the journal evaluates
+that SQL again, so a timestamp or a random key differs from the one whose
+write was acknowledged (ADR-038 as amended, ADR-060 Q.15, issue #915). The
+warning names the database, the migration and the construct; `docs/d1.md`
+says what to do (bind the value from JS). With a DO bucket nothing is
+said: the database is in replicated DO storage and is restored, not
+replayed.
+
+`tw backup --help` says the backup covers this machine; other hosts take
+their own (`docs/INSTALL.md` "Several hosts", issue #905).
+
+#### fix-assets-html-redirect-1008
+
+Static assets: the `html_handling` redirects (`.html` stripped, a trailing
+slash added or dropped, `index.html` collapsed) now keep the path
+percent-encoded, as Cloudflare's asset worker does (issue #1008). Before,
+the `Location` carried the decoded file name, so a file whose name holds
+`%`, `?`, `#` or a non-ASCII character redirected to a URL that did not
+come back to it (`/100%25.html` went to `/100%`, `/q%3F.html` to `/q?`).
+Now `/100%25.html` redirects to `/100%25` and `/%E6%97%A5/index.html` to
+`/%E6%97%A5/`, with the request's query kept. `_redirects` destinations
+are unchanged.
+
+#### fix-bundle-gzip-1006
+
+A deployment bundle is a plain tar everywhere now (issue #1006). The API
+described it as "tar, optionally gzipped", and tw-mgmt did read a gzipped
+one, but no host could unpack it, so a gzipped upload was accepted and
+then failed on every host. tw-mgmt now refuses a gzipped bundle at deploy
+and dry run with `400 bad_bundle` and a message that names gzip, and the
+API spec says a plain tar. `tw deploy` has always uploaded a plain tar, so
+nothing changes for it; only a client that gzipped bundles itself, which
+never produced a working deployment, has to stop.
+
+Operator action: none.
+
+#### fix-cron-move-rerun-1130
+
+A planned move (`tw deploy --replace`, `tw host drain`) no longer runs a
+cron trigger's minute a second time on the new host when the old host ran
+it a moment before the move (issue #1130). The new host used to learn the
+old host's last minute only from its heartbeat, every 3 s. Now mgmt asks
+the old host for it just before it moves the lease (a new push,
+`POST /v1/push/cron-handover`), and the old host stops the workload's
+triggers from then on. Only workloads with cron triggers pay the extra
+round trip; an old host that doesn't answer within 2 s leaves the move as
+it was. An unplanned takeover (the old host died or was cut off) stays at
+least once for a minute run within a heartbeat of the failure
+(`docs/cron-triggers.md` "Delivery").
+
+Operator action: none. A host from before this release answers the push
+with 404, and mgmt moves the workload as before.
+
+#### fix-errorcode-drift-1088
+
+The `/v1` contract (`api/openapi.yaml`) now lists every error code mgmt
+answers (issue #1088). `ErrorCode` gains `no_rollback_target` and
+`bundle_pruned`, the two refusals of `POST …/rollbacks` (`tw rollback`), and
+its description table gains rows for five codes its enum already listed.
+`POST /v1/objects` documents the `410 delegation_invalid` it answers for a
+spawn whose parent is no longer live (`Tw-Error: delegation_invalid`, no
+`tombstone`) beside `410 killed`. `docs/errors.md` has entries for the ten
+mgmt codes that had none, so their `doc_url` led nowhere:
+`audit_key_required`, `audit_object_foreign`, `bad_host_sig`,
+`container_quota_exceeded`, `public_ingress_not_allowed`,
+`registry_unavailable`, `service_api_failed`, `tier_unavailable`,
+`too_many_secrets` and `unknown_secret`; its `service_conflict` entry now
+covers mgmt's meaning (a Tailscale Service name that is taken) too. mgmt
+answers exactly what it answered before.
+
+Operator action: none. A client generated from the spec that switches on
+`ErrorCode` can now name the two rollback codes.
+
+#### fix-flakes-1131-1123-1054-1091
+
+A public node no longer reports "public listener: listener already open"
+while it is serving. When the node became ready, netd and hostd could both
+open its Funnel listener at once; the second open failed, and the node
+could keep that error (or hostd logged "public listener still not open").
+Opening is now serialized, so the node listens once.
+
+#### fix-hostd-panic-isolation-896
+
+A bug in one tenant's goroutine no longer takes the whole host down. A Go
+panic anywhere in tw-hostd used to end the process, and with it every
+tenant's nodes and workloads on that host (and mgmt, in single mode),
+until the service manager restarted it (issue #896). hostd now recovers
+panics at the goroutine roots that serve one tenant and hold no shared
+state: a tenant's ingress requests, an instance's host API and egress
+proxies, egress TCP tunnels, container exec streams, an instance's
+process supervisors, a workload's telemetry exports, cron and queue runs
+and path probes. Only that goroutine ends; the request, if one was being
+served, gets `500 internal`. Each recovered panic is one `ERROR` line in
+the host's log with the tenant, workload, role and stack, and one count
+in the new `tw.host.panics` metric (`tw_host_panics_total`, by
+`tw.tenant.id`, `tw.workload`, `tw.role`). A panic in a goroutine that
+owns shared host state (the heartbeat and assignment loops, object and
+workload state changes, the tenant registries) still exits the process on
+purpose: a half-updated state would be worse than the restart.
+
+#### fix-joined-backup-1063
+
+`tw backup` and `tw restore` work on a host joined with `tw up --join`
+(issue #1063). There is no control plane on such a host, but `tw backup`
+used to describe one: its `backup.json` said `"store": "sqlite"` with every
+migration pending, an empty `mgmt/mgmt.db` was created in the backup, and
+the output told you it held the custody key. `tw restore` of that backup
+then copied the empty store into the state dir and failed at the restore
+fence (`restore_failed`: no such table `leases`). Now the backup holds the
+host's Durable Object storage, fs R2 bytes and `tw.json`, with `"store":
+"none"` and `"custody": "none"` in `backup.json` (new values in the `tw
+backup --json` and `tw restore --json` output), and `tw restore` of it on
+that host puts `hostd/` back, keeps what it replaced in
+`backups/<time>-before-restore`, leaves `tw.json` and the node state alone
+and runs no fence. A backup an older tw took on a joined host (the one
+that says `"sqlite"`) restores the same way there: `tw restore` goes by its
+`tw.json`. `tw restore` refuses a control-plane backup on a joined host,
+and a joined host's backup, old or new, on the mgmt machine
+(`bad_request`), where it used to replace the store with the empty one;
+`tw backup --hostd=false` is refused on a joined host. `mgmt.CheckSchema`
+(`tw-mgmt migrate --check`) reports a missing SQLite store instead of
+creating an empty one.
+
+#### fix-joined-upgrade-1098
+
+`tw upgrade` on a host joined with `tw up --join` no longer treats it as a
+control plane (issue #1098). Its `--plan` listed a backup of the state
+dir's `mgmt/` (store + custody), a store restore and the release's
+contract migrations; its backup held an empty `mgmt/`; and when the new
+release failed its health check, the automatic rollback restored and
+fenced the empty `mgmt/mgmt.db` an older `tw restore` could leave on such
+a host (#1063), failed with `no such table: leases` and left tailworks
+stopped. Now the plan, the backup and the rollback there are `tw.json`'s
+alone: no store is read, copied, restored or fenced, and the hints after a
+failed upgrade or rollback name `tw logs --component hostd` instead of
+mgmt's log. `tw upgrade rollback` with another joined host's backup is
+refused (`bad_request`) before anything changes, since that backup's
+`tw.json` would make this machine the other host; `--restore` skips such a
+backup. When `tw upgrade rollback` fails on a joined host after it kept
+the state it replaces, its fix says how to put that back: copy the kept
+`tw.json` back, after `tw restore` of the kept directory when it holds the
+host's Durable Object storage and R2 bytes (it used to say `tw restore`
+alone, which leaves `tw.json` as it is there and refuses a `tw.json`-only
+backup). `tw custody migrate` refuses on a joined host (`joined_host`,
+naming the command to run on the mgmt machine): it used to open, so
+create, a store and a custody key in the state dir's `mgmt/`, even with
+`--dry-run`. `tw custody rotate`'s refusal there now names the mgmt
+machine too. The supervisor no longer creates an empty `mgmt/` in a
+joined host's state dir.
+
+#### fix-jsonc-hujson-922
+
+Hosts read `wrangler.jsonc` and `tailworks.jsonc` with the same JSONC parser
+as `tw` and mgmt (hujson), so a config means one thing everywhere (issue
+##922). Parsing is slightly stricter than before: a leading comma (`[,]`,
+`{,}`) and a `//` comment on the last line without a newline after it,
+which hosts used to accept silently, are refused, and the error names the
+file, line and column (`wrangler.jsonc: hujson: line 4, column 1: parsing
+comment: unexpected EOF (a // comment on the last line needs a newline
+after it)`). `tw deploy` already refused such a config at mgmt, so no
+deployed app changes. A config file over 1 MiB, or with more than 100000
+`[` and `{` characters, is refused before it is parsed.
+
+#### fix-kv-journal-500-1046
+
+A KV namespace can no longer be broken through the store journal API
+(issue #1046). `POST .../stores/kv/{name}/journal` (and the `append`
+phase of a journal rebuild) used to accept any bytes as an entry, and
+every later read of that namespace (`tw kv key get`, the KV admin API)
+answered `500 internal` because the entry is not a KV entry. mgmt now
+decodes each entry of a `kv` append first and refuses the whole batch
+with `400 bad_request` naming the first bad entry (`entries[2]: kvwire:
+…`); nothing is appended. Workers' own KV writes and `tw kv key put` already
+write KV entries and are unaffected; `r2` and `d1` stores are unchanged.
+
+#### fix-kvwire-fold-998
+
+A KV namespace's listing no longer depends on every journal entry being a
+KV entry a reader can name (issue #998). An entry whose key or metadata
+KV's rules refuse (an empty key, `.`, `..`, a key over 512 bytes, metadata
+that is not JSON), which only a writer bypassing the KV module could have
+appended, used to be listed by `tw kv key ls` and the KV admin API as a key
+that `get` and `delete` then refused, and metadata that is not JSON failed
+the whole listing. Such entries are now left out and counted: `tw kv key
+ls` ends with `n unreadable entries left out`, and `GET
+…/stores/kv/{name}/keys` and `tw kv key ls --json` have `unreadable`
+(absent when there are none). hostd refuses such an entry at its host API
+(`POST /v1/store/append`, kind `kv`) with `400 bad_request` naming the
+entry, and mgmt's journal API refuses it the same way (it has refused
+entries that are not KV entries at all since issue #1046).
+
+#### fix-mint-landed-1053
+
+A mint whose commit timed out against a slow store no longer loses its
+credential (issue #1053). When the commit of a new object's auth key
+returned an error, mgmt re-read the object to tell a commit that had
+landed from one that had not. If that read failed too, it treated the
+outcome as "did not land" and deleted the key and the custody entry of
+an object the commit had in fact minted: the object stayed `minted`,
+every credential release answered `custody: not found`, and it never
+became ready. The outcome is now three-valued. The read is retried
+within the mint's budget, and an outcome still unknown is settled later
+on a fresh context: the attempt is kept when the object holds its key
+and undone otherwise, bounded to about two minutes before mgmt gives up
+and logs the IDs at error (the key expires at the API within 5 minutes).
+The unknown case is logged at warn (`mint outcome unknown; reconciling`)
+and counted in `tw.platform.mint.unknown` by how it settled (`kept`,
+`undone`, `unresolved`). The pooled-key adoption path had the same flaw
+and gets the same fix.
+
+#### fix-nightly-2026-12-14
+
+The `AuditKind` enum in `api/openapi.yaml` now lists `promote`, the kind mgmt
+has recorded for `tw promote` since ADR-048. With mgmt enforcing the spec on
+every request, `GET /v1/audit?kind=promote` would otherwise be refused
+`400 bad_request`.
+
+#### fix-oci-parseref-host-999
+
+An image reference whose registry is not a valid host (for example
+`ghcr.io#evil/x`, `a b.c/x`, `.com/x` or `a_b-c.d/x`) is now refused with
+`image reference "...": bad registry host "..."` instead of being parsed
+and dialled. Registry hosts follow Docker's reference grammar: a DNS name,
+an IPv4 address or a bracketed IPv6 literal, with an optional port.
+
+#### fix-preflight-config-1089
+
+A deploy request that names its `namespaces` and whose bundle has a
+`tailworks.jsonc` that can't be read is now refused with `400 bad_bundle`
+naming the file by both the dry run (`POST /v1/deployments?dryRun=true`)
+and the deploy, as it already was without `namespaces` (issue #1089).
+Before, the dry run answered 200 for it. The deploy refused a syntax error,
+but went ahead without the whole file when a field only mgmt reads had the
+wrong type (for example `"replicas": "two"`), so the file's Service, public
+routes, replicas, placement and spawn limits were ignored. A bundle with no
+`tailworks.jsonc` still deploys when the request names its `namespaces`.
+`tw` never sends `namespaces`, so only direct API clients see a change.
+
+#### fix-public-https-required-1119
+
+A deploy of an app with tailworks.jsonc `"public"` routes now fails with
+`https_required` when the tailnet issues no HTTPS certificates: HTTPS
+Certificates or MagicDNS is off (issue #1119, ADR-029 D6 step 3). Before,
+the deploy went through, but Funnel serves HTTPS only, so its routes never
+answered. The refusal comes before the new deployment replaces the active
+one, which keeps serving, and `tw deploy` shows it as the detail of
+`deploy_failed`. To fix it, turn on MagicDNS and HTTPS Certificates in the
+admin console (DNS page) and deploy again. A public deploy now also waits
+for its workload's tailnet node to join before it goes live, as a
+`tailnet.https` deploy already does.
+
+Operator action: none. A public app whose routes never answered because
+the tailnet had no HTTPS certificates gets `https_required` on its next
+deploy.
+
+#### fix-public-refused-1143
+
+Public routes: a deployment that hasn't gone active, or that failed or was
+refused, no longer changes the public ingress of the deployment that is
+serving (issue #1143). hostd reconciled a workload's public node from the
+assigned deployment on every assignment sync, whether or not that
+deployment was the one serving. A sync that ran while a deployment with
+public routes was still starting could start a public node for it, even if
+the deploy was then refused (`https_required`) and the older deployment,
+without public routes, kept serving. And a failed deployment without public
+routes closed the serving deployment's public listener. Now only the
+deployment a host is serving applies its public routes; a new deployment
+applies them when it goes active, as before.
+
+#### fix-queue-fill-lease-1141
+
+Queues: a push consumer no longer gets the same message twice in one
+batch (issue #1141). hostd now extends a batch's leases from the moment
+its first message is claimed, through the batch fill and the `queue()`
+run. Before, nothing extended them until `queue()` started. If filling
+the batch took longer than the visibility timeout (a slow claim on a
+loaded host), a fill claim could take the batch's first message again.
+That counted an extra attempt, which with a low `max_retries` could send
+the message to the dead-letter queue early.
+
+#### fix-rollback-joined-1086
+
+`tw upgrade rollback --restore` (or with a backup dir) works on a host
+joined with `tw up --join` (issue #1086). It used to take the host's
+`tw upgrade` backup for a Postgres install's: it created an empty `mgmt/`
+in the state dir, printed `pg_restore` and `tw-mgmt restore-fence` steps
+that don't apply to a host with no control plane, and left tailworks
+stopped. Now it puts back what the host's backup holds, `tw.json` and,
+from a `tw backup` taken there, the host's Durable Object storage and R2
+bytes, runs no restore fence, starts the host again and reports
+`"store": "none"` (a new value in the `tw upgrade rollback --json`
+output). It keeps the `tw.json` it replaces in
+`backups/<time>-before-rollback` first, and creates no `mgmt/` there.
+Without `--restore` only the binaries go back, as before. A joined host's
+backup is refused on a machine that isn't a joined host, and a control
+plane's backup on a joined host (`bad_request`), before anything changes;
+so is a backup whose `backup.json` this tw can't read, on any machine
+(it used to be found out after tailworks had stopped).
+
+#### fix-supply-chain-scripts
+
+Release supply chain, from the December 2026 audit (#885, #888, #889, #890).
+
+- **`install.sh` refuses a signed release it can't check.** Without
+  `ssh-keygen` (OpenSSH) it used to warn and install; now it stops with the
+  same message as `get.sh`, and `--allow-unsigned` installs anyway. `tw
+  upgrade` and a host's self-upgrade verify the signature in Go before they
+  run `install.sh`, so on a machine without `ssh-keygen` they pass it
+  `--allow-unsigned` themselves and keep working.
+- **Build provenance.** Every release tarball and the release's
+  `SHA256SUMS` carry a GitHub build provenance attestation next to the SSH
+  signature: `gh attestation verify SHA256SUMS -R rosskukulinski/tailworks`
+  (INSTALL.md, "Verify a release"). The arm64 sandbox rebuilds published to
+  ghcr.io get one too.
+- The e2e container image's base images are pinned by digest and watched by
+  Dependabot; `scripts/check-secrets.sh` also flags private keys and GitHub,
+  AWS, npm and Slack tokens.
+
+Operator action: a machine that installs release tarballs by hand with
+`install.sh` needs OpenSSH's `ssh-keygen` (it already did for `get.sh`), or
+`--allow-unsigned`.
+
+#### fix-test-flakes-1079-1080
+
+`tw dev --inspector-port 0` now serves the debugger on a free loopback
+port, as `--port 0` and `--console-port 0` already do, and prints the port
+it picked (with `--json`, the `inspector` event's `addr` has it). Before,
+0 turned the inspector off, the same as leaving the flag out. Without the
+flag there is still no inspector.
+
+#### fix-workload-name-1129
+
+A workload name that the host can't run is now refused up front (issue
+##1129). `tw deploy`, `tw dev`, `tw policy`, and the commands that take the
+workload from the app in the current directory (`tw d1`, `kv`, `r2`,
+`secret`, `store`) check the name before building or uploading anything.
+The error says where the name came from (for example wrangler.jsonc
+`"name"`), states the rule (lowercase letters, digits and `-`, starting
+with a letter or digit, at most 41 characters), and shows how to fix it:
+rename it, or pass `--name` / `--workload`. Before, an app named
+`MyWorker` got a bare "not a DNS label" error.
+
+The mgmt API now uses the host's rule too. The workload patterns in
+`api/openapi.yaml` (`DeploymentCreate.workload`, the `workload` path
+parameter, a queue call's `workload` query parameter, public names and the
+workload part of a volume ID) go from 63 characters to 41. The deploy
+handler checks the same rule as well, and so does the check on preview
+and replica names. A name of 42 to 63 characters already failed on the
+host, so nothing that deploys today stops working. It now gets
+`400 bad_request` from mgmt instead of a failed deployment.
+
+Operator action: none.
+
+#### fuzz-config-readers
+
+`tw audit` and the console's audit page no longer show `%!s(<nil>)` for a
+`create` record whose `namespace` or `name` is missing or not a string;
+the field prints as it is.
+
+A wrangler `services` binding name is capped at 128 characters at deploy,
+the length the API that resolves a binding already requires; a longer name
+was accepted and could never be called.
+
+`tw d1 migrations apply` no longer sends an empty statement to D1 for a
+chunk of a migration file that holds only comments and a form feed or
+another non-ASCII space between them; such a chunk is dropped like one
+with ordinary whitespace.
+
+#### fuzz-wire-formats
+
+`tw kv put` and the KV admin API now refuse metadata that is not UTF-8
+("metadata must be UTF-8"). Before, metadata that was valid JSON but held
+invalid bytes was accepted and stored with those bytes replaced by U+FFFD,
+so what was stored was not what was checked. JSON written by Worker code
+is always UTF-8, so nothing a Worker writes changes.
+
+A node certificate (the per-object certificate mgmt signs at `ready`) now
+has exactly one wire form: a text that decodes to the same bytes only
+because of non-zero base64 padding bits or ignored line breaks is refused
+as malformed. Every certificate mgmt has issued is unchanged and still
+verifies.
+
+#### fz-assetrules-926
+
+`_redirects` and `_headers` files are now refused when a path, destination
+or header value holds a control character (below 0x20, or 0x7f; a tab
+between fields is still fine) or invalid UTF-8. The error names the line,
+for example `_headers:3: "/\xc4": invalid UTF-8`. Before, such a rule was
+accepted and then failed at request time: the router's Headers API refuses
+a control character (so the rule's path returned a 500), and invalid UTF-8
+turned into U+FFFD, so the rule matched a different path than the file
+named (issue #926).
+
+#### no-cert-code-1039
+
+`tw_platform_api_errors_total` no longer counts the hosts' certificate
+lookups of callers that aren't tailworks objects, such as a person's
+device or a CI runner (issue #1039). Each such caller used to add one
+`404 not_found` per host every 2 s, so the lookups were the top "API
+error" on a healthy tailnet and hid real `not_found`s. mgmt now answers
+that lookup with its own code, `404 no_cert` (`docs/errors.md`), which
+the metric skips. The platform dashboard's "API errors / s by code"
+panel says so.
+
+Operator action: none. The answer is still a 404, so a host from before
+this release reads `no_cert` as "not an object", as it read `not_found`.
+A new host against an older mgmt gets `not_found` and reads it the same
+way. Until mgmt is upgraded, the metric still counts those lookups as
+`not_found`. If an alert or dashboard of yours filters out
+`tw_error_code="not_found"` to hide them, it can stop doing that.
+
 ## v0.8.0 (2026-12-12)
 
 workerd 1.20261208.1.

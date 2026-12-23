@@ -42,4 +42,5 @@ Evidence:
 ## Tests
 
 - `go test -count=3 -run 'TestQueues$|TestRealMgmt.*/Queues' ./hostd`: ok (fake and real mgmt).
-- `make lint test`: see the PR.
+- `make lint`: ok (local). `make test` (offloaded to mbp with mbp-test.sh): ok, exit 0.
+- Not run: `make e2e-queues` and `make e2e-multimgmt`. The change touches only tests and test hooks (hostd/fakemgmt, hostd/hostdtest), no product queue or fencing code.

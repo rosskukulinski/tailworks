@@ -16,6 +16,8 @@
 #     so get.sh, install.sh and tw-hostd can check the signature;
 #   - every npm package and template is at the version
 #     (scripts/npm-versions.mjs).
+#   - the install skill exists and release.yml uploads it as
+#     INSTALL-SKILL.md (README's paste-to-agent line, issue #1128).
 #
 # It prints every problem, then exits 1 if there was one.
 set -eu
@@ -45,6 +47,11 @@ fi
 
 grep -q '^tw-release ' internal/releasesig/allowed_signers ||
 	bad "no release signing key is pinned in internal/releasesig/allowed_signers (docs/RELEASING.md, \"The key ceremony\")"
+
+head -n 2 agent/skills/tw-install/SKILL.md 2>/dev/null | grep -qx 'name: tw-install' ||
+	bad "agent/skills/tw-install/SKILL.md is missing: the release uploads it as INSTALL-SKILL.md (README's paste-to-agent line)"
+grep -q 'INSTALL-SKILL\.md' .github/workflows/release.yml ||
+	bad ".github/workflows/release.yml doesn't upload INSTALL-SKILL.md (agent/skills/tw-install/SKILL.md)"
 
 node scripts/npm-versions.mjs "$V" >/dev/null || bad "npm package versions don't match $V (node scripts/npm-versions.mjs --set $V)"
 

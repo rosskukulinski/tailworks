@@ -23,6 +23,12 @@ import "strings"
 // answers upstream_unavailable with net/http's error, which names the
 // cap. A 1xx interim answer is counted on its own: the proxy passes it on
 // to the caller, and net/http starts counting again after it.
+//
+// A Worker's fetch() has the same cap the other way round (#1122): each
+// object's egress transport sets it on the answers of the servers the
+// tenant fetches from, on the tailnet and on the internet. The Worker gets
+// dial_failed (502) for an answer over it, with net/http's error, which
+// names the cap.
 const UpstreamHeaderMax = 1 << 20
 
 // UpstreamHeadersOver reports whether err, from a transport, is net/http's

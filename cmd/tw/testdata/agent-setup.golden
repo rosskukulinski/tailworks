@@ -1,5 +1,5 @@
 $ tw agent setup --dry-run
-tw agent setup · scope user · tw skills dev (10 skills)
+tw agent setup · scope user · tw skills dev (11 skills)
   found     Claude Code  ~/.claude
   found     Codex        ~/.codex
   found     Cursor       ~/.cursor
@@ -11,6 +11,7 @@ tw agent setup · scope user · tw skills dev (10 skills)
   create    ~/.claude/skills/tw-debug/SKILL.md                   Claude Code
   create    ~/.claude/skills/tw-deploy/SKILL.md                  Claude Code
   create    ~/.claude/skills/tw-dev/SKILL.md                     Claude Code
+  create    ~/.claude/skills/tw-install/SKILL.md                 Claude Code
   create    ~/.claude/skills/tw-policy/SKILL.md                  Claude Code
   create    ~/.claude/skills/tw-public/SKILL.md                  Claude Code
   create    ~/.claude/skills/tw-scaffold/SKILL.md                Claude Code
@@ -23,7 +24,7 @@ tw agent setup · scope user · tw skills dev (10 skills)
 dry run: nothing written
 
 $ tw agent setup --dry-run . --agent claude,codex,cursor,opencode
-tw agent setup · scope project · tw skills dev (10 skills)
+tw agent setup · scope project · tw skills dev (11 skills)
   found     Claude Code  ~/.claude
   found     Codex        ~/.codex
   found     Cursor       ~/.cursor
@@ -35,6 +36,7 @@ tw agent setup · scope project · tw skills dev (10 skills)
   create    ./.claude/skills/tw-debug/SKILL.md                   Claude Code
   create    ./.claude/skills/tw-deploy/SKILL.md                  Claude Code
   create    ./.claude/skills/tw-dev/SKILL.md                     Claude Code
+  create    ./.claude/skills/tw-install/SKILL.md                 Claude Code
   create    ./.claude/skills/tw-policy/SKILL.md                  Claude Code
   create    ./.claude/skills/tw-public/SKILL.md                  Claude Code
   create    ./.claude/skills/tw-scaffold/SKILL.md                Claude Code
@@ -46,6 +48,7 @@ tw agent setup · scope project · tw skills dev (10 skills)
   create    ./.cursor/rules/tw-debug.mdc                         Cursor
   create    ./.cursor/rules/tw-deploy.mdc                        Cursor
   create    ./.cursor/rules/tw-dev.mdc                           Cursor
+  create    ./.cursor/rules/tw-install.mdc                       Cursor
   create    ./.cursor/rules/tw-policy.mdc                        Cursor
   create    ./.cursor/rules/tw-public.mdc                        Cursor
   create    ./.cursor/rules/tw-scaffold.mdc                      Cursor
@@ -54,7 +57,7 @@ tw agent setup · scope project · tw skills dev (10 skills)
 dry run: nothing written
 
 $ tw agent setup --yes
-tw agent setup · scope user · tw skills dev (10 skills)
+tw agent setup · scope user · tw skills dev (11 skills)
   found     Claude Code  ~/.claude
   found     Codex        ~/.codex
   found     Cursor       ~/.cursor
@@ -66,6 +69,7 @@ tw agent setup · scope user · tw skills dev (10 skills)
   create    ~/.claude/skills/tw-debug/SKILL.md                   Claude Code
   create    ~/.claude/skills/tw-deploy/SKILL.md                  Claude Code
   create    ~/.claude/skills/tw-dev/SKILL.md                     Claude Code
+  create    ~/.claude/skills/tw-install/SKILL.md                 Claude Code
   create    ~/.claude/skills/tw-policy/SKILL.md                  Claude Code
   create    ~/.claude/skills/tw-public/SKILL.md                  Claude Code
   create    ~/.claude/skills/tw-scaffold/SKILL.md                Claude Code
@@ -75,23 +79,23 @@ tw agent setup · scope user · tw skills dev (10 skills)
   create    ~/.gemini/GEMINI.md (tw block)                       Gemini CLI
   create    ~/.config/opencode/AGENTS.md (tw block)              OpenCode
   skipped   Cursor: Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>
-✓ 13 files changed
+✓ 14 files changed
 next: register tailworks' MCP server with your agent: tw mcp --config
 
 $ tw agent setup --dry-run
-tw agent setup · scope user · tw skills dev (10 skills)
+tw agent setup · scope user · tw skills dev (11 skills)
   found     Claude Code  ~/.claude
   found     Codex        ~/.codex
   found     Cursor       ~/.cursor
   found     Gemini CLI   ~/.gemini
   found     OpenCode     ~/.config/opencode
   in        ~
-  13 files already up to date
+  14 files already up to date
   skipped   Cursor: Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>
 dry run: nothing written
 
 $ tw agent remove --dry-run
-tw agent remove · scope user · tw skills dev (10 skills)
+tw agent remove · scope user · tw skills dev (11 skills)
   found     Claude Code  ~/.claude
   found     Codex        ~/.codex
   found     Cursor       ~/.cursor
@@ -103,6 +107,7 @@ tw agent remove · scope user · tw skills dev (10 skills)
   remove    ~/.claude/skills/tw-debug/SKILL.md                   Claude Code
   remove    ~/.claude/skills/tw-deploy/SKILL.md                  Claude Code
   remove    ~/.claude/skills/tw-dev/SKILL.md                     Claude Code
+  remove    ~/.claude/skills/tw-install/SKILL.md                 Claude Code
   remove    ~/.claude/skills/tw-policy/SKILL.md                  Claude Code
   remove    ~/.claude/skills/tw-public/SKILL.md                  Claude Code
   remove    ~/.claude/skills/tw-scaffold/SKILL.md                Claude Code
@@ -115,7 +120,7 @@ tw agent remove · scope user · tw skills dev (10 skills)
 dry run: nothing written
 
 $ tw agent remove --yes
-tw agent remove · scope user · tw skills dev (10 skills)
+tw agent remove · scope user · tw skills dev (11 skills)
   found     Claude Code  ~/.claude
   found     Codex        ~/.codex
   found     Cursor       ~/.cursor
@@ -127,6 +132,7 @@ tw agent remove · scope user · tw skills dev (10 skills)
   remove    ~/.claude/skills/tw-debug/SKILL.md                   Claude Code
   remove    ~/.claude/skills/tw-deploy/SKILL.md                  Claude Code
   remove    ~/.claude/skills/tw-dev/SKILL.md                     Claude Code
+  remove    ~/.claude/skills/tw-install/SKILL.md                 Claude Code
   remove    ~/.claude/skills/tw-policy/SKILL.md                  Claude Code
   remove    ~/.claude/skills/tw-public/SKILL.md                  Claude Code
   remove    ~/.claude/skills/tw-scaffold/SKILL.md                Claude Code
@@ -136,5 +142,5 @@ tw agent remove · scope user · tw skills dev (10 skills)
   remove    ~/.gemini/GEMINI.md (tw block)                       Gemini CLI
   remove    ~/.config/opencode/AGENTS.md (tw block)              OpenCode
   skipped   Cursor: Cursor keeps user rules in its settings, not in files: pass the project directory: tw agent setup <dir>
-✓ 13 files changed
+✓ 14 files changed
 

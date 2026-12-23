@@ -29,7 +29,8 @@ tw whoami --json                # who am I to it, and may I deploy, approve, use
   tell the user which grant it needs.
 
 - If `tw` is not found, point the user at the install steps in the tailworks
-  README; don't install it yourself.
+  README; don't install it unless the user asked you to. If they did,
+  follow the install skill (`tw-install`; verified install paths only).
 - If `tw status` fails with `not_up`, ask the user to start tailworks (`tw up`,
   run once by a tailnet admin) or link this machine to one
   (`tw link tw-mgmt.<tailnet>.ts.net`). Both need the user's tailnet

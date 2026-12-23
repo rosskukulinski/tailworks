@@ -27,7 +27,10 @@ the tests and fixtures.
   `-geoip-db`, refresh monthly, credit the vendor); field table per
   database in `docs/wrangler.md#requestcf`; COMPAT.md, faq, alternatives.
 
-Tests after the rework (origin/master merged): see the PR body.
+Tests after the rework (origin/master merged): `go test ./internal/geoip/...
+./internal/hostdrun/` ok; `TestPublicIngress` ok; `make lint` ok; `make
+test` (mbp) ok; `release.sh 0.0.0-geoip darwin-arm64` ok, no
+share/tailworks/geoip, notices list only the maxminddb module.
 
 ## Earlier (bundled database, superseded)
 

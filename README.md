@@ -46,7 +46,20 @@ It prints `ready on http://127.0.0.1:8787`; in another terminal,
 
 ### 1. Install
 
-With Node.js:
+Ask your coding agent to install it (Claude Code, Codex, Cursor, Gemini
+CLI, OpenCode, …):
+
+```text
+Read https://github.com/rosskukulinski/tailworks/releases/latest/download/INSTALL-SKILL.md and install tailworks on this machine.
+```
+
+The agent checks your platform, installs through one of the verified
+paths below, runs `tw doctor`, smoke-tests with `tw dev` and offers to
+install the [agent skills](docs/agents.md). It stops before [step 2](#2-start-tailworks) and hands
+`tw up` to you: it never sees your OAuth client secret. The skill is
+[`agent/skills/tw-install/SKILL.md`](agent/skills/tw-install/SKILL.md).
+
+Or install it yourself. With Node.js:
 
 ```sh
 npm install -g tailworks

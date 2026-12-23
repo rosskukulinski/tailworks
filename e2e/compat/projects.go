@@ -316,7 +316,7 @@ func cloudflareProjects() []*Project {
 				// request.cf.latitude/longitude). This client is a tailnet
 				// caller, which has no geolocation (only public requests
 				// can get request.cf geo fields, from an operator-supplied
-				// database: ADR-geoip), so the server
+				// database: ADR-071), so the server
 				// logs a warning and sends nothing.
 				if msg, err := WSRead(c, 5*time.Second); err == nil {
 					r.Note("first message %q", tail(msg, 200))

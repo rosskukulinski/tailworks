@@ -16,7 +16,7 @@ func assertNoCfGeo(t *testing.T, where string, r map[string]any) {
 }
 
 // assertCfGeo checks that a pubprobe response's request.cf geolocation
-// fields (who(): geo) are exactly want (ADR-geoip): the GeoIP lookup of a
+// fields (who(): geo) are exactly want (ADR-071): the GeoIP lookup of a
 // public request's client, with every other geo field absent.
 func assertCfGeo(t *testing.T, where string, r map[string]any, want map[string]any) {
 	t.Helper()

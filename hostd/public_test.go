@@ -81,7 +81,7 @@ func publicStatus(e *hostdtest.Env, workload string) *hostd.PublicStatus {
 func TestPublicIngress(t *testing.T) {
 	t.Parallel()
 	ff := &fakeFunnel{addrs: map[string]string{}, src: netip.MustParseAddrPort("203.0.113.7:40000")}
-	// A GeoIP database shaped like DB-IP City Lite (ADR-geoip), with the
+	// A GeoIP database shaped like DB-IP City Lite (ADR-071), with the
 	// tailnet range too: a tailnet caller must still get no geo fields.
 	geo, err := geoip.Open(geoiptest.Write(t, "DBIP-City-Lite", map[string]geoiptest.Place{
 		"203.0.113.0/24": {Continent: "EU", Country: "DE", EU: true, Region: "Berlin", City: "Berlin", Lat: 52.52437, Lon: 13.41053},
@@ -167,7 +167,7 @@ func TestPublicIngress(t *testing.T) {
 	if strings.Contains(js(seen), "nFORGED") {
 		t.Fatalf("forged cf blob reached the app: %s", js(seen))
 	}
-	// request.cf geolocation from the client address (cfgeo_test.go, ADR-geoip).
+	// request.cf geolocation from the client address (cfgeo_test.go, ADR-071).
 	assertCfGeo(t, "public /hook/echo", r, map[string]any{"continent": "EU", "country": "DE", "isEUCountry": "1", "region": "Berlin", "city": "Berlin", "latitude": "52.52437", "longitude": "13.41053"})
 	// Funnel terminates TLS: the Worker sees the https:// URL it was
 	// called at (#360), as on Cloudflare.

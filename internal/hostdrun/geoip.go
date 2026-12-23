@@ -9,7 +9,7 @@ import (
 	"github.com/rosskukulinski/tailworks/internal/geoip"
 )
 
-// openGeoIP resolves tw-hostd -geoip-db (ADR-geoip) into
+// openGeoIP resolves tw-hostd -geoip-db (ADR-071) into
 // hostd.Config.GeoIP, the request.cf geolocation of public requests. ""
 // or "off" (the default): none, and the geo fields stay absent. A path:
 // that operator-supplied MaxMind DB file, which must open, or tw-hostd

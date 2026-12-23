@@ -4,7 +4,7 @@ Last update: 2026-12-23 PT. Reworked per the maintainer: operator-supplied GeoIP
 
 Issues [#315](https://github.com/rosskukulinski/tailworks/issues/315) and
 [#302](https://github.com/rosskukulinski/tailworks/issues/302) (tailnet
-callers: leave unset and document it). Design: `docs/design/adr/geoip.md`.
+callers: leave unset and document it). Design: `docs/design/adr/071-geoip.md`.
 
 ## 2026-12-23: rework to an operator-supplied file
 
@@ -93,7 +93,7 @@ share/tailworks/geoip, notices list only the maxminddb module.
 ## Open
 
 - The database ships beside tw-hostd in the tarball rather than inside the
-  binary (ADR-geoip, alternatives): same download size, no 125 MB binary,
+  binary (ADR-071, alternatives): same download size, no 125 MB binary,
   no unpack step. Maintainer to confirm.
 - Size: tarballs and the npm platform package grow by about 60 MB. If too
   much: a separate optional npm package (like the microVM guest), or

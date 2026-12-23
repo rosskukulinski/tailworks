@@ -17,7 +17,7 @@ const SEEN = (req) =>
 
 // GEO lists Cloudflare's request.cf geolocation fields. A tailnet request
 // gets none of them (#302); a public one gets those the host's GeoIP
-// database has for its client (ADR-geoip). cfGeo reports the ones present
+// database has for its client (ADR-071). cfGeo reports the ones present
 // and geo their values, so the Go test can check the rest are absent
 // (undefined), not set to "" or 0.
 const GEO = ["asn", "asOrganization", "city", "colo", "continent", "country", "isEUCountry", "latitude", "longitude", "metroCode", "postalCode", "region", "regionCode", "timezone"];

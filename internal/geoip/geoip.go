@@ -1,6 +1,6 @@
 // Package geoip fills Cloudflare's request.cf geolocation fields for public
 // (Funnel) requests from an IP geolocation database in MaxMind DB format
-// (ADR-geoip, issues #302 and #315).
+// (ADR-071, issues #302 and #315).
 //
 // tailworks ships no database: the operator downloads one (DB-IP City
 // Lite, IPinfo Lite, MaxMind GeoLite2-City) and points tw-hostd -geoip-db

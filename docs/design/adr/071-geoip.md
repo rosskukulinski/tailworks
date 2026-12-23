@@ -1,7 +1,7 @@
-# ADR-geoip: tw-hostd fills public requests' request.cf geolocation fields from an operator-supplied GeoIP database; tailworks ships none
+# ADR-071: tw-hostd fills public requests' request.cf geolocation fields from an operator-supplied GeoIP database; tailworks ships none
 
 **Date:** 2026-12-23
-**Status:** Proposed (branch `geoip-cf-315`, issues
+**Status:** Accepted (2026-12-23, issues
 [#315](https://github.com/rosskukulinski/tailworks/issues/315) and
 [#302](https://github.com/rosskukulinski/tailworks/issues/302)). The
 maintainer first chose option 2 on #315 (ship DB-IP City Lite), then,

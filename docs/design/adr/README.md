@@ -102,3 +102,4 @@ by its Date line: number it when it merges, or close it.
 | [068](068-mgmt-replicas.md) | tw-mgmt replicas coordinate only through the shared store: its clock, conditional writes, intents in the change's transaction, and store leases for background work | 2026-12-12 | Accepted |
 | [069](069-default-tier.md) | The process tier is the default on every host; it is a sandbox against bugs, not a boundary against hostile code, and code its owner does not trust runs on the microVM tier, chosen per workload or per tenant | 2026-12-13 | Accepted; built |
 | [070](070-patched-workerd.md) | Releases ship a patched workerd, used only for replicated (cluster-mode) workloads, built and published by the fork rosskukulinski/tailworks-workerd | 2026-12-20 | Accepted; built |
+| [071](071-geoip.md) | tw-hostd fills public requests' `request.cf` geolocation fields from an operator-supplied GeoIP database (`-geoip-db`); tailworks ships none | 2026-12-23 | Accepted; built |

@@ -573,6 +573,9 @@ func (o *Object) start(ctx context.Context) error {
 		MaxIdleConnsPerHost: 8,
 		IdleConnTimeout:     30 * time.Second,
 		ForceAttemptHTTP2:   false,
+
+		// limits.md#egress-answer-headers
+		MaxResponseHeaderBytes: UpstreamHeaderMax, // a Worker's fetch() (#1122)
 	}
 	// limits.md#object-ingress-server
 	hs := &http.Server{

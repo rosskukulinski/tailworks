@@ -84,6 +84,14 @@ func serveConn(c net.Conn, closed chan<- string) {
 // Serve's channel.
 func CheckCap(t testing.TB, closed <-chan string, proxy http.Handler) {
 	t.Helper()
+	CheckCapCode(t, closed, proxy, netd.CodeUpstreamUnavailable)
+}
+
+// CheckCapCode is CheckCap for a proxy that answers an answer over the cap
+// with code rather than upstream_unavailable: the egress proxy, which
+// answers a Worker's fetch() with dial_failed (#1122).
+func CheckCapCode(t testing.TB, closed <-chan string, proxy http.Handler, code string) {
+	t.Helper()
 	front := httptest.NewServer(proxy)
 	t.Cleanup(front.Close)
 	client := front.Client()
@@ -117,10 +125,10 @@ func CheckCap(t testing.TB, closed <-chan string, proxy http.Handler) {
 	resp, b := get(Path(over))
 	var e struct{ Code, Detail string }
 	json.Unmarshal(b, &e)
-	want := (&netd.Error{Code: netd.CodeUpstreamUnavailable}).Status()
-	if resp.StatusCode != want || resp.Header.Get(netd.HeaderError) != netd.CodeUpstreamUnavailable || e.Code != netd.CodeUpstreamUnavailable {
+	want := (&netd.Error{Code: code}).Status()
+	if resp.StatusCode != want || resp.Header.Get(netd.HeaderError) != code || e.Code != code {
 		t.Fatalf("over the cap, a head of %d bytes: %d, %s %q, %q; want %d %s", over,
-			resp.StatusCode, netd.HeaderError, resp.Header.Get(netd.HeaderError), clip(b), want, netd.CodeUpstreamUnavailable)
+			resp.StatusCode, netd.HeaderError, resp.Header.Get(netd.HeaderError), clip(b), want, code)
 	}
 	if !strings.Contains(e.Detail, strconv.Itoa(netd.UpstreamHeaderMax)) {
 		t.Errorf("over the cap: the detail %q doesn't name the cap (%d bytes)", e.Detail, netd.UpstreamHeaderMax)

@@ -63,7 +63,7 @@ func (m *Mgmt) hostCall(ctx context.Context, host, method, pathQuery string, bod
 			m.mu.Unlock()
 		case strings.HasPrefix(target, "unix://"):
 			sock := strings.TrimPrefix(target, "unix://")
-			tr = &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			tr = &http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: answerHeaderMax, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 			}}
 		default:
@@ -71,7 +71,7 @@ func (m *Mgmt) hostCall(ctx context.Context, host, method, pathQuery string, bod
 			if dial == nil {
 				dial = (&net.Dialer{}).DialContext
 			}
-			base, tr = target, &http.Transport{DisableKeepAlives: true, DialContext: dial}
+			base, tr = target, &http.Transport{DisableKeepAlives: true, DialContext: dial, MaxResponseHeaderBytes: answerHeaderMax}
 		}
 		req, err := http.NewRequestWithContext(ctx, method, base+pathQuery, bytes.NewReader(body))
 		if err != nil {

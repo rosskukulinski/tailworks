@@ -197,6 +197,12 @@ Preview the notes at any time:
 scripts/release-notes.sh v0.1.0 v0.2.0
 ```
 
+The notes open with a **Highlights** section when `changes/highlights.md`
+exists: 3–6 hand-written bullets on what the release is about, for readers
+who don't run tw (format: `changes/README.md`). Write it before you
+finalize; `--finalize` moves it to `changes/released/<tag>/` with the
+fragments. It is optional: without it the notes start at Breaking.
+
 ## Cutting a release
 
 1. **Merge.** Merge everything intended for the release, then check out
@@ -207,7 +213,8 @@ scripts/release-notes.sh v0.1.0 v0.2.0
    scripts/release-notes.sh --finalize v0.1.0 v0.2.0
    ```
 
-   This moves the pending fragments to `changes/released/v0.2.0/`. It also
+   This moves the pending fragments (and `changes/highlights.md`, if you
+   wrote one) to `changes/released/v0.2.0/`. It also
    writes `internal/catalog/releases/v0.2.0.json`, the catalog entry that
    tw-mgmt embeds for offline upgrade plans. The entry records the notes,
    the workerd pin, the newest migration, contract migrations and protocol

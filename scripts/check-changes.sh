@@ -25,7 +25,8 @@ export GOTOOLCHAIN=local
 die() { printf 'check-changes: %s\n' "$*" >&2; exit 1; }
 
 # 1. Front matter.
-frags=$(ls changes/*.md changes/released/*/*.md 2>/dev/null | grep -v '^changes/README\.md$' || true)
+# highlights.md (changes/README.md) is not a fragment; release-notes.sh checks it.
+frags=$(ls changes/*.md changes/released/*/*.md 2>/dev/null | grep -v -e '^changes/README\.md$' -e '/highlights\.md$' || true)
 if [ -n "$frags" ]; then
 	# shellcheck disable=SC2086
 	go run ./internal/catalog/changes validate $frags || die "fix the fragments above (format: changes/README.md)"
@@ -81,7 +82,7 @@ need=$(printf '%s\n' $need | LC_ALL=C sort -u | tr '\n' ' ')
 
 # Kinds named by fragments this diff adds or changes.
 # A release commit moves the fragments to changes/released/<tag>/: they count too.
-mine=$(printf '%s\n' "$changed" | grep -E '^changes/([^/]+|released/[^/]+/[^/]+)\.md$' | grep -v '^changes/README\.md$' || true)
+mine=$(printf '%s\n' "$changed" | grep -E '^changes/([^/]+|released/[^/]+/[^/]+)\.md$' | grep -v -e '^changes/README\.md$' -e '/highlights\.md$' || true)
 have=""
 for f in $mine; do
 	[ -f "$f" ] && have="$have $(go run ./internal/catalog/changes kinds "$f" | tr '\n' ' ')"

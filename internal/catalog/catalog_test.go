@@ -135,6 +135,12 @@ func TestRepoFragments(t *testing.T) {
 			continue
 		}
 		b, _ := os.ReadFile(f)
+		if filepath.Base(f) == HighlightsFile {
+			if _, err := ParseHighlights(f, b); err != nil {
+				t.Error(err)
+			}
+			continue
+		}
 		if _, err := ParseFragment(filepath.Base(f), b); err != nil {
 			t.Error(err)
 		}

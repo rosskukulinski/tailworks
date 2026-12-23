@@ -27,8 +27,7 @@ IMAGE=${HEADSCALE_IMAGE:-headscale/headscale:v0.29.9}
 # The client is pinned, not :stable, in e2e/headscale/stock-client.txt, the
 # one place (the mixed-client gate, `make e2e-mixed-client`, reads it too).
 # The demo runs its first line, the client on the minor of the
-# tailscale.com tailworks is built with (Headscale v0.29.7 and earlier
-# can't connect clients of different minors, #738). Bump it there, with
+# tailscale.com tailworks is built with. Bump it there, with
 # tailscale.com.
 CLIENT_IMAGE=${DEMO_HS_CLIENT_IMAGE:-$(grep -v '^[[:space:]]*#' "$ROOT/e2e/headscale/stock-client.txt" | grep -v '^[[:space:]]*$' | head -n 1)}
 DOMAIN=demo.tw.test

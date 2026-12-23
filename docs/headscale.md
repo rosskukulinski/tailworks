@@ -5,27 +5,32 @@ coordination server as well as on Tailscale. This is the **Headscale
 profile** ([ADR-015](design/adr/015-headscale-profile-framework-scope.md),
 RFC §7.2). Tailworks needs no changes to Headscale itself.
 
-Needs Headscale **v0.29 or later**: tailworks' caps travel in policy `grants`,
-which v0.28 and earlier reject. Tailworks checks the version up front and refuses
-an older server with `profile_unsupported`. Tested against v0.29.9 with
-`make e2e-headscale`, which runs a pinned release in Docker. The RFC's
-"latest two minor versions" promise applies from v0.30 on.
+Needs Headscale **v0.29.8 or later**. Tailworks checks the version up front
+(`tw up`, `tw tenant add`) and refuses an older server with
+`profile_unsupported`. Tested against v0.29.9 with `make e2e-headscale`,
+which runs a pinned release in Docker. The RFC's "latest two minor versions"
+promise applies from v0.30 on.
 
-**Use Headscale v0.29.8 or later if your Tailscale clients are on different
-release lines.** On v0.29.7 and earlier, two stock Tailscale clients of
-different minor versions (1.104.x and 1.106.x) see each other and answer
-`tailscale ping`, but TCP between them never completes: the WireGuard
-handshake gets no answer. This happens with no tailworks involved; it is a
-Headscale bug (#738), fixed in v0.29.8 (Headscale now sends each peer its
-own capability version). Tailworks' nodes are built from the `tailscale.com`
-release tagged in `go.mod` (a 1.106 release; the pin policy is in
-`docs/RELEASING.md`, "The tailscale.com dependency"), so on v0.29.7 a 1.104
-client can't reach them. `make e2e-mixed-client` checks that the stock
-clients pinned in `e2e/headscale/stock-client.txt` (the same minor and the
-one before it) and a tailworks node reach each other, both ways, every
-night and on every PR that moves `go.mod` (#912). Tailworks still accepts
-v0.29.7; if you stay on it, run 1.106 or later on the machines that call
-your workloads.
+### Why the minimum is v0.29.8
+
+- **v0.28 and earlier** have no policy `grants`, where tailworks' caps
+  travel; their parser rejects them.
+- **v0.29.7 and earlier** drop traffic between stock Tailscale clients of
+  different minor versions (#738). Two clients on 1.104.x and 1.106.x see
+  each other and answer `tailscale ping`, but TCP between them never
+  completes: the WireGuard handshake gets no answer. This happens with no
+  tailworks involved. Headscale fixed it in v0.29.8 (each peer now carries
+  its own capability version). Tailworks' nodes are built from the
+  `tailscale.com` release tagged in `go.mod` (the pin policy is in
+  `docs/RELEASING.md`, "The tailscale.com dependency"), so on v0.29.7 a
+  client one minor behind can't reach them.
+
+`make e2e-mixed-client` checks that the stock clients pinned in
+`e2e/headscale/stock-client.txt` (the same minor and the one before it) and
+a tailworks node reach each other, both ways, every night and on every PR
+that moves `go.mod` (#912). A server that reports no release number (a
+development build reporting `dev`) is accepted once it has the policy
+check endpoint.
 
 ## What's different from Tailscale
 

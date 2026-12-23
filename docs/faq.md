@@ -148,7 +148,7 @@ amd64, glibc 2.35 or later). Details:
 
 ## Can I use Headscale instead of Tailscale?
 
-Yes, Headscale v0.29 or later. A Headscale API key mints the nodes instead
+Yes, Headscale v0.29.8 or later. A Headscale API key mints the nodes instead
 of an OAuth client. What you don't get on Headscale: public routes (it has
 no Funnel), Tailscale Services, `https://` workload addresses, the posture
 tier of `tw kill`, and more than one tenant per tailnet. Details:

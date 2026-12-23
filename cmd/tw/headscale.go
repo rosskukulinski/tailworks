@@ -69,7 +69,7 @@ func headscaleClient(ctx context.Context, keyFile, controlURL, baseDomain string
 	c := &headscale.Client{BaseURL: controlURL, APIKey: key, BaseDomain: baseDomain}
 	if err := c.CheckVersion(ctx); errors.Is(err, headscale.ErrTooOld) {
 		return nil, nil, fail("profile_unsupported", "the Headscale server at "+controlURL+" is older than "+headscale.MinVersion,
-			err.Error()).withFix("upgrade Headscale to " + headscale.MinVersion + " or later (the profile's caps travel in grants, which older releases don't have)")
+			err.Error()).withFix("upgrade Headscale to " + headscale.MinVersion + " or later (the profile's caps travel in grants, which releases before v0.29 lack, and v0.29.7 and earlier drop traffic between Tailscale clients of different minor versions)")
 	}
 	pol, _, err := c.GetPolicyHuJSON(ctx)
 	if err != nil {

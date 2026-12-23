@@ -51,7 +51,7 @@ func (m *Mgmt) hostDo(ctx context.Context, hostID, method, path string, body []b
 				dial = (&net.Dialer{}).DialContext
 			}
 		}
-		var tr http.RoundTripper = &http.Transport{DialContext: dial, DisableKeepAlives: true}
+		var tr http.RoundTripper = &http.Transport{DialContext: dial, DisableKeepAlives: true, MaxResponseHeaderBytes: answerHeaderMax}
 		if target == EmbeddedPushURL {
 			m.mu.Lock()
 			tr, base = handlerTransport{m.inprocPush[hostID]}, "http://hostd"

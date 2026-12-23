@@ -168,6 +168,8 @@ func (d *webhookDialer) client() *http.Client {
 			Proxy:               nil,
 			DisableKeepAlives:   true,
 			TLSHandshakeTimeout: notifyTimeout,
+
+			MaxResponseHeaderBytes: answerHeaderMax, // answer_headers.go (#1122)
 		},
 		Timeout:       notifyTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

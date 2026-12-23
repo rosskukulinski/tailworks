@@ -2679,7 +2679,7 @@ func (m *Mgmt) pushTo(u, hostID, path string, body any, timeout time.Duration) e
 			dial = (&net.Dialer{}).DialContext
 		}
 	}
-	hc := &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: dial}}
+	hc := &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: dial, MaxResponseHeaderBytes: answerHeaderMax}}
 	defer hc.CloseIdleConnections()
 	b, _ := json.Marshal(body)
 	resp, err := hc.Post(base+path, "application/json", bytes.NewReader(b))

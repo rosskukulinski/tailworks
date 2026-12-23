@@ -15,6 +15,16 @@ After the install: your first deploy is the
 [troubleshooting](troubleshooting.md) covers what it doesn't answer, and
 [upgrading.md](upgrading.md) covers upgrades.
 
+To have a coding agent do the install, paste this into it:
+
+```text
+Read https://github.com/rosskukulinski/tailworks/releases/latest/download/INSTALL-SKILL.md and install tailworks on this machine.
+```
+
+It follows the steps below (npm or the signature-checked `get.sh`, then
+`tw doctor` and a `tw dev` smoke test) and hands `tw up` to you
+([agents.md](agents.md#install-tailworks-with-your-agent)).
+
 ## Prerequisites
 
 | To | You need |

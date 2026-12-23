@@ -27,6 +27,15 @@ import (
 // is never mistaken for one of ours, and removes it once reapGroup has
 // run. At startup (New), before anything is spawned, every group still
 // listed whose leader is the same process is SIGKILLed and waited for.
+//
+// A full disk leaves a window (#1029). saveLocked writes a temp file and
+// renames it, so under ENOSPC every save fails and children.json keeps the
+// list from before the disk filled. If hostd then crashes before space
+// returns, children spawned in that window are not listed and the next
+// hostd doesn't reap them. This is accepted: it needs ENOSPC and a crash
+// together, the in-memory ledger stays complete, and the first save after
+// space returns rewrites the full list (docs/hosts.md "When a host's disk
+// is full").
 
 const childLedgerFile = "children.json"
 

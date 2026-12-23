@@ -31,9 +31,10 @@ require (
 	// "tailscale" group opens it the Monday after a release, or do it by
 	// hand), merged once `make e2e-mixed-client` (the stock-client gate),
 	// `make e2e-headscale`, `make e2e-placement` and `make e2e-real` pass.
-	// The stock Tailscale client in e2e/headscale/stock-client.txt stays on
-	// this tag's minor: Headscale v0.29.7 can't connect clients of different
-	// minors, so a bump that crosses a minor moves it in the same PR. The
+	// The stock Tailscale clients in e2e/headscale/stock-client.txt are on
+	// this tag's minor and the one before it (Headscale v0.29.7 and earlier
+	// can't connect clients of different minors, #738), so a bump that
+	// crosses a minor moves them in the same PR. The
 	// policy, its gates and the 2026-12-10 misdiagnosis it comes from are in
 	// docs/RELEASING.md, "The tailscale.com dependency". hujson, peercred
 	// and gvisor have no tags; they follow whatever tailscale.com requires.

@@ -1,0 +1,4 @@
+- **Install by asking your agent.** Paste one line into Claude Code or another coding agent and it installs tailworks through the signed install paths, checks it with `tw doctor`, runs a local smoke test, and hands you `tw up`. Your credentials never pass through the agent.
+- **Geolocation for public requests.** Point `tw-hostd -geoip-db` at a DB-IP or IPinfo Lite database and public (Funnel) requests get `request.cf` country, city, region and coordinates, as on Cloudflare.
+- **Headscale v0.29.8 or later.** Earlier releases drop traffic between Tailscale clients of different minor versions, so tailworks now refuses them. Upgrade Headscale before your next `tw up`.
+- **Tighter limits on what tenant-chosen servers can send.** A Worker's `fetch()` and webhook delivery now cap answer headers, so one tenant's server can't fill memory every tenant shares.

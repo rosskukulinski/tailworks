@@ -167,8 +167,12 @@ export default {
   [#360](https://github.com/rosskukulinski/tailworks/issues/360) a public
   request's `request.url` was `http://` with `X-Forwarded-Proto: https`.
   Tailnet requests keep `http://` unless the app sets
-  [`tailnet.https`](tailworks-jsonc.md#tailnethttps). There is no geo data: `request.cf.country`, `colo`, `latitude`
-  and the other geo fields are absent ([wrangler.md](wrangler.md#requestcf)).
+  [`tailnet.https`](tailworks-jsonc.md#tailnethttps). - **Geolocation:** the host looks the client address up in its GeoIP
+  database (DB-IP City Lite in a release; IP geolocation by
+  [DB-IP.com](https://db-ip.com)) and sets `request.cf.country`, `city`,
+  `region`, `latitude`, `longitude`, `continent` and `isEUCountry`.
+  `colo`, `timezone`, `asn` and the other fields stay absent, as do all of
+  them for tailnet requests ([wrangler.md](wrangler.md#requestcf)).
 
 ## Objects and spawn amplification
 

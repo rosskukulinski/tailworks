@@ -32,6 +32,11 @@ for t in "$@"; do
 			printf '%s\n' "$list" | sed 's|^\./||' | grep -q "^$top/share/tailworks/workerd-cluster/.*\.patch$" ||
 				{ echo "check-release-notices: $t: bin/workerd-cluster without its patches (share/tailworks/workerd-cluster)"; bad=1; }
 		fi
+		# The IP geolocation database (ADR-geoip): CC BY 4.0 wants the credit.
+		if printf '%s\n' "$list" | sed 's|^\./||' | grep -qx "$top/share/tailworks/geoip/dbip-city-lite.mmdb"; then
+			tar -xzOf "$t" "$top/THIRD_PARTY_NOTICES" | grep -F 'IP geolocation by DB-IP.com' >/dev/null ||
+				{ echo "check-release-notices: $t: THIRD_PARTY_NOTICES does not credit DB-IP.com for share/tailworks/geoip"; bad=1; }
+		fi
 	fi
 	[ $bad = 1 ] || echo "check-release-notices: $t: ok ($need)"
 done

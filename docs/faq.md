@@ -133,7 +133,7 @@ Often, yes: `tw deploy` reads `wrangler.toml`, `.json` or `.jsonc`, bundles
 the project itself, and warns about keys it can't use, one line each.
 Cloudflare's to-do list template deploys with no tailworks files. What
 differs: callers are tailnet identities, the app is private to your tailnet,
-`request.cf` has no geolocation, and Workers AI, Vectorize, Hyperdrive,
+`request.cf` has geolocation only for public requests, and Workers AI, Vectorize, Hyperdrive,
 Browser Rendering and Email aren't there. Without a `tailworks.jsonc`, no
 Durable Object class gets its own node. Details:
 [What's different from Cloudflare, in short](wrangler.md#whats-different-from-cloudflare-in-short),

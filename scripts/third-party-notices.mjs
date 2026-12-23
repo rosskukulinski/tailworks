@@ -8,8 +8,10 @@
 //                                  its license and the license text (or where
 //                                  the text is in the tarball):
 //                                  workerd, the Go modules compiled into bin/,
-//                                  the vendored node_modules, and the microVM
-//                                  guest when share/tailworks/vm is there
+//                                  the vendored node_modules, the microVM
+//                                  guest when share/tailworks/vm is there, and
+//                                  DB-IP's geolocation data when
+//                                  share/tailworks/geoip is (CC BY 4.0 credit)
 //   <stage>/share/tailworks/vm/KERNEL-SOURCE.md   (with a guest) the GPL
 //                                  kernel's corresponding source + written offer
 //   <stage>/share/tailworks/vm/ROOTFS-SOURCE.md   (with a guest) the Ubuntu
@@ -144,6 +146,19 @@ const vmDir = path.join(stage, "share/tailworks/vm");
 const hasGuest = fs.existsSync(path.join(vmDir, "vmlinux"));
 // The patched workerd for replicated DO storage (ADR-070).
 const hasCluster = fs.existsSync(path.join(stage, "bin", "workerd-cluster"));
+// The IP geolocation database for public requests' request.cf (ADR-geoip,
+// scripts/geoip-db.sh), with its pin as geoip.json.
+const geoDir = path.join(stage, "share/tailworks/geoip");
+const hasGeo = fs.existsSync(path.join(geoDir, "dbip-city-lite.mmdb"));
+let geo = null;
+if (hasGeo) {
+  try {
+    geo = JSON.parse(read(path.join(geoDir, "geoip.json")));
+  } catch {
+    errors.push("share/tailworks/geoip/dbip-city-lite.mmdb without its geoip.json (scripts/geoip-db.sh's pin)");
+  }
+}
+const geoSection = hasGuest ? 5 : 4;
 let manifest = null;
 let kernel = null;
 let vz = false;
@@ -285,7 +300,7 @@ Contents
   1. workerd (bin/workerd${hasCluster ? ", bin/workerd-cluster" : ""}${hasGuest ? ", and /usr/bin/workerd in rootfs.ext4" : ""})
   2. Go modules compiled into the tailworks binaries
   3. JavaScript packages in share/tailworks/node_modules
-${hasGuest ? `  4. The microVM guest (share/tailworks/vm)\n` : ""}  Appendix: license texts
+${hasGuest ? `  4. The microVM guest (share/tailworks/vm)\n` : ""}${hasGeo ? `  ${geoSection}. IP geolocation data (share/tailworks/geoip)\n` : ""}  Appendix: license texts
 `);
 
 section(
@@ -387,6 +402,20 @@ ${(manifest.packages || []).map((p) => `  ${p.package} ${p.version} (source: ${p
 Corresponding source and a written offer: share/tailworks/vm/ROOTFS-SOURCE.md.
 `);
   section("4. The microVM guest (share/tailworks/vm)", b.join("\n"));
+}
+
+if (geo) {
+  section(
+    `${geoSection}. IP geolocation data (share/tailworks/geoip)`,
+    `IP geolocation by DB-IP.com (https://db-ip.com).
+
+share/tailworks/geoip/dbip-city-lite.mmdb is ${geo.source}, ${geo.month}
+edition, by DB-IP.com, unmodified (downloaded from ${geo.url};
+SHA-256 ${geo.sha256}). Licensed under the Creative Commons Attribution 4.0
+International License (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+tw-hostd uses it to fill request.cf's geolocation fields (country, city,
+latitude, ...) of public requests.`,
+  );
 }
 
 section("Appendix A. Apache License, Version 2.0 (workerd" + (hasFirecracker ? ", Firecracker" : "") + ")", vendored("workerd/LICENSE"));

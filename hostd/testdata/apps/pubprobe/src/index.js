@@ -15,14 +15,17 @@ let CACHED_ENV = null;
 const SEEN = (req) =>
   Object.fromEntries([...req.headers].filter(([k]) => k.startsWith("x-tw-") || k.startsWith("cf-") || k.startsWith("x-forwarded") || k.startsWith("tailscale-")));
 
-// GEO lists Cloudflare's request.cf geolocation fields. tailworks sets none
-// of them (#302); cfGeo reports any that are present, so the Go test can
-// check they are absent (undefined), not set to "" or 0.
+// GEO lists Cloudflare's request.cf geolocation fields. A tailnet request
+// gets none of them (#302); a public one gets those the host's GeoIP
+// database has for its client (ADR-geoip). cfGeo reports the ones present
+// and geo their values, so the Go test can check the rest are absent
+// (undefined), not set to "" or 0.
 const GEO = ["asn", "asOrganization", "city", "colo", "continent", "country", "isEUCountry", "latitude", "longitude", "metroCode", "postalCode", "region", "regionCode", "timezone"];
 
 function cfGeo(req) {
   const cf = req.cf ?? {};
-  return { cfKeys: Object.keys(cf).sort(), cfGeo: GEO.filter((k) => k in cf) };
+  const present = GEO.filter((k) => k in cf);
+  return { cfKeys: Object.keys(cf).sort(), cfGeo: present, geo: Object.fromEntries(present.map((k) => [k, cf[k]])) };
 }
 
 function who(req) {

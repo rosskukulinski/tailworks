@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -69,6 +70,10 @@ type Options struct {
 	// PublicListen is passed to hostd (ADR-029 public nodes; tests inject a
 	// listener of *ipn.FunnelConn because testcontrol has no certificates).
 	PublicListen func(srv *tsnet.Server) (net.Listener, error)
+
+	// GeoIP is passed to hostd (request.cf geolocation of public requests).
+	GeoIP func(netip.Addr) map[string]any
+
 	// TailnetHTTPSCert is passed to hostd (tailnet.https; testcontrol
 	// issues no real certificates).
 	TailnetHTTPSCert netd.HTTPSCertFunc
@@ -223,6 +228,7 @@ func hostConfig(o Options, dir, wd string, log *slog.Logger, hc *mgmtapi.Client)
 		ContainerInternet: o.ContainerInternet, FenceAfter: o.FenceAfter, WorkerInternet: o.WorkerInternet,
 		InternetFlowRate: o.InternetFlowRate,
 		PublicListen:     o.PublicListen,
+		GeoIP:            o.GeoIP,
 		CronTimeout:      o.CronTimeout, CronClock: o.CronClock,
 		Telemetry: o.Telemetry,
 		R2:        o.R2,

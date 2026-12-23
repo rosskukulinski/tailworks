@@ -146,6 +146,30 @@ func TestThirdPartyNotices(t *testing.T) {
 	os.RemoveAll(filepath.Join(st, "share/tailworks/workerd-cluster"))
 	os.Remove(filepath.Join(st, "bin/workerd-cluster"))
 
+	// The IP geolocation database (ADR-geoip): CC BY 4.0 wants DB-IP
+	// credited, and the generator wants the pin that says what it is.
+	write("share/tailworks/geoip/dbip-city-lite.mmdb", "not a database")
+	if out, err := check(tarball()); err == nil || !strings.Contains(out, "does not credit DB-IP.com") {
+		t.Fatalf("check passed an uncredited geoip database: %v\n%s", err, out)
+	}
+	if out, err := run(); err == nil || !strings.Contains(out, "without its geoip.json") {
+		t.Fatalf("third-party-notices accepted a geoip database without its pin: %v\n%s", err, out)
+	}
+	write("share/tailworks/geoip/geoip.json", `{"source":"DB-IP IP to City Lite","month":"2026-12","url":"https://download.db-ip.com/free/dbip-city-lite-2026-12.mmdb.gz","sha256":"abcd"}`)
+	if out, err := run(); err != nil {
+		t.Fatalf("third-party-notices (geoip): %v\n%s", err, out)
+	}
+	if out, err := check(tarball()); err != nil {
+		t.Fatalf("check-release-notices (geoip): %v\n%s", err, out)
+	}
+	notices, _ = os.ReadFile(filepath.Join(st, "THIRD_PARTY_NOTICES"))
+	for _, want := range []string{"4. IP geolocation data (share/tailworks/geoip)", "IP geolocation by DB-IP.com", "DB-IP IP to City Lite, 2026-12", "https://creativecommons.org/licenses/by/4.0/"} {
+		if !strings.Contains(string(notices), want) {
+			t.Errorf("THIRD_PARTY_NOTICES lacks %q", want)
+		}
+	}
+	os.RemoveAll(filepath.Join(st, "share/tailworks/geoip"))
+
 	// With a microVM guest whose manifest has no package list: the
 	// generator fails (an old guest build can't be released).
 	write("share/tailworks/vm/vmlinux", "kernel")

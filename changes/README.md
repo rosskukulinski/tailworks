@@ -38,6 +38,24 @@ Operator action: what an operator must do when upgrading (omit if nothing).
 paths above, it needs a fragment that names the matching kind, or the check
 fails.
 
+## Highlights (one per release)
+
+`changes/highlights.md` is the hand-written summary at the top of a
+release: 3–6 bullets for someone arriving from a launch post, not the
+operator detail the fragments carry. The maintainer writes it at release
+time; branches don't add it.
+
+```markdown
+- **Short name.** One sentence on what it does for the reader.
+- **Another.** …
+```
+
+It is the section's body only: no front matter and no headings
+(`release-notes.sh` adds `## Highlights` and puts it first, before
+Breaking). Without the file the notes have no Highlights section, so a
+release never waits on it. `--finalize` moves it to
+`changes/released/<tag>/` with the fragments.
+
 ## At release time
 
 `scripts/release-notes.sh <prev-tag> <tag>` prints the assembled notes.

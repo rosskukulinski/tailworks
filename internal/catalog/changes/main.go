@@ -3,7 +3,8 @@
 //
 //	changes validate FILE...                 check every fragment's front matter
 //	changes kinds FILE                       print the fragment's upgrade kinds, one per line
-//	changes notes [-title T] FILE...         print the assembled release notes (markdown)
+//	changes notes [-title T] [-highlights F] FILE...
+//	                                         print the assembled release notes (markdown)
 //	changes changelog                        print CHANGELOG.md, from the embedded release catalog
 //	changes entry -version V -date D -workerd W [-schema S] [-contract a,b] [-protocols JSON] FILE...
 //	                                         print the release catalog entry (JSON)
@@ -68,6 +69,7 @@ func run(args []string) error {
 	case "notes":
 		f := flag.NewFlagSet("notes", flag.ContinueOnError)
 		title := f.String("title", "", "heading")
+		hlFile := f.String("highlights", "", "highlights file (changes/highlights.md), rendered first")
 		if err := f.Parse(rest); err != nil {
 			return err
 		}
@@ -75,7 +77,17 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Print(catalog.Markdown(*title, notes))
+		hl := ""
+		if *hlFile != "" {
+			b, err := os.ReadFile(*hlFile)
+			if err != nil {
+				return err
+			}
+			if hl, err = catalog.ParseHighlights(*hlFile, b); err != nil {
+				return err
+			}
+		}
+		fmt.Print(catalog.MarkdownWithHighlights(*title, hl, notes))
 		return nil
 	case "changelog":
 		fmt.Print(catalog.Changelog(catalog.Embedded()))

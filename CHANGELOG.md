@@ -7,6 +7,124 @@ work and what may break: [docs/RELEASING.md](docs/RELEASING.md#versions).
 What may run together, and how to upgrade:
 [docs/upgrading.md](docs/upgrading.md).
 
+## v0.10.0 (2026-12-23)
+
+workerd 1.20261217.1.
+
+### Breaking
+
+#### headscale-min-0298
+
+On Headscale, tailworks now requires v0.29.8 or later (it required v0.29).
+`tw up --control=headscale` and `tw tenant add --control=headscale` read
+the server's release from `GET /version` and refuse v0.29.7 and earlier
+with `profile_unsupported`, and `tw doctor` fails its `api_key` check on
+them. Mgmt doesn't check the version, so an install that is already
+running keeps running. Those releases drop traffic between Tailscale
+clients of different minor versions (#738), so a client one minor behind
+tailworks' nodes can't reach your workloads. A development build that
+reports no release number is still accepted.
+
+Operator action: on Headscale v0.29.7 or earlier, upgrade Headscale to
+v0.29.8 or later before you next run `tw up` or add a Headscale tenant.
+
+### Security
+
+#### egress-header-cap-1122
+
+The clients that read answers from servers a tenant chooses now cap the
+answer's headers instead of accepting net/http's default of 10 MiB (#1122,
+the same class as #1115). A Worker's `fetch()` (to tailnet peers and the
+internet) reads at most 1 MiB, the same cap as the ingress proxies. Over
+it, the fetch gets `502 dial_failed` and the detail names the cap. Before,
+a server the tenant runs could make every fetch in flight hold about
+10 MiB in the hostd that every tenant on the host shares. Webhook
+delivery, the exit node's DNS-over-HTTPS client and mgmt's calls to hosts
+read at most 64 KiB; over it, the delivery or call fails. workerd's own
+`fetch()` already refuses answer heads of a few hundred KiB, so Workers
+see no change below that. `docs/limits.md` "Requests" and
+`security/LEDGER.md` (`H-egress-answer-header-cap`) have the details.
+
+Operator action: none.
+
+### Upgrade actions
+
+#### headscale-min-0298
+
+On Headscale, tailworks now requires v0.29.8 or later (it required v0.29).
+`tw up --control=headscale` and `tw tenant add --control=headscale` read
+the server's release from `GET /version` and refuse v0.29.7 and earlier
+with `profile_unsupported`, and `tw doctor` fails its `api_key` check on
+them. Mgmt doesn't check the version, so an install that is already
+running keeps running. Those releases drop traffic between Tailscale
+clients of different minor versions (#738), so a client one minor behind
+tailworks' nodes can't reach your workloads. A development build that
+reports no release number is still accepted.
+
+Operator action: on Headscale v0.29.7 or earlier, upgrade Headscale to
+v0.29.8 or later before you next run `tw up` or add a Headscale tenant.
+
+#### headscale-recheck-738
+
+Headscale v0.29.8 fixed the known issue where Tailscale clients of
+different minor versions (for example 1.104 and 1.106) couldn't open
+connections to each other, so a 1.104 client couldn't reach tailworks
+nodes. tailworks is now tested against Headscale v0.29.9, and the
+stock-client gate also runs a client from the previous Tailscale minor.
+
+Operator action: on Headscale, upgrade to v0.29.8 or later (tailworks now
+requires it).
+
+### Features
+
+#### geoip-cf-315
+
+Public (Funnel) requests can now get `request.cf` geolocation, as on
+Cloudflare, from an IP geolocation database the host operator supplies
+(#315): `tw-hostd -geoip-db <file.mmdb>` with DB-IP City Lite (`country`,
+`region`, `city`, `latitude`, `longitude`, …), IPinfo Lite (`country`,
+`continent`, `asn`, `asOrganization`) or MaxMind GeoLite2-City. It is
+off by default, and tailworks ships no database; credit the vendor where
+you show the data (docs/public-ingress.md#geolocation-for-public-requests).
+The lookup runs on the host. Tailnet requests never get geo fields, and
+`colo` is never set, so ported code can feature-detect them (#302,
+docs/wrangler.md#requestcf).
+
+#### install-skill-1128
+
+Install by asking your coding agent: paste
+`Read https://github.com/rosskukulinski/tailworks/releases/latest/download/INSTALL-SKILL.md and install tailworks on this machine.`
+into Claude Code, Codex or another agent. The new `tw-install` skill, attached to every release as `INSTALL-SKILL.md`,
+checks the platform, installs with npm or the signature-checked `get.sh`, runs `tw doctor` and a `tw dev --once`
+smoke test, offers `tw agent setup`, and hands `tw up` to you: the agent never sees the OAuth client secret.
+`tw agent setup` installs it like the other skills, and `tw agent show tw-install` prints it for re-checks and
+upgrades. The core `tw` skill now lets an agent install tailworks when the user asked for it, through this skill only.
+
+### Fixes
+
+#### headscale-recheck-738
+
+Headscale v0.29.8 fixed the known issue where Tailscale clients of
+different minor versions (for example 1.104 and 1.106) couldn't open
+connections to each other, so a 1.104 client couldn't reach tailworks
+nodes. tailworks is now tested against Headscale v0.29.9, and the
+stock-client gate also runs a client from the previous Tailscale minor.
+
+Operator action: on Headscale, upgrade to v0.29.8 or later (tailworks now
+requires it).
+
+#### kill-push-timeout-1067
+
+A kill on a loaded host is no longer reported as not pushed when it did
+land (#1067). hostd answers mgmt's kill push only after workerd confirms
+the in-process kill, which can take several seconds on a busy host, but
+mgmt gave up on every push after 2 s. The kill push now has its own
+timeout, 5 s by default, and other pushes keep 2 s. mgmt also logs a
+`kill spans` line for each kill (load, store, push and post-push times),
+like `mint spans`, so a slow kill shows where the time went.
+
+Operator action: none.
+
 ## v0.9.0 (2026-12-22)
 
 workerd 1.20261217.1.

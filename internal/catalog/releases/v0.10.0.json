@@ -1,0 +1,46 @@
+{
+  "version": "0.10.0",
+  "date": "2026-12-23",
+  "workerd": "1.20261217.1",
+  "schema": "202612132100_audit_ingest",
+  "protocols": {
+    "cliJSON": 1,
+    "guest": 1,
+    "helper": 2,
+    "push": 1,
+    "rest": 1,
+    "vz": 1
+  },
+  "notes": [
+    {
+      "kind": "security",
+      "source": "egress-header-cap-1122.md",
+      "text": "The clients that read answers from servers a tenant chooses now cap the\nanswer's headers instead of accepting net/http's default of 10 MiB (#1122,\nthe same class as #1115). A Worker's `fetch()` (to tailnet peers and the\ninternet) reads at most 1 MiB, the same cap as the ingress proxies. Over\nit, the fetch gets `502 dial_failed` and the detail names the cap. Before,\na server the tenant runs could make every fetch in flight hold about\n10 MiB in the hostd that every tenant on the host shares. Webhook\ndelivery, the exit node's DNS-over-HTTPS client and mgmt's calls to hosts\nread at most 64 KiB; over it, the delivery or call fails. workerd's own\n`fetch()` already refuses answer heads of a few hundred KiB, so Workers\nsee no change below that. `docs/limits.md` \"Requests\" and\n`security/LEDGER.md` (`H-egress-answer-header-cap`) have the details.\n\nOperator action: none."
+    },
+    {
+      "kind": "feature",
+      "source": "geoip-cf-315.md",
+      "text": "Public (Funnel) requests can now get `request.cf` geolocation, as on\nCloudflare, from an IP geolocation database the host operator supplies\n(#315): `tw-hostd -geoip-db \u003cfile.mmdb\u003e` with DB-IP City Lite (`country`,\n`region`, `city`, `latitude`, `longitude`, …), IPinfo Lite (`country`,\n`continent`, `asn`, `asOrganization`) or MaxMind GeoLite2-City. It is\noff by default, and tailworks ships no database; credit the vendor where\nyou show the data (docs/public-ingress.md#geolocation-for-public-requests).\nThe lookup runs on the host. Tailnet requests never get geo fields, and\n`colo` is never set, so ported code can feature-detect them (#302,\ndocs/wrangler.md#requestcf)."
+    },
+    {
+      "kind": "breaking",
+      "source": "headscale-min-0298.md",
+      "text": "On Headscale, tailworks now requires v0.29.8 or later (it required v0.29).\n`tw up --control=headscale` and `tw tenant add --control=headscale` read\nthe server's release from `GET /version` and refuse v0.29.7 and earlier\nwith `profile_unsupported`, and `tw doctor` fails its `api_key` check on\nthem. Mgmt doesn't check the version, so an install that is already\nrunning keeps running. Those releases drop traffic between Tailscale\nclients of different minor versions (#738), so a client one minor behind\ntailworks' nodes can't reach your workloads. A development build that\nreports no release number is still accepted.\n\nOperator action: on Headscale v0.29.7 or earlier, upgrade Headscale to\nv0.29.8 or later before you next run `tw up` or add a Headscale tenant."
+    },
+    {
+      "kind": "fix",
+      "source": "headscale-recheck-738.md",
+      "text": "Headscale v0.29.8 fixed the known issue where Tailscale clients of\ndifferent minor versions (for example 1.104 and 1.106) couldn't open\nconnections to each other, so a 1.104 client couldn't reach tailworks\nnodes. tailworks is now tested against Headscale v0.29.9, and the\nstock-client gate also runs a client from the previous Tailscale minor.\n\nOperator action: on Headscale, upgrade to v0.29.8 or later (tailworks now\nrequires it)."
+    },
+    {
+      "kind": "feature",
+      "source": "install-skill-1128.md",
+      "text": "Install by asking your coding agent: paste\n`Read https://github.com/rosskukulinski/tailworks/releases/latest/download/INSTALL-SKILL.md and install tailworks on this machine.`\ninto Claude Code, Codex or another agent. The new `tw-install` skill, attached to every release as `INSTALL-SKILL.md`,\nchecks the platform, installs with npm or the signature-checked `get.sh`, runs `tw doctor` and a `tw dev --once`\nsmoke test, offers `tw agent setup`, and hands `tw up` to you: the agent never sees the OAuth client secret.\n`tw agent setup` installs it like the other skills, and `tw agent show tw-install` prints it for re-checks and\nupgrades. The core `tw` skill now lets an agent install tailworks when the user asked for it, through this skill only."
+    },
+    {
+      "kind": "fix",
+      "source": "kill-push-timeout-1067.md",
+      "text": "A kill on a loaded host is no longer reported as not pushed when it did\nland (#1067). hostd answers mgmt's kill push only after workerd confirms\nthe in-process kill, which can take several seconds on a busy host, but\nmgmt gave up on every push after 2 s. The kill push now has its own\ntimeout, 5 s by default, and other pushes keep 2 s. mgmt also logs a\n`kill spans` line for each kill (load, store, push and post-push times),\nlike `mint spans`, so a slow kill shows where the time went.\n\nOperator action: none."
+    }
+  ]
+}

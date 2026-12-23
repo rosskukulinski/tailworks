@@ -11,7 +11,7 @@
     "@ai-sdk/openai-compatible": "3.0.109",
     "@ai-sdk/provider": "4.0.43",
     "@cloudflare/ai-chat": "0.13.0",
-    "@tailworks/tailnet": "^0.9.0",
+    "@tailworks/tailnet": "^0.10.0",
     "agents": "0.37.1",
     "ai": "7.1.15",
     "zod": "4.6.7"

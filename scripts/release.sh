@@ -31,11 +31,6 @@
 # scripts/workerd-patched.sh. A release without it fails, unless
 # TW_RELEASE_WORKERD_CLUSTER=0 (for a local tarball; hostd then runs
 # replicated workloads on bin/workerd, with the stock limits).
-# Each tarball also holds share/tailworks/geoip/dbip-city-lite.mmdb (+ its
-# pin, geoip.json): DB-IP's IP to City Lite (CC BY 4.0), which tw-hostd uses
-# for public requests' request.cf geolocation (ADR-geoip), fetched and
-# checked by scripts/geoip-db.sh. TW_RELEASE_GEOIP=0 leaves it out (a local
-# tarball; public requests then get no geo fields).
 set -eu
 VERSION=$1
 shift
@@ -97,16 +92,6 @@ echo "release: vendored node_modules $(cat "$CACHE/vendor.json")"
 # per target instead of shipping another platform's binary.
 native=$(node scripts/check-pure-js.mjs "$VNM/node_modules") || { echo "release: vendored node_modules are not pure JS:"; echo "$native"; exit 1; }
 echo "release: vendored node_modules are pure JS ($native)"
-
-# The IP geolocation database (ADR-geoip): one file for every target.
-GEOIP=false
-if [ "${TW_RELEASE_GEOIP:-1}" != 0 ]; then
-	GEODB=$(sh scripts/geoip-db.sh)
-	GEOIP="\"dbip-city-lite-$(node -p 'require("./scripts/geoip-db.json").month')\""
-	echo "release: IP geolocation (share/tailworks/geoip): $GEOIP"
-else
-	echo "release: IP geolocation (share/tailworks/geoip): NOT included (TW_RELEASE_GEOIP=0); public requests get no request.cf geo fields"
-fi
 
 for t in $TARGETS; do
 	os=${t%-*}
@@ -175,11 +160,6 @@ for t in $TARGETS; do
 	find "$st/share/tailworks/create-tailworks/templates" -name node_modules -prune -exec rm -rf {} + 2>/dev/null || true
 	find "$st/share/tailworks/create-tailworks/templates" -name dist -type d -prune -exec rm -rf {} + 2>/dev/null || true
 	cp -R "$VNM/node_modules" "$st/share/tailworks/node_modules"
-	if [ "$GEOIP" != false ]; then
-		mkdir -p "$st/share/tailworks/geoip"
-		cp "$GEODB" "$(dirname "$GEODB")/geoip.json" "$st/share/tailworks/geoip/"
-		chmod 644 "$st/share/tailworks/geoip/"*
-	fi
 
 	# microVM guest + Firecracker (linux, when built: make vm-assets)
 	microvm=false
@@ -226,7 +206,7 @@ for t in $TARGETS; do
 	printf '%s\n' "$VERSION" >"$st/VERSION"
 	cp "$CATALOG" "$st/share/tailworks/catalog.json"
 	cat >"$st/share/tailworks/release.json" <<EOF
-{"version":"$VERSION","os":"$os","arch":"$arch","workerd":"$WORKERD_VERSION","esbuild":"built into tw","sandbox":"$( [ "$os" = darwin ] && echo seatbelt || echo landlock )","microvm":$microvm,"workerd_cluster":$wcluster,"geoip":$GEOIP,"commit":"$COMMIT","schema":"$SCHEMA","protocols":$PROTOCOLS,"built":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+{"version":"$VERSION","os":"$os","arch":"$arch","workerd":"$WORKERD_VERSION","esbuild":"built into tw","sandbox":"$( [ "$os" = darwin ] && echo seatbelt || echo landlock )","microvm":$microvm,"workerd_cluster":$wcluster,"commit":"$COMMIT","schema":"$SCHEMA","protocols":$PROTOCOLS,"built":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
 EOF
 	# LICENSE, THIRD_PARTY_NOTICES and the guest's source offers (issue #102).
 	node scripts/third-party-notices.mjs "$st"

@@ -315,12 +315,13 @@ func cloudflareProjects() []*Project {
 				// Cloudflare sends this client its own marker (from
 				// request.cf.latitude/longitude). This client is a tailnet
 				// caller, which has no geolocation (only public requests
-				// get request.cf geo fields, ADR-geoip), so the server
+				// can get request.cf geo fields, from an operator-supplied
+				// database: ADR-geoip), so the server
 				// logs a warning and sends nothing.
 				if msg, err := WSRead(c, 5*time.Second); err == nil {
 					r.Note("first message %q", tail(msg, 200))
 				} else {
-					r.Note("no marker: a tailnet caller's request.cf has no latitude/longitude (public requests get them)")
+					r.Note("no marker: a tailnet caller's request.cf has no latitude/longitude (public requests can, with tw-hostd -geoip-db)")
 				}
 				return nil
 			}

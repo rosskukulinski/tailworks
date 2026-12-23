@@ -127,8 +127,8 @@ type Options struct {
 	// <data-dir>/pyodide).
 	PyodideDir string
 
-	// GeoIPDB is tw-hostd -geoip-db (geoip.go): "" = the release's
-	// database, "off" = none.
+	// GeoIPDB is tw-hostd -geoip-db (geoip.go): an operator-supplied
+	// database; "" or "off" = none.
 	GeoIPDB string
 
 	// TestPublicListenDir (tests, LocalDev only) opens public nodes'

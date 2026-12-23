@@ -236,16 +236,6 @@ fragments. It is optional: without it the notes start at Breaking.
    dependencies on each other and the templates' `^0.2.0` ranges together.
    `make test` (`TestNPMVersions`) fails if any of them differs from
    `VERSION`.
-
-   In the same commit, re-pin the IP geolocation database to the current
-   month (`scripts/geoip-db.json`, ADR-geoip), so the release ships
-   recent data. DB-IP keeps only recent editions, so an old pin also
-   makes `release.sh` fail at `scripts/geoip-db.sh`:
-
-   ```sh
-   sh scripts/geoip-db.sh --pin "$(date -u +%Y-%m)"
-   ```
-
 4. **Check, tag and push.** First check that the latest run of
    `.github/workflows/letsencrypt.yml` on master is green (or start one with
    `gh workflow run letsencrypt.yml` and wait for it). It runs the suites
@@ -597,10 +587,6 @@ runs `scripts/third-party-notices.mjs` on every staged tarball, which writes:
     license file);
   - with a microVM guest, Firecracker + jailer (Apache-2.0, with
     Firecracker's NOTICE), the kernel and the rootfs's Ubuntu packages;
-  - with `share/tailworks/geoip`, DB-IP's IP to City Lite database
-    (CC BY 4.0: "IP geolocation by DB-IP.com", the edition and the
-    licence link; `check-release-notices.sh` fails a tarball without the
-    credit);
   - the Apache-2.0, GPL-2.0 and LGPL-2.1 texts.
 - With a microVM guest, `share/tailworks/vm/KERNEL-SOURCE.md` and
   `ROOTFS-SOURCE.md`: the exact corresponding source (the kernel.org tarball

@@ -167,12 +167,43 @@ export default {
   [#360](https://github.com/rosskukulinski/tailworks/issues/360) a public
   request's `request.url` was `http://` with `X-Forwarded-Proto: https`.
   Tailnet requests keep `http://` unless the app sets
-  [`tailnet.https`](tailworks-jsonc.md#tailnethttps). - **Geolocation:** the host looks the client address up in its GeoIP
-  database (DB-IP City Lite in a release; IP geolocation by
-  [DB-IP.com](https://db-ip.com)) and sets `request.cf.country`, `city`,
-  `region`, `latitude`, `longitude`, `continent` and `isEUCountry`.
-  `colo`, `timezone`, `asn` and the other fields stay absent, as do all of
-  them for tailnet requests ([wrangler.md](wrangler.md#requestcf)).
+  [`tailnet.https`](tailworks-jsonc.md#tailnethttps).
+- **Geolocation:** none by default: `request.cf.country`, `colo`,
+  `latitude` and the other geo fields are absent. With a GeoIP database
+  on the host ([below](#geolocation-for-public-requests)) a public
+  request gets `country`, `city`, `latitude`, … from its client address
+  ([wrangler.md](wrangler.md#requestcf)). Tailnet requests never do.
+
+## Geolocation for public requests
+
+tailworks ships no IP geolocation database. To give public requests
+Cloudflare's `request.cf` geo fields, supply one yourself:
+
+1. Download a MaxMind DB (`.mmdb`) file:
+   - [DB-IP IP to City Lite](https://db-ip.com/db/download/ip-to-city-lite)
+     (CC BY 4.0): country, region, city, latitude and longitude. About
+     60 MB compressed, 125 MB unpacked. Gunzip it.
+   - [IPinfo Lite](https://ipinfo.io/products/free-ip-database)
+     (CC BY-SA 4.0; the download needs a free token): country, continent
+     and the network's AS (`asn`, `asOrganization`). No city.
+   - MaxMind [GeoLite2-City](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data)
+     also works, for your own use under MaxMind's GeoLite EULA, and adds
+     `timezone`, `regionCode`, `postalCode` and `metroCode`.
+2. Start `tw-hostd` with `-geoip-db /path/to/file.mmdb`. At start it logs
+   the file, its database type and build date; a path that is missing or
+   isn't a MaxMind DB stops it from starting. Empty or `off` (the default)
+   means no lookups. `tw up` doesn't load one.
+3. Refresh the file monthly (both free databases are monthly) and restart
+   `tw-hostd`.
+
+The lookup runs on the host; nothing is sent anywhere. Tailnet requests
+are never looked up. **Credit the vendor** wherever the location is shown
+to people, as both free licences require: "IP geolocation by DB-IP.com"
+(with a link to https://db-ip.com) for DB-IP, or "IP address data
+powered by IPinfo" (with a link to https://ipinfo.io) for IPinfo.
+tailworks can't do this for you: only your app knows where it shows the
+data. [wrangler.md](wrangler.md#requestcf) lists which fields each
+database fills.
 
 ## Objects and spawn amplification
 
@@ -337,6 +368,7 @@ hosts and mgmt, and changes the route list under load:
   assistant's MCP connector) works today:
   [mcp-public.md](mcp-public.md).
 - **Others:** custom domains (Funnel serves `*.ts.net` only), a
-  bring-your-own front door (Caddy, Cloudflare Tunnel), GeoIP, the Node
+  bring-your-own front door (Caddy, Cloudflare Tunnel), a bundled GeoIP
+  database, the Node
   process tier (`"runtime": "node"`), and inbound email or cron triggers.
   For email, use a provider's inbound webhook pointed at a public route.

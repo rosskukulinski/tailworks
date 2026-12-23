@@ -1,11 +1,35 @@
-Last update: 2026-12-22 19:10 PT. #315 / #302: public requests get request.cf geolocation from DB-IP City Lite, shipped in releases (ADR-geoip draft).
+Last update: 2026-12-23 PT. Reworked per the maintainer: operator-supplied GeoIP database (#315 option 1); tailworks ships none.
 
 # request.cf geolocation for public requests (geoip-cf-315)
 
-Issues [#315](https://github.com/rosskukulinski/tailworks/issues/315)
-(option 2: ship DB-IP IP to City Lite) and
+Issues [#315](https://github.com/rosskukulinski/tailworks/issues/315) and
 [#302](https://github.com/rosskukulinski/tailworks/issues/302) (tailnet
 callers: leave unset and document it). Design: `docs/design/adr/geoip.md`.
+
+## 2026-12-23: rework to an operator-supplied file
+
+The maintainer chose option 1 after the measurements below. Removed:
+`scripts/geoip-db.sh`/`.json`, the release.sh / release.json `geoip`
+additions, `TW_RELEASE_GEOIP`, the DB-IP section and its check in
+THIRD_PARTY_NOTICES / check-release-notices.sh, the RELEASING.md re-pin
+step, the console footer credit. Kept: `internal/geoip`, `hostd/cfgeo.go`,
+the tests and fixtures.
+
+- `tw-hostd -geoip-db <path>`: default empty = no lookups (as before);
+  `off` too. A missing or non-MaxMind file fails start-up. One log line at
+  start: path, database type, build date. `tw up` passes none (no general
+  hostd-option passthrough; not worth a dedicated flag).
+- `internal/geoip` also reads IPinfo Lite's flat layout (`country_code`,
+  `continent_code`, `asn` "AS123", `as_name`) → `country`, `continent`,
+  `asn` (number), `asOrganization`. `TestCFIPinfo`.
+- Docs: `docs/public-ingress.md#geolocation-for-public-requests` (download
+  DB-IP City Lite / IPinfo Lite / GeoLite2-City for own use, set
+  `-geoip-db`, refresh monthly, credit the vendor); field table per
+  database in `docs/wrangler.md#requestcf`; COMPAT.md, faq, alternatives.
+
+Tests after the rework (origin/master merged): see the PR body.
+
+## Earlier (bundled database, superseded)
 
 ## Built
 

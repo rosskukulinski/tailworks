@@ -32,12 +32,11 @@ commands that call Cloudflare's API. See [below](#wrangler-commands-that-call-cl
   `tailnet.egress.internet: false` in tailworks.jsonc turns internet
   egress off, and a list limits it
   ([recipes.md](recipes.md#call-an-internet-api)).
-- **`request.cf` geolocation for public requests only.** A
-  [public](public-ingress.md) request gets `country`, `city`, `region`,
-  `latitude`, `longitude`, `continent` and `isEUCountry` from the host's
-  GeoIP database. A tailnet request gets none, and `colo`, `timezone`,
-  `asn` and the rest are never set; feature-detect them
-  ([below](#requestcf)).
+- **No geolocation in `request.cf` by default.** `country`, `colo`,
+  `latitude` and the other geo fields are `undefined`; feature-detect
+  them. A host operator can supply a GeoIP database so that
+  [public](public-ingress.md) requests get them
+  ([below](#requestcf)); tailnet requests never do.
 - **Each Durable Object is a tailnet node** with its own name, tags and
   grants. Its storage lives on one host's disk, with no replication.
 - **Same CLI shapes, different binary.** `tw dev`, `tw deploy`,
@@ -394,42 +393,31 @@ Differences from Cloudflare:
 
 On Cloudflare, `request.cf` carries the client's location and the edge
 that served it. tailworks has no edge, and it can locate only a
-[public](public-ingress.md) (Funnel) request's client:
+[public](public-ingress.md) (Funnel) request's client, and only when the
+host's operator has supplied a GeoIP database
+([Geolocation for public requests](public-ingress.md#geolocation-for-public-requests)).
+tailworks ships none, so by default **no geolocation field is set**.
 
-| Field | Public request | Tailnet request |
+| Field | Public request, with `-geoip-db` set to… | Tailnet request, or no database |
 |---|---|---|
-| `country` (ISO 3166-1 alpha-2, e.g. `"DE"`) | ✅ | absent |
-| `continent` (e.g. `"EU"`) | ✅ | absent |
-| `isEUCountry` (`"1"`, or absent outside the EU) | ✅ | absent |
-| `region` (e.g. `"Hesse"`) | ✅ | absent |
-| `city` | ✅ | absent |
-| `latitude`, `longitude` (strings, e.g. `"50.11090"`) | ✅ | absent |
-| `timezone`, `regionCode`, `postalCode`, `metroCode` | absent (only with a [`-geoip-db`](#geoip-database) that has them) | absent |
-| `colo`, `asn`, `asOrganization`, `clientTcpRtt`, `tlsVersion`, … | absent | absent |
+| `country` (ISO 3166-1 alpha-2, e.g. `"DE"`), `continent` (e.g. `"EU"`) | DB-IP City Lite, IPinfo Lite, GeoLite2-City | absent |
+| `isEUCountry` (`"1"`, or absent outside the EU), `region` (e.g. `"Hesse"`), `city`, `latitude`, `longitude` (strings, e.g. `"50.11090"`) | DB-IP City Lite, GeoLite2-City | absent |
+| `timezone`, `regionCode`, `postalCode`, `metroCode` | GeoLite2-City | absent |
+| `asn` (a number), `asOrganization` | IPinfo Lite | absent |
+| `colo`, `clientTcpRtt`, `tlsVersion`, … | never | absent |
 
-The types follow Cloudflare's: every geo field is a string. A field
-tailworks can't fill is absent, not set to `""` or `0`, so a check like
-`cf?.latitude !== undefined` tells you whether you have a location. A
-field can also be absent for one client when the database doesn't know
-it (a country but no city, say).
+The types follow Cloudflare's: every geo field is a string except `asn`.
+A field tailworks can't fill is absent, not set to `""` or `0`, so a check
+like `cf?.latitude !== undefined` tells you whether you have a location. A
+field can also be absent for one client when the database doesn't know it
+(a country but no city, say).
 
 - A tailnet caller connects from a `100.x` address, which has no IP
   geolocation, so its request has no geo fields at all.
 - A public request is looked up by its client IP (`getRequester(req).ip`,
-  `CF-Connecting-IP`) in the GeoIP database on the host. The lookup is
-  local: no request leaves the host. The location is city-level and as
-  good as the database, which is as old as the tailworks release.
-
-<a id="geoip-database"></a>
-**The GeoIP database.** Releases ship DB-IP's
-[IP to City Lite](https://db-ip.com/db/download/ip-to-city-lite) database
-(CC BY 4.0; IP geolocation by [DB-IP.com](https://db-ip.com)) in
-`share/tailworks/geoip/`, and `tw-hostd` uses it by default. To use a
-different or newer file, pass `tw-hostd -geoip-db <path>`: any MaxMind DB
-file with the GeoIP2-City layout works (a newer DB-IP month, MaxMind
-GeoLite2-City, which also has `timezone`, `regionCode`, `postalCode` and
-`metroCode`). `-geoip-db off` turns lookups off. A build from source has
-no database, so its public requests get no geo fields either.
+  `CF-Connecting-IP`) in the database on the host. The lookup is local: no
+  request leaves the host. The location is as good, and as fresh, as the
+  file the operator supplied.
 
 What tailworks does put in `request.cf`:
 
@@ -443,12 +431,10 @@ What tailworks does put in `request.cf`:
 `request.cf` survives a service binding and a Durable Object stub's
 `fetch()`, so an object sees the same keys as the Worker.
 
-Ported code that reads a location has to feature-detect it and fall back
-for tailnet callers: ask the client (the browser's Geolocation API, a form
-field). For example, a Durable Object's `onConnect` that needs a position
-gets one for a public client, and should handle
-`ctx.request.cf?.latitude === undefined` for a tailnet one rather than
-drop the connection.
+Ported code that reads a location has to feature-detect it and fall back:
+ask the client (the browser's Geolocation API, a form field). For example,
+a Durable Object's `onConnect` that needs a position should handle
+`ctx.request.cf?.latitude === undefined` rather than drop the connection.
 
 <a id="pages"></a>
 ## Cloudflare Pages projects (`functions/`, `_worker.js`)

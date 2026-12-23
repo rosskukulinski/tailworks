@@ -2,13 +2,11 @@
 // (Funnel) requests from an IP geolocation database in MaxMind DB format
 // (ADR-geoip, issues #302 and #315).
 //
-// Releases ship DB-IP's IP to City Lite database (CC BY 4.0, "IP
-// geolocation by DB-IP.com") as share/tailworks/geoip/dbip-city-lite.mmdb,
-// fetched and checked at release time by scripts/geoip-db.sh. tw-hostd
-// opens it read-only (memory-mapped, so it costs page cache rather than
-// heap) and hostd looks up requester.ip of each public request. An
-// operator can point tw-hostd -geoip-db at any other GeoIP2-City-shaped
-// file (a newer DB-IP month, MaxMind GeoLite2-City), or turn it off.
+// tailworks ships no database: the operator downloads one (DB-IP City
+// Lite, IPinfo Lite, MaxMind GeoLite2-City) and points tw-hostd -geoip-db
+// at it. tw-hostd opens it read-only (memory-mapped, so it costs page
+// cache rather than heap) and hostd looks up requester.ip of each public
+// request. Crediting the database's vendor is the operator's job.
 //
 // Tailnet callers are never looked up: a 100.x address has no location.
 package geoip
@@ -17,24 +15,21 @@ import (
 	"fmt"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/oschwald/maxminddb-golang/v2"
 )
 
-// Attribution is the credit DB-IP's licence (CC BY 4.0) asks for wherever
-// its data is used.
-const Attribution = "IP geolocation by DB-IP.com"
-
-// FileName is the database's name in a release, under share/tailworks/geoip.
-const FileName = "dbip-city-lite.mmdb"
-
 // Keys are the request.cf fields a lookup can set, in Cloudflare's names.
-// Which ones appear depends on the database: DB-IP City Lite has country,
-// continent, isEUCountry, region, city, latitude and longitude; timezone,
-// regionCode, postalCode and metroCode come only from a database that has
-// them (e.g. GeoLite2-City). colo, asn and asOrganization are never set.
+// Which ones appear depends on the database (docs/wrangler.md#requestcf has
+// the table): DB-IP City Lite has country, continent, isEUCountry, region,
+// city, latitude and longitude; GeoLite2-City also timezone, regionCode,
+// postalCode and metroCode; IPinfo Lite (flat keys) country, continent,
+// asn and asOrganization. colo is never set.
 var Keys = []string{
+	"asOrganization",
+	"asn",
 	"city",
 	"continent",
 	"country",
@@ -104,8 +99,17 @@ type record struct {
 	} `maxminddb:"subdivisions"`
 }
 
+// ipinfoRecord is IPinfo Lite's flat record.
+type ipinfoRecord struct {
+	CountryCode   string `maxminddb:"country_code"`
+	ContinentCode string `maxminddb:"continent_code"`
+	ASN           string `maxminddb:"asn"` // "AS15169"
+	ASName        string `maxminddb:"as_name"`
+}
+
 // CF returns the request.cf geolocation fields for ip, with Cloudflare's
-// names and types (all strings; isEUCountry is "1" or absent), or nil when
+// names and types (strings, except asn, a number; isEUCountry is "1" or
+// absent), or nil when
 // ip is not a public address or the database has nothing for it. A field
 // the database lacks is left out, never set to "" or 0, so code can
 // feature-detect it.
@@ -122,14 +126,28 @@ func (d *DB) CF(ip netip.Addr) map[string]any {
 	if !res.Found() {
 		return nil
 	}
-	if err := res.Decode(&rec); err != nil {
-		return nil
-	}
 	out := map[string]any{}
 	set := func(k, v string) {
 		if v != "" {
 			out[k] = v
 		}
+	}
+	if err := res.Decode(&rec); err != nil {
+		// Not GeoIP2-shaped ("country" is a string): IPinfo Lite.
+		var f ipinfoRecord
+		if res.Decode(&f) != nil {
+			return nil
+		}
+		set("country", f.CountryCode)
+		set("continent", f.ContinentCode)
+		if n, err := strconv.ParseUint(strings.TrimPrefix(f.ASN, "AS"), 10, 32); err == nil && n != 0 {
+			out["asn"] = n
+		}
+		set("asOrganization", f.ASName)
+		if len(out) == 0 {
+			return nil
+		}
+		return out
 	}
 	set("country", rec.Country.ISOCode)
 	if rec.Country.InEU {

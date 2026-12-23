@@ -50,7 +50,7 @@ warnings, workarounds). The run's log ends with the matrix as a table.
 | `openauth` | templates `openauth-template` | OpenAuth issuer: register → code in logs → auth code | kv, d1, d1-migrations, nodejs-compat, logs | pass |
 | `r2-explorer` | templates `r2-explorer-template` | R2 Explorer: basic auth from a secret, bucket API, SPA | r2, assets, secrets | pass |
 | `durable-chat` | templates `durable-chat-template` | PartyServer chat: WebSocket broadcast, SQLite history | websockets, hibernation, do-storage, assets, wrangler-bundling | pass |
-| `multiplayer-globe` | templates `multiplayer-globe-template` | PartyServer WebSockets, `request.cf` geo (public requests only, so no marker here: the suite connects over the tailnet) | websockets, assets, wrangler-bundling | pass |
+| `multiplayer-globe` | templates `multiplayer-globe-template` | PartyServer WebSockets, `request.cf` geo (public requests only, with an operator-supplied GeoIP database; the suite connects over the tailnet, so no marker) | websockets, assets, wrangler-bundling | pass |
 | `workflows-starter` | templates `workflows-starter-template` | Workflow start → waiting → event → complete, Vite SPA | workflows, do-storage, websockets, assets | pass |
 | `to-do-list-kv` | templates `to-do-list-kv-template` | Remix on KV: form post, list | kv, assets, nodejs-compat | pass |
 | `vite-react` | templates `vite-react-template` | React SPA + Hono API (Vite plugin) | assets, fetch | pass |

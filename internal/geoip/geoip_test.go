@@ -64,6 +64,36 @@ func TestCF(t *testing.T) {
 	}
 }
 
+// IPinfo Lite's flat layout: country, continent and the AS, no location.
+func TestCFIPinfo(t *testing.T) {
+	db, err := geoip.Open(geoiptest.WriteIPinfo(t, map[string]geoiptest.IPinfo{
+		"203.0.113.0/24":  {Country: "Germany", CountryCode: "DE", Continent: "Europe", ContinentCode: "EU", ASN: "AS64496", ASName: "Example GmbH", ASDomain: "example.de"},
+		"198.51.100.0/24": {Country: "France", CountryCode: "FR", Continent: "Europe", ContinentCode: "EU"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, c := range []struct {
+		ip   string
+		want map[string]any
+	}{
+		{"203.0.113.7", map[string]any{"country": "DE", "continent": "EU", "asn": uint64(64496), "asOrganization": "Example GmbH"}},
+		{"198.51.100.1", map[string]any{"country": "FR", "continent": "EU"}},
+		{"100.101.102.103", nil},
+	} {
+		got := db.CF(netip.MustParseAddr(c.ip))
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %#v, want %#v", c.ip, got, c.want)
+		}
+		for k := range got {
+			if !slices.Contains(geoip.Keys, k) {
+				t.Errorf("%s: key %q is not in geoip.Keys", c.ip, k)
+			}
+		}
+	}
+}
+
 func TestOpenRefuses(t *testing.T) {
 	bad := filepath.Join(t.TempDir(), "bad.mmdb")
 	if err := os.WriteFile(bad, []byte("not a database"), 0o600); err != nil {

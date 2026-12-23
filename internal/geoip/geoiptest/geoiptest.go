@@ -33,6 +33,35 @@ type Place struct {
 // (e.g. "DBIP-City-Lite").
 func Write(t testing.TB, dbType string, nets map[string]Place) string {
 	t.Helper()
+	recs := map[string]mmdbtype.Map{}
+	for cidr, p := range nets {
+		recs[cidr] = record(p)
+	}
+	return write(t, dbType, recs)
+}
+
+// IPinfo is one network's record in IPinfo Lite's flat layout.
+type IPinfo struct {
+	Country, CountryCode, Continent, ContinentCode, ASN, ASName, ASDomain string
+}
+
+// WriteIPinfo writes an IPinfo Lite-shaped database (flat keys) and
+// returns its path.
+func WriteIPinfo(t testing.TB, nets map[string]IPinfo) string {
+	t.Helper()
+	recs := map[string]mmdbtype.Map{}
+	for cidr, p := range nets {
+		recs[cidr] = mmdbtype.Map{
+			"country": mmdbtype.String(p.Country), "country_code": mmdbtype.String(p.CountryCode),
+			"continent": mmdbtype.String(p.Continent), "continent_code": mmdbtype.String(p.ContinentCode),
+			"asn": mmdbtype.String(p.ASN), "as_name": mmdbtype.String(p.ASName), "as_domain": mmdbtype.String(p.ASDomain),
+		}
+	}
+	return write(t, "ipinfo lite.mmdb", recs)
+}
+
+func write(t testing.TB, dbType string, nets map[string]mmdbtype.Map) string {
+	t.Helper()
 	tree, err := mmdbwriter.New(mmdbwriter.Options{
 		DatabaseType:            dbType,
 		RecordSize:              28,
@@ -46,7 +75,7 @@ func Write(t testing.TB, dbType string, nets map[string]Place) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := tree.Insert(n, record(p)); err != nil {
+		if err := tree.Insert(n, p); err != nil {
 			t.Fatalf("insert %s: %v", cidr, err)
 		}
 	}

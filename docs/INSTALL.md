@@ -473,7 +473,7 @@ to size them: [hosts.md](hosts.md).
 ### Self-hosted control: Headscale
 
 tailworks also runs on a [Headscale](https://github.com/juanfont/headscale)
-server (v0.29 or later) instead of Tailscale: `tw up --control-url
+server (v0.29.8 or later) instead of Tailscale: `tw up --control-url
 <server_url> --tailnet <base_domain>`, with `HEADSCALE_API_KEY=…` in
 `~/.config/tailworks/headscale.env` (or `--api-key-file <file>`; it asks
 before writing the policy). The profile has no Tailscale Services,

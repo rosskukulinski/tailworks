@@ -34,7 +34,8 @@ var stockClientPin string
 // WireGuard handshake (two stock clients, 1.104.7 and 1.106.4, with no
 // tailworks involved, get 100% loss; #738, #746). v0.29.8 fixed it
 // (juanfont/headscale#3724), and the N-1 client keeps that covered: on
-// v0.29.7 it fails here. TW_HS_CLIENT_IMAGES (space separated) overrides
+// v0.29.7 it fails here (this test runs no tw, so tailworks' refusal of
+// v0.29.7 doesn't stop it). TW_HS_CLIENT_IMAGES (space separated) overrides
 // the list.
 func StockClientImages(t *testing.T) []string {
 	t.Helper()

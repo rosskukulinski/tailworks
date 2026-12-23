@@ -49,9 +49,13 @@ func startServer(t *testing.T) *server {
 	return startServerImage(t, image)
 }
 
-// OldImage is the newest Headscale release the profile does NOT support
-// (no grants): tailworks must refuse it up front.
+// OldImage is the newest Headscale release without grants, which the
+// profile can't run on: tailworks must refuse it up front.
 const OldImage = "headscale/headscale:v0.28.0"
+
+// MixedMinorImage is the newest Headscale release with the mixed-minor
+// client bug (#738): it has grants, and tailworks refuses it by version.
+const MixedMinorImage = "headscale/headscale:v0.29.7"
 
 func startServerImage(t *testing.T, image string) *server {
 	t.Helper()

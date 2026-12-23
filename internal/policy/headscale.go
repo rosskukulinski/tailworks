@@ -17,7 +17,7 @@ import (
 //     support, and Headscale's nodeAttrs take no app caps;
 //   - no autogroup:admin, as an owner ("invalid owner format") or a source:
 //     tagOwners are users, groups or tags. autogroup:member is a valid
-//     grant source (Headscale >= 0.27; tailworks requires 0.29), so the
+//     grant source (Headscale >= 0.27; tailworks requires 0.29.8), so the
 //     caller grant (mgmt's CallerSrc) is kept; other autogroups are not.
 //
 // Caps travel in grants' app field, which Headscale accepts.

@@ -17,6 +17,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
 	github.com/tailscale/peercred v0.0.0-20250107143737-35a0c7bd7edc
+	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
@@ -33,7 +34,8 @@ require (
 	// `make e2e-headscale`, `make e2e-placement` and `make e2e-real` pass.
 	// The stock Tailscale clients in e2e/headscale/stock-client.txt are on
 	// this tag's minor and the one before it (Headscale v0.29.7 and earlier
-	// can't connect clients of different minors, #738), so a bump that
+	// can't connect clients of different minors, #738; tailworks requires
+	// v0.29.8), so a bump that
 	// crosses a minor moves them in the same PR. The
 	// policy, its gates and the 2026-12-10 misdiagnosis it comes from are in
 	// docs/RELEASING.md, "The tailscale.com dependency". hujson, peercred
@@ -93,7 +95,6 @@ require (
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
-	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect

@@ -208,22 +208,33 @@ func testTwUp(t *testing.T, extra []string) {
 	e.MustJSON(nil, "down", "--purge")
 }
 
-// TestRefusesOldHeadscale: a release without grants (< v0.29) is refused
-// before anything is minted, naming the minimum version.
+// TestRefusesOldHeadscale: a release without grants (< v0.29), and one
+// with the mixed-minor client bug (v0.29.7, #738), are refused before
+// anything is minted, naming the minimum version.
 func TestRefusesOldHeadscale(t *testing.T) {
 	if os.Getenv("TW_HEADSCALE_URL") != "" {
 		t.Skip("external server")
 	}
-	hs := startServerImage(t, OldImage)
-	e := &cliflow.Env{T: t, BinDir: cliflow.BuildBinaries(t), StateDir: shortDir(t, "tw-hs-state-"), WorkDir: t.TempDir()}
-	_, se, _, err := e.Tw("up", "--yes", "--json", "--control=headscale", "--control-url", hs.URL, "--tailnet", hs.Domain, "--api-key-file", hs.KeyFile, "--apply-policy")
-	if err == nil || !strings.Contains(se, "profile_unsupported") || !strings.Contains(se, "v0.29") {
-		t.Fatalf("tw up on %s: %v\n%s", OldImage, err, se)
+	bin := cliflow.BuildBinaries(t)
+	for _, tc := range []struct {
+		image, why string
+	}{
+		{image: OldImage, why: "no grants"},
+		{image: MixedMinorImage, why: "different minor versions"},
+	} {
+		t.Run(tc.image, func(t *testing.T) {
+			hs := startServerImage(t, tc.image)
+			e := &cliflow.Env{T: t, BinDir: bin, StateDir: shortDir(t, "tw-hs-state-"), WorkDir: t.TempDir()}
+			_, se, _, err := e.Tw("up", "--yes", "--json", "--control=headscale", "--control-url", hs.URL, "--tailnet", hs.Domain, "--api-key-file", hs.KeyFile, "--apply-policy")
+			if err == nil || !strings.Contains(se, "profile_unsupported") || !strings.Contains(se, "v0.29.8") || !strings.Contains(se, tc.why) {
+				t.Fatalf("tw up on %s: %v\n%s", tc.image, err, se)
+			}
+			if devs, _ := hs.Client.ListDevices(ctxT(t, time.Minute)); len(devs) != 0 {
+				t.Fatalf("nodes joined: %+v", devs)
+			}
+			t.Logf("PASS %s refused: profile_unsupported (needs v0.29.8+)", tc.image)
+		})
 	}
-	if devs, _ := hs.Client.ListDevices(ctxT(t, time.Minute)); len(devs) != 0 {
-		t.Fatalf("nodes joined: %+v", devs)
-	}
-	t.Logf("PASS %s refused: profile_unsupported (needs v0.29+)", OldImage)
 }
 
 func editFile(t *testing.T, path string, edit func(string) string) {

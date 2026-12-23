@@ -533,7 +533,7 @@ Not built:
 
 - **Half of the Headscale gate (§9, gate 6).** The Headscale profile (ADR-015,
   #39) merged. `release.yml` now runs `make e2e-headscale` for each supported
-  Headscale minor (a matrix). Only v0.29 is supported until v0.30
+  Headscale minor (a matrix). Only v0.29 (v0.29.8 or later) is supported until v0.30
   (docs/headscale.md), so the matrix has one entry for now. Running
   `e2e-upgrade` itself against Headscale is not built.
 - **The opt-in root vmhelper updater** (open question 1). A run's plan warns

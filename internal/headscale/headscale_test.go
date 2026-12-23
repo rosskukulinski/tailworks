@@ -19,7 +19,11 @@ import (
 // a real server: camelCase fields, uint64 IDs as strings, gRPC errors as
 // {"code","message","details"}).
 type fake struct {
-	mu      sync.Mutex
+	mu sync.Mutex
+	// version is what GET /version reports ("" = v0.29.9; "404" = no
+	// such route).
+	version string
+
 	policy  string
 	expired []string
 	deleted []string
@@ -29,6 +33,18 @@ type fake struct {
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if r.Method == "GET" && r.URL.Path == "/version" { // no API key needed
+		switch f.version {
+		case "":
+			io.WriteString(w, `{"version":"v0.29.9","commit":"22e4ee9a","dirty":false}`)
+		case "404":
+			w.WriteHeader(404)
+			io.WriteString(w, `404 page not found`)
+		default:
+			json.NewEncoder(w).Encode(map[string]any{"version": f.version})
+		}
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer hskey-api-test" {
 		w.WriteHeader(401)
 		io.WriteString(w, `{"code":16,"message":"Unauthorized"}`)
@@ -205,6 +221,42 @@ func TestTooOld(t *testing.T) {
 	}
 	c2, _ := newClient(t)
 	if err := c2.CheckVersion(context.Background()); err != nil {
-		t.Fatalf("CheckVersion on v0.29 = %v", err)
+		t.Fatalf("CheckVersion on v0.29.9 = %v", err)
+	}
+}
+
+// TestCheckVersionPatch: v0.29.7 and earlier are refused (#738), later
+// releases and pre-releases of later minors are not, and a version that
+// isn't semver is not known to be too old.
+func TestCheckVersionPatch(t *testing.T) {
+	for v, tooOld := range map[string]bool{
+		"v0.29.0":                  true,
+		"v0.29.7":                  true,
+		"0.29.7":                   true,
+		"v0.29.8-beta.1":           true,
+		"v0.29.7-12-g1a2b3c4":      true,
+		"v0.29.8":                  false,
+		"0.29.8":                   false,
+		"v0.29.9":                  false,
+		"v0.29.8-5-g1a2b3c4-dirty": false,
+		"v0.29.9+build.1":          false,
+		"v0.30.0-beta.1":           false,
+		"v0.30.0":                  false,
+		"v1.0.0":                   false,
+		"dev":                      false,
+		"":                         false,
+		"404":                      false,
+		"(devel)":                  false,
+	} {
+		c, f := newClient(t)
+		f.version = v
+		err := c.CheckVersion(context.Background())
+		if tooOld != errors.Is(err, ErrTooOld) || (!tooOld && err != nil) {
+			t.Errorf("CheckVersion with %q = %v, want too old %v", v, err, tooOld)
+			continue
+		}
+		if tooOld && (!strings.Contains(err.Error(), "different minor versions") || !strings.Contains(err.Error(), "v0.29.8 or later") || !strings.Contains(err.Error(), v)) {
+			t.Errorf("CheckVersion with %q: the error should say why and what to do: %v", v, err)
+		}
 	}
 }

@@ -44,4 +44,4 @@ proxy get the 1 MiB cap directly.
 - `make e2e-compat` (tailnet 1, mini): `--- PASS: TestE2ECompat`,
   85 PASS, 7 XFAIL, no FAIL or XPASS; `ag-mcp-worker-auth` skipped (needs
   `TW_TEST_ACME=1`).
-- `make e2e-multimgmt` (mbp runner): see the PR.
+- `make e2e-multimgmt` (mbp runner): three runs on the mbp runner. **Run 1:** 10 chaos scenarios failed because replicas refused to start ("replicas sharing a store must share custody": another setec URL in the same store). That is the harness environment, not this change: no custody or startup code is touched here. **Run 2:** every scenario passed (S1 to S11, Soak, H01, H02 and the rest, 27 PASS) except `TestMM_S12_SmartPlacement`, whose first `POST /v1/tenants` timed out awaiting headers. **Run 3** (`MM_RUN=TestMM_S12_SmartPlacement`): `--- PASS` (10.12s). S12 also passed in run 1.

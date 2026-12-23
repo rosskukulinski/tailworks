@@ -55,6 +55,9 @@ type Hooks interface {
 	DelayHeartbeat(d time.Duration)
 	// QueueClaims counts messages the host claimed from the queue.
 	QueueClaims(tenantID, queue string) int
+	// QueuePullsInFlight is how many of the host's pulls of the queue
+	// mgmt is answering now (a cancelled one counts until mgmt sees it go).
+	QueuePullsInFlight(tenantID, queue string) int
 	// QueueBacklog is the queue's backlog (-1: no such queue).
 	QueueBacklog(tenantID, queue string) int
 	// SetReadyFault delays (and optionally fails) the host's ready reports
@@ -124,7 +127,7 @@ func startRealMgmt(t testing.TB, dir, hostID string, log *slog.Logger, clock mgm
 	cli, _ := mgmtapi.NewClient("unix://" + sock)
 	cli.Token = token
 
-	hooks := &realHooks{cli: cli, claims: map[string]int{}}
+	hooks := &realHooks{cli: cli, claims: map[string]int{}, pulling: map[string]int{}}
 	return &realBackend{M: m, cli: cli, host: inproc.NewClient(hooks.wrap(h), hostID), hooks: hooks}
 }
 
@@ -207,6 +210,8 @@ type realHooks struct {
 	hbDelay time.Duration  // the next heartbeat's delay (DelayHeartbeat)
 	claims  map[string]int // tenantID|queue → messages claimed
 
+	pulling map[string]int // tenantID|queue → pulls in flight (QueuePullsInFlight)
+
 	readyFault fakemgmt.ReadyFault // SetReadyFault
 }
 
@@ -244,6 +249,12 @@ func (k *realHooks) QueueClaims(tenantID, queue string) int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.claims[tenantID+"|"+queue]
+}
+
+func (k *realHooks) QueuePullsInFlight(tenantID, queue string) int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.pulling[tenantID+"|"+queue]
 }
 
 func (k *realHooks) QueueBacklog(tenantID, queue string) int {
@@ -298,14 +309,21 @@ func (k *realHooks) wrap(h http.Handler) http.Handler {
 			}
 			return
 		case r.Method == "POST" && len(p) == 7 && p[3] == "queues" && last == "pull":
+			q := p[2] + "|" + p[4]
+			k.mu.Lock()
+			k.pulling[q]++
+			k.mu.Unlock()
 			rec := &statusRecorder{ResponseWriter: w, keep: true}
 			h.ServeHTTP(rec, r)
+			k.mu.Lock()
+			k.pulling[q]--
+			k.mu.Unlock()
 			var out struct {
 				Messages []json.RawMessage `json:"messages"`
 			}
 			if rec.status == 200 && json.Unmarshal(rec.body.Bytes(), &out) == nil && len(out.Messages) > 0 {
 				k.mu.Lock()
-				k.claims[p[2]+"|"+p[4]] += len(out.Messages)
+				k.claims[q] += len(out.Messages)
 				k.mu.Unlock()
 			}
 			return

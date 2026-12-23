@@ -139,6 +139,10 @@ type Server struct {
 
 	// Queues (queues.go): tenant|queue -> queue.
 	queues map[string]*fakeQueue
+
+	// queuePulling: tenant|queue -> hosts' pulls in flight (queuepulls.go).
+	queuePulling map[string]int
+
 	// OTLP export (telemetry.go): tenantID -> config.
 	telemetry map[string]*mgmtapi.OTLPExport
 }

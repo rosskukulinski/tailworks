@@ -32,9 +32,11 @@ commands that call Cloudflare's API. See [below](#wrangler-commands-that-call-cl
   `tailnet.egress.internet: false` in tailworks.jsonc turns internet
   egress off, and a list limits it
   ([recipes.md](recipes.md#call-an-internet-api)).
-- **No geolocation in `request.cf`.** `country`, `colo`, `latitude` and
-  the other geo fields are `undefined`; feature-detect them
-  ([below](#requestcf)).
+- **No geolocation in `request.cf` by default.** `country`, `colo`,
+  `latitude` and the other geo fields are `undefined`; feature-detect
+  them. A host operator can supply a GeoIP database so that
+  [public](public-ingress.md) requests get them
+  ([below](#requestcf)); tailnet requests never do.
 - **Each Durable Object is a tailnet node** with its own name, tags and
   grants. Its storage lives on one host's disk, with no replication.
 - **Same CLI shapes, different binary.** `tw dev`, `tw deploy`,
@@ -390,18 +392,32 @@ Differences from Cloudflare:
 ## `request.cf`
 
 On Cloudflare, `request.cf` carries the client's location and the edge
-that served it. tailworks has neither, so **none of the geolocation fields
-are set**: `country`, `colo`, `city`, `region`, `regionCode`, `continent`,
-`postalCode`, `metroCode`, `latitude`, `longitude`, `timezone`,
-`isEUCountry`, `asn` and `asOrganization` are all `undefined`. They are
-absent, not set to `""` or `0`, so a check like `cf?.latitude !== undefined`
-tells you whether you have a location.
+that served it. tailworks has no edge, and it can locate only a
+[public](public-ingress.md) (Funnel) request's client, and only when the
+host's operator has supplied a GeoIP database
+([Geolocation for public requests](public-ingress.md#geolocation-for-public-requests)).
+tailworks ships none, so by default **no geolocation field is set**.
+
+| Field | Public request, with `-geoip-db` set to… | Tailnet request, or no database |
+|---|---|---|
+| `country` (ISO 3166-1 alpha-2, e.g. `"DE"`), `continent` (e.g. `"EU"`) | DB-IP City Lite, IPinfo Lite, GeoLite2-City | absent |
+| `isEUCountry` (`"1"`, or absent outside the EU), `region` (e.g. `"Hesse"`), `city`, `latitude`, `longitude` (strings, e.g. `"50.11090"`) | DB-IP City Lite, GeoLite2-City | absent |
+| `timezone`, `regionCode`, `postalCode`, `metroCode` | GeoLite2-City | absent |
+| `asn` (a number), `asOrganization` | IPinfo Lite | absent |
+| `colo`, `clientTcpRtt`, `tlsVersion`, … | never | absent |
+
+The types follow Cloudflare's: every geo field is a string except `asn`.
+A field tailworks can't fill is absent, not set to `""` or `0`, so a check
+like `cf?.latitude !== undefined` tells you whether you have a location. A
+field can also be absent for one client when the database doesn't know it
+(a country but no city, say).
 
 - A tailnet caller connects from a `100.x` address, which has no IP
-  geolocation.
-- A public (Funnel) request has a real client IP
-  (`getRequester(req).ip`, `CF-Connecting-IP`), but tailworks doesn't
-  look it up in a GeoIP database.
+  geolocation, so its request has no geo fields at all.
+- A public request is looked up by its client IP (`getRequester(req).ip`,
+  `CF-Connecting-IP`) in the database on the host. The lookup is local: no
+  request leaves the host. The location is as good, and as fresh, as the
+  file the operator supplied.
 
 What tailworks does put in `request.cf`:
 
@@ -416,10 +432,9 @@ What tailworks does put in `request.cf`:
 `fetch()`, so an object sees the same keys as the Worker.
 
 Ported code that reads a location has to feature-detect it and fall back:
-ask the client (the browser's Geolocation API, a form field), or look the
-public IP up yourself. For example, a Durable Object's `onConnect` that
-needs a position should handle `ctx.request.cf?.latitude === undefined`
-rather than drop the connection.
+ask the client (the browser's Geolocation API, a form field). For example,
+a Durable Object's `onConnect` that needs a position should handle
+`ctx.request.cf?.latitude === undefined` rather than drop the connection.
 
 <a id="pages"></a>
 ## Cloudflare Pages projects (`functions/`, `_worker.js`)

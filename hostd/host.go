@@ -101,6 +101,10 @@ type Config struct {
 	// certificates, so they inject a listener of *ipn.FunnelConn.
 	PublicListen func(srv *tsnet.Server) (net.Listener, error)
 
+	// GeoIP looks up a public (Funnel) request's client address for its
+	// request.cf geolocation fields (cfgeo.go, ADR-071). Nil: none.
+	GeoIP func(netip.Addr) map[string]any
+
 	// TailnetHTTPSCert overrides the certificate of a workload node's
 	// tailnet HTTPS listener (netd.Config.HTTPSCert). Tests only.
 	TailnetHTTPSCert netd.HTTPSCertFunc

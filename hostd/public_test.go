@@ -19,6 +19,8 @@ import (
 	"github.com/rosskukulinski/tailworks/hostd/fakemgmt"
 	"github.com/rosskukulinski/tailworks/hostd/hostdtest"
 	"github.com/rosskukulinski/tailworks/hostd/mgmtapi"
+	"github.com/rosskukulinski/tailworks/internal/geoip"
+	"github.com/rosskukulinski/tailworks/internal/geoip/geoiptest"
 	"tailscale.com/ipn"
 	"tailscale.com/tsnet"
 )
@@ -79,8 +81,19 @@ func publicStatus(e *hostdtest.Env, workload string) *hostd.PublicStatus {
 func TestPublicIngress(t *testing.T) {
 	t.Parallel()
 	ff := &fakeFunnel{addrs: map[string]string{}, src: netip.MustParseAddrPort("203.0.113.7:40000")}
+	// A GeoIP database shaped like DB-IP City Lite (ADR-071), with the
+	// tailnet range too: a tailnet caller must still get no geo fields.
+	geo, err := geoip.Open(geoiptest.Write(t, "DBIP-City-Lite", map[string]geoiptest.Place{
+		"203.0.113.0/24": {Continent: "EU", Country: "DE", EU: true, Region: "Berlin", City: "Berlin", Lat: 52.52437, Lon: 13.41053},
+		"100.64.0.0/10":  {Continent: "NA", Country: "US", City: "Nowhere"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { geo.Close() })
 	s := startSuiteCapsOpts(t, fakemgmt.Config{}, nil, func(o *hostdtest.Options) {
 		o.PublicListen = ff.listen
+		o.GeoIP = geo.CF
 		o.FenceAfter = 5 * time.Second // step 8 trips the stall fence
 	})
 	e := s.e
@@ -154,7 +167,8 @@ func TestPublicIngress(t *testing.T) {
 	if strings.Contains(js(seen), "nFORGED") {
 		t.Fatalf("forged cf blob reached the app: %s", js(seen))
 	}
-	assertNoCfGeo(t, "public /hook/echo", r) // cfgeo_test.go (#302)
+	// request.cf geolocation from the client address (cfgeo_test.go, ADR-071).
+	assertCfGeo(t, "public /hook/echo", r, map[string]any{"continent": "EU", "country": "DE", "isEUCountry": "1", "region": "Berlin", "city": "Berlin", "latitude": "52.52437", "longitude": "13.41053"})
 	// Funnel terminates TLS: the Worker sees the https:// URL it was
 	// called at (#360), as on Cloudflare.
 	if r["url"] != "https://pubprobe.ttest.ts.net/hook/echo?token=secret" {

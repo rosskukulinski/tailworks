@@ -105,6 +105,7 @@ func (h *Host) ingressHandler(t *tenant) http.Handler {
 		markHTTPSRoute(r, o, blob, route) // tailnethttps.go
 		blob["tw"] = route
 		blob["traceId"] = trace
+		h.addPublicGeo(blob) // cfgeo.go (ADR-071)
 		// limits.md#redeploy-wait
 		ctx, cancel := context.WithTimeout(r.Context(), h.cfg.DrainTimeout+5*time.Second)
 		inst, release := wl.acquire(ctx)

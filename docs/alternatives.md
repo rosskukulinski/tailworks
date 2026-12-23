@@ -147,8 +147,8 @@ Until then, the storage story is single-host
 
 - **You need edge scale.** tailworks runs on machines you own, in the
   places you put them. There is no global network, no automatic placement
-  near users, and `request.cf` has no geolocation
-  ([COMPAT.md](COMPAT.md#fetch)). Use Cloudflare.
+  near users, and `request.cf` has no `colo` and, unless you supply a GeoIP
+  database, no geolocation ([COMPAT.md](COMPAT.md#fetch)). Use Cloudflare.
 - **You need Durable Objects to survive a host loss today.** Object
   storage is on one host with no replication, and failover is manual
   ([COMPAT.md](COMPAT.md#do-storage), [locks](COMPAT.md#locks)). workerd's

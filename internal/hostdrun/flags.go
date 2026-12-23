@@ -110,6 +110,9 @@ func RegisterFlags(fs *flag.FlagSet, home string) *Flags {
 	fs.Float64Var(&o.ContainerVCPU, "container-vcpu", 0, "containers: max total vCPU on this host (0 = unlimited)")
 	fs.StringVar(&o.ContainerInternet, "container-internet", "direct", "containers: how start({enableInternet}) reaches a workload's egress.internet hosts: "+InternetModeHelp)
 
+	sec.Section("Public routes")
+	fs.StringVar(&o.GeoIPDB, "geoip-db", "", "public (Funnel) requests: an IP geolocation database you supply (MaxMind DB format, GeoIP2-City shape: DB-IP City Lite, IPinfo Lite, GeoLite2-City) for their request.cf country, city, latitude, …; credit its vendor where you show the data (docs/public-ingress.md#geolocation-for-public-requests). Empty or \"off\" = none")
+
 	sec.Section("R2 backend")
 	f.r2.Register(fs) // ADR-036
 

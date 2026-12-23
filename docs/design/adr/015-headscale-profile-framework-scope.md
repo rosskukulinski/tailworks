@@ -13,7 +13,7 @@ stock-client version skew has shown up, twice ([#738](https://github.com/rosskuk
 The framework scope held: the Agents SDK core runs unmodified, MCP servers
 are stateless (ADR-022), and the other SDKs are tailnet clients.
 
-**Implementation (Headscale profile, 2026-11-15).** Mint mode `headscale`. Run it with `tw up --control=headscale` or `tw tenant add --control=headscale`. User docs are in [headscale.md](../../headscale.md). The Headscale API client is `internal/headscale`, the policy profile `policy.Headscale` with `Options{Headscale: true}`, and mgmt's gates are in `mgmt/headscale.go`. The suite is `make e2e-headscale`, against pinned v0.29.7 in Docker. Findings against a real server:
+**Implementation (Headscale profile, 2026-11-15).** Mint mode `headscale`. Run it with `tw up --control=headscale` or `tw tenant add --control=headscale`. User docs are in [headscale.md](../../headscale.md). The Headscale API client is `internal/headscale`, the policy profile `policy.Headscale` with `Options{Headscale: true}`, and mgmt's gates are in `mgmt/headscale.go`. The suite is `make e2e-headscale`, against pinned v0.29.9 in Docker. Findings against a real server:
 - **Minimum v0.29.** v0.28's parser rejects `grants`, so it can't carry caps. Tailworks refuses older servers before minting.
 - **Headscale rejects `autogroup:admin` as an owner.** tailworks' tags are therefore owned by `tag:tw`, and `tag:tw` has no owners.
 - **The policy must define a tag before a node with it registers,** so `tw up` applies the snippet first.

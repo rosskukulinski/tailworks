@@ -268,7 +268,7 @@ e2e-real: deps
 ## (policy conformance, node lifecycle, `tw up --control=headscale` end to end, the v0.29 gate).
 ## HEADSCALE_IMAGE picks another release; TW_HEADSCALE_URL (+ _API_KEY_FILE, _BASE_DOMAIN) an
 ## existing server. Skips without docker.
-HEADSCALE_IMAGE ?= headscale/headscale:v0.29.7
+HEADSCALE_IMAGE ?= headscale/headscale:v0.29.9
 .PHONY: e2e-headscale
 e2e-headscale: deps
 	HEADSCALE_IMAGE=$(HEADSCALE_IMAGE) $(GO) test -tags e2eheadscale -count=1 -v -timeout 20m ./e2e/headscale/...

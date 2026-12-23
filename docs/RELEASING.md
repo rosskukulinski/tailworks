@@ -55,9 +55,10 @@ tailscale.com reach each other on Headscale; `nightly.yml` runs it every
 night and on every PR that touches `go.mod`, so a Dependabot bump shows its
 result before merge) and also needs `make e2e-placement` and `make
 e2e-real`. When the bump crosses a minor, move
-`e2e/headscale/stock-client.txt` to that minor's stable client in the same
-PR (Headscale v0.29.7 can't connect nodes of different minors,
-`docs/headscale.md`). A workerd bump needs a `workerd` release-note
+`e2e/headscale/stock-client.txt` to that minor's stable client and the
+previous minor's newest in the same PR (the second line keeps the
+cross-minor case covered: Headscale v0.29.7 and earlier can't connect
+nodes of different minors, `docs/headscale.md`). A workerd bump needs a `workerd` release-note
 fragment and a matching patched workerd
 ([ADR-070](design/adr/070-patched-workerd.md)): rebase the
 patches onto the new tag in the fork, build its release, pin it with `sh
@@ -160,13 +161,14 @@ netmap code is what a user's stock client talks to. The policy (issue #917):
   is the pinned stock client). Dependabot offers a pre-release only when
   the current version is one, so a tag stays on tags without an `ignore`
   rule; don't move `go.mod` to a `-pre` by hand.
-- **Test clients stay on the pin's minor.** The stock Tailscale client that
-  `make e2e-mixed-client`, `TestTwUp`'s stock-client step and
-  `scripts/demo-headscale.sh` run is pinned once, in
-  `e2e/headscale/stock-client.txt`, on the same minor as `go.mod`'s
-  `tailscale.com`. Headscale v0.29.7 can't connect two clients of different
-  minors (`docs/headscale.md`), so a bump that crosses a minor moves that
-  file in the same PR. `grep -rn 'tailscale/tailscale:v'` lists every
+- **Test clients follow the pin's minor.** The stock Tailscale clients that
+  `make e2e-mixed-client` and `TestTwUp`'s stock-client step run are pinned
+  once, in `e2e/headscale/stock-client.txt`: the first line on the same
+  minor as `go.mod`'s `tailscale.com` (the one `scripts/demo-headscale.sh`
+  runs), the second on the minor before it. Headscale v0.29.7 and earlier
+  can't connect two clients of different minors (`docs/headscale.md`); the
+  second line is what shows that on the pinned Headscale. A bump that
+  crosses a minor moves both lines in the same PR. `grep -rn 'tailscale/tailscale:v'` lists every
   pinned client image; the observability stack's sidecar default
   (`deploy/observability/compose.yaml`) is kept on that minor for the same
   reason.
@@ -180,8 +182,9 @@ netmap code is what a user's stock client talks to. The policy (issue #917):
   on the bump to v1.107.0-pre and the pin was rolled back (#737); the
   cause was Headscale v0.29.7 dropping traffic between stock 1.104 and
   1.106 clients (#738), the rollback broke `make e2e-real`, and #756
-  reverted it. The gate reproduces the symptom in two minutes:
-  `TW_HS_CLIENT_IMAGES=tailscale/tailscale:v1.104.7 make e2e-mixed-client`.
+  reverted it. Headscale v0.29.8 fixed it (each peer now carries its own
+  capability version). The gate reproduces the symptom in two minutes:
+  `HEADSCALE_IMAGE=headscale/headscale:v0.29.7 make e2e-mixed-client`.
 
 ## Release notes
 

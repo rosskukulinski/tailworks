@@ -265,7 +265,7 @@ e2e-real: deps
 		$(GO) test -tags e2ereal -count=1 -v -timeout 15m ./e2e/real/...
 
 ## e2e-headscale: the Headscale profile (ADR-015) against a pinned Headscale release in Docker
-## (policy conformance, node lifecycle, `tw up --control=headscale` end to end, the v0.29 gate).
+## (policy conformance, node lifecycle, `tw up --control=headscale` end to end, the v0.29.8 gate).
 ## HEADSCALE_IMAGE picks another release; TW_HEADSCALE_URL (+ _API_KEY_FILE, _BASE_DOMAIN) an
 ## existing server. Skips without docker.
 HEADSCALE_IMAGE ?= headscale/headscale:v0.29.9

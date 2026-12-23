@@ -826,7 +826,7 @@ Headscale rejects unknown policy fields. The profile therefore emits no `posture
 On Headscale the kill switch is Tier 1 plus Tier 2 (`headscale nodes delete`), and lineage lives only in tailworks' audit. CI gates the profile against a pinned Headscale release.
 
 Measured on Headscale v0.29.7 (ADR-015 has the details):
-- The profile needs v0.29+, the first release with `grants`.
+- The profile needs v0.29+, the first release with `grants`; since 2026-12-22, v0.29.8+, because v0.29.7 and earlier drop traffic between clients of different minors (#738).
 - Owners can't be `autogroup:admin`, so `tag:tw` owns tailworks' tags.
 - A tag must be in the policy before a node with it registers.
 - A pre-auth-key node must not also advertise tags, so its tags come from the key.

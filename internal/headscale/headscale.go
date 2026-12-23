@@ -4,7 +4,7 @@
 // the Tailscale API client in internal/tsapi so mgmt and the CLI can use
 // either.
 //
-// Mapping (Headscale v0.29):
+// Mapping (Headscale v0.29.8 and later):
 //   - CreateKey → POST /api/v1/preauthkey: a tagged pre-auth key with no
 //     user (the node is owned by its tags). Headscale keys are always
 //     pre-authorized; descriptions don't exist.
@@ -191,13 +191,17 @@ func (c *Client) GetPolicy(ctx context.Context, etag string) ([]byte, string, bo
 	return std, tag, false, nil
 }
 
-// MinVersion is the oldest Headscale the profile supports: grants (where
+// MinVersion is the oldest Headscale the profile supports. Grants (where
 // tailworks' caps travel) and POST /api/v1/policy/check arrived in v0.29;
-// v0.28's parser rejects "grants" outright.
-const MinVersion = "v0.29"
+// v0.28's parser rejects "grants" outright. v0.29.7 and earlier also drop
+// traffic between stock Tailscale clients of different minors, so a 1.104
+// client can't reach tailworks' nodes (#738, fixed in v0.29.8). CheckVersion
+// enforces it.
+const MinVersion = "v0.29.8"
 
-// ErrTooOld means the server predates MinVersion.
-var ErrTooOld = errors.New("headscale: the server is older than " + MinVersion + " (no grants, no /api/v1/policy/check); the Headscale profile needs " + MinVersion + " or later")
+// ErrTooOld means the server predates MinVersion. CheckVersion and
+// ValidatePolicy wrap it with the reason.
+var ErrTooOld = errors.New("headscale: the server is older than " + MinVersion + "; the Headscale profile needs " + MinVersion + " or later")
 
 // ValidatePolicy asks the server to parse and check body without applying
 // it (POST /api/v1/policy/check). A server without that endpoint is too
@@ -207,19 +211,10 @@ func (c *Client) ValidatePolicy(ctx context.Context, body []byte) error {
 	if tsapi.IsNotFound(err) {
 		var e *tsapi.APIError
 		if errors.As(err, &e) && e.Message == "Not Found" {
-			return ErrTooOld
+			return fmt.Errorf("%w (no grants, no /api/v1/policy/check)", ErrTooOld)
 		}
 	}
 	return err
-}
-
-// CheckVersion reports ErrTooOld for a server older than MinVersion.
-func (c *Client) CheckVersion(ctx context.Context) error {
-	err := c.ValidatePolicy(ctx, []byte("{}"))
-	if errors.Is(err, ErrTooOld) || tsapi.IsUnauthorized(err) {
-		return err
-	}
-	return nil // a 400 for "{}" is still a server that has the endpoint
 }
 
 // SetPolicy writes body if the stored policy still has ETag ifMatch ("" =

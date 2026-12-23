@@ -58,7 +58,8 @@ e2e-real`. When the bump crosses a minor, move
 `e2e/headscale/stock-client.txt` to that minor's stable client and the
 previous minor's newest in the same PR (the second line keeps the
 cross-minor case covered: Headscale v0.29.7 and earlier can't connect
-nodes of different minors, `docs/headscale.md`). A workerd bump needs a `workerd` release-note
+nodes of different minors, `docs/headscale.md`, which is why tailworks
+requires v0.29.8). A workerd bump needs a `workerd` release-note
 fragment and a matching patched workerd
 ([ADR-070](design/adr/070-patched-workerd.md)): rebase the
 patches onto the new tag in the fork, build its release, pin it with `sh
@@ -166,8 +167,9 @@ netmap code is what a user's stock client talks to. The policy (issue #917):
   once, in `e2e/headscale/stock-client.txt`: the first line on the same
   minor as `go.mod`'s `tailscale.com` (the one `scripts/demo-headscale.sh`
   runs), the second on the minor before it. Headscale v0.29.7 and earlier
-  can't connect two clients of different minors (`docs/headscale.md`); the
-  second line is what shows that on the pinned Headscale. A bump that
+  can't connect two clients of different minors (`docs/headscale.md`), so
+  tailworks refuses them; the second line keeps that covered on the pinned
+  Headscale. A bump that
   crosses a minor moves both lines in the same PR. `grep -rn 'tailscale/tailscale:v'` lists every
   pinned client image; the observability stack's sidecar default
   (`deploy/observability/compose.yaml`) is kept on that minor for the same
@@ -183,7 +185,9 @@ netmap code is what a user's stock client talks to. The policy (issue #917):
   cause was Headscale v0.29.7 dropping traffic between stock 1.104 and
   1.106 clients (#738), the rollback broke `make e2e-real`, and #756
   reverted it. Headscale v0.29.8 fixed it (each peer now carries its own
-  capability version). The gate reproduces the symptom in two minutes:
+  capability version), and tailworks now refuses v0.29.7 and earlier.
+  The gate still reproduces the symptom in two minutes, because it runs a
+  tsnet node and stock clients without `tw` and so skips that version check:
   `HEADSCALE_IMAGE=headscale/headscale:v0.29.7 make e2e-mixed-client`.
 
 ## Release notes

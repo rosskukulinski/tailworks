@@ -341,6 +341,7 @@ type fakeConsumer struct {
 }
 
 func (s *Server) pullQueue(w http.ResponseWriter, r *http.Request) {
+	defer s.trackPull(r)() // queuepulls.go
 	var o struct {
 		mgmtapi.QueuePullOpts
 		MaxRetries      *int   `json:"maxRetries"`

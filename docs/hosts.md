@@ -146,3 +146,16 @@ every node holds every other in its netmap, and at 100 nodes each costs
 5–12 MB. Don't give hundreds of objects on one host that visibility. The
 measurements, and the command that reproduces them, are in
 [limits.md](limits.md#per-node-memory-measured).
+
+## When a host's disk is full
+
+A host whose data directory is full doesn't run normally, and tailworks
+doesn't try to make it. One effect to know about: the host agent records
+every workerd it starts in `children.json` in its data directory, so that
+after a crash the next host agent can stop any workerd the old one left
+running. While the disk is full that file can't be rewritten and keeps
+the list from before the disk filled. If the host agent also crashes
+before space comes back, a workerd started in that window isn't in the
+file, so the next host agent doesn't stop it, and it keeps running next
+to the new one until you stop it by hand. The first save after space
+returns writes the full list again.

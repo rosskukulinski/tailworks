@@ -140,7 +140,7 @@ func checkNodeReachesStock(t *testing.T, ctx context.Context, node *nettest.Node
 	t.Fatalf("the tailworks node (tailscale.com %s) got no TCP answer from the stock client %s (%s) in %v: %s\n"+
 		"the node's `tailscale status` view of the client: %s\n"+
 		"`rx 0` there means WireGuard handshakes never complete (#738). If tailscale.com in go.mod moved to another "+
-		"minor, move e2e/headscale/stock-client.txt with it (Headscale v0.29.7 breaks across minors); otherwise "+
+		"minor, move e2e/headscale/stock-client.txt with it; otherwise "+
 		"the tailscale.com bump breaks stock clients",
 		tailscaleModuleVersion(), c.image, ip, stockClientTimeout, last, line)
 }

@@ -155,13 +155,18 @@ func NewExitNodeInternet(ctx context.Context, srv *tsnet.Server, spec ExitNodeSp
 	return x, nil
 }
 
+// exitNodeDoHHeaderMax bounds the headers hostd reads of the exit node's
+// DNS-over-HTTPS answers, as queryDoH bounds their bodies: net/http's
+// default is 10 MiB, in the hostd every tenant shares (#1122).
+const exitNodeDoHHeaderMax = 64 << 10
+
 func newExitNodeInternet(spec ExitNodeSpec, dial func(context.Context, string, string) (net.Conn, error),
 	status func(context.Context) (*ipnstate.Status, error), edit func(context.Context, *ipn.MaskedPrefs) error, log *slog.Logger) *ExitNodeInternet {
 	if log == nil {
 		log = slog.Default()
 	}
 	x := &ExitNodeInternet{spec: spec, dial: dial, status: status, edit: edit, log: log, closed: make(chan struct{})}
-	x.hc = &http.Client{Transport: &http.Transport{DialContext: dial, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second}}
+	x.hc = &http.Client{Transport: &http.Transport{DialContext: dial, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: exitNodeDoHHeaderMax}}
 	return x
 }
 

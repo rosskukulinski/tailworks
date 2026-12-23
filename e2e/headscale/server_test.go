@@ -20,7 +20,7 @@ import (
 // DefaultImage is the Headscale release the profile is gated against
 // (ADR-015; RFC §12 "CI gates the profile against a pinned Headscale
 // release"). Bump it with `make e2e-headscale HEADSCALE_IMAGE=…`.
-const DefaultImage = "headscale/headscale:v0.29.7"
+const DefaultImage = "headscale/headscale:v0.29.9"
 
 // BaseDomain is the test server's dns.base_domain (tailworks' "tailnet").
 const BaseDomain = "hs.tw.test"

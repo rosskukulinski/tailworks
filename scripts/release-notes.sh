@@ -1,12 +1,13 @@
 #!/bin/sh
 # release-notes.sh [--finalize] <prev-tag|-> <tag>: the release notes for
 # <tag>, assembled from the pending fragments (changes/*.md; see
-# changes/README.md) in sections: Breaking, Security, Upgrade actions,
-# Features, Fixes. Prints markdown on stdout.
+# changes/README.md) in sections: Highlights (changes/highlights.md, if
+# present), Breaking, Security, Upgrade actions, Features, Fixes. Prints
+# markdown on stdout.
 #
 #   scripts/release-notes.sh v0.1.0 v0.2.0              preview
-#   scripts/release-notes.sh --finalize v0.1.0 v0.2.0   also: move the fragments to
-#        changes/released/v0.2.0/, write internal/catalog/releases/v0.2.0.json
+#   scripts/release-notes.sh --finalize v0.1.0 v0.2.0   also: move the fragments
+#        and highlights.md to changes/released/v0.2.0/, write internal/catalog/releases/v0.2.0.json
 #        and re-render CHANGELOG.md from the catalog
 #
 # Once <tag> is finalized (changes/released/<tag>/ exists), the preview
@@ -28,14 +29,20 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 export GOTOOLCHAIN=local
 
-frags=$(ls changes/*.md 2>/dev/null | grep -v '^changes/README\.md$' || true)
+frags=$(ls changes/*.md 2>/dev/null | grep -v -e '^changes/README\.md$' -e '^changes/highlights\.md$' || true)
+hl=changes/highlights.md
 # Already finalized (the tag's own commit, as release.yml sees it): the
 # notes are the fragments released with it.
 if [ $FINALIZE = 0 ] && [ -d "changes/released/$TAG" ]; then
-	frags=$(ls "changes/released/$TAG"/*.md 2>/dev/null || true)
+	frags=$(ls "changes/released/$TAG"/*.md 2>/dev/null | grep -v '/highlights\.md$' || true)
+	hl=changes/released/$TAG/highlights.md
 fi
+# The hand-written Highlights section is optional: without the file the
+# notes just start at Breaking.
+hlflag=""
+[ ! -f "$hl" ] || hlflag="-highlights $hl"
 # shellcheck disable=SC2086
-go run ./internal/catalog/changes notes -title "tw $TAG" $frags
+go run ./internal/catalog/changes notes -title "tw $TAG" $hlflag $frags
 
 [ $FINALIZE = 1 ] || exit 0
 
@@ -66,7 +73,9 @@ mv "$out.tmp" "$out"
 go run ./internal/catalog/changes changelog >CHANGELOG.md.tmp
 mv CHANGELOG.md.tmp CHANGELOG.md
 mkdir -p "changes/released/$TAG"
-for f in $frags; do
+moved=$frags
+[ ! -f changes/highlights.md ] || moved="$moved changes/highlights.md"
+for f in $moved; do
 	if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then git mv "$f" "changes/released/$TAG/"; else mv "$f" "changes/released/$TAG/"; fi
 done
 echo "release-notes: wrote $out and moved $(echo $frags | wc -w | tr -d ' ') fragment(s) to changes/released/$TAG/ (commit them)" >&2

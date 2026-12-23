@@ -78,6 +78,12 @@ type Config struct {
 	DeviceDeleteDelay time.Duration
 	// PushTimeout bounds one mgmt → hostd push (default 2 s).
 	PushTimeout time.Duration
+
+	// KillPushTimeout bounds a kill push (killspans.go; default 5 s, never
+	// below PushTimeout): hostd answers it only after workerd's in-process
+	// kill (#94), which can take seconds on a loaded host (#1067).
+	KillPushTimeout time.Duration
+
 	// TailnetDial dials hosts' tsnet nodes for pushes (tsnet.Server.Dial);
 	// nil uses the plain network (tests).
 	TailnetDial func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -255,6 +261,9 @@ func New(cfg Config) (*Mgmt, error) {
 	}
 	if cfg.PushTimeout == 0 {
 		m.cfg.PushTimeout = 2 * time.Second
+	}
+	if cfg.KillPushTimeout == 0 {
+		m.cfg.KillPushTimeout = max(defaultKillPushTimeout, m.cfg.PushTimeout)
 	}
 	src := cfg.Policy
 	if src == nil {
@@ -2481,6 +2490,7 @@ var errAlreadyDead = errors.New("already dead")
 
 func (m *Mgmt) Kill(ctx context.Context, id string, r KillRequest) (KillResult, error) {
 	res := KillResult{Killed: []string{}, DevicesDeleted: []string{}, Errors: map[string]string{}}
+	sp := newKillSpans()
 	root, err := m.store.GetObject(ctx, id)
 	if err != nil {
 		return res, err
@@ -2501,6 +2511,7 @@ func (m *Mgmt) Kill(ctx context.Context, id string, r KillRequest) (KillResult, 
 			}
 		}
 	}
+	sp.mark(&sp.load)
 	now := m.now()
 	type killedObj struct {
 		o    Object
@@ -2546,6 +2557,7 @@ func (m *Mgmt) Kill(ctx context.Context, id string, r KillRequest) (KillResult, 
 	}
 	// Tier 1: push to the hosts, all objects in parallel, before any device
 	// delete (the RST must leave while the node is still in peers' netmaps).
+	sp.mark(&sp.store)
 	ps := time.Now()
 	var pmu sync.Mutex
 	var wg sync.WaitGroup
@@ -2554,7 +2566,7 @@ func (m *Mgmt) Kill(ctx context.Context, id string, r KillRequest) (KillResult, 
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				if err := m.push(host, "/v1/push/kill", map[string]any{"objectID": oid, "reason": r.Reason}); err == nil {
+				if err := m.pushKill(host, oid, r.Reason); err == nil {
 					pmu.Lock()
 					res.Pushed = append(res.Pushed, oid)
 					pmu.Unlock()
@@ -2566,6 +2578,7 @@ func (m *Mgmt) Kill(ctx context.Context, id string, r KillRequest) (KillResult, 
 	if len(byHost) > 0 {
 		res.PushMS = float64(time.Since(ps).Microseconds()) / 1000
 	}
+	sp.mark(&sp.push)
 	for _, k := range done {
 		o, killed, prev, ai := k.o, k.o, k.prev, k.ai
 		m.deleteCustody(ctx, o)
@@ -2606,6 +2619,8 @@ func (m *Mgmt) Kill(ctx context.Context, id string, r KillRequest) (KillResult, 
 		}
 		m.recordIntent(ctx, ai, detail)
 	}
+	sp.mark(&sp.post)
+	m.logKillSpans(id, res, sp)
 	if len(res.Errors) == 0 {
 		res.Errors = nil
 	}
@@ -2615,11 +2630,16 @@ func (m *Mgmt) Kill(ctx context.Context, id string, r KillRequest) (KillResult, 
 // push POSTs body to the host's push socket (best effort; bounded by
 // PushTimeout). Hosts without a push URL get nothing (heartbeat fallback).
 func (m *Mgmt) push(hostID, path string, body any) error {
+	return m.pushWithin(hostID, path, body, m.cfg.PushTimeout)
+}
+
+// pushWithin is push bounded by timeout instead of PushTimeout.
+func (m *Mgmt) pushWithin(hostID, path string, body any, timeout time.Duration) error {
 	u := m.pushTarget(hostID)
 	if u == "" {
 		return errors.New("host has no push URL")
 	}
-	err := m.pushTo(u, hostID, path, body)
+	err := m.pushTo(u, hostID, path, body, timeout)
 	if err == nil {
 		return nil
 	}
@@ -2629,12 +2649,12 @@ func (m *Mgmt) push(hostID, path string, body any) error {
 	delete(m.pushURLs, hostID)
 	m.mu.Unlock()
 	if u2 := m.pushTarget(hostID); u2 != "" && u2 != u {
-		return m.pushTo(u2, hostID, path, body)
+		return m.pushTo(u2, hostID, path, body, timeout)
 	}
 	return err
 }
 
-func (m *Mgmt) pushTo(u, hostID, path string, body any) error {
+func (m *Mgmt) pushTo(u, hostID, path string, body any, timeout time.Duration) error {
 	if u == EmbeddedPushURL {
 		// A host embedded in this process (single-process tw up): served
 		// through its handler, no dial. Another replica would see the same
@@ -2643,7 +2663,7 @@ func (m *Mgmt) pushTo(u, hostID, path string, body any) error {
 		m.mu.Lock()
 		inproc := m.inprocPush[hostID]
 		m.mu.Unlock()
-		return m.pushInProcess(hostID, inproc, path, body)
+		return m.pushInProcess(hostID, inproc, path, body, timeout)
 	}
 	base := "http://hostd"
 	var dial func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -2659,7 +2679,7 @@ func (m *Mgmt) pushTo(u, hostID, path string, body any) error {
 			dial = (&net.Dialer{}).DialContext
 		}
 	}
-	hc := &http.Client{Timeout: m.cfg.PushTimeout, Transport: &http.Transport{DialContext: dial}}
+	hc := &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: dial, MaxResponseHeaderBytes: answerHeaderMax}}
 	defer hc.CloseIdleConnections()
 	b, _ := json.Marshal(body)
 	resp, err := hc.Post(base+path, "application/json", bytes.NewReader(b))
@@ -2675,12 +2695,12 @@ func (m *Mgmt) pushTo(u, hostID, path string, body any) error {
 }
 
 // pushInProcess serves one push through the embedded host's handler (no
-// network; bounded by PushTimeout like a dialled push).
-func (m *Mgmt) pushInProcess(hostID string, h http.Handler, path string, body any) error {
+// network; bounded by timeout like a dialled push).
+func (m *Mgmt) pushInProcess(hostID string, h http.Handler, path string, body any, timeout time.Duration) error {
 	if h == nil {
 		return fmt.Errorf("embedded host %s has no push handler", hostID)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), m.cfg.PushTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	b, _ := json.Marshal(body)
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://hostd"+path, bytes.NewReader(b))

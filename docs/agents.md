@@ -9,6 +9,25 @@ failing deploy and stop it, without guessing at commands.
 The skills are Markdown files in [`agent/skills/`](../agent/skills/), built
 into the `tw` binary, so they always match the CLI you have installed.
 
+## Install tailworks with your agent
+
+To have an agent install tailworks itself, paste this into it:
+
+```text
+Read https://github.com/rosskukulinski/tailworks/releases/latest/download/INSTALL-SKILL.md and install tailworks on this machine.
+```
+
+`INSTALL-SKILL.md` is the `tw-install` skill
+([`agent/skills/tw-install/SKILL.md`](../agent/skills/tw-install/SKILL.md)),
+attached to every release so it matches the latest released `tw`. The
+agent checks the platform, installs with npm or the signature-checked
+`get.sh` (never skipping a check), runs `tw doctor` and a `tw dev --once`
+smoke test, and shows you the `tw agent setup` plan. Then it hands
+`tw up` to you, with the admin console steps: `tw up` asks for your OAuth
+client secret, and the agent never asks for it or sees it. After the
+install, `tw agent show tw-install` prints the same skill, for re-checks
+and upgrades.
+
 ## Install the skills
 
 ```sh
@@ -73,6 +92,7 @@ upgrading tailworks to update the skills; when nothing changed it does nothing.
 | `tw-cron` | cron triggers and testing them locally |
 | `tw-public` | public routes over Funnel, `tw expose` |
 | `tw-teardown` | `tw undeploy`, `tw kill`, and which commands ask first |
+| `tw-install` | installing, checking or upgrading `tw` on a machine, up to handing `tw up` to you |
 
 ## Safety rules the skills give agents
 

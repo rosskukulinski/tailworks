@@ -115,7 +115,7 @@ func (m *Mgmt) hostLogs(ctx context.Context, tenantID string, src logSource, q L
 				dial = (&net.Dialer{}).DialContext
 			}
 		}
-		var tr http.RoundTripper = &http.Transport{DialContext: dial, DisableKeepAlives: true}
+		var tr http.RoundTripper = &http.Transport{DialContext: dial, DisableKeepAlives: true, MaxResponseHeaderBytes: answerHeaderMax}
 		if target == EmbeddedPushURL {
 			// A host agent in this process (single-process tw up): its push
 			// handler, no dial (logs_inproc.go).

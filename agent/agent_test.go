@@ -40,6 +40,11 @@ func TestSkillsParse(t *testing.T) {
 			t.Errorf("%s: body %q", s.Name, s.Body[:min(40, len(s.Body))])
 		}
 	}
+	// The release ships tw-install as INSTALL-SKILL.md (README's
+	// paste-to-agent line; scripts/release-check.sh, issue #1128).
+	if _, ok := Find("tw-install"); !ok {
+		t.Error("no tw-install skill: the release uploads it as INSTALL-SKILL.md")
+	}
 	if _, err := ParseSkill([]byte("no front matter")); err == nil {
 		t.Fatal("ParseSkill accepted a file without front matter")
 	}

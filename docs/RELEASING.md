@@ -274,8 +274,8 @@ scripts/release-notes.sh v0.1.0 v0.2.0
      hand, in `letsencrypt.yml` on the dedicated tailnet 3, where they
      can't use up tailnet 1's weekly certificate budget (step 4);
    - `release`: a **draft** GitHub release with the tarballs,
-     `SHA256SUMS`, `SHA256SUMS.sig` (see [Signing](#signing)) and the
-     notes from `release-notes.sh`.
+     `SHA256SUMS`, `SHA256SUMS.sig` (see [Signing](#signing)),
+     `INSTALL-SKILL.md` and the notes from `release-notes.sh`.
 
    A failed job means no draft, and no suite may pass by skipping
    (`scripts/ci-suite.sh`). Before tagging, rehearse on master; it runs
@@ -289,8 +289,10 @@ scripts/release-notes.sh v0.1.0 v0.2.0
    - Check that the notes read well, and that the Breaking and Upgrade
      actions sections are complete.
    - Check the asset list: `tailworks-0.2.0-{darwin-arm64,linux-arm64,linux-amd64}.tar.gz`,
-     `SHA256SUMS` and `SHA256SUMS.sig`. `get.sh` refuses a release without
-     the signature.
+     `SHA256SUMS`, `SHA256SUMS.sig` and `INSTALL-SKILL.md` (the install
+     skill that README's paste-to-agent line reads, from
+     `agent/skills/tw-install/SKILL.md`). `get.sh` refuses a release
+     without the signature.
    - Check the build provenance (see [Signing](#signing)): the `release`
      job already ran this on every uploaded file, so it is a sanity check
      of the published assets:

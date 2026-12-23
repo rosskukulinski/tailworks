@@ -1015,7 +1015,10 @@ jobs:
           printf '\nInstall: see docs/INSTALL.md (or scripts/get.sh). Upgrade: `tw upgrade %s`. Built and tested by .github/workflows/release.yml.\n' "$TAG" >>"$RUNNER_TEMP/notes.md"
           gh release view "$TAG" >/dev/null 2>&1 ||
             gh release create "$TAG" --draft --verify-tag --title "tw $TAG" --notes-file "$RUNNER_TEMP/notes.md"
-          gh release upload "$TAG" dist/tailworks-*.tar.gz dist/SHA256SUMS dist/SHA256SUMS.sig --clobber
+          # The install skill README's paste-to-agent line points at (releases/latest/download/INSTALL-SKILL.md; #1128).
+          cp agent/skills/tw-install/SKILL.md "$RUNNER_TEMP/INSTALL-SKILL.md"
+          gh release upload "$TAG" dist/tailworks-*.tar.gz dist/SHA256SUMS dist/SHA256SUMS.sig "$RUNNER_TEMP/INSTALL-SKILL.md" --clobber
+          gh release view "$TAG" --json assets -q '.assets[].name' | grep -x INSTALL-SKILL.md >/dev/null || { echo "INSTALL-SKILL.md missing from the release" >&2; exit 1; }
       # Every uploaded file has the build job's provenance attestation
       # (issue #888), checked the way INSTALL.md tells a user to: the draft
       # is reviewed with it in place.

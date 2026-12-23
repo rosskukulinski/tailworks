@@ -300,6 +300,20 @@ func testQueues(t *testing.T, backend string) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
+		// Self-fencing cancelled the host's long polls (stopConsumers), but
+		// mgmt sees a pull end only once the closed connection reaches its
+		// handler. A message sent before then is claimed for a caller that
+		// is gone: hostd never reads it, and it comes back when mgmt hands
+		// it back or its lease expires (mgmt/queueclaimgone.go). That is
+		// not the host consuming, so wait it out: from here on, a claim can
+		// only come from a pull the fenced host started (#140).
+		deadline = time.Now().Add(20 * time.Second) // a failure bound only
+		for e.Hooks.QueuePullsInFlight(e.TenantID, "jobs") != 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("the fenced host's pulls are still in flight at mgmt")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 		// An operator sends while the host is cut off: it waits in mgmt,
 		// unclaimed. (A fenced host's long poll used to claim it and hand it
 		// back, #140: with a workerd still up it could have consumed it.)
@@ -314,6 +328,9 @@ func testQueues(t *testing.T, backend string) {
 		}
 		if n := e.Hooks.QueueClaims(e.TenantID, "jobs") - claims; n != 0 {
 			t.Fatalf("the fenced host claimed %d message(s)", n)
+		}
+		if n := e.Hooks.QueuePullsInFlight(e.TenantID, "jobs"); n != 0 {
+			t.Fatalf("the fenced host has %d pull(s) in flight", n)
 		}
 		e.Hooks.SetHeartbeatsDown(false)
 		wl = e.WaitActive("queues", dep, 60*time.Second)

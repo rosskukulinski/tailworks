@@ -58,6 +58,8 @@ bench:
 	$(GO) test -run '^$$' -bench 'Heartbeat' -benchtime 2s -timeout 30m ./mgmt/
 
 ## test: hermetic unit + integration tests (testcontrol + local DERP/STUN + stock workerd).
+## GO_COVER=<file> also writes a Go coverage profile there; scripts/cover-summary.sh <file> prints it per
+## package and for the files the branch changes. CI does both: see the test job's log and summary (#1186).
 .PHONY: test
 test: deps test-go test-js
 
@@ -76,8 +78,10 @@ test-docs:
 # and crash check, e2e/compat's report). A suite's scenarios are behind its tag (make e2e-*).
 GO_TEST_SKIP ?=
 export GO_TEST_SKIP
+# GO_COVER: a file for the first line's coverage profile (empty: no coverage).
+GO_COVER ?=
 test-go:
-	$(GO) test -race -count=1 -timeout 20m $(if $(GO_TEST_SKIP),-skip "$$GO_TEST_SKIP") ./netd/... ./internal/... ./cmd/... ./mgmt/... ./hostd/... ./security/... ./guest/... ./agent/... ./deploy/... ./docs/... ./schema/...
+	$(GO) test -race -count=1 -timeout 20m $(if $(GO_TEST_SKIP),-skip "$$GO_TEST_SKIP") $(if $(GO_COVER),-covermode=atomic -coverprofile="$(GO_COVER)") ./netd/... ./internal/... ./cmd/... ./mgmt/... ./hostd/... ./security/... ./guest/... ./agent/... ./deploy/... ./docs/... ./schema/...
 	$(GO) test -race -count=1 -timeout 10m -tags twtestpanic -run 'TestPanicIsolation' ./hostd/
 	$(GO) test -race -count=1 $(if $(GO_TEST_SKIP),-skip "$$GO_TEST_SKIP") ./e2e/...
 
@@ -750,6 +754,12 @@ install-test:
 check-secrets-test:
 	sh scripts/check-secrets-test.sh
 
+## cover-summary-test: scripts/cover-summary.sh on a hand-written profile in a throwaway repo (hermetic;
+## issue #1186). lint runs it.
+.PHONY: cover-summary-test
+cover-summary-test:
+	sh scripts/cover-summary-test.sh
+
 ## npm-cli-test: the tw CLI's npm packages: built from signed tarballs, npm install -g, the
 ## tailworks shim runs tw (hermetic, fake releases, offline npm; issue #240).
 .PHONY: npm-cli-test
@@ -769,6 +779,7 @@ lint: api-check compat-check changes-check
 	@$(MAKE) --no-print-directory vet
 	@$(MAKE) --no-print-directory staticcheck
 	@$(MAKE) --no-print-directory vulncheck
+	@sh scripts/cover-summary-test.sh
 	@sh scripts/check-secrets-test.sh
 	@sh scripts/check-secrets.sh
 

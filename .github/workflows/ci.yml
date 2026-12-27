@@ -6,6 +6,8 @@
 #          against the merge base), check-secrets.
 #   test   `make test`: Go unit + integration tests with -race (testcontrol,
 #          local DERP/STUN, stock workerd) and the JS package tests.
+#          Also reports Go coverage (no threshold): the table is in the
+#          job's log and summary, the profile in the go-coverage artifact.
 #   suite  the fast, deterministic suites, one matrix job each so they run
 #          in parallel with test (issue #163): test-vitest, e2e-local and
 #          templates-typecheck (which uses the npm registry).
@@ -138,6 +140,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the coverage summary diffs against the first parent (master)
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -163,8 +167,36 @@ jobs:
       #   env: { GO_TEST_SKIP: "^(TestA|TestB)$" }
       # on this step. It still runs in a local `make test` and in release.yml.
       - name: make test
+        id: make-test
         if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        env:
+          GO_COVER: ${{ runner.temp }}/go-cover.out
         run: make test
+      # Coverage is report only: nothing in these two steps can fail the job.
+      # A failing test still leaves a profile, short of what didn't run.
+      - name: coverage summary
+        if: ${{ !cancelled() && steps.make-test.conclusion != 'skipped' }}
+        continue-on-error: true
+        shell: bash # for pipefail
+        env:
+          GO_COVER: ${{ runner.temp }}/go-cover.out
+          MAKE_TEST: ${{ steps.make-test.outcome }}
+        run: |
+          [ -s "$GO_COVER" ] || { echo "make test ($MAKE_TEST) wrote no coverage profile"; exit 0; }
+          {
+            sh scripts/cover-summary.sh "$GO_COVER" HEAD^1
+            [ "$MAKE_TEST" = success ] || printf '\n`make test` failed, so these numbers may be incomplete.\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: upload the coverage profile
+        if: ${{ !cancelled() && steps.make-test.conclusion != 'skipped' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-coverage
+          path: ${{ runner.temp }}/go-cover.out
+          if-no-files-found: ignore
+          overwrite: true # a re-run of the job replaces it
+          retention-days: 7
       - name: make test-docs (docs-only PR)
         if: ${{ needs.changes.outputs.docs_only == 'true' }}
         run: make test-docs

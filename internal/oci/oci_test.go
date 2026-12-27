@@ -128,6 +128,14 @@ func TestParseManifest(t *testing.T) {
 		"negative size":      {strings.Replace(manifest, `"size":1234`, `"size":-1`, 1), ""},
 		"index with layers":  {strings.Replace(index, `"manifests"`, `"layers"`, 1), ""},
 		"manifest no config": {`{"schemaVersion":2,"mediaType":"` + oci.MediaTypeManifest + `"}`, ""},
+		// The mediaType names the kind, whichever side it came from; the fields must fit it (#1182).
+		"index as a docker manifest":    {strings.Replace(index, oci.MediaTypeIndex, oci.MediaTypeDockerManifest, 1), ""},
+		"index as an OCI manifest":      {strings.Replace(index, oci.MediaTypeIndex, oci.MediaTypeManifest, 1), ""},
+		"index under a manifest type":   {strings.Replace(index, `"mediaType":"`+oci.MediaTypeIndex+`",`, "", 1), oci.MediaTypeManifest},
+		"manifest that lists manifests": {strings.Replace(manifest, `"layers"`, `"manifests"`, 1), ""},
+		"untyped config and manifests":  {strings.Replace(noMT, `"layers"`, `"manifests"`, 1), ""},
+		"manifest as an index":          {strings.Replace(manifest, oci.MediaTypeManifest, oci.MediaTypeIndex, 1), ""},
+
 		"unknown media type": {`{"schemaVersion":2,"mediaType":"application/json","config":{"digest":"` + d + `","size":1}}`, ""},
 		"not json":           {`{`, ""},
 		"array":              {`[]`, ""},

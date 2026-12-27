@@ -3,7 +3,8 @@
 Status: first wave landed 2026-12-12. 27 new fuzz targets in 13 new test
 files, every seed-only run green, every target fuzzed for its budget;
 12 findings (1 Medium, 7 Low, 4 Info), none withheld, plus FZ-13 and
-FZ-14 (both Low, fixed in #1047) from the #951 property test on the public ingress.
+FZ-14 (both Low, fixed in #1047) from the #951 property test on the public ingress,
+and FZ-15 (Info, fixed for #1182) from the nightly run.
 Nothing in production code was changed: each finding is written up here
 with its fix.
 
@@ -696,6 +697,27 @@ is withheld. Verdicts: CONFIRMED = reproduced by a seed or a saved input.
   the CONTRACT line and `docs/public-ingress.md` state the rule; both
   harness gates are gone, the regression cases stay.
 
+### FZ-15 · Info · FIXED (#1182) · registry → hostd, mgmt — ParseManifest takes an index labelled as an image manifest
+
+- Evidence: `internal/oci/oci.go` `ParseManifest` chose between the index
+  and image manifest checks with `IsIndex`, which is also true for a
+  document that has `manifests` and no `config`, whatever its `mediaType`.
+  So `{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.v2+json","manifests":[…]}`
+  parsed as an index whose `MediaType` says image manifest. The nightly run
+  of 2026-12-25 found it (`FuzzParseManifest/5ff74dd840e93116`, "IsIndex
+  but mediaType …"). The reverse had the same cause and no oracle: an
+  image manifest with a `config` that also lists `manifests` was accepted.
+- Impact: tailworks reads such a document one way (by its fields) and a
+  client that goes by the media type reads it another way, the ambiguity
+  behind CVE-2021-41190. The registry would store and serve it under the
+  wrong type. Content is still verified by digest, and a push must still
+  own everything the document references, so no wrong content or
+  cross-tenant read follows: Info.
+- Fix (#1182): the media type (the document's, else the Content-Type, else
+  inferred from the fields) names the kind, and a document whose fields
+  don't fit it is refused. The harness checks both directions, fatally,
+  and the crashing input is a committed seed.
+
 Observations, not findings:
 
 - The #951 property test also sends chunked bodies with trailers named like
@@ -704,6 +726,11 @@ Observations, not findings:
   client's value, and `TE: trailers` is forwarded on purpose (Go issue
   21096). Neither is a finding.
 
+- The nightly run of 2026-12-23 failed `FuzzV1Spec/ebb1ff1ac65d9038` with a
+  panic in the harness, not in mgmt (#1182): after a request that can store a
+  webhook, the harness resets it, and it put the already unescaped tenant id
+  (`%00`, a NUL byte) back into the URL. It now escapes the id. The input is
+  a committed seed, and an inline seed names the operation.
 - `mgmtapi.ChainHash` (`hostd/mgmtapi/client.go:595`) returns `""` when
   canonicalization fails; mgmt then refuses the record ("kind and hash are
   required"). hostd's `auditLog` counts drops by reason, but this path is

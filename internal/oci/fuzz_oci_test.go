@@ -55,10 +55,16 @@ func fuzzIndex(mt string, manifests ...oci.Descriptor) []byte {
 // FuzzParseManifest: ParseManifest never panics; a document it accepts is
 // at most MaxManifest bytes, has schemaVersion 2 and a manifest media type
 // that agrees with a manifest Content-Type when one was given, is either
-// an index (no config, no layers) or an image manifest (a config), and
-// references only sha256 digests with non-negative sizes. Parsing is
-// canonical: re-marshalling the result and parsing it again gives the same
-// document, and ForPlatform picks the first linux manifest of its arch.
+// an index (no config, no layers) or an image manifest (a config, no
+// manifests) as its media type says, and references only sha256 digests
+// with non-negative sizes. Parsing is canonical: re-marshalling the result
+// and parsing it again gives the same document, and ForPlatform picks the
+// first linux manifest of its arch.
+//
+// Fixed finding (FZ-15, issue #1182): a document with an image manifest's
+// mediaType and an index's fields was accepted as an index. The saved input
+// under testdata/fuzz/FuzzParseManifest reproduces it; the checks that the
+// fields fit the media type are fatal.
 func FuzzParseManifest(f *testing.F) {
 	layer := oci.Descriptor{MediaType: oci.MediaTypeLayerGzip, Digest: fuzzDigestB, Size: 1234}
 	amd := oci.Descriptor{MediaType: oci.MediaTypeManifest, Digest: fuzzDigestA, Size: 500, Platform: &oci.Platform{Architecture: "amd64", OS: "linux"}}
@@ -77,6 +83,7 @@ func FuzzParseManifest(f *testing.F) {
 	f.Add([]byte(`{"schemaVersion":1,"config":{"digest":"`+fuzzDigestA+`","size":1}}`), "")
 	f.Add([]byte(`{"schemaVersion":2,"config":{"digest":"`+fuzzDigestA+`","size":1},"manifests":[]}`), "")
 	f.Add([]byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","config":{"digest":"`+fuzzDigestA+`","size":1}}`), "")
+	f.Add([]byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"digest":"`+fuzzDigestA+`","size":1},"manifests":[{"digest":"`+fuzzDigestB+`","size":1}]}`), "")
 	f.Add([]byte(`{}`), "")
 	f.Add([]byte(`[]`), "")
 	f.Add([]byte(``), oci.MediaTypeManifest)
@@ -100,17 +107,20 @@ func FuzzParseManifest(f *testing.F) {
 		}
 		if m.IsIndex() {
 			if m.Config != nil || len(m.Layers) > 0 {
-				miss(t, "an index with a config or layers: %s", b)
+				t.Fatalf("an index with a config or layers: %s", b)
 			}
 			if !oci.IsIndexType(m.MediaType) {
-				miss(t, "IsIndex but mediaType %q", m.MediaType)
+				t.Fatalf("IsIndex but mediaType %q", m.MediaType)
 			}
 		} else {
 			if m.Config == nil {
-				miss(t, "an image manifest without a config: %s", b)
+				t.Fatalf("an image manifest without a config: %s", b)
 			}
 			if oci.IsIndexType(m.MediaType) {
-				miss(t, "an index mediaType %q that is not an index", m.MediaType)
+				t.Fatalf("an index mediaType %q that is not an index", m.MediaType)
+			}
+			if len(m.Manifests) > 0 {
+				t.Fatalf("an image manifest that lists manifests: %s", b)
 			}
 		}
 		refs := m.Refs()

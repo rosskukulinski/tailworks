@@ -1,0 +1,3 @@
+go test fuzz v1
+[]byte("{\"sChemAVersion\":2,\"mediATYpe\":\"application/vnd.docker.distribution.manifest.v2+json\",\"mAnifests\":[{\"digest\":\"sha256:0000000000000000000000000000000000000000000000000000000000000000\"}]}")
+string("0")

@@ -155,6 +155,11 @@ goes red, fixing it comes before landing anything else.
    file is `.md`, none under `testdata/` or `e2e/`) run `make lint-docs
    test-docs` instead. CI does the same for them, so they don't need the full
    run.
+   **Go coverage** is in the `test` job's log and summary (step "coverage
+   summary"): the total, each package and the Go files the PR changes.
+   `gh run download <run> -n go-coverage` gets the profile. It's report only,
+   there is no threshold. Locally: `make test-go GO_COVER=/tmp/cover.out`,
+   then `sh scripts/cover-summary.sh /tmp/cover.out`.
 2. **Run the extra suites for what you touched.** CI doesn't run these:
 
    | You changed | Also run |

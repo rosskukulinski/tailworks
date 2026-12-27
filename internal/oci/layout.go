@@ -100,8 +100,11 @@ func (l *Layout) load() error {
 		Config string   `json:"Config"`
 		Layers []string `json:"Layers"`
 	}
-	if err := json.Unmarshal(b, &dm); err != nil || len(dm) == 0 {
-		return fmt.Errorf("manifest.json: %v", err)
+	if err := json.Unmarshal(b, &dm); err != nil {
+		return fmt.Errorf("manifest.json: %w", err)
+	}
+	if len(dm) == 0 {
+		return errors.New("manifest.json lists no image")
 	}
 	l.synthBytes, l.synthFiles = map[string][]byte{}, map[string]string{}
 	cfg, err := l.confined(dm[0].Config)
@@ -139,7 +142,8 @@ func (l *Layout) load() error {
 
 func (l *Layout) confined(rel string) (string, error) {
 	p := filepath.Join(l.dir, filepath.FromSlash(rel))
-	if !strings.HasPrefix(filepath.Clean(p), filepath.Clean(l.dir)+string(filepath.Separator)) {
+	// Rel, not a prefix check: l.dir may be relative ("." or "..").
+	if r, err := filepath.Rel(l.dir, p); err != nil || r == "." || !filepath.IsLocal(r) {
 		return "", fmt.Errorf("layout path %q escapes the layout", rel)
 	}
 	return p, nil

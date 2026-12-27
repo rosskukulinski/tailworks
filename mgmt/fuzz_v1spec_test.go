@@ -635,7 +635,7 @@ func (env *fuzzSpecEnv) run(t *testing.T, in fuzzInput) {
 	if op.id == "TestTenantNotifications" || (op.id == "PutTenantNotifications" && status/100 == 2) {
 		// Whatever webhook the fuzzer stored, only the tailnet one stays, so
 		// no delivery (this test, or a later event) leaves the process.
-		env.call(fpLocal, "PUT", "/v1/tenants/"+pathParams["id"]+"/notifications", safeWebhook)
+		env.call(fpLocal, "PUT", "/v1/tenants/"+url.PathEscape(pathParams["id"])+"/notifications", safeWebhook)
 	}
 
 	esc := u.EscapedPath()
@@ -1073,6 +1073,10 @@ var fuzzV1ShapeSeeds = []fuzzSeed{
 	{"GetTenant", fpAdmin, "x%3Fy=1", "", ""},
 	{"GetTenant", fpAdmin, "x?y=1", "", ""},
 	{"GetTenant", fpAdmin, "x#frag", "", ""},
+	// The webhook reset puts this id back into a URL (#1182). The saved input
+	// ebb1ff1ac65d9038 is the same request, but it reaches this operation by
+	// hash, so a new operation can move it.
+	{"TestTenantNotifications", fpAdmin, "%00", "", ""},
 	{"GetHost", fpHost, "..%2Fh1", "", ""},
 	{"GetHost", fpHost, "h1%2F..%2Fh2", "", ""},
 	{"GetHost", fpAdmin, "h1%2Fx", "", ""},

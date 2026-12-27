@@ -726,6 +726,11 @@ Observations, not findings:
   client's value, and `TE: trailers` is forwarded on purpose (Go issue
   21096). Neither is a finding.
 
+- The nightly run of 2026-12-23 failed `FuzzV1Spec/ebb1ff1ac65d9038` with a
+  panic in the harness, not in mgmt (#1182): after a request that can store a
+  webhook, the harness resets it, and it put the already unescaped tenant id
+  (`%00`, a NUL byte) back into the URL. It now escapes the id. The input is
+  a committed seed, and an inline seed names the operation.
 - `mgmtapi.ChainHash` (`hostd/mgmtapi/client.go:595`) returns `""` when
   canonicalization fails; mgmt then refuses the record ("kind and hash are
   required"). hostd's `auditLog` counts drops by reason, but this path is

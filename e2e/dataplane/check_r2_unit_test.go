@@ -105,6 +105,11 @@ func TestR2Checkers(t *testing.T) {
 		{"linear", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("g1", "get", "k0", "a", 2, 3, true), op("d", "del", "k0", "", 4, 5, true), absent(op("g2", "get", "k0", "", 6, 7, true))}, nil, false, ""},
 		{"stale", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("b", "put", "k0", "b", 2, 3, true), op("g", "get", "k0", "a", 4, 5, true)}, nil, false, "R1"},
 		{"stale in an outage", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("b", "put", "k0", "b", 2, 3, true), op("g", "get", "k0", "a", 12, 13, true)}, cut, false, ""},
+		// A read in flight when the outage starts catches up into it (#1184); one that ended before it has no excuse.
+		{"stale in flight as an outage starts", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("b", "put", "k0", "b", 2, 3, true), op("g", "get", "k0", "a", 9.9, 10.1, true)}, cut, true, ""},
+		{"stale just before an outage", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("b", "put", "k0", "b", 2, 3, true), op("g", "get", "k0", "a", 9.8, 9.9, true)}, cut, true, "R1"},
+		{"stale in flight as another host's outage starts", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("b", "put", "k0", "b", 2, 3, true), with(op("g", "get", "k0", "a", 9.9, 10.1, true), func(o *r2Op) { o.Host = "h2" })}, cut, true, "R1"},
+		{"stale long after an outage", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("b", "put", "k0", "b", 2, 3, true), op("g", "get", "k0", "a", 29, 30, true)}, cut, true, "R1"},
 		{"stale past the fence bound", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("b", "put", "k0", "b", 2, 3, true), op("g", "get", "k0", "a", 55, 56, true)}, takeover, false, "R4"},
 		{"no fence bound with replicas", []r2Op{op("a", "put", "k0", "a", 0, 1, true), op("b", "put", "k0", "b", 2, 3, true), op("g", "get", "k0", "a", 55, 56, true)}, takeover, true, ""},
 		{"unknown outcome may land late", []r2Op{op("a", "put", "k0", "a", 0, 1, false), op("b", "put", "k0", "b", 2, 3, true), op("g", "get", "k0", "a", 4, 5, true)}, nil, false, ""},
@@ -117,6 +122,7 @@ func TestR2Checkers(t *testing.T) {
 		{"wrong MD5 acked", []r2Op{with(op("a", "put", "k0", "a", 0, 1, true), func(o *r2Op) { o.BadMD5 = true })}, nil, false, "R2"},
 		{"wrong bytes", []r2Op{op("a", "put", "k0", "a", 0, 1, true), with(op("g", "get", "k0", "a", 2, 3, true), func(o *r2Op) { o.Bad = "bytes" })}, nil, false, "R2"},
 		{"blob missing on s3", []r2Op{op("a", "put", "k0", "a", 0, 1, true), with(op("g", "get", "k0", "", 2, 3, false), func(o *r2Op) { o.Err = "500 tw r2: r2_blob_missing: gone" })}, nil, false, "R2"},
+		{"blob missing in flight as an outage starts", []r2Op{op("a", "put", "k0", "a", 0, 1, true), with(op("g", "get", "k0", "", 9.9, 10.1, false), func(o *r2Op) { o.Err = "500 tw r2: r2_blob_missing: gone" })}, cut, true, ""},
 		{"torn multipart", []r2Op{with(op("u", "get", "m0", "u", 2, 3, true), func(o *r2Op) { o.Bad = "torn" })}, nil, false, "R6"},
 		{"upload lost", []r2Op{with(op("c", "mpu-create", "m0", "u", 0, 1, true), func(o *r2Op) { o.Upload = "U" }), with(op("u", "mpu-complete", "m0", "u", 2, 3, false), func(o *r2Op) { o.Upload, o.Err = "U", "500 The specified multipart upload does not exist." })}, nil, false, "R6"},
 	} {

@@ -84,7 +84,11 @@ func IsManifestType(mt string) bool {
 
 // ParseManifest parses and sanity-checks a manifest or index. mediaType
 // (the Content-Type it came with; "" = unknown) must agree with the
-// document's own mediaType when both are set.
+// document's own mediaType when both are set, and the document's fields must
+// fit the kind its mediaType names: an index lists manifests and has no
+// config or layers, an image manifest has a config and lists no manifests.
+// So IsIndex and MediaType never disagree on a parsed document, and no
+// other reader can take it for the other kind.
 func ParseManifest(b []byte, mediaType string) (*Manifest, error) {
 	if len(b) > MaxManifest {
 		return nil, fmt.Errorf("manifest is %d bytes (max %d)", len(b), MaxManifest)
@@ -113,11 +117,14 @@ func ParseManifest(b []byte, mediaType string) (*Manifest, error) {
 	if !IsManifestType(m.MediaType) {
 		return nil, fmt.Errorf("unsupported manifest mediaType %q", m.MediaType)
 	}
-	if m.IsIndex() {
+	switch {
+	case IsIndexType(m.MediaType):
 		if m.Config != nil || len(m.Layers) > 0 {
 			return nil, errors.New("an index has no config or layers")
 		}
-	} else if m.Config == nil {
+	case len(m.Manifests) > 0:
+		return nil, fmt.Errorf("an image manifest (mediaType %q) lists no manifests", m.MediaType)
+	case m.Config == nil:
 		return nil, errors.New("an image manifest needs a config")
 	}
 	for _, d := range m.Refs() {

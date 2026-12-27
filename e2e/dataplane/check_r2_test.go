@@ -73,21 +73,26 @@ const (
 	fenceBound = 40 * time.Second
 )
 
-// stalenessExcuse says whether a stale answer from host at t is allowed:
-// inside a declared mgmt outage of that host (or of mgmt), and for a
-// fenced workload no later than fenceBound into a host's cut-off. ok
-// false with in true: inside an outage but past the bound.
-func stalenessExcuse(outs []outage, host string, t time.Time, fenced bool) (ok, in bool, why string) {
+// covers reports whether op could have met the outage on its host: some of
+// it ran between the outage's start and staleAfter past its end. An op sent
+// just before the start counts, because its catch-up with mgmt may only
+// have begun after it (#1184).
+func (o outage) covers(op r2Op) bool {
+	return (o.host == "" || o.host == op.Host) && !op.Recv.Before(o.start) && !op.Sent.After(o.end.Add(staleAfter))
+}
+
+// stalenessExcuse says whether a stale answer to op is allowed: it met a
+// declared mgmt outage of its host (or of mgmt), and for a fenced workload
+// was sent no later than fenceBound into a host's cut-off. ok false with
+// in true: inside an outage but past the bound.
+func stalenessExcuse(outs []outage, op r2Op, fenced bool) (ok, in bool, why string) {
 	for _, o := range outs {
-		if o.host != "" && o.host != host {
-			continue
-		}
-		if t.Before(o.start) || t.After(o.end.Add(staleAfter)) {
+		if !o.covers(op) {
 			continue
 		}
 		in = true
-		if fenced && o.host != "" && t.Sub(o.start) > fenceBound {
-			why = fmt.Sprintf("%s of %s since %s, %.0fs in", o.kind, o.host, o.start.Format("15:04:05.000"), t.Sub(o.start).Seconds())
+		if into := op.Sent.Sub(o.start); fenced && o.host != "" && into > fenceBound {
+			why = fmt.Sprintf("%s of %s since %s, %.0fs in", o.kind, o.host, o.start.Format("15:04:05.000"), into.Seconds())
 			continue
 		}
 		return true, true, o.kind
@@ -185,7 +190,7 @@ func checkR2All(in r2Input) []result {
 		case o.Op == "get" && !o.OK && in.backend == "s3" && strings.Contains(o.Err, "r2_blob_missing"):
 			// A copy of the index that is stale during an outage can
 			// name a blob another replica has since replaced and deleted.
-			if ok, _, _ := stalenessExcuse(outs, o.Host, o.Sent, !in.replicas); ok {
+			if ok, _, _ := stalenessExcuse(outs, o, !in.replicas); ok {
 				staleMissing++
 				continue
 			}
@@ -209,14 +214,14 @@ func checkR2All(in r2Input) []result {
 	var maxExcuse time.Duration
 	flag := func(rd r2Op, format string, a ...any) {
 		msg := fmt.Sprintf(format, a...)
-		ok, inOut, why := stalenessExcuse(outs, rd.Host, rd.Sent, fenced)
+		ok, inOut, why := stalenessExcuse(outs, rd, fenced)
 		switch {
 		case rd.Final:
 			r2.fail("at quiescence, %s: %s", msg, desc(rd))
 		case ok:
 			excused[why]++
 			for _, o := range outs {
-				if (o.host == "" || o.host == rd.Host) && !rd.Sent.Before(o.start) && !rd.Sent.After(o.end.Add(staleAfter)) && rd.Sent.Sub(o.start) > maxExcuse {
+				if o.covers(rd) && rd.Sent.Sub(o.start) > maxExcuse {
 					maxExcuse = rd.Sent.Sub(o.start)
 				}
 			}
@@ -394,7 +399,7 @@ func checkR2All(in r2Input) []result {
 	var slow []string
 	for _, o := range in.ops {
 		if (o.Op == "get" || o.Op == "head") && o.OK {
-			if _, inOut, _ := stalenessExcuse(outs, o.Host, o.Sent, false); inOut && o.Recv.Sub(o.Sent) > 3*time.Second {
+			if _, inOut, _ := stalenessExcuse(outs, o, false); inOut && o.Recv.Sub(o.Sent) > 3*time.Second {
 				slow = append(slow, fmt.Sprintf("%s %.1fs", o.ID, o.Recv.Sub(o.Sent).Seconds()))
 			}
 		}
@@ -536,7 +541,7 @@ func checkR2All(in r2Input) []result {
 		if at, ab := aborted[o.Upload]; ab && at.Before(o.Recv) {
 			continue
 		}
-		if ok, _, _ := stalenessExcuse(outs, o.Host, o.Sent, false); ok {
+		if ok, _, _ := stalenessExcuse(outs, o, false); ok {
 			r6.note("upload %s unknown to %s during an outage: %s", cr.Upload, o.Host, desc(o))
 			continue
 		}

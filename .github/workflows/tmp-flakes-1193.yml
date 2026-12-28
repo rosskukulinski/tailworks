@@ -30,18 +30,32 @@ jobs:
       - name: build
         run: |
           make deps
-          go test -race -run '^$' ./netd/... ./internal/... ./cmd/... ./mgmt/... ./hostd/... >/dev/null
-      - name: repeat
+          mkdir -p /tmp/b /tmp/logs
+          go test -race -c -o /tmp/b/hostd ./hostd/
+          go test -race -c -o /tmp/b/tw ./cmd/tw/
+      - name: stress
         run: |
-          mkdir -p /tmp/logs; bad=0
-          for i in 1 2; do
-            s=$(date +%s); rc=0
-            make test-go >/tmp/logs/run$i.log 2>&1 || rc=$?
-            echo "REPRO i=$i seconds=$(($(date +%s) - s)) exit=$rc"
-            grep -E -A3 '^ *--- FAIL|^FAIL' /tmp/logs/run$i.log | cut -c1-600 || true
-            [ $rc = 0 ] || bad=1
-          done
-          exit $bad
+          lscpu | sed -n 's/^Model name: *//p'
+          end=$(($(date +%s) + 2700))
+          loop() { # loop <name> <dir> <binary> <test regexp>
+            n=0; bad=0
+            while [ $(date +%s) -lt $end ]; do
+              n=$((n + 1)); f=/tmp/logs/$1-$n.log
+              if (cd $2 && TW_TEST_LOG=$5 $3 -test.v -test.timeout 10m -test.run "$4") >$f 2>&1; then
+                grep -hE '^--- PASS' $f >>/tmp/logs/$1-passes.txt; rm $f
+              else
+                bad=$((bad + 1)); echo "FAILED $1 $n"; grep -E -A3 '^ *--- FAIL|_test.go:[0-9]+: |cliflow.go:[0-9]+: ' $f | cut -c1-500 | tail -30
+              fi
+            done
+            echo "STRESS $1 runs=$n failed=$bad"
+          }
+          loop oauth1 cmd/tw /tmp/b/tw '^TestCLIOAuth$' &
+          loop oauth2 cmd/tw /tmp/b/tw '^TestCLIOAuth$' &
+          loop public1 hostd /tmp/b/hostd '^TestPublicIngress$' 1 &
+          loop public2 hostd /tmp/b/hostd '^TestPublicIngress$' 1 &
+          loop public3 hostd /tmp/b/hostd '^TestPublicIngress$' 1 &
+          loop fence hostd /tmp/b/hostd 'LostRST$|^TestFenceClosesOpenWebSockets$|^TestStoreReadDeadline$' &
+          wait
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -227,6 +227,9 @@ func TestDropStaleObjectResetsCallerAfterLostRST(t *testing.T) {
 	if err := client.WaitPeers(ctx, ip); err != nil {
 		t.Fatal(err)
 	}
+	if err := client.WarmPath(ctx, ip+":80"); err != nil { // else its first retransmission can come after fenceLinger
+		t.Fatal(err)
+	}
 	// An open flow: a kept-alive connection, after one request.
 	c, err := client.Dial(ctx, "tcp", ip+":80")
 	if err != nil {

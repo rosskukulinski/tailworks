@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -143,7 +144,7 @@ struct CompatibilityFlags {
 
 // TestExperimentalMatchesUpstream: Experimental equals the $experimental
 // flags of the pinned workerd's compatibility-date.capnp (fetched from
-// GitHub; skipped offline or with -short). It fails after a workerd bump
+// GitHub; skipped with -short, or when GitHub can't be asked). It fails after a workerd bump
 // until the list is updated, and prints the diff.
 func TestExperimentalMatchesUpstream(t *testing.T) {
 	if testing.Short() {
@@ -160,22 +161,14 @@ func TestExperimentalMatchesUpstream(t *testing.T) {
 		url := fmt.Sprintf(upstreamCapnp, version.WorkerdPin)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
-		resp, err := http.DefaultClient.Do(req)
+		b, err := fetchUpstream(ctx, url, time.Second)
+		if errors.Is(err, errUpstreamAway) {
+			t.Skip(err)
+		}
 		if err != nil {
-			var dnsErr *net.DNSError
-			if errors.As(err, &dnsErr) || errors.Is(err, context.DeadlineExceeded) || isNetErr(err) {
-				t.Skipf("no network: %v", err)
-			}
-			t.Fatal(err)
+			t.Fatalf("%v (is workerd %s tagged upstream?)", err, version.WorkerdPin)
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			t.Fatalf("GET %s: %s (is workerd %s tagged upstream?)", url, resp.Status, version.WorkerdPin)
-		}
-		if src, err = io.ReadAll(io.LimitReader(resp.Body, 8<<20)); err != nil {
-			t.Fatal(err)
-		}
+		src = b
 	}
 	got := parseExperimental(src)
 	if len(got) < 10 {
@@ -187,7 +180,94 @@ func TestExperimentalMatchesUpstream(t *testing.T) {
 	}
 }
 
-func isNetErr(err error) bool {
-	var ne net.Error
-	return errors.As(err, &ne)
+// errUpstreamAway: GitHub gave no answer about the file (no network, rate
+// limited, an outage, a response cut short), which says nothing about
+// Experimental.
+var errUpstreamAway = errors.New("upstream not reachable")
+
+// fetchUpstream GETs url, up to 3 times with a growing wait in between when
+// it fails for a reason that isn't about the file. The last such failure is
+// errUpstreamAway. Any other status than 200 (a 404: no such tag) is an
+// error at once.
+func fetchUpstream(ctx context.Context, url string, wait time.Duration) ([]byte, error) {
+	var last error
+	for i := range 3 {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, fmt.Errorf("%w: %v", errUpstreamAway, last)
+			case <-time.After(time.Duration(i) * wait):
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			last = err
+			continue
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		switch {
+		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+			last = fmt.Errorf("GET %s: %s", url, resp.Status)
+		case resp.StatusCode != http.StatusOK:
+			return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
+		case err != nil:
+			last = fmt.Errorf("GET %s: reading the body: %w", url, err)
+		default:
+			return b, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: %v", errUpstreamAway, last)
+}
+
+// TestFetchUpstream (#1193): one rate-limited or cut-off answer from GitHub
+// on a shared CI runner must not fail TestExperimentalMatchesUpstream; a
+// missing file must.
+func TestFetchUpstream(t *testing.T) {
+	cut := func(w http.ResponseWriter) { // promises more than it sends
+		w.Header().Set("Content-Length", "100")
+		io.WriteString(w, "par")
+	}
+	status := func(code int) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) { w.WriteHeader(code) }
+	}
+	ok := func(w http.ResponseWriter) { io.WriteString(w, "capnp") }
+	for _, c := range []struct {
+		name    string
+		answers []func(http.ResponseWriter) // the last one repeats
+		want    string
+		away    bool
+		calls   int32
+	}{
+		{name: "ok", answers: []func(http.ResponseWriter){ok}, want: "capnp", calls: 1},
+		{name: "429 then ok", answers: []func(http.ResponseWriter){status(429), ok}, want: "capnp", calls: 2},
+		{name: "503, cut off, then ok", answers: []func(http.ResponseWriter){status(503), cut, ok}, want: "capnp", calls: 3},
+		{name: "always 429", answers: []func(http.ResponseWriter){status(429)}, away: true, calls: 3},
+		{name: "404", answers: []func(http.ResponseWriter){status(404)}, calls: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := int(calls.Add(1))
+				c.answers[min(n, len(c.answers))-1](w)
+			}))
+			defer srv.Close()
+			b, err := fetchUpstream(t.Context(), srv.URL, time.Millisecond)
+			if string(b) != c.want || (err == nil) != (c.want != "") || errors.Is(err, errUpstreamAway) != c.away {
+				t.Fatalf("fetchUpstream = %q, %v (want %q, away %v)", b, err, c.want, c.away)
+			}
+			if calls.Load() != c.calls {
+				t.Fatalf("%d requests, want %d", calls.Load(), c.calls)
+			}
+		})
+	}
+	srv := httptest.NewServer(nil)
+	srv.Close() // refuses connections: offline
+	if _, err := fetchUpstream(t.Context(), srv.URL, time.Millisecond); !errors.Is(err, errUpstreamAway) {
+		t.Fatalf("no server: %v, want errUpstreamAway", err)
+	}
 }

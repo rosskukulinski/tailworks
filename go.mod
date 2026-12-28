@@ -42,7 +42,7 @@ require (
 	// policy, its gates and the 2026-12-10 misdiagnosis it comes from are in
 	// docs/RELEASING.md, "The tailscale.com dependency". hujson, peercred
 	// and gvisor have no tags; they follow whatever tailscale.com requires.
-	tailscale.com v1.106.7
+	tailscale.com v1.106.8
 )
 
 require (

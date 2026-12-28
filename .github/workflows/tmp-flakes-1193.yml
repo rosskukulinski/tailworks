@@ -1,0 +1,50 @@
+# Temporary (#1193): reproduce the flaky tests with full logs. Removed before review.
+name: tmp-flakes-1193
+on:
+  push:
+    branches: [agent/issue-1193-12271627]
+    paths: [.github/workflows/tmp-flakes-1193.yml]
+permissions:
+  contents: read
+jobs:
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: build
+        run: |
+          make deps
+          go test -race -run '^$' ./netd/... ./internal/... ./cmd/... ./mgmt/... ./hostd/... >/dev/null
+      - name: repeat
+        run: |
+          mkdir -p /tmp/logs; bad=0
+          for i in 1 2; do
+            s=$(date +%s); rc=0
+            make test-go >/tmp/logs/run$i.log 2>&1 || rc=$?
+            echo "REPRO i=$i seconds=$(($(date +%s) - s)) exit=$rc"
+            grep -E -A3 '^ *--- FAIL|^FAIL' /tmp/logs/run$i.log | cut -c1-600 || true
+            [ $rc = 0 ] || bad=1
+          done
+          exit $bad
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-${{ matrix.run }}
+          path: /tmp/logs
+          retention-days: 7

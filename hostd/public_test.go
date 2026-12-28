@@ -65,6 +65,13 @@ func (f *fakeFunnel) addr(hostname string) string {
 	return f.addrs[hostname]
 }
 
+// forget drops hostname's address, so addr returns "" until it listens again.
+func (f *fakeFunnel) forget(hostname string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.addrs, hostname)
+}
+
 func publicStatus(e *hostdtest.Env, workload string) *hostd.PublicStatus {
 	for _, w := range e.Host.Status().Workloads {
 		if w.Workload == workload {
@@ -407,12 +414,17 @@ func TestPublicIngress(t *testing.T) {
 			t.Fatalf("public request answered %d after expose off", code)
 		}
 	}
+	// Wait for the new listener's address: a request to the old one can still
+	// be answered, on a kept-alive connection that the close above has not
+	// reset yet, and step 8 then polled an address nothing listens on (#1193).
+	ff.forget(ps.Hostname)
 	e.FM.SetExposed(e.TenantID, "pubprobe", true)
 	deadline = time.Now().Add(10 * time.Second)
 	for {
-		paddr = ff.addr(ps.Hostname)
-		if code, _, _ := pub("GET", "/hook/x", nil); code == 200 {
-			break
+		if paddr = ff.addr(ps.Hostname); paddr != "" {
+			if code, _, _ := pub("GET", "/hook/x", nil); code == 200 {
+				break
+			}
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("public listener did not reopen after expose on")

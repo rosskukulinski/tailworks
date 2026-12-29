@@ -230,6 +230,12 @@ func openWSFence(t *testing.T) (s *suite, ip string, ws *websocket.Conn) {
 	dep := s.e.Deploy(hostdtest.Fixture("wsfence"), "wsfence", nil)
 	wl := s.e.WaitActive("wsfence", dep, 60*time.Second)
 	s.waitPeer(wl.IP)
+	wctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// Else the WebSocket's first retransmission can come after fenceLinger.
+	if err := s.client.WarmPath(wctx, wl.IP+":80"); err != nil {
+		t.Fatalf("warm the path to %s: %v", wl.IP, err)
+	}
 	for i := 0; ; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		c, _, err := websocket.Dial(ctx, "ws://"+wl.IP+"/ws", &websocket.DialOptions{HTTPClient: s.client.HTTPClient(0)})

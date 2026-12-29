@@ -77,8 +77,12 @@ func TestStoreReadDeadline(t *testing.T) {
 			t.Fatalf("read %d with the journal hung took %s, want about 2 s (READ_WAIT_MS)", i, took[i])
 		}
 	}
-	// The breaker is open: the next read doesn't wait at all.
-	if m, el, err := all(); err != nil || fmt.Sprint(m) != "map[a:1]" || el > time.Second {
+	// The breaker is open: the next read doesn't wait at all. One that did
+	// takes at least readWait (READ_WAIT_MS in gen/js/store.js), so that is
+	// the bound: a loaded runner has taken 1.06 s over one that didn't
+	// (#1193).
+	const readWait = 2 * time.Second
+	if m, el, err := all(); err != nil || fmt.Sprint(m) != "map[a:1]" || el >= readWait {
 		t.Fatalf("read with the breaker open: %v %v after %s, want map[a:1] at once", m, err, el)
 	}
 	// Six reads, one catch-up at mgmt: the rest coalesced into the one
@@ -105,7 +109,7 @@ func TestStoreReadDeadline(t *testing.T) {
 	if code, _, b := s.do("GET", "http://"+wl.IP+"/put?k=b&v=2", nil); code != 500 || !strings.Contains(string(b), "store_unavailable") {
 		t.Fatalf("write with the journal down: %d %s, want it refused (store_unavailable)", code, b)
 	}
-	if m, el, err := all(); err != nil || fmt.Sprint(m) != "map[a:1]" || el > time.Second {
+	if m, el, err := all(); err != nil || fmt.Sprint(m) != "map[a:1]" || el >= readWait {
 		t.Fatalf("read with the journal down: %v %v after %s", m, err, el)
 	}
 

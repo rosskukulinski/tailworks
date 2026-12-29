@@ -1,6 +1,7 @@
 package nettest
 
 import (
+	"context"
 	"net/netip"
 	"sync/atomic"
 	"time"
@@ -11,9 +12,26 @@ import (
 	"tailscale.com/wgengine/filter"
 )
 
+// WarmPath opens and closes one TCP connection to addr, so the next one
+// finds the WireGuard session to that node up. A test that needs a flow to
+// retransmit within seconds calls it before it opens the flow: a first
+// handshake the peer dropped (it didn't know n yet) is retried after 5 s,
+// and a SYN that waited for it gives its connection a 5 s round-trip
+// estimate, so its first retransmission comes about 17 s after the loss
+// (#1193).
+func (n *Node) WarmPath(ctx context.Context, addr string) error {
+	c, err := n.Dial(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}
+
 // LoseRSTs makes n drop every TCP RST it receives from src for d, counted
 // from the first one: a reset whose RST left late (a loaded host) or was
-// lost on the way (#1101). It returns how many it has dropped so far.
+// lost on the way (#1101). It returns how many it has dropped so far. The
+// caller's next segment after d draws the RST that gets through: with a full
+// congestion window that is a retransmission, so call WarmPath first.
 //
 // It hooks n's tstun inbound filter through tsnet's Sys, which is not a
 // stable API: a tailscale.com bump that renames the hook fails to compile
